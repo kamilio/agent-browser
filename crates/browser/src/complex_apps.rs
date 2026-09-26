@@ -2357,6 +2357,206 @@ impl LiveUnrestrictedAppsServer {
                     headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
                     body: r#"{"wellfield":"3.5km-Sedimentary-Buoyant-CPG-sCO2","thermosyphonDeltaPBar":48.2,"status":"Compressible Density-Difference Thermosyphon Driven Without Downhole Pump & Wellhead Expander Online"}"#.as_bytes().to_vec(),
                 },
+                ("GET", "/kelvin-probe-force-microscopy-kpfm") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: kelvin_probe_force_microscopy_kpfm_html().into_bytes(),
+                },
+                ("POST", "/api/kpfm/null-contact-potential-cpd") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"nanoscope":"FM-Sideband-PtIr-UHV-KPFM","workFunctionEv":4.82,"status":"Electrostatic Sideband Frequency Shift Nullified & Perovskite Grain-Boundary Band Bending Mapped"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/methane-pyrolysis-molten-tin-bubble") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: methane_pyrolysis_molten_tin_bubble_html().into_bytes(),
+                },
+                ("POST", "/api/pyrolysis/crack-ch4-molten-sn-ni") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"column":"1050C-Sn95Ni5-BubbleColumn-TurquoiseH2","ch4ConversionPct":94.8,"status":"Zero-CO2 Methane Cracking Stabilized & Floating Graphitic Carbon Slag Skimmed"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/spin-echo-small-angle-neutron-sesans") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: spin_echo_small_angle_neutron_sesans_html().into_bytes(),
+                },
+                ("POST", "/api/sesans/encode-wollaston-spin-echo-length") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"instrument":"MagneticWollastonPrism-15um-SESANS","spinEchoLengthNm":4200.0,"status":"Real-Space Hankel Transform Projection G(z) Retrieved & Colloidal Gel Correlation Length Resolved"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/protonic-ceramic-electrolysis-pcec") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: protonic_ceramic_electrolysis_pcec_html().into_bytes(),
+                },
+                ("POST", "/api/pcec/conduct-bzy-proton-hopping") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"stack":"600C-BaZrCeYYbO3-PBSCF-35Bar-PCEC","faradaicEfficiencyPct":97.9,"status":"Grotthuss Proton Hopping Across Perovskite Lattice Locked & Dry Cathode Hydrogen Compressed"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/impulse-stimulated-brillouin-isbs") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: impulse_stimulated_brillouin_isbs_html().into_bytes(),
+                },
+                ("POST", "/api/isbs/diffract-transient-acoustic-grating") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"bench":"515nm-PhaseMask-Heterodyne-ISBS","sawVelocityMeterPerSec":5840.0,"status":"Laser-Induced Transient Acoustic Grating Diffracted & C11/C44 Elastic Stiffness Tensor Extracted"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/liquid-piston-isothermal-caes") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: liquid_piston_isothermal_caes_html().into_bytes(),
+                },
+                ("POST", "/api/icaes/inject-micron-water-spray") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"accumulator":"250Bar-SprayCooled-LiquidPiston-I-CAES","polytropicIndexN":1.03,"status":"High-Surface-Area Water Mist Heat Transfer Locked & Near-Isothermal Compression Cycle Verified"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/scanning-gate-microscopy-sgm") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: scanning_gate_microscopy_sgm_html().into_bytes(),
+                },
+                ("POST", "/api/sgm/deplete-qpc-electron-branches") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"cryostat":"250mK-GaAs2DEG-2e2h-QPC-SGM","quantizedConductanceG0":2.0,"status":"Charged AFM Tip Depletion Spot Rastered & Coherent Electron Wavefunction Branching Fringes Imaged"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/reversible-solid-oxide-rsofc") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: reversible_solid_oxide_rsofc_html().into_bytes(),
+                },
+                ("POST", "/api/rsofc/switch-bidirectional-sofc-soec") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"unit":"750C-Unitized-BiDirectional-rSOFC","roundTripEfficiencyPct":71.4,"status":"Sub-Second Polarity Reversal Executed & Latent Steam Phase-Change Thermal Storage Balanced"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/point-contact-andreev-reflection-pcar") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: point_contact_andreev_reflection_pcar_html().into_bytes(),
+                },
+                ("POST", "/api/pcar/fit-btk-spin-polarization") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"junction":"1.8K-NbTip-Co2MnSi-Heusler-PCAR","spinPolarizationPct":89.5,"status":"Modified Blonder-Tinkham-Klapwijk Conductance Fitted & Half-Metallic Ferromagnet Gap Verified"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/supercritical-co2-solar-receiver-tower") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: supercritical_co2_solar_receiver_tower_html().into_bytes(),
+                },
+                ("POST", "/api/solartower/balance-recompression-split") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"receiver":"720C-Haynes230-Heliostat-sCO2-Tower","recompressionSplitFraction":0.34,"status":"Main/Recompression Compressor Split Tuned & High-Temp Recuperator Pinch Avoided"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/electron-backscatter-diffraction-ebsd") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: electron_backscatter_diffraction_ebsd_html().into_bytes(),
+                },
+                ("POST", "/api/ebsd/index-kikuchi-hough-peaks") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"detector":"CMOS-4500pps-70degTilt-Hough-EBSD","meanAngularDeviationDeg":0.28,"status":"Radon/Hough Kikuchi Bands Indexed &Inverse Pole Figure Grain-Boundary Misorientation Mapped"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/electrochemical-co2-ethylene-electrolyzer") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: electrochemical_co2_ethylene_electrolyzer_html().into_bytes(),
+                },
+                ("POST", "/api/co2rr/dimerize-cu-tandem-ethylene") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"cell":"AgCu-Tandem-PTFE-GDE-CO2-to-C2H4","c2h4FaradaicEfficiencyPct":68.2,"status":"Local Alkaline Microenvironment Stabilized & C-C Coupling *CO Dimerization Selectivity Locked"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/grazing-incidence-small-angle-gisaxs") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: grazing_incidence_small_angle_gisaxs_html().into_bytes(),
+                },
+                ("POST", "/api/gisaxs/simulate-dwba-yoneda-wing") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"beamline":"12keV-0.18deg-Pilatus2M-GISAXS","domainPitchNm":24.6,"status":"Distorted-Wave Born Approximation Yoneda Wing Fitted & Vertical Cylinder Block-Copolymer Pitch Resolved"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/cryogenic-carbon-capture-anti-sublimation") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: cryogenic_carbon_capture_anti_sublimation_html().into_bytes(),
+                },
+                ("POST", "/api/ccc/desublimate-flue-co2-frost") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"exchanger":"minus120C-IsopentaneSlurry-AntiSublimation-CCC","co2CaptureRatePct":99.3,"status":"Direct-Contact Cold-Liquid Desublimation Frost Separated & Pressurized Liquid CO2 Melted"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/x-ray-photoelectron-diffraction-xpd") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: x_ray_photoelectron_diffraction_xpd_html().into_bytes(),
+                },
+                ("POST", "/api/xpd/project-stereographic-forward-focusing") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"goniometer":"2Pi-Stereographic-AlKalpha-XPD","anisotropyChiPct":34.8,"status":"Multiple-Scattering Spherical-Wave Cluster Simulated & Epitaxial Overlayer Bond Angles Determined"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/metal-hydride-tifemn-hydrogen-compressor") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: metal_hydride_tifemn_hydrogen_compressor_html().into_bytes(),
+                },
+                ("POST", "/api/mhcomp/desorb-two-stage-300bar") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"compressor":"TwoStage-LaNi5-TiFeMn-300Bar-MHC","dischargePressureBar":302.5,"status":"Van't Hoff Isochore Thermal Swing Executed & Vibration-Free 300 Bar H2 Delivered"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/nitrogen-vacancy-widefield-quantum-diamond") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: nitrogen_vacancy_widefield_quantum_diamond_html().into_bytes(),
+                },
+                ("POST", "/api/qdm/invert-fourier-biot-savart-current") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"imager":"4NV-Axis-Zeeman-Widefield-QDM","vectorFieldSensitivityNt":120.0,"status":"Four-Orientation NV Zeeman Splittings Unmixed & Upward-Continued Biot-Savart IC Current Reconstructed"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/carnot-battery-ptes-joule-brayton") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: carnot_battery_ptes_joule_brayton_html().into_bytes(),
+                },
+                ("POST", "/api/ptes/cycle-argon-reciprocating-brayton") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"plant":"50MW-Argon-850C-minus150C-PTES-Carnot","copCharging":1.62,"status":"Hot Crushed-Basalt & Cold Sub-Zero Gravel Reservoirs Charged via Reversible Argon Turbo-Compressor"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/scanning-electrochemical-microscopy-secm") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: scanning_electrochemical_microscopy_secm_html().into_bytes(),
+                },
+                ("POST", "/api/secm/fit-amphoter-approach-curve") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"bipotentiostat":"1um-Pt-UME-RG3-Feedback-SECM","heterogeneousRateCmPerS":0.085,"status":"Positive/Negative Mediator Feedback Approach Curve Fitted & Local Catalyst Activity Mapped"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/molten-chloride-fast-reactor-mcfr") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: molten_chloride_fast_reactor_mcfr_html().into_bytes(),
+                },
+                ("POST", "/api/mcfr/verify-fast-spectrum-breeding-ratio") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"core":"700C-NaCl-UCl3-37ClEnriched-FastMCFR","breedingRatio":1.08,"status":"Negative Fuel Salt Thermal Expansion Reactivity Verified & Freeze-Valve Drain Tank Standby Armed"}"#.as_bytes().to_vec(),
+                },
                 ("POST", "/api/upload/form") => {
                     let raw = String::from_utf8_lossy(&req.body).to_string();
                     let count = if raw.is_empty() { 0 } else { raw.split('&').count() };
@@ -3429,6 +3629,137 @@ impl LiveUnrestrictedAppsServer {
     pub fn supercritical_co2_geothermal_thermosyphon_url(&self) -> String {
         format!(
             "{}/supercritical-co2-geothermal-thermosyphon",
+            self.server.base_url()
+        )
+    }
+
+    pub fn kelvin_probe_force_microscopy_kpfm_url(&self) -> String {
+        format!(
+            "{}/kelvin-probe-force-microscopy-kpfm",
+            self.server.base_url()
+        )
+    }
+
+    pub fn methane_pyrolysis_molten_tin_bubble_url(&self) -> String {
+        format!(
+            "{}/methane-pyrolysis-molten-tin-bubble",
+            self.server.base_url()
+        )
+    }
+
+    pub fn spin_echo_small_angle_neutron_sesans_url(&self) -> String {
+        format!(
+            "{}/spin-echo-small-angle-neutron-sesans",
+            self.server.base_url()
+        )
+    }
+
+    pub fn protonic_ceramic_electrolysis_pcec_url(&self) -> String {
+        format!(
+            "{}/protonic-ceramic-electrolysis-pcec",
+            self.server.base_url()
+        )
+    }
+
+    pub fn impulse_stimulated_brillouin_isbs_url(&self) -> String {
+        format!(
+            "{}/impulse-stimulated-brillouin-isbs",
+            self.server.base_url()
+        )
+    }
+
+    pub fn liquid_piston_isothermal_caes_url(&self) -> String {
+        format!("{}/liquid-piston-isothermal-caes", self.server.base_url())
+    }
+
+    pub fn scanning_gate_microscopy_sgm_url(&self) -> String {
+        format!("{}/scanning-gate-microscopy-sgm", self.server.base_url())
+    }
+
+    pub fn reversible_solid_oxide_rsofc_url(&self) -> String {
+        format!("{}/reversible-solid-oxide-rsofc", self.server.base_url())
+    }
+
+    pub fn point_contact_andreev_reflection_pcar_url(&self) -> String {
+        format!(
+            "{}/point-contact-andreev-reflection-pcar",
+            self.server.base_url()
+        )
+    }
+
+    pub fn supercritical_co2_solar_receiver_tower_url(&self) -> String {
+        format!(
+            "{}/supercritical-co2-solar-receiver-tower",
+            self.server.base_url()
+        )
+    }
+
+    pub fn electron_backscatter_diffraction_ebsd_url(&self) -> String {
+        format!(
+            "{}/electron-backscatter-diffraction-ebsd",
+            self.server.base_url()
+        )
+    }
+
+    pub fn electrochemical_co2_ethylene_electrolyzer_url(&self) -> String {
+        format!(
+            "{}/electrochemical-co2-ethylene-electrolyzer",
+            self.server.base_url()
+        )
+    }
+
+    pub fn grazing_incidence_small_angle_gisaxs_url(&self) -> String {
+        format!(
+            "{}/grazing-incidence-small-angle-gisaxs",
+            self.server.base_url()
+        )
+    }
+
+    pub fn cryogenic_carbon_capture_anti_sublimation_url(&self) -> String {
+        format!(
+            "{}/cryogenic-carbon-capture-anti-sublimation",
+            self.server.base_url()
+        )
+    }
+
+    pub fn x_ray_photoelectron_diffraction_xpd_url(&self) -> String {
+        format!(
+            "{}/x-ray-photoelectron-diffraction-xpd",
+            self.server.base_url()
+        )
+    }
+
+    pub fn metal_hydride_tifemn_hydrogen_compressor_url(&self) -> String {
+        format!(
+            "{}/metal-hydride-tifemn-hydrogen-compressor",
+            self.server.base_url()
+        )
+    }
+
+    pub fn nitrogen_vacancy_widefield_quantum_diamond_url(&self) -> String {
+        format!(
+            "{}/nitrogen-vacancy-widefield-quantum-diamond",
+            self.server.base_url()
+        )
+    }
+
+    pub fn carnot_battery_ptes_joule_brayton_url(&self) -> String {
+        format!(
+            "{}/carnot-battery-ptes-joule-brayton",
+            self.server.base_url()
+        )
+    }
+
+    pub fn scanning_electrochemical_microscopy_secm_url(&self) -> String {
+        format!(
+            "{}/scanning-electrochemical-microscopy-secm",
+            self.server.base_url()
+        )
+    }
+
+    pub fn molten_chloride_fast_reactor_mcfr_url(&self) -> String {
+        format!(
+            "{}/molten-chloride-fast-reactor-mcfr",
             self.server.base_url()
         )
     }
@@ -11036,6 +11367,566 @@ pub fn supercritical_co2_geothermal_thermosyphon_html() -> String {
         .then(r => r.json())
         .then(d => {
           document.getElementById('cpg-status-banner').textContent = d.wellfield + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn kelvin_probe_force_microscopy_kpfm_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Frequency-Modulated UHV Kelvin Probe Force Microscopy (FM-KPFM)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>PtIr Cantilever Sideband FM-KPFM Work-Function &amp; Band-Bending Nanoscope</h1>
+  </header>
+  <main>
+    <button id="null-kpfm-btn" type="button">Nullify Electrostatic Sideband &amp; Map Surface Contact Potential</button>
+    <div id="kpfm-status-banner" role="status">2 kHz AC Bias Modulation &amp; Kelvin DC Feedback Loop Armed</div>
+  </main>
+  <script>
+    document.getElementById('null-kpfm-btn').addEventListener('click', function () {
+      fetch('/api/kpfm/null-contact-potential-cpd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"acMv":350}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('kpfm-status-banner').textContent = d.nanoscope + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn methane_pyrolysis_molten_tin_bubble_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>1,050 °C Molten Tin-Nickel Bubble-Column Methane Pyrolysis</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>1,050 °C Sn95Ni5 Molten-Metal Bubble Column Turquoise Hydrogen Reactor</h1>
+  </header>
+  <main>
+    <button id="crack-pyro-btn" type="button">Crack CH4 in Molten Sn-Ni &amp; Skim Floating Graphitic Carbon</button>
+    <div id="pyro-status-banner" role="status">Quartz Sparger Orifices &amp; Pneumatic Carbon Skimmer Online</div>
+  </main>
+  <script>
+    document.getElementById('crack-pyro-btn').addEventListener('click', function () {
+      fetch('/api/pyrolysis/crack-ch4-molten-sn-ni', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"tempC":1050}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('pyro-status-banner').textContent = d.column + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn spin_echo_small_angle_neutron_sesans_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Magnetic Wollaston Prism Spin-Echo SANS (SESANS) Diffractometer</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>Superconducting Magnetic Wollaston Prism Real-Space SESANS</h1>
+  </header>
+  <main>
+    <button id="encode-sesans-btn" type="button">Sweep Spin-Echo Length &amp; Retrieve Real-Space Hankel G(z)</button>
+    <div id="sesans-status-banner" role="status">Triangular Precession Foil Current &amp; He-3 Analyzer Ready</div>
+  </main>
+  <script>
+    document.getElementById('encode-sesans-btn').addEventListener('click', function () {
+      fetch('/api/sesans/encode-wollaston-spin-echo-length', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"selNm":4200}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('sesans-status-banner').textContent = d.instrument + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn protonic_ceramic_electrolysis_pcec_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>600 °C BaZrCeYYbO3 Protonic Ceramic Steam Electrolyzer (PCEC)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>600 °C BZY20/PBSCF Triple-Conducting Protonic Ceramic Electrolyzer</h1>
+  </header>
+  <main>
+    <button id="hop-pcec-btn" type="button">Engage Grotthuss Proton Hopping &amp; Compress Dry Cathode H2</button>
+    <div id="pcec-status-banner" role="status">Electronic Leakage Polaron Trap &amp; Steam Sweep Positrode Ready</div>
+  </main>
+  <script>
+    document.getElementById('hop-pcec-btn').addEventListener('click', function () {
+      fetch('/api/pcec/conduct-bzy-proton-hopping', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"tempC":600}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('pcec-status-banner').textContent = d.stack + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn impulse_stimulated_brillouin_isbs_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Transient-Grating Impulse Stimulated Brillouin Scattering (ISBS)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>515 nm Phase-Mask Heterodyne Impulse Stimulated Brillouin Scattering</h1>
+  </header>
+  <main>
+    <button id="diffract-isbs-btn" type="button">Excite Counter-Propagating SAW &amp; Fit Elastic Stiffness Cij</button>
+    <div id="isbs-status-banner" role="status">Diffractive Transmission Grating &amp; CW Probe Local Oscillator Aligned</div>
+  </main>
+  <script>
+    document.getElementById('diffract-isbs-btn').addEventListener('click', function () {
+      fetch('/api/isbs/diffract-transient-acoustic-grating', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"pitchUm":12}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('isbs-status-banner').textContent = d.bench + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn liquid_piston_isothermal_caes_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>250 Bar Spray-Cooled Near-Isothermal Liquid-Piston CAES</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>250 Bar Micron-Mist Spray-Cooled Liquid-Piston Isothermal CAES</h1>
+  </header>
+  <main>
+    <button id="spray-icaes-btn" type="button">Inject High-Density Water Mist &amp; Hold Polytropic Index n = 1.03</button>
+    <div id="icaes-status-banner" role="status">Swirl-Atomizer Nozzle Array &amp; Pelton- Francis Hydraulic Motor Ready</div>
+  </main>
+  <script>
+    document.getElementById('spray-icaes-btn').addEventListener('click', function () {
+      fetch('/api/icaes/inject-micron-water-spray', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"pressureBar":250}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('icaes-status-banner').textContent = d.accumulator + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn scanning_gate_microscopy_sgm_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>250 mK Quantum Point Contact Scanning Gate Microscopy (QPC-SGM)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>250 mK GaAs/AlGaAs 2DEG Coherent Electron Branching Scanning Gate</h1>
+  </header>
+  <main>
+    <button id="deplete-sgm-btn" type="button">Raster Depletion Tip &amp; Image 2e²/h Coherent Electron Branches</button>
+    <div id="sgm-status-banner" role="status">Split-Gate QPC Biased at 2G0 Plateau · Tip Bias -3.2 V</div>
+  </main>
+  <script>
+    document.getElementById('deplete-sgm-btn').addEventListener('click', function () {
+      fetch('/api/sgm/deplete-qpc-electron-branches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"plateau":2}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('sgm-status-banner').textContent = d.cryostat + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn reversible_solid_oxide_rsofc_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>750 °C Unitized Bi-Directional Reversible Solid Oxide Stack (rSOFC)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>750 °C Bi-Directional Unitized Reversible SOFC / SOEC Grid Stack</h1>
+  </header>
+  <main>
+    <button id="switch-rsofc-btn" type="button">Execute Sub-Second SOEC→SOFC Reversal &amp; Balance Latent Steam PCM</button>
+    <div id="rsofc-status-banner" role="status">Al-Si Eutectic Latent Heat Storage &amp; Pressurized H2/H2O Buffer Ready</div>
+  </main>
+  <script>
+    document.getElementById('switch-rsofc-btn').addEventListener('click', function () {
+      fetch('/api/rsofc/switch-bidirectional-sofc-soec', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"tempC":750}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('rsofc-status-banner').textContent = d.unit + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn point_contact_andreev_reflection_pcar_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>1.8 K Superconducting Point-Contact Andreev Reflection (PCAR)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>1.8 K Nb Superconducting Tip Co2MnSi Heusler Spin-Polarization PCAR</h1>
+  </header>
+  <main>
+    <button id="fit-pcar-btn" type="button">Fit Modified BTK Conductance &amp; Extract Fermi Spin Polarization</button>
+    <div id="pcar-status-banner" role="status">Differential Conductance dI/dV Bridge &amp; Piezo Stepper Engaged</div>
+  </main>
+  <script>
+    document.getElementById('fit-pcar-btn').addEventListener('click', function () {
+      fetch('/api/pcar/fit-btk-spin-polarization', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"kelvin":1.8}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('pcar-status-banner').textContent = d.junction + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn supercritical_co2_solar_receiver_tower_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>720 °C Haynes-230 Central Tower Solar Receiver &amp; sCO2 Recompression</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>720 °C Haynes-230 Solar Power Tower &amp; Recompression sCO2 Brayton</h1>
+  </header>
+  <main>
+    <button id="balance-solar-btn" type="button">Tune Recompression Split Fraction &amp; Prevent Recuperator Pinch</button>
+    <div id="solar-status-banner" role="status">12,500 Heliostat Aiming Points &amp; HTR/LTR Printed-Circuit Cores Ready</div>
+  </main>
+  <script>
+    document.getElementById('balance-solar-btn').addEventListener('click', function () {
+      fetch('/api/solartower/balance-recompression-split', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"split":0.34}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('solar-status-banner').textContent = d.receiver + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn electron_backscatter_diffraction_ebsd_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>4,500 pps CMOS Hough-Transform Electron Backscatter Diffraction (EBSD)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>70°-Tilted CMOS Hough-Transform Kikuchi Band Crystallography EBSD</h1>
+  </header>
+  <main>
+    <button id="index-ebsd-btn" type="button">Index Hough Kikuchi Peaks &amp; Reconstruct IPF Orientation Map</button>
+    <div id="ebsd-status-banner" role="status">Phosphor Screen Inserted · Dynamic Background Division Active</div>
+  </main>
+  <script>
+    document.getElementById('index-ebsd-btn').addEventListener('click', function () {
+      fetch('/api/ebsd/index-kikuchi-hough-peaks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"tiltDeg":70}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('ebsd-status-banner').textContent = d.detector + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn electrochemical_co2_ethylene_electrolyzer_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Ag-Cu Tandem Gas-Diffusion CO2-to-Ethylene (C2H4) Electrolyzer</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>Ag-Cu Tandem PTFE Gas-Diffusion Electrode CO2-to-Ethylene Electrolyzer</h1>
+  </header>
+  <main>
+    <button id="dimerize-co2rr-btn" type="button">Stabilize Triple-Phase Boundary &amp; Lock *CO C-C Dimerization</button>
+    <div id="co2rr-status-banner" role="status">1 M KHCO3 Catholyte Flow &amp; Online GC Flame-Ionization Detector Ready</div>
+  </main>
+  <script>
+    document.getElementById('dimerize-co2rr-btn').addEventListener('click', function () {
+      fetch('/api/co2rr/dimerize-cu-tandem-ethylene', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"jMaCm2":350}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('co2rr-status-banner').textContent = d.cell + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn grazing_incidence_small_angle_gisaxs_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>12 keV Synchrotron Grazing-Incidence Small-Angle X-Ray Scattering (GISAXS)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>12 keV αi = 0.18° DWBA Yoneda-Wing Block-Copolymer GISAXS</h1>
+  </header>
+  <main>
+    <button id="sim-gisaxs-btn" type="button">Fit DWBA Yoneda Wing &amp; Extract Vertical Cylinder Pitch</button>
+    <div id="gisaxs-status-banner" role="status">Specular Rod Beamstop Engaged · 4 m evacuated Flight Tube Ready</div>
+  </main>
+  <script>
+    document.getElementById('sim-gisaxs-btn').addEventListener('click', function () {
+      fetch('/api/gisaxs/simulate-dwba-yoneda-wing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"alphaDeg":0.18}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('gisaxs-status-banner').textContent = d.beamline + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn cryogenic_carbon_capture_anti_sublimation_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>-120 °C Anti-Sublimation Direct-Contact Cryogenic Carbon Capture (CCC)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>-120 °C Isopentane-Contact Anti-Sublimation Flue-Gas CO2 Frost Capture</h1>
+  </header>
+  <main>
+    <button id="desub-ccc-btn" type="button">Desublimate Solid CO2 Slurry &amp; Melt Pressurized Liquid CO2</button>
+    <div id="ccc-status-banner" role="status">Multi-Stream Brazed Aluminum Recuperator &amp; Screw Filter Press Ready</div>
+  </main>
+  <script>
+    document.getElementById('desub-ccc-btn').addEventListener('click', function () {
+      fetch('/api/ccc/desublimate-flue-co2-frost', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"tempC":-120}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('ccc-status-banner').textContent = d.exchanger + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn x_ray_photoelectron_diffraction_xpd_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>2π Stereographic X-Ray Photoelectron Forward-Focusing Diffraction (XPD)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>2π Full-Hemisphere Azimuthal X-Ray Photoelectron Diffraction Goniometer</h1>
+  </header>
+  <main>
+    <button id="proj-xpd-btn" type="button">Simulate Spherical-Wave Cluster &amp; Project Forward-Focusing Peaks</button>
+    <div id="xpd-status-banner" role="status">5-Axis UHV Manipulator &amp; Delay-Line Hemispherical Analyzer Armed</div>
+  </main>
+  <script>
+    document.getElementById('proj-xpd-btn').addEventListener('click', function () {
+      fetch('/api/xpd/project-stereographic-forward-focusing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"polarSteps":72}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('xpd-status-banner').textContent = d.goniometer + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn metal_hydride_tifemn_hydrogen_compressor_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>300 Bar Two-Stage LaNi5 / TiFeMn Thermal Metal-Hydride H2 Compressor</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>300 Bar Two-Stage AB5/AB Solid-State Metal-Hydride Hydrogen Compressor</h1>
+  </header>
+  <main>
+    <button id="desorb-mhc-btn" type="button">Execute Van't Hoff Thermal Swing &amp; Deliver 300 Bar Vibration-Free H2</button>
+    <div id="mhc-status-banner" role="status">Stage-1 LaNi5 (25→75 bar) &amp; Stage-2 TiFe0.8Mn0.2 (75→302 bar) Charged</div>
+  </main>
+  <script>
+    document.getElementById('desorb-mhc-btn').addEventListener('click', function () {
+      fetch('/api/mhcomp/desorb-two-stage-300bar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"hotOilC":145}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('mhc-status-banner').textContent = d.compressor + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn nitrogen_vacancy_widefield_quantum_diamond_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Widefield Quantum Diamond Microscope (QDM) IC Current Reconstructor</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>Four-Axis NV-Ensemble Zeeman Widefield Quantum Diamond Vector Imager</h1>
+  </header>
+  <main>
+    <button id="invert-qdm-btn" type="button">Unmix 8-Peak ODMR Zeeman Spectrum &amp; Invert Biot-Savart Current</button>
+    <div id="qdm-status-banner" role="status">532 nm Total-Internal-Reflection Pump &amp; 2.87 GHz Microwave Loop Locked</div>
+  </main>
+  <script>
+    document.getElementById('invert-qdm-btn').addEventListener('click', function () {
+      fetch('/api/qdm/invert-fourier-biot-savart-current', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"mwGhz":2.87}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('qdm-status-banner').textContent = d.imager + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn carnot_battery_ptes_joule_brayton_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>850 °C / -150 °C Argon Joule-Brayton Pumped Thermal Carnot Battery (PTES)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>50 MW Argon Reversible Joule-Brayton Pumped Thermal Carnot Battery</h1>
+  </header>
+  <main>
+    <button id="cycle-ptes-btn" type="button">Charge 850 °C Basalt / -150 °C Gravel Packed Beds via Argon Loop</button>
+    <div id="ptes-status-banner" role="status">Closed-Cycle Argon Working Fluid at 12 bar · Thermocline Steepness Optimal</div>
+  </main>
+  <script>
+    document.getElementById('cycle-ptes-btn').addEventListener('click', function () {
+      fetch('/api/ptes/cycle-argon-reciprocating-brayton', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"hotC":850}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('ptes-status-banner').textContent = d.plant + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn scanning_electrochemical_microscopy_secm_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>1 µm Pt Ultramicroelectrode Feedback Scanning Electrochemical Microscope</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>1 µm Pt Ultramicroelectrode (RG = 3) Feedback-Mode SECM Bipotentiostat</h1>
+  </header>
+  <main>
+    <button id="fit-secm-btn" type="button">Fit Mediator Feedback Approach Curve &amp; Map Heterogeneous k0</button>
+    <div id="secm-status-banner" role="status">Ferrocenemethanol Redox Mediator &amp; Closed-Loop Piezo Z-Stage Armed</div>
+  </main>
+  <script>
+    document.getElementById('fit-secm-btn').addEventListener('click', function () {
+      fetch('/api/secm/fit-amphoter-approach-curve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"rg":3.0}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('secm-status-banner').textContent = d.bipotentiostat + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn molten_chloride_fast_reactor_mcfr_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>700 °C 37Cl-Enriched NaCl-UCl3 Molten Chloride Fast Reactor (MCFR)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>700 °C 37Cl-Enriched NaCl-UCl3 Fast-Spectrum Molten Salt Breeder Core</h1>
+  </header>
+  <main>
+    <button id="verify-mcfr-btn" type="button">Verify Fast-Neutron Breeding Ratio &amp; Arm Passive Freeze-Plug Drain</button>
+    <div id="mcfr-status-banner" role="status">Moderator-Free Reflector Vessels &amp; Active Freeze-Valve Blowers Nominal</div>
+  </main>
+  <script>
+    document.getElementById('verify-mcfr-btn').addEventListener('click', function () {
+      fetch('/api/mcfr/verify-fast-spectrum-breeding-ratio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"cl37Pct":99.2}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('mcfr-status-banner').textContent = d.core + ' · ' + d.status;
         });
     });
   </script>

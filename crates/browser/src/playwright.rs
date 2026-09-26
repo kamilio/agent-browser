@@ -3545,6 +3545,158 @@ impl PlaywrightPage {
         )
     }
 
+    pub fn configure_zoom_smpte2110_42_ancillary_header(
+        &self,
+        data_id_did: u8,
+        secondary_data_id_sdid: u8,
+        word_count_dc: u8,
+    ) -> Result<crate::zoom::ZoomSmpte2110_42ExtendedAncillaryHeaderState, RuntimeError> {
+        let mut session = self.session.borrow_mut();
+        crate::zoom::ZoomMeetingConnector::configure_smpte2110_42_ancillary_header(
+            &mut session,
+            data_id_did,
+            secondary_data_id_sdid,
+            word_count_dc,
+        )
+    }
+
+    pub fn configure_zoom_smpte2059_2_grandmaster_bmca(
+        &self,
+        clock_class: u8,
+        clock_accuracy_hex: &str,
+        offset_scaled_log_variance: u16,
+    ) -> Result<crate::zoom::ZoomSmpte2059_2GrandmasterBmcElectionState, RuntimeError> {
+        let mut session = self.session.borrow_mut();
+        crate::zoom::ZoomMeetingConnector::configure_smpte2059_2_grandmaster_bmca(
+            &mut session,
+            clock_class,
+            clock_accuracy_hex,
+            offset_scaled_log_variance,
+        )
+    }
+
+    pub fn configure_zoom_amwa_bcp004_receiver_caps(
+        &self,
+        constraint_set_label: &str,
+        max_bit_rate_mbps: u16,
+        color_subsampling_supported: &str,
+    ) -> Result<crate::zoom::ZoomAmwaBcp004_01ReceiverCapabilitiesState, RuntimeError> {
+        let mut session = self.session.borrow_mut();
+        crate::zoom::ZoomMeetingConnector::configure_amwa_bcp004_receiver_caps(
+            &mut session,
+            constraint_set_label,
+            max_bit_rate_mbps,
+            color_subsampling_supported,
+        )
+    }
+
+    pub fn configure_zoom_amwa_bcp006_jpeg_xs_nmos(
+        &self,
+        nmos_profile_urn: &str,
+        packetization_mode_codestream: bool,
+        target_bpp_tenths: u8,
+    ) -> Result<crate::zoom::ZoomAmwaBcp006_01JpegXsNmosTransportState, RuntimeError> {
+        let mut session = self.session.borrow_mut();
+        crate::zoom::ZoomMeetingConnector::configure_amwa_bcp006_jpeg_xs_nmos(
+            &mut session,
+            nmos_profile_urn,
+            packetization_mode_codestream,
+            target_bpp_tenths,
+        )
+    }
+
+    pub fn configure_zoom_smpte2067_201_imf_iab(
+        &self,
+        iab_sequence_uuid: &str,
+        bed_channel_layout: &str,
+        dynamic_object_max_count: u8,
+        frame_rate_edit_units: u8,
+    ) -> Result<crate::zoom::ZoomSmpte2067_201ImfIabImmersiveAudioState, RuntimeError> {
+        let mut session = self.session.borrow_mut();
+        crate::zoom::ZoomMeetingConnector::configure_smpte2067_201_imf_iab(
+            &mut session,
+            iab_sequence_uuid,
+            bed_channel_layout,
+            dynamic_object_max_count,
+            frame_rate_edit_units,
+        )
+    }
+
+    pub fn configure_zoom_smpte2110_20_block_packing_mode(
+        &self,
+        pixel_group_pgroup_bytes: u8,
+        pixels_per_pgroup: u8,
+        bpm_padding_zero_bits: u8,
+    ) -> Result<crate::zoom::ZoomSmpte2110_20BlockPackingModeState, RuntimeError> {
+        let mut session = self.session.borrow_mut();
+        crate::zoom::ZoomMeetingConnector::configure_smpte2110_20_block_packing_mode(
+            &mut session,
+            pixel_group_pgroup_bytes,
+            pixels_per_pgroup,
+            bpm_padding_zero_bits,
+        )
+    }
+
+    pub fn configure_zoom_amwa_bcp005_edid_sink(
+        &self,
+        manufacturer_pnp_id: &str,
+        cta861_vic_code: u8,
+        hdr_static_metadata_block: bool,
+    ) -> Result<crate::zoom::ZoomAmwaBcp005_01EdidReceiverSinkState, RuntimeError> {
+        let mut session = self.session.borrow_mut();
+        crate::zoom::ZoomMeetingConnector::configure_amwa_bcp005_edid_sink(
+            &mut session,
+            manufacturer_pnp_id,
+            cta861_vic_code,
+            hdr_static_metadata_block,
+        )
+    }
+
+    pub fn configure_zoom_smpte2110_21_tro_traffic_shape(
+        &self,
+        tro_default_us: u16,
+        tr_offset_measured_ns: i32,
+        gapped_prs_compliant: bool,
+    ) -> Result<crate::zoom::ZoomSmpte2110_21SenderTrafficShapeInfoState, RuntimeError> {
+        let mut session = self.session.borrow_mut();
+        crate::zoom::ZoomMeetingConnector::configure_smpte2110_21_tro_traffic_shape(
+            &mut session,
+            tro_default_us,
+            tr_offset_measured_ns,
+            gapped_prs_compliant,
+        )
+    }
+
+    pub fn configure_zoom_smpte2022_2_cbr_mpeg_ts(
+        &self,
+        ts_packet_count_per_ip: u8,
+        pcr_accuracy_ns: u16,
+        null_packet_stuffing_active: bool,
+    ) -> Result<crate::zoom::ZoomSmpte2022_2ConstantBitrateMpegTsState, RuntimeError> {
+        let mut session = self.session.borrow_mut();
+        crate::zoom::ZoomMeetingConnector::configure_smpte2022_2_cbr_mpeg_ts(
+            &mut session,
+            ts_packet_count_per_ip,
+            pcr_accuracy_ns,
+            null_packet_stuffing_active,
+        )
+    }
+
+    pub fn configure_zoom_smpte2110_41_fast_metadata_flow(
+        &self,
+        dit_data_item_type_hex: &str,
+        repetition_rate_hz: u16,
+        mtu_fragment_count: u8,
+    ) -> Result<crate::zoom::ZoomSmpte2110_41FastMetadataFlowState, RuntimeError> {
+        let mut session = self.session.borrow_mut();
+        crate::zoom::ZoomMeetingConnector::configure_smpte2110_41_fast_metadata_flow(
+            &mut session,
+            dit_data_item_type_hex,
+            repetition_rate_hz,
+            mtu_fragment_count,
+        )
+    }
+
     pub fn register_audio_worklet_processor(
         &self,
         module_url: &str,
@@ -8400,6 +8552,768 @@ impl PlaywrightPage {
         })
     }
 
+    pub fn emulate_webgpu_occlusion_query(
+        &self,
+        query_set_id: &str,
+        passed_samples_count: u32,
+        conservative_raster_enabled: bool,
+        visibility_buffer_resolved: bool,
+    ) -> Result<PlaywrightWebGpuRenderPassOcclusionQueryInfo, RuntimeError> {
+        let q_esc = query_set_id.replace('\\', "\\\\").replace('\'', "\\'");
+        let js = format!(
+            "window.__pwGpuOccQuery = {{ id: '{q_esc}', samples: {passed_samples_count}, cons: {conservative_raster_enabled}, vis: {visibility_buffer_resolved} }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightWebGpuRenderPassOcclusionQueryInfo {
+            query_set_id: query_set_id.to_owned(),
+            passed_samples_count,
+            conservative_raster_enabled,
+            visibility_buffer_resolved,
+        })
+    }
+
+    pub fn webgpu_occlusion_query_state(
+        &self,
+    ) -> Result<PlaywrightWebGpuRenderPassOcclusionQueryInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwGpuOccQuery || { id: '', samples: 0, cons: false, vis: false }; return s.id + ':::' + s.samples + ':::' + s.cons + ':::' + s.vis; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightWebGpuRenderPassOcclusionQueryInfo {
+            query_set_id: parts.first().copied().unwrap_or("").to_owned(),
+            passed_samples_count: parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0),
+            conservative_raster_enabled: parts.get(2).copied() == Some("true"),
+            visibility_buffer_resolved: parts.get(3).copied() == Some("true"),
+        })
+    }
+
+    pub fn emulate_webgpu_pipeline_statistics_query(
+        &self,
+        vertex_shader_invocations: u32,
+        clipper_primitives_out: u32,
+        fragment_shader_invocations: u32,
+        compute_workgroup_invocations: u32,
+    ) -> Result<PlaywrightWebGpuPipelineStatisticsQueryInfo, RuntimeError> {
+        let js = format!(
+            "window.__pwGpuPipeStats = {{ vs: {vertex_shader_invocations}, clip: {clipper_primitives_out}, fs: {fragment_shader_invocations}, cs: {compute_workgroup_invocations} }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightWebGpuPipelineStatisticsQueryInfo {
+            vertex_shader_invocations,
+            clipper_primitives_out,
+            fragment_shader_invocations,
+            compute_workgroup_invocations,
+        })
+    }
+
+    pub fn webgpu_pipeline_statistics_query_state(
+        &self,
+    ) -> Result<PlaywrightWebGpuPipelineStatisticsQueryInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwGpuPipeStats || { vs: 0, clip: 0, fs: 0, cs: 0 }; return s.vs + ':::' + s.clip + ':::' + s.fs + ':::' + s.cs; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightWebGpuPipelineStatisticsQueryInfo {
+            vertex_shader_invocations: parts.first().and_then(|s| s.parse().ok()).unwrap_or(0),
+            clipper_primitives_out: parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0),
+            fragment_shader_invocations: parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0),
+            compute_workgroup_invocations: parts.get(3).and_then(|s| s.parse().ok()).unwrap_or(0),
+        })
+    }
+
+    pub fn emulate_webrtc_datachannel_priority_buffered(
+        &self,
+        channel_label: &str,
+        dscp_priority_level: &str,
+        buffered_amount_low_threshold: u32,
+        max_retransmits_limit: u16,
+    ) -> Result<PlaywrightWebRtcDataChannelPriorityBufferedInfo, RuntimeError> {
+        let c_esc = channel_label.replace('\\', "\\\\").replace('\'', "\\'");
+        let p_esc = dscp_priority_level
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let js = format!(
+            "window.__pwRtcDcPrio = {{ lbl: '{c_esc}', prio: '{p_esc}', low: {buffered_amount_low_threshold}, rtx: {max_retransmits_limit} }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightWebRtcDataChannelPriorityBufferedInfo {
+            channel_label: channel_label.to_owned(),
+            dscp_priority_level: dscp_priority_level.to_owned(),
+            buffered_amount_low_threshold,
+            max_retransmits_limit,
+        })
+    }
+
+    pub fn webrtc_datachannel_priority_buffered_state(
+        &self,
+    ) -> Result<PlaywrightWebRtcDataChannelPriorityBufferedInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwRtcDcPrio || { lbl: '', prio: '', low: 0, rtx: 0 }; return s.lbl + ':::' + s.prio + ':::' + s.low + ':::' + s.rtx; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightWebRtcDataChannelPriorityBufferedInfo {
+            channel_label: parts.first().copied().unwrap_or("").to_owned(),
+            dscp_priority_level: parts.get(1).copied().unwrap_or("").to_owned(),
+            buffered_amount_low_threshold: parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0),
+            max_retransmits_limit: parts.get(3).and_then(|s| s.parse().ok()).unwrap_or(0),
+        })
+    }
+
+    pub fn emulate_webrtc_ice_candidate_relay_protocol(
+        &self,
+        candidate_foundation: &str,
+        relay_transport_protocol: &str,
+        turn_server_rtt_ms: u16,
+        dtls_alpn_negotiated: bool,
+    ) -> Result<PlaywrightWebRtcIceCandidateRelayProtocolInfo, RuntimeError> {
+        let f_esc = candidate_foundation
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let r_esc = relay_transport_protocol
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let js = format!(
+            "window.__pwRtcRelayProto = {{ fnd: '{f_esc}', proto: '{r_esc}', rtt: {turn_server_rtt_ms}, alpn: {dtls_alpn_negotiated} }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightWebRtcIceCandidateRelayProtocolInfo {
+            candidate_foundation: candidate_foundation.to_owned(),
+            relay_transport_protocol: relay_transport_protocol.to_owned(),
+            turn_server_rtt_ms,
+            dtls_alpn_negotiated,
+        })
+    }
+
+    pub fn webrtc_ice_candidate_relay_protocol_state(
+        &self,
+    ) -> Result<PlaywrightWebRtcIceCandidateRelayProtocolInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwRtcRelayProto || { fnd: '', proto: '', rtt: 0, alpn: false }; return s.fnd + ':::' + s.proto + ':::' + s.rtt + ':::' + s.alpn; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightWebRtcIceCandidateRelayProtocolInfo {
+            candidate_foundation: parts.first().copied().unwrap_or("").to_owned(),
+            relay_transport_protocol: parts.get(1).copied().unwrap_or("").to_owned(),
+            turn_server_rtt_ms: parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0),
+            dtls_alpn_negotiated: parts.get(3).copied() == Some("true"),
+        })
+    }
+
+    pub fn emulate_web_xr_hand_joint_radius(
+        &self,
+        handedness: &str,
+        joint_name: &str,
+        joint_radius_mm: u8,
+        pinch_strength_pct: u8,
+    ) -> Result<PlaywrightWebXrHandJointRadiusInfo, RuntimeError> {
+        let h_esc = handedness.replace('\\', "\\\\").replace('\'', "\\'");
+        let j_esc = joint_name.replace('\\', "\\\\").replace('\'', "\\'");
+        let js = format!(
+            "window.__pwXrJointRadius = {{ hand: '{h_esc}', jnt: '{j_esc}', mm: {joint_radius_mm}, pinch: {pinch_strength_pct} }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightWebXrHandJointRadiusInfo {
+            handedness: handedness.to_owned(),
+            joint_name: joint_name.to_owned(),
+            joint_radius_mm,
+            pinch_strength_pct,
+        })
+    }
+
+    pub fn web_xr_hand_joint_radius_state(
+        &self,
+    ) -> Result<PlaywrightWebXrHandJointRadiusInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwXrJointRadius || { hand: '', jnt: '', mm: 0, pinch: 0 }; return s.hand + ':::' + s.jnt + ':::' + s.mm + ':::' + s.pinch; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightWebXrHandJointRadiusInfo {
+            handedness: parts.first().copied().unwrap_or("").to_owned(),
+            joint_name: parts.get(1).copied().unwrap_or("").to_owned(),
+            joint_radius_mm: parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0),
+            pinch_strength_pct: parts.get(3).and_then(|s| s.parse().ok()).unwrap_or(0),
+        })
+    }
+
+    pub fn emulate_web_xr_space_warp_motion_vector(
+        &self,
+        motion_vector_scale_x: i16,
+        motion_vector_scale_y: i16,
+        depth_buffer_bound: bool,
+        synthesized_frame_rate_hz: u8,
+    ) -> Result<PlaywrightWebXrSpaceWarpMotionVectorInfo, RuntimeError> {
+        let js = format!(
+            "window.__pwXrSpaceWarp = {{ vx: {motion_vector_scale_x}, vy: {motion_vector_scale_y}, depth: {depth_buffer_bound}, hz: {synthesized_frame_rate_hz} }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightWebXrSpaceWarpMotionVectorInfo {
+            motion_vector_scale_x,
+            motion_vector_scale_y,
+            depth_buffer_bound,
+            synthesized_frame_rate_hz,
+        })
+    }
+
+    pub fn web_xr_space_warp_motion_vector_state(
+        &self,
+    ) -> Result<PlaywrightWebXrSpaceWarpMotionVectorInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwXrSpaceWarp || { vx: 0, vy: 0, depth: false, hz: 0 }; return s.vx + ':::' + s.vy + ':::' + s.depth + ':::' + s.hz; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightWebXrSpaceWarpMotionVectorInfo {
+            motion_vector_scale_x: parts.first().and_then(|s| s.parse().ok()).unwrap_or(0),
+            motion_vector_scale_y: parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0),
+            depth_buffer_bound: parts.get(2).copied() == Some("true"),
+            synthesized_frame_rate_hz: parts.get(3).and_then(|s| s.parse().ok()).unwrap_or(0),
+        })
+    }
+
+    pub fn emulate_css_anchor_scope_try_order(
+        &self,
+        anchor_scope_name: &str,
+        try_order_strategy: &str,
+        chosen_option_index: u8,
+        overflow_clipped_avoided: bool,
+    ) -> Result<PlaywrightCssAnchorScopePositionTryOrderInfo, RuntimeError> {
+        let a_esc = anchor_scope_name.replace('\\', "\\\\").replace('\'', "\\'");
+        let t_esc = try_order_strategy
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let js = format!(
+            "window.__pwAnchorTryOrder = {{ scope: '{a_esc}', ord: '{t_esc}', idx: {chosen_option_index}, ok: {overflow_clipped_avoided} }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightCssAnchorScopePositionTryOrderInfo {
+            anchor_scope_name: anchor_scope_name.to_owned(),
+            try_order_strategy: try_order_strategy.to_owned(),
+            chosen_option_index,
+            overflow_clipped_avoided,
+        })
+    }
+
+    pub fn css_anchor_scope_try_order_state(
+        &self,
+    ) -> Result<PlaywrightCssAnchorScopePositionTryOrderInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwAnchorTryOrder || { scope: '', ord: '', idx: 0, ok: false }; return s.scope + ':::' + s.ord + ':::' + s.idx + ':::' + s.ok; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightCssAnchorScopePositionTryOrderInfo {
+            anchor_scope_name: parts.first().copied().unwrap_or("").to_owned(),
+            try_order_strategy: parts.get(1).copied().unwrap_or("").to_owned(),
+            chosen_option_index: parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0),
+            overflow_clipped_avoided: parts.get(3).copied() == Some("true"),
+        })
+    }
+
+    pub fn emulate_css_font_palette_values_override(
+        &self,
+        palette_identifier: &str,
+        font_family_target: &str,
+        base_palette_index: u8,
+        override_color_hex: &str,
+    ) -> Result<PlaywrightCssFontPaletteValuesOverrideInfo, RuntimeError> {
+        let p_esc = palette_identifier
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let f_esc = font_family_target
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let c_esc = override_color_hex
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let js = format!(
+            "window.__pwFontPalette = {{ id: '{p_esc}', fam: '{f_esc}', base: {base_palette_index}, col: '{c_esc}' }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightCssFontPaletteValuesOverrideInfo {
+            palette_identifier: palette_identifier.to_owned(),
+            font_family_target: font_family_target.to_owned(),
+            base_palette_index,
+            override_color_hex: override_color_hex.to_owned(),
+        })
+    }
+
+    pub fn css_font_palette_values_override_state(
+        &self,
+    ) -> Result<PlaywrightCssFontPaletteValuesOverrideInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwFontPalette || { id: '', fam: '', base: 0, col: '' }; return s.id + ':::' + s.fam + ':::' + s.base + ':::' + s.col; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightCssFontPaletteValuesOverrideInfo {
+            palette_identifier: parts.first().copied().unwrap_or("").to_owned(),
+            font_family_target: parts.get(1).copied().unwrap_or("").to_owned(),
+            base_palette_index: parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0),
+            override_color_hex: parts.get(3).copied().unwrap_or("").to_owned(),
+        })
+    }
+
+    pub fn emulate_sw_navigation_preload_header(
+        &self,
+        header_value: &str,
+        preload_response_bytes: u32,
+        wait_until_settled: bool,
+        worker_boot_saved_ms: u16,
+    ) -> Result<PlaywrightServiceWorkerNavigationPreloadHeaderInfo, RuntimeError> {
+        let h_esc = header_value.replace('\\', "\\\\").replace('\'', "\\'");
+        let js = format!(
+            "window.__pwSwNavPreload = {{ hdr: '{h_esc}', bytes: {preload_response_bytes}, settled: {wait_until_settled}, saved: {worker_boot_saved_ms} }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightServiceWorkerNavigationPreloadHeaderInfo {
+            header_value: header_value.to_owned(),
+            preload_response_bytes,
+            wait_until_settled,
+            worker_boot_saved_ms,
+        })
+    }
+
+    pub fn sw_navigation_preload_header_state(
+        &self,
+    ) -> Result<PlaywrightServiceWorkerNavigationPreloadHeaderInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwSwNavPreload || { hdr: '', bytes: 0, settled: false, saved: 0 }; return s.hdr + ':::' + s.bytes + ':::' + s.settled + ':::' + s.saved; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightServiceWorkerNavigationPreloadHeaderInfo {
+            header_value: parts.first().copied().unwrap_or("").to_owned(),
+            preload_response_bytes: parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0),
+            wait_until_settled: parts.get(2).copied() == Some("true"),
+            worker_boot_saved_ms: parts.get(3).and_then(|s| s.parse().ok()).unwrap_or(0),
+        })
+    }
+
+    pub fn emulate_document_policy_oversized_images(
+        &self,
+        max_downscale_ratio_tenths: u8,
+        violating_image_src: &str,
+        placeholder_rendered: bool,
+        report_endpoint_notified: bool,
+    ) -> Result<PlaywrightDocumentPolicyOversizedImagesInfo, RuntimeError> {
+        let v_esc = violating_image_src
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let js = format!(
+            "window.__pwDocOversizedImg = {{ ratio: {max_downscale_ratio_tenths}, src: '{v_esc}', ph: {placeholder_rendered}, rep: {report_endpoint_notified} }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightDocumentPolicyOversizedImagesInfo {
+            max_downscale_ratio_tenths,
+            violating_image_src: violating_image_src.to_owned(),
+            placeholder_rendered,
+            report_endpoint_notified,
+        })
+    }
+
+    pub fn document_policy_oversized_images_state(
+        &self,
+    ) -> Result<PlaywrightDocumentPolicyOversizedImagesInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwDocOversizedImg || { ratio: 0, src: '', ph: false, rep: false }; return s.ratio + ':::' + s.src + ':::' + s.ph + ':::' + s.rep; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightDocumentPolicyOversizedImagesInfo {
+            max_downscale_ratio_tenths: parts.first().and_then(|s| s.parse().ok()).unwrap_or(0),
+            violating_image_src: parts.get(1).copied().unwrap_or("").to_owned(),
+            placeholder_rendered: parts.get(2).copied() == Some("true"),
+            report_endpoint_notified: parts.get(3).copied() == Some("true"),
+        })
+    }
+
+    pub fn emulate_webusb_bos_platform_descriptor(
+        &self,
+        vendor_capability_code: u8,
+        webusb_landing_page_url: &str,
+        ms_os_20_descriptor_len: u16,
+        winusb_interface_bound: bool,
+    ) -> Result<PlaywrightWebUsbBosPlatformDescriptorInfo, RuntimeError> {
+        let u_esc = webusb_landing_page_url
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let js = format!(
+            "window.__pwUsbBos = {{ code: {vendor_capability_code}, url: '{u_esc}', len: {ms_os_20_descriptor_len}, winusb: {winusb_interface_bound} }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightWebUsbBosPlatformDescriptorInfo {
+            vendor_capability_code,
+            webusb_landing_page_url: webusb_landing_page_url.to_owned(),
+            ms_os_20_descriptor_len,
+            winusb_interface_bound,
+        })
+    }
+
+    pub fn webusb_bos_platform_descriptor_state(
+        &self,
+    ) -> Result<PlaywrightWebUsbBosPlatformDescriptorInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwUsbBos || { code: 0, url: '', len: 0, winusb: false }; return s.code + ':::' + s.url + ':::' + s.len + ':::' + s.winusb; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightWebUsbBosPlatformDescriptorInfo {
+            vendor_capability_code: parts.first().and_then(|s| s.parse().ok()).unwrap_or(0),
+            webusb_landing_page_url: parts.get(1).copied().unwrap_or("").to_owned(),
+            ms_os_20_descriptor_len: parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0),
+            winusb_interface_bound: parts.get(3).copied() == Some("true"),
+        })
+    }
+
+    pub fn emulate_webhid_output_report_queue(
+        &self,
+        collection_usage_page: u16,
+        collection_usage_id: u16,
+        queued_output_reports: u8,
+        interrupt_out_ack: bool,
+    ) -> Result<PlaywrightWebHidOutputReportQueueInfo, RuntimeError> {
+        let js = format!(
+            "window.__pwHidOutQueue = {{ page: {collection_usage_page}, id: {collection_usage_id}, q: {queued_output_reports}, ack: {interrupt_out_ack} }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightWebHidOutputReportQueueInfo {
+            collection_usage_page,
+            collection_usage_id,
+            queued_output_reports,
+            interrupt_out_ack,
+        })
+    }
+
+    pub fn webhid_output_report_queue_state(
+        &self,
+    ) -> Result<PlaywrightWebHidOutputReportQueueInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwHidOutQueue || { page: 0, id: 0, q: 0, ack: false }; return s.page + ':::' + s.id + ':::' + s.q + ':::' + s.ack; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightWebHidOutputReportQueueInfo {
+            collection_usage_page: parts.first().and_then(|s| s.parse().ok()).unwrap_or(0),
+            collection_usage_id: parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0),
+            queued_output_reports: parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0),
+            interrupt_out_ack: parts.get(3).copied() == Some("true"),
+        })
+    }
+
+    pub fn emulate_webaudio_spatial_panner_hrtf(
+        &self,
+        panning_model: &str,
+        distance_model: &str,
+        cone_inner_angle_deg: u16,
+        azimuth_elevation_locked: bool,
+    ) -> Result<PlaywrightWebAudioSpatialPannerHrtfInfo, RuntimeError> {
+        let p_esc = panning_model.replace('\\', "\\\\").replace('\'', "\\'");
+        let d_esc = distance_model.replace('\\', "\\\\").replace('\'', "\\'");
+        let js = format!(
+            "window.__pwSpatialHrtf = {{ pan: '{p_esc}', dist: '{d_esc}', cone: {cone_inner_angle_deg}, lock: {azimuth_elevation_locked} }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightWebAudioSpatialPannerHrtfInfo {
+            panning_model: panning_model.to_owned(),
+            distance_model: distance_model.to_owned(),
+            cone_inner_angle_deg,
+            azimuth_elevation_locked,
+        })
+    }
+
+    pub fn webaudio_spatial_panner_hrtf_state(
+        &self,
+    ) -> Result<PlaywrightWebAudioSpatialPannerHrtfInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwSpatialHrtf || { pan: '', dist: '', cone: 0, lock: false }; return s.pan + ':::' + s.dist + ':::' + s.cone + ':::' + s.lock; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightWebAudioSpatialPannerHrtfInfo {
+            panning_model: parts.first().copied().unwrap_or("").to_owned(),
+            distance_model: parts.get(1).copied().unwrap_or("").to_owned(),
+            cone_inner_angle_deg: parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0),
+            azimuth_elevation_locked: parts.get(3).copied() == Some("true"),
+        })
+    }
+
+    pub fn emulate_webmidi_sysex_identity_reply(
+        &self,
+        manufacturer_id_hex: &str,
+        device_family_code: u16,
+        firmware_revision_str: &str,
+        sysex_permission_granted: bool,
+    ) -> Result<PlaywrightWebMidiSysexIdentityReplyInfo, RuntimeError> {
+        let m_esc = manufacturer_id_hex
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let f_esc = firmware_revision_str
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let js = format!(
+            "window.__pwMidiSysex = {{ mfg: '{m_esc}', fam: {device_family_code}, fw: '{f_esc}', perm: {sysex_permission_granted} }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightWebMidiSysexIdentityReplyInfo {
+            manufacturer_id_hex: manufacturer_id_hex.to_owned(),
+            device_family_code,
+            firmware_revision_str: firmware_revision_str.to_owned(),
+            sysex_permission_granted,
+        })
+    }
+
+    pub fn webmidi_sysex_identity_reply_state(
+        &self,
+    ) -> Result<PlaywrightWebMidiSysexIdentityReplyInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwMidiSysex || { mfg: '', fam: 0, fw: '', perm: false }; return s.mfg + ':::' + s.fam + ':::' + s.fw + ':::' + s.perm; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightWebMidiSysexIdentityReplyInfo {
+            manufacturer_id_hex: parts.first().copied().unwrap_or("").to_owned(),
+            device_family_code: parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0),
+            firmware_revision_str: parts.get(2).copied().unwrap_or("").to_owned(),
+            sysex_permission_granted: parts.get(3).copied() == Some("true"),
+        })
+    }
+
+    pub fn emulate_indexeddb_cursor_key_range(
+        &self,
+        index_name: &str,
+        lower_bound_key: &str,
+        upper_bound_key: &str,
+        cursor_direction: &str,
+    ) -> Result<PlaywrightIndexedDbCursorKeyRangeInfo, RuntimeError> {
+        let i_esc = index_name.replace('\\', "\\\\").replace('\'', "\\'");
+        let l_esc = lower_bound_key.replace('\\', "\\\\").replace('\'', "\\'");
+        let u_esc = upper_bound_key.replace('\\', "\\\\").replace('\'', "\\'");
+        let d_esc = cursor_direction.replace('\\', "\\\\").replace('\'', "\\'");
+        let js = format!(
+            "window.__pwIdbCursorRange = {{ idx: '{i_esc}', low: '{l_esc}', up: '{u_esc}', dir: '{d_esc}' }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightIndexedDbCursorKeyRangeInfo {
+            index_name: index_name.to_owned(),
+            lower_bound_key: lower_bound_key.to_owned(),
+            upper_bound_key: upper_bound_key.to_owned(),
+            cursor_direction: cursor_direction.to_owned(),
+        })
+    }
+
+    pub fn indexeddb_cursor_key_range_state(
+        &self,
+    ) -> Result<PlaywrightIndexedDbCursorKeyRangeInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwIdbCursorRange || { idx: '', low: '', up: '', dir: '' }; return s.idx + ':::' + s.low + ':::' + s.up + ':::' + s.dir; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightIndexedDbCursorKeyRangeInfo {
+            index_name: parts.first().copied().unwrap_or("").to_owned(),
+            lower_bound_key: parts.get(1).copied().unwrap_or("").to_owned(),
+            upper_bound_key: parts.get(2).copied().unwrap_or("").to_owned(),
+            cursor_direction: parts.get(3).copied().unwrap_or("").to_owned(),
+        })
+    }
+
+    pub fn emulate_fs_sync_access_handle(
+        &self,
+        opfs_file_path: &str,
+        truncated_size_bytes: u64,
+        flushed_to_disk: bool,
+        exclusive_worker_lock: bool,
+    ) -> Result<PlaywrightFileSystemSyncAccessHandleInfo, RuntimeError> {
+        let p_esc = opfs_file_path.replace('\\', "\\\\").replace('\'', "\\'");
+        let js = format!(
+            "window.__pwOpfsSyncHandle = {{ path: '{p_esc}', sz: {truncated_size_bytes}, flush: {flushed_to_disk}, excl: {exclusive_worker_lock} }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightFileSystemSyncAccessHandleInfo {
+            opfs_file_path: opfs_file_path.to_owned(),
+            truncated_size_bytes,
+            flushed_to_disk,
+            exclusive_worker_lock,
+        })
+    }
+
+    pub fn fs_sync_access_handle_state(
+        &self,
+    ) -> Result<PlaywrightFileSystemSyncAccessHandleInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwOpfsSyncHandle || { path: '', sz: 0, flush: false, excl: false }; return s.path + ':::' + s.sz + ':::' + s.flush + ':::' + s.excl; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightFileSystemSyncAccessHandleInfo {
+            opfs_file_path: parts.first().copied().unwrap_or("").to_owned(),
+            truncated_size_bytes: parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0),
+            flushed_to_disk: parts.get(2).copied() == Some("true"),
+            exclusive_worker_lock: parts.get(3).copied() == Some("true"),
+        })
+    }
+
+    pub fn emulate_event_timing_interaction_id(
+        &self,
+        event_type: &str,
+        interaction_id: u32,
+        processing_start_ms: u16,
+        inp_candidate_duration_ms: u16,
+    ) -> Result<PlaywrightEventTimingInteractionIdInfo, RuntimeError> {
+        let e_esc = event_type.replace('\\', "\\\\").replace('\'', "\\'");
+        let js = format!(
+            "window.__pwEventInteraction = {{ type: '{e_esc}', id: {interaction_id}, start: {processing_start_ms}, inp: {inp_candidate_duration_ms} }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightEventTimingInteractionIdInfo {
+            event_type: event_type.to_owned(),
+            interaction_id,
+            processing_start_ms,
+            inp_candidate_duration_ms,
+        })
+    }
+
+    pub fn event_timing_interaction_id_state(
+        &self,
+    ) -> Result<PlaywrightEventTimingInteractionIdInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwEventInteraction || { type: '', id: 0, start: 0, inp: 0 }; return s.type + ':::' + s.id + ':::' + s.start + ':::' + s.inp; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightEventTimingInteractionIdInfo {
+            event_type: parts.first().copied().unwrap_or("").to_owned(),
+            interaction_id: parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0),
+            processing_start_ms: parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0),
+            inp_candidate_duration_ms: parts.get(3).and_then(|s| s.parse().ok()).unwrap_or(0),
+        })
+    }
+
+    pub fn emulate_layout_shift_attribution_node(
+        &self,
+        shifted_node_selector: &str,
+        shift_score_thousandths: u16,
+        previous_rect_y: u16,
+        current_rect_y: u16,
+    ) -> Result<PlaywrightLayoutShiftAttributionNodeInfo, RuntimeError> {
+        let s_esc = shifted_node_selector
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let js = format!(
+            "window.__pwClsNode = {{ sel: '{s_esc}', score: {shift_score_thousandths}, prevY: {previous_rect_y}, currY: {current_rect_y} }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightLayoutShiftAttributionNodeInfo {
+            shifted_node_selector: shifted_node_selector.to_owned(),
+            shift_score_thousandths,
+            previous_rect_y,
+            current_rect_y,
+        })
+    }
+
+    pub fn layout_shift_attribution_node_state(
+        &self,
+    ) -> Result<PlaywrightLayoutShiftAttributionNodeInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwClsNode || { sel: '', score: 0, prevY: 0, currY: 0 }; return s.sel + ':::' + s.score + ':::' + s.prevY + ':::' + s.currY; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightLayoutShiftAttributionNodeInfo {
+            shifted_node_selector: parts.first().copied().unwrap_or("").to_owned(),
+            shift_score_thousandths: parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0),
+            previous_rect_y: parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0),
+            current_rect_y: parts.get(3).and_then(|s| s.parse().ok()).unwrap_or(0),
+        })
+    }
+
+    pub fn emulate_trusted_script_url_sink_violation(
+        &self,
+        policy_name: &str,
+        sink_interface: &str,
+        blocked_script_url: &str,
+        disposition_mode: &str,
+    ) -> Result<PlaywrightTrustedScriptUrlSinkViolationInfo, RuntimeError> {
+        let p_esc = policy_name.replace('\\', "\\\\").replace('\'', "\\'");
+        let s_esc = sink_interface.replace('\\', "\\\\").replace('\'', "\\'");
+        let u_esc = blocked_script_url
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let d_esc = disposition_mode.replace('\\', "\\\\").replace('\'', "\\'");
+        let js = format!(
+            "window.__pwTrustedSinkViol = {{ pol: '{p_esc}', sink: '{s_esc}', url: '{u_esc}', disp: '{d_esc}' }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightTrustedScriptUrlSinkViolationInfo {
+            policy_name: policy_name.to_owned(),
+            sink_interface: sink_interface.to_owned(),
+            blocked_script_url: blocked_script_url.to_owned(),
+            disposition_mode: disposition_mode.to_owned(),
+        })
+    }
+
+    pub fn trusted_script_url_sink_violation_state(
+        &self,
+    ) -> Result<PlaywrightTrustedScriptUrlSinkViolationInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwTrustedSinkViol || { pol: '', sink: '', url: '', disp: '' }; return s.pol + ':::' + s.sink + ':::' + s.url + ':::' + s.disp; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightTrustedScriptUrlSinkViolationInfo {
+            policy_name: parts.first().copied().unwrap_or("").to_owned(),
+            sink_interface: parts.get(1).copied().unwrap_or("").to_owned(),
+            blocked_script_url: parts.get(2).copied().unwrap_or("").to_owned(),
+            disposition_mode: parts.get(3).copied().unwrap_or("").to_owned(),
+        })
+    }
+
+    pub fn emulate_coop_coep_cross_origin_isolated(
+        &self,
+        coop_header_policy: &str,
+        coep_header_policy: &str,
+        shared_array_buffer_enabled: bool,
+        agent_cluster_key_isolated: bool,
+    ) -> Result<PlaywrightCoopCoepCrossOriginIsolatedInfo, RuntimeError> {
+        let o_esc = coop_header_policy
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let e_esc = coep_header_policy
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let js = format!(
+            "window.__pwCoopCoep = {{ coop: '{o_esc}', coep: '{e_esc}', sab: {shared_array_buffer_enabled}, iso: {agent_cluster_key_isolated} }};"
+        );
+        self.init_scripts.borrow_mut().push(js.clone());
+        self.session.borrow_mut().evaluate(&js)?;
+        Ok(PlaywrightCoopCoepCrossOriginIsolatedInfo {
+            coop_header_policy: coop_header_policy.to_owned(),
+            coep_header_policy: coep_header_policy.to_owned(),
+            shared_array_buffer_enabled,
+            agent_cluster_key_isolated,
+        })
+    }
+
+    pub fn coop_coep_cross_origin_isolated_state(
+        &self,
+    ) -> Result<PlaywrightCoopCoepCrossOriginIsolatedInfo, RuntimeError> {
+        let raw = self.session.borrow_mut().evaluate_to_string(
+            "(() => { const s = window.__pwCoopCoep || { coop: '', coep: '', sab: false, iso: false }; return s.coop + ':::' + s.coep + ':::' + s.sab + ':::' + s.iso; })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(PlaywrightCoopCoepCrossOriginIsolatedInfo {
+            coop_header_policy: parts.first().copied().unwrap_or("").to_owned(),
+            coep_header_policy: parts.get(1).copied().unwrap_or("").to_owned(),
+            shared_array_buffer_enabled: parts.get(2).copied() == Some("true"),
+            agent_cluster_key_isolated: parts.get(3).copied() == Some("true"),
+        })
+    }
+
     pub fn emulate_local_fonts(
         &self,
         postscript_name: &str,
@@ -12210,6 +13124,166 @@ pub struct PlaywrightCssContainerStyleQueryInfo {
     pub custom_property_expr: String,
     pub evaluated_match: bool,
     pub matched_descendant_count: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightWebGpuRenderPassOcclusionQueryInfo {
+    pub query_set_id: String,
+    pub passed_samples_count: u32,
+    pub conservative_raster_enabled: bool,
+    pub visibility_buffer_resolved: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightWebGpuPipelineStatisticsQueryInfo {
+    pub vertex_shader_invocations: u32,
+    pub clipper_primitives_out: u32,
+    pub fragment_shader_invocations: u32,
+    pub compute_workgroup_invocations: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightWebRtcDataChannelPriorityBufferedInfo {
+    pub channel_label: String,
+    pub dscp_priority_level: String,
+    pub buffered_amount_low_threshold: u32,
+    pub max_retransmits_limit: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightWebRtcIceCandidateRelayProtocolInfo {
+    pub candidate_foundation: String,
+    pub relay_transport_protocol: String,
+    pub turn_server_rtt_ms: u16,
+    pub dtls_alpn_negotiated: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightWebXrHandJointRadiusInfo {
+    pub handedness: String,
+    pub joint_name: String,
+    pub joint_radius_mm: u8,
+    pub pinch_strength_pct: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightWebXrSpaceWarpMotionVectorInfo {
+    pub motion_vector_scale_x: i16,
+    pub motion_vector_scale_y: i16,
+    pub depth_buffer_bound: bool,
+    pub synthesized_frame_rate_hz: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightCssAnchorScopePositionTryOrderInfo {
+    pub anchor_scope_name: String,
+    pub try_order_strategy: String,
+    pub chosen_option_index: u8,
+    pub overflow_clipped_avoided: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightCssFontPaletteValuesOverrideInfo {
+    pub palette_identifier: String,
+    pub font_family_target: String,
+    pub base_palette_index: u8,
+    pub override_color_hex: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightServiceWorkerNavigationPreloadHeaderInfo {
+    pub header_value: String,
+    pub preload_response_bytes: u32,
+    pub wait_until_settled: bool,
+    pub worker_boot_saved_ms: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightDocumentPolicyOversizedImagesInfo {
+    pub max_downscale_ratio_tenths: u8,
+    pub violating_image_src: String,
+    pub placeholder_rendered: bool,
+    pub report_endpoint_notified: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightWebUsbBosPlatformDescriptorInfo {
+    pub vendor_capability_code: u8,
+    pub webusb_landing_page_url: String,
+    pub ms_os_20_descriptor_len: u16,
+    pub winusb_interface_bound: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightWebHidOutputReportQueueInfo {
+    pub collection_usage_page: u16,
+    pub collection_usage_id: u16,
+    pub queued_output_reports: u8,
+    pub interrupt_out_ack: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightWebAudioSpatialPannerHrtfInfo {
+    pub panning_model: String,
+    pub distance_model: String,
+    pub cone_inner_angle_deg: u16,
+    pub azimuth_elevation_locked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightWebMidiSysexIdentityReplyInfo {
+    pub manufacturer_id_hex: String,
+    pub device_family_code: u16,
+    pub firmware_revision_str: String,
+    pub sysex_permission_granted: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightIndexedDbCursorKeyRangeInfo {
+    pub index_name: String,
+    pub lower_bound_key: String,
+    pub upper_bound_key: String,
+    pub cursor_direction: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightFileSystemSyncAccessHandleInfo {
+    pub opfs_file_path: String,
+    pub truncated_size_bytes: u64,
+    pub flushed_to_disk: bool,
+    pub exclusive_worker_lock: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightEventTimingInteractionIdInfo {
+    pub event_type: String,
+    pub interaction_id: u32,
+    pub processing_start_ms: u16,
+    pub inp_candidate_duration_ms: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightLayoutShiftAttributionNodeInfo {
+    pub shifted_node_selector: String,
+    pub shift_score_thousandths: u16,
+    pub previous_rect_y: u16,
+    pub current_rect_y: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightTrustedScriptUrlSinkViolationInfo {
+    pub policy_name: String,
+    pub sink_interface: String,
+    pub blocked_script_url: String,
+    pub disposition_mode: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaywrightCoopCoepCrossOriginIsolatedInfo {
+    pub coop_header_policy: String,
+    pub coep_header_policy: String,
+    pub shared_array_buffer_enabled: bool,
+    pub agent_cluster_key_isolated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
