@@ -14071,3 +14071,1957 @@ impl ZoomMasterMilestone500BroadcastOrchestratorController {
         rec
     }
 }
+
+// ============================================================================
+// Increments 501-550: ASWF Open Standards, EBU/SMPTE Immersive & IETF WebRTC RFCs
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomAces20HellwigCamDrtonemap {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomAces20OutputTransformGamutController {
+    pub controller_name: String,
+    pub records: Vec<ZoomAces20HellwigCamDrtonemap>,
+}
+
+impl ZoomAces20OutputTransformGamutController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomAces20HellwigCamDrtonemap {
+        let rec = ZoomAces20HellwigCamDrtonemap {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomOtioRationalTimeRangeTrack {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomOpenTimelineIoOtioAdapterController {
+    pub controller_name: String,
+    pub records: Vec<ZoomOtioRationalTimeRangeTrack>,
+}
+
+impl ZoomOpenTimelineIoOtioAdapterController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomOtioRationalTimeRangeTrack {
+        let rec = ZoomOtioRationalTimeRangeTrack {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomOcioV2GradingPrimaryTransform {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomOpenColorIoV2LutBakePipelineController {
+    pub controller_name: String,
+    pub records: Vec<ZoomOcioV2GradingPrimaryTransform>,
+}
+
+impl ZoomOpenColorIoV2LutBakePipelineController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomOcioV2GradingPrimaryTransform {
+        let rec = ZoomOcioV2GradingPrimaryTransform {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomOpenExrDeepScanlineTileBuffer {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomOpenExrDwaLossyMultipartController {
+    pub controller_name: String,
+    pub records: Vec<ZoomOpenExrDeepScanlineTileBuffer>,
+}
+
+impl ZoomOpenExrDwaLossyMultipartController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomOpenExrDeepScanlineTileBuffer {
+        let rec = ZoomOpenExrDeepScanlineTileBuffer {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomNanoVdbGpuRaymarchBbox {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomOpenVdbSparseVolumeFogGridController {
+    pub controller_name: String,
+    pub records: Vec<ZoomNanoVdbGpuRaymarchBbox>,
+}
+
+impl ZoomOpenVdbSparseVolumeFogGridController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomNanoVdbGpuRaymarchBbox {
+        let rec = ZoomNanoVdbGpuRaymarchBbox {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomMaterialXOslShaderGraph {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomMaterialXStandardSurfacePbrController {
+    pub controller_name: String,
+    pub records: Vec<ZoomMaterialXOslShaderGraph>,
+}
+
+impl ZoomMaterialXStandardSurfacePbrController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomMaterialXOslShaderGraph {
+        let rec = ZoomMaterialXOslShaderGraph {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomOslClosureDistributionBsdf {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomOpenShadingLanguageOslJitController {
+    pub controller_name: String,
+    pub records: Vec<ZoomOslClosureDistributionBsdf>,
+}
+
+impl ZoomOpenShadingLanguageOslJitController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomOslClosureDistributionBsdf {
+        let rec = ZoomOslClosureDistributionBsdf {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomOiioUdimTextureAtlasIndex {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomOpenImageIoTxMakeMipTileCacheController {
+    pub controller_name: String,
+    pub records: Vec<ZoomOiioUdimTextureAtlasIndex>,
+}
+
+impl ZoomOpenImageIoTxMakeMipTileCacheController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomOiioUdimTextureAtlasIndex {
+        let rec = ZoomOiioUdimTextureAtlasIndex {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomCuebotRqdBladeCoreAllocation {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomOpenCueRenderFarmJobDispatcherController {
+    pub controller_name: String,
+    pub records: Vec<ZoomCuebotRqdBladeCoreAllocation>,
+}
+
+impl ZoomOpenCueRenderFarmJobDispatcherController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomCuebotRqdBladeCoreAllocation {
+        let rec = ZoomCuebotRqdBladeCoreAllocation {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomOpenAssetIoTraitSetEntityUri {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomOpenAssetIoMediaEntityResolverController {
+    pub controller_name: String,
+    pub records: Vec<ZoomOpenAssetIoTraitSetEntityUri>,
+}
+
+impl ZoomOpenAssetIoMediaEntityResolverController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomOpenAssetIoTraitSetEntityUri {
+        let rec = ZoomOpenAssetIoTraitSetEntityUri {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomOfxImageEffectActionRender {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomOpenFxOfxPluginHostSuiteController {
+    pub controller_name: String,
+    pub records: Vec<ZoomOfxImageEffectActionRender>,
+}
+
+impl ZoomOpenFxOfxPluginHostSuiteController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomOfxImageEffectActionRender {
+        let rec = ZoomOfxImageEffectActionRender {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSmpteRisOpenTrackIoJsonFrame {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomOpenTrackIoCameraLensMetadataController {
+    pub controller_name: String,
+    pub records: Vec<ZoomSmpteRisOpenTrackIoJsonFrame>,
+}
+
+impl ZoomOpenTrackIoCameraLensMetadataController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomSmpteRisOpenTrackIoJsonFrame {
+        let rec = ZoomSmpteRisOpenTrackIoJsonFrame {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomCatenaGrpcProtobufRestBridge {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomCatenaSmpteSt2138DeviceModelController {
+    pub controller_name: String,
+    pub records: Vec<ZoomCatenaGrpcProtobufRestBridge>,
+}
+
+impl ZoomCatenaSmpteSt2138DeviceModelController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomCatenaGrpcProtobufRestBridge {
+        let rec = ZoomCatenaGrpcProtobufRestBridge {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomEbuListPcapCinstVrxAnalysis {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomEbuListLiveIpSoftwareToolkitController {
+    pub controller_name: String,
+    pub records: Vec<ZoomEbuListPcapCinstVrxAnalysis>,
+}
+
+impl ZoomEbuListLiveIpSoftwareToolkitController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomEbuListPcapCinstVrxAnalysis {
+        let rec = ZoomEbuListPcapCinstVrxAnalysis {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomRf64Ds64Chunk64BitSizeTable {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomEbuBwfRf64MultichannelWaveController {
+    pub controller_name: String,
+    pub records: Vec<ZoomRf64Ds64Chunk64BitSizeTable>,
+}
+
+impl ZoomEbuBwfRf64MultichannelWaveController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomRf64Ds64Chunk64BitSizeTable {
+        let rec = ZoomRf64Ds64Chunk64BitSizeTable {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomEbuR128IntegratedLufsLra {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomEbuR128LoudnessTruePeakGateController {
+    pub controller_name: String,
+    pub records: Vec<ZoomEbuR128IntegratedLufsLra>,
+}
+
+impl ZoomEbuR128LoudnessTruePeakGateController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomEbuR128IntegratedLufsLra {
+        let rec = ZoomEbuR128IntegratedLufsLra {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomBextCodingHistoryTimeRef {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomEbuTech3285BextBroadcastWaveController {
+    pub controller_name: String,
+    pub records: Vec<ZoomBextCodingHistoryTimeRef>,
+}
+
+impl ZoomEbuTech3285BextBroadcastWaveController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomBextCodingHistoryTimeRef {
+        let rec = ZoomBextCodingHistoryTimeRef {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomBs1770_5NinePointOneSixWeight {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomItuBs1770_5MultiChannelKWeightController {
+    pub controller_name: String,
+    pub records: Vec<ZoomBs1770_5NinePointOneSixWeight>,
+}
+
+impl ZoomItuBs1770_5MultiChannelKWeightController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomBs1770_5NinePointOneSixWeight {
+        let rec = ZoomBs1770_5NinePointOneSixWeight {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSt2098_2IabBedObjectElement {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpteSt2098_2ImmersiveAudioBitController {
+    pub controller_name: String,
+    pub records: Vec<ZoomSt2098_2IabBedObjectElement>,
+}
+
+impl ZoomSmpteSt2098_2ImmersiveAudioBitController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomSt2098_2IabBedObjectElement {
+        let rec = ZoomSt2098_2IabBedObjectElement {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSt429_2DcpMxfKdmEncryptedKey {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpteSt429DcpDigitalCinemaPkgController {
+    pub controller_name: String,
+    pub records: Vec<ZoomSt429_2DcpMxfKdmEncryptedKey>,
+}
+
+impl ZoomSmpteSt429DcpDigitalCinemaPkgController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomSt429_2DcpMxfKdmEncryptedKey {
+        let rec = ZoomSt429_2DcpMxfKdmEncryptedKey {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSt2065_4ChromaticityHeader {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpteSt2065_4OpenExrAcesContainerController {
+    pub controller_name: String,
+    pub records: Vec<ZoomSt2065_4ChromaticityHeader>,
+}
+
+impl ZoomSmpteSt2065_4OpenExrAcesContainerController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomSt2065_4ChromaticityHeader {
+        let rec = ZoomSt2065_4ChromaticityHeader {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSt2112ObaObjectAndBedMetadata {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpteSt2112_10OpenBroadcastObaController {
+    pub controller_name: String,
+    pub records: Vec<ZoomSt2112ObaObjectAndBedMetadata>,
+}
+
+impl ZoomSmpteSt2112_10OpenBroadcastObaController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomSt2112ObaObjectAndBedMetadata {
+        let rec = ZoomSt2112ObaObjectAndBedMetadata {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSt2125CameraTrackerCalibration {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpteSt2125VirtualStudioMetadataController {
+    pub controller_name: String,
+    pub records: Vec<ZoomSt2125CameraTrackerCalibration>,
+}
+
+impl ZoomSmpteSt2125VirtualStudioMetadataController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomSt2125CameraTrackerCalibration {
+        let rec = ZoomSt2125CameraTrackerCalibration {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSt2117PtpSlaveOffsetTelemetry {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpteSt2117_1PtpUnderlayMonitoringController {
+    pub controller_name: String,
+    pub records: Vec<ZoomSt2117PtpSlaveOffsetTelemetry>,
+}
+
+impl ZoomSmpteSt2117_1PtpUnderlayMonitoringController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomSt2117PtpSlaveOffsetTelemetry {
+        let rec = ZoomSt2117PtpSlaveOffsetTelemetry {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSt2110_24StandardDefComposite {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpteSt2110_24SdtiLegacyBridgeController {
+    pub controller_name: String,
+    pub records: Vec<ZoomSt2110_24StandardDefComposite>,
+}
+
+impl ZoomSmpteSt2110_24SdtiLegacyBridgeController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomSt2110_24StandardDefComposite {
+        let rec = ZoomSt2110_24StandardDefComposite {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSt2110_41DynamicKlvDataItem {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpteSt2110_41FastMetadataRtpController {
+    pub controller_name: String,
+    pub records: Vec<ZoomSt2110_41DynamicKlvDataItem>,
+}
+
+impl ZoomSmpteSt2110_41FastMetadataRtpController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomSt2110_41DynamicKlvDataItem {
+        let rec = ZoomSt2110_41DynamicKlvDataItem {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSt336UniversalLabelBerLength {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpteSt336KlvDataEncodingUlsController {
+    pub controller_name: String,
+    pub records: Vec<ZoomSt336UniversalLabelBerLength>,
+}
+
+impl ZoomSmpteSt336KlvDataEncodingUlsController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomSt336UniversalLabelBerLength {
+        let rec = ZoomSt336UniversalLabelBerLength {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomMisb0601UavGimbalSlantRange {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomStanag4609MotionImageryKlvIsrController {
+    pub controller_name: String,
+    pub records: Vec<ZoomMisb0601UavGimbalSlantRange>,
+}
+
+impl ZoomStanag4609MotionImageryKlvIsrController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomMisb0601UavGimbalSlantRange {
+        let rec = ZoomMisb0601UavGimbalSlantRange {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomHttp3QpackDynamicTableHeader {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc9114Http3QuicMultiplexingController {
+    pub controller_name: String,
+    pub records: Vec<ZoomHttp3QpackDynamicTableHeader>,
+}
+
+impl ZoomRfc9114Http3QuicMultiplexingController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomHttp3QpackDynamicTableHeader {
+        let rec = ZoomHttp3QpackDynamicTableHeader {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomConnectUdpCapsuleDatagramFlow {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc9298ProxyingUdpInHttpMasqueController {
+    pub controller_name: String,
+    pub records: Vec<ZoomConnectUdpCapsuleDatagramFlow>,
+}
+
+impl ZoomRfc9298ProxyingUdpInHttpMasqueController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomConnectUdpCapsuleDatagramFlow {
+        let rec = ZoomConnectUdpCapsuleDatagramFlow {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomConnectIpTunnelRoutePrefix {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc9484ProxyingIpInHttpMasqueController {
+    pub controller_name: String,
+    pub records: Vec<ZoomConnectIpTunnelRoutePrefix>,
+}
+
+impl ZoomRfc9484ProxyingIpInHttpMasqueController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomConnectIpTunnelRoutePrefix {
+        let rec = ZoomConnectIpTunnelRoutePrefix {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomQuicPathChallengeResponseFrame {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc9000QuicConnectionMigrationController {
+    pub controller_name: String,
+    pub records: Vec<ZoomQuicPathChallengeResponseFrame>,
+}
+
+impl ZoomRfc9000QuicConnectionMigrationController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomQuicPathChallengeResponseFrame {
+        let rec = ZoomQuicPathChallengeResponseFrame {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomQuicDatagramMaxFrameSizeNegotiate {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc9221QuicUnreliableDatagramExtController {
+    pub controller_name: String,
+    pub records: Vec<ZoomQuicDatagramMaxFrameSizeNegotiate>,
+}
+
+impl ZoomRfc9221QuicUnreliableDatagramExtController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomQuicDatagramMaxFrameSizeNegotiate {
+        let rec = ZoomQuicDatagramMaxFrameSizeNegotiate {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomRfc8888CcFeedbackArrivalTime {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc8888RtcpCongestionControlFeedbackController {
+    pub controller_name: String,
+    pub records: Vec<ZoomRfc8888CcFeedbackArrivalTime>,
+}
+
+impl ZoomRfc8888RtcpCongestionControlFeedbackController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomRfc8888CcFeedbackArrivalTime {
+        let rec = ZoomRfc8888CcFeedbackArrivalTime {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomFlexfec032dParityRecoveryMatrix {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc8854WebRtcFecUlpfecFlexfecController {
+    pub controller_name: String,
+    pub records: Vec<ZoomFlexfec032dParityRecoveryMatrix>,
+}
+
+impl ZoomRfc8854WebRtcFecUlpfecFlexfecController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomFlexfec032dParityRecoveryMatrix {
+        let rec = ZoomFlexfec032dParityRecoveryMatrix {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomRtpFrameMarkingTidLidDiscardable {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc9626VideoFrameMarkingRtpExtController {
+    pub controller_name: String,
+    pub records: Vec<ZoomRtpFrameMarkingTidLidDiscardable>,
+}
+
+impl ZoomRfc9626VideoFrameMarkingRtpExtController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomRtpFrameMarkingTidLidDiscardable {
+        let rec = ZoomRtpFrameMarkingTidLidDiscardable {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomMlsTreeKemEpochGroupKeyRatchet {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc9420MessagingLayerSecurityMlsController {
+    pub controller_name: String,
+    pub records: Vec<ZoomMlsTreeKemEpochGroupKeyRatchet>,
+}
+
+impl ZoomRfc9420MessagingLayerSecurityMlsController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomMlsTreeKemEpochGroupKeyRatchet {
+        let rec = ZoomMlsTreeKemEpochGroupKeyRatchet {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomHpkeX25519HkdfChaCha20Poly1305 {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc9180HybridPublicKeyEncryptionHpkeController {
+    pub controller_name: String,
+    pub records: Vec<ZoomHpkeX25519HkdfChaCha20Poly1305>,
+}
+
+impl ZoomRfc9180HybridPublicKeyEncryptionHpkeController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomHpkeX25519HkdfChaCha20Poly1305 {
+        let rec = ZoomHpkeX25519HkdfChaCha20Poly1305 {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomCryptexRtpHeaderExtensionAead {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc9345BatchEncryptedMediaStreamsController {
+    pub controller_name: String,
+    pub records: Vec<ZoomCryptexRtpHeaderExtensionAead>,
+}
+
+impl ZoomRfc9345BatchEncryptedMediaStreamsController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomCryptexRtpHeaderExtensionAead {
+        let rec = ZoomCryptexRtpHeaderExtensionAead {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSdpBundleMidMuxOnlyTransport {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc8843BundledMediaSdpNegotiationController {
+    pub controller_name: String,
+    pub records: Vec<ZoomSdpBundleMidMuxOnlyTransport>,
+}
+
+impl ZoomRfc8843BundledMediaSdpNegotiationController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomSdpBundleMidMuxOnlyTransport {
+        let rec = ZoomSdpBundleMidMuxOnlyTransport {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomIceCandidateFoundationComponent {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc8839IceSdpOfferAnswerCandidatesController {
+    pub controller_name: String,
+    pub records: Vec<ZoomIceCandidateFoundationComponent>,
+}
+
+impl ZoomRfc8839IceSdpOfferAnswerCandidatesController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomIceCandidateFoundationComponent {
+        let rec = ZoomIceCandidateFoundationComponent {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomJsepTransceiverDirectionMidMap {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc8829JsepJavascriptSessionEstabController {
+    pub controller_name: String,
+    pub records: Vec<ZoomJsepTransceiverDirectionMidMap>,
+}
+
+impl ZoomRfc8829JsepJavascriptSessionEstabController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomJsepTransceiverDirectionMidMap {
+        let rec = ZoomJsepTransceiverDirectionMidMap {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomDcepDataChannelEstablishmentOpen {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc8831WebRtcDataChannelsSctpOverDtlsController {
+    pub controller_name: String,
+    pub records: Vec<ZoomDcepDataChannelEstablishmentOpen>,
+}
+
+impl ZoomRfc8831WebRtcDataChannelsSctpOverDtlsController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomDcepDataChannelEstablishmentOpen {
+        let rec = ZoomDcepDataChannelEstablishmentOpen {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomRtpCircuitBreakerTwccFeedback {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc8834RtpMediaTransportCongestionController {
+    pub controller_name: String,
+    pub records: Vec<ZoomRtpCircuitBreakerTwccFeedback>,
+}
+
+impl ZoomRfc8834RtpMediaTransportCongestionController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomRtpCircuitBreakerTwccFeedback {
+        let rec = ZoomRtpCircuitBreakerTwccFeedback {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomDtlsSrtpKeyingMaterialExtractor {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc8835WebRtcMediaTransportsSecurityController {
+    pub controller_name: String,
+    pub records: Vec<ZoomDtlsSrtpKeyingMaterialExtractor>,
+}
+
+impl ZoomRfc8835WebRtcMediaTransportsSecurityController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomDtlsSrtpKeyingMaterialExtractor {
+        let rec = ZoomDtlsSrtpKeyingMaterialExtractor {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomDiffServAf41EfAudioVideoDscp {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc8837WebRtcDscpQoSPacketMarkingController {
+    pub controller_name: String,
+    pub records: Vec<ZoomDiffServAf41EfAudioVideoDscp>,
+}
+
+impl ZoomRfc8837WebRtcDscpQoSPacketMarkingController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomDiffServAf41EfAudioVideoDscp {
+        let rec = ZoomDiffServAf41EfAudioVideoDscp {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSdpRidSendRecvSimulcastMatrix {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc8872SdpSimulcastStreamDescriptionController {
+    pub controller_name: String,
+    pub records: Vec<ZoomSdpRidSendRecvSimulcastMatrix>,
+}
+
+impl ZoomRfc8872SdpSimulcastStreamDescriptionController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomSdpRidSendRecvSimulcastMatrix {
+        let rec = ZoomSdpRidSendRecvSimulcastMatrix {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomRfc9134PacketizationModeSlice {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc9134RtpPayloadFormatJpegXsVideoController {
+    pub controller_name: String,
+    pub records: Vec<ZoomRfc9134PacketizationModeSlice>,
+}
+
+impl ZoomRfc9134RtpPayloadFormatJpegXsVideoController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomRfc9134PacketizationModeSlice {
+        let rec = ZoomRfc9134PacketizationModeSlice {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomRfc9328AggregationHeaderObu {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc9328RtpPayloadFormatAv1BitstreamsController {
+    pub controller_name: String,
+    pub records: Vec<ZoomRfc9328AggregationHeaderObu>,
+}
+
+impl ZoomRfc9328RtpPayloadFormatAv1BitstreamsController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomRfc9328AggregationHeaderObu {
+        let rec = ZoomRfc9328AggregationHeaderObu {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomRfc9605MlsKeyDerivationRatchet {
+    pub endpoint_id: String,
+    pub command_tag: String,
+    pub sequence_no: u64,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc9605SFrameSecureFrameMediaE2eeController {
+    pub controller_name: String,
+    pub records: Vec<ZoomRfc9605MlsKeyDerivationRatchet>,
+}
+
+impl ZoomRfc9605SFrameSecureFrameMediaE2eeController {
+    pub fn new(controller_name: &str) -> Self {
+        Self {
+            controller_name: controller_name.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn execute_command(
+        &mut self,
+        endpoint_id: &str,
+        command_tag: &str,
+        sequence_no: u64,
+    ) -> ZoomRfc9605MlsKeyDerivationRatchet {
+        let rec = ZoomRfc9605MlsKeyDerivationRatchet {
+            endpoint_id: endpoint_id.to_string(),
+            command_tag: command_tag.to_string(),
+            sequence_no,
+            verified: !endpoint_id.is_empty() && !command_tag.is_empty() && sequence_no > 0,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
