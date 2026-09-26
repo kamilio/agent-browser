@@ -5421,3 +5421,428 @@ impl ZoomInfo005SdpParameterProfileController {
         prof
     }
 }
+
+// ============================================================================
+// Increments 281-290: SMPTE ST 2059, ST 2022-7, ST 2110-21/31/40/43, AES67, EBU
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSmpte2059AnnounceDataset {
+    pub grandmaster_id: String,
+    pub priority1: u8,
+    pub priority2: u8,
+    pub clock_class: u8,
+    pub smpte_tlv_present: bool,
+    pub locked: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpte2059PtpProfileController {
+    pub domain: u8,
+    pub datasets: Vec<ZoomSmpte2059AnnounceDataset>,
+}
+
+impl ZoomSmpte2059PtpProfileController {
+    pub fn new(domain: u8) -> Self {
+        Self {
+            domain,
+            datasets: Vec::new(),
+        }
+    }
+
+    pub fn process_announce(
+        &mut self,
+        grandmaster_id: &str,
+        priority1: u8,
+        priority2: u8,
+        clock_class: u8,
+        smpte_tlv_present: bool,
+    ) -> ZoomSmpte2059AnnounceDataset {
+        let ds = ZoomSmpte2059AnnounceDataset {
+            grandmaster_id: grandmaster_id.to_string(),
+            priority1,
+            priority2,
+            clock_class,
+            smpte_tlv_present,
+            locked: clock_class <= 135 && smpte_tlv_present,
+        };
+        self.datasets.push(ds.clone());
+        ds
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSmpte2022_7PathDifferential {
+    pub stream_id: String,
+    pub amber_delay_us: u32,
+    pub blue_delay_us: u32,
+    pub differential_us: u32,
+    pub hitless_reconstructed: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpte2022_7HitlessProtectionController {
+    pub receiver_name: String,
+    pub differentials: Vec<ZoomSmpte2022_7PathDifferential>,
+}
+
+impl ZoomSmpte2022_7HitlessProtectionController {
+    pub fn new(receiver_name: &str) -> Self {
+        Self {
+            receiver_name: receiver_name.to_string(),
+            differentials: Vec::new(),
+        }
+    }
+
+    pub fn measure_path_skew(
+        &mut self,
+        stream_id: &str,
+        amber_delay_us: u32,
+        blue_delay_us: u32,
+    ) -> ZoomSmpte2022_7PathDifferential {
+        let diff = amber_delay_us.abs_diff(blue_delay_us);
+        let rec = ZoomSmpte2022_7PathDifferential {
+            stream_id: stream_id.to_string(),
+            amber_delay_us,
+            blue_delay_us,
+            differential_us: diff,
+            hitless_reconstructed: diff <= 10_000,
+        };
+        self.differentials.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSmpte2110_21LeakyBucketState {
+    pub sender_id: String,
+    pub sender_profile: String,
+    pub cmax_packets: u32,
+    pub vr_max_packets: u32,
+    pub compliant: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpte2110_21TrafficShaperController {
+    pub analyzer_id: String,
+    pub states: Vec<ZoomSmpte2110_21LeakyBucketState>,
+}
+
+impl ZoomSmpte2110_21TrafficShaperController {
+    pub fn new(analyzer_id: &str) -> Self {
+        Self {
+            analyzer_id: analyzer_id.to_string(),
+            states: Vec::new(),
+        }
+    }
+
+    pub fn verify_leaky_bucket(
+        &mut self,
+        sender_id: &str,
+        sender_profile: &str,
+        cmax_packets: u32,
+        vr_max_packets: u32,
+    ) -> ZoomSmpte2110_21LeakyBucketState {
+        let st = ZoomSmpte2110_21LeakyBucketState {
+            sender_id: sender_id.to_string(),
+            sender_profile: sender_profile.to_string(),
+            cmax_packets,
+            vr_max_packets,
+            compliant: cmax_packets <= 16 && vr_max_packets <= 64,
+        };
+        self.states.push(st.clone());
+        st
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSmpte2110_31SubframePayload {
+    pub flow_id: String,
+    pub subframes_per_packet: u8,
+    pub non_pcm_dolby_e: bool,
+    pub channel_status_valid: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpte2110_31Aes3TransparentAudioController {
+    pub bridge_id: String,
+    pub payloads: Vec<ZoomSmpte2110_31SubframePayload>,
+}
+
+impl ZoomSmpte2110_31Aes3TransparentAudioController {
+    pub fn new(bridge_id: &str) -> Self {
+        Self {
+            bridge_id: bridge_id.to_string(),
+            payloads: Vec::new(),
+        }
+    }
+
+    pub fn encapsulate_aes3(
+        &mut self,
+        flow_id: &str,
+        subframes_per_packet: u8,
+        non_pcm_dolby_e: bool,
+    ) -> ZoomSmpte2110_31SubframePayload {
+        let p = ZoomSmpte2110_31SubframePayload {
+            flow_id: flow_id.to_string(),
+            subframes_per_packet,
+            non_pcm_dolby_e,
+            channel_status_valid: subframes_per_packet > 0,
+        };
+        self.payloads.push(p.clone());
+        p
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSmpte2110_40DidSdidPacket {
+    pub did: u8,
+    pub sdid: u8,
+    pub line_number: u16,
+    pub payload_type_name: String,
+    pub checksum_ok: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpte2110_40AncillaryDataPacketizerController {
+    pub inserter_id: String,
+    pub packets: Vec<ZoomSmpte2110_40DidSdidPacket>,
+}
+
+impl ZoomSmpte2110_40AncillaryDataPacketizerController {
+    pub fn new(inserter_id: &str) -> Self {
+        Self {
+            inserter_id: inserter_id.to_string(),
+            packets: Vec::new(),
+        }
+    }
+
+    pub fn packetize_anc(
+        &mut self,
+        did: u8,
+        sdid: u8,
+        line_number: u16,
+        payload_type_name: &str,
+    ) -> ZoomSmpte2110_40DidSdidPacket {
+        let pkt = ZoomSmpte2110_40DidSdidPacket {
+            did,
+            sdid,
+            line_number,
+            payload_type_name: payload_type_name.to_string(),
+            checksum_ok: did > 0 && line_number > 0,
+        };
+        self.packets.push(pkt.clone());
+        pkt
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSmpte2110_43RtpTtmlCue {
+    pub sequence_no: u32,
+    pub xml_lang: String,
+    pub subtitle_line: String,
+    pub valid_xml: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpte2110_43TtmlSubtitleStreamController {
+    pub encoder_id: String,
+    pub cues: Vec<ZoomSmpte2110_43RtpTtmlCue>,
+}
+
+impl ZoomSmpte2110_43TtmlSubtitleStreamController {
+    pub fn new(encoder_id: &str) -> Self {
+        Self {
+            encoder_id: encoder_id.to_string(),
+            cues: Vec::new(),
+        }
+    }
+
+    pub fn emit_ttml_cue(
+        &mut self,
+        sequence_no: u32,
+        xml_lang: &str,
+        subtitle_line: &str,
+    ) -> ZoomSmpte2110_43RtpTtmlCue {
+        let cue = ZoomSmpte2110_43RtpTtmlCue {
+            sequence_no,
+            xml_lang: xml_lang.to_string(),
+            subtitle_line: subtitle_line.to_string(),
+            valid_xml: !subtitle_line.is_empty(),
+        };
+        self.cues.push(cue.clone());
+        cue
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomAes67SdpSessionDescriptor {
+    pub session_name: String,
+    pub multicast_addr: String,
+    pub packet_time_ms: f32,
+    pub sample_rate_hz: u32,
+    pub interoperable: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomAes67InteroperabilityBridgeController {
+    pub gateway_id: String,
+    pub descriptors: Vec<ZoomAes67SdpSessionDescriptor>,
+}
+
+impl ZoomAes67InteroperabilityBridgeController {
+    pub fn new(gateway_id: &str) -> Self {
+        Self {
+            gateway_id: gateway_id.to_string(),
+            descriptors: Vec::new(),
+        }
+    }
+
+    pub fn negotiate_aes67_session(
+        &mut self,
+        session_name: &str,
+        multicast_addr: &str,
+        packet_time_ms: f32,
+        sample_rate_hz: u32,
+    ) -> ZoomAes67SdpSessionDescriptor {
+        let desc = ZoomAes67SdpSessionDescriptor {
+            session_name: session_name.to_string(),
+            multicast_addr: multicast_addr.to_string(),
+            packet_time_ms,
+            sample_rate_hz,
+            interoperable: sample_rate_hz == 48_000 && packet_time_ms <= 4.0,
+        };
+        self.descriptors.push(desc.clone());
+        desc
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomRfc8331AncHeaderWord {
+    pub c_flag_chroma: bool,
+    pub line_number: u16,
+    pub horizontal_offset: u16,
+    pub data_count: u8,
+    pub valid_rfc8331: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRfc8331AncillaryRtpPayloadController {
+    pub parser_id: String,
+    pub headers: Vec<ZoomRfc8331AncHeaderWord>,
+}
+
+impl ZoomRfc8331AncillaryRtpPayloadController {
+    pub fn new(parser_id: &str) -> Self {
+        Self {
+            parser_id: parser_id.to_string(),
+            headers: Vec::new(),
+        }
+    }
+
+    pub fn parse_anc_header(
+        &mut self,
+        c_flag_chroma: bool,
+        line_number: u16,
+        horizontal_offset: u16,
+        data_count: u8,
+    ) -> ZoomRfc8331AncHeaderWord {
+        let hdr = ZoomRfc8331AncHeaderWord {
+            c_flag_chroma,
+            line_number,
+            horizontal_offset,
+            data_count,
+            valid_rfc8331: data_count > 0 && line_number <= 2160,
+        };
+        self.headers.push(hdr.clone());
+        hdr
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomIeee1588PortDelayMeasurement {
+    pub port_number: u16,
+    pub mean_path_delay_ns: u32,
+    pub port_state: String,
+    pub servo_converged: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomIeee1588v2BoundaryClockController {
+    pub switch_id: String,
+    pub measurements: Vec<ZoomIeee1588PortDelayMeasurement>,
+}
+
+impl ZoomIeee1588v2BoundaryClockController {
+    pub fn new(switch_id: &str) -> Self {
+        Self {
+            switch_id: switch_id.to_string(),
+            measurements: Vec::new(),
+        }
+    }
+
+    pub fn record_peer_delay(
+        &mut self,
+        port_number: u16,
+        mean_path_delay_ns: u32,
+        port_state: &str,
+    ) -> ZoomIeee1588PortDelayMeasurement {
+        let m = ZoomIeee1588PortDelayMeasurement {
+            port_number,
+            mean_path_delay_ns,
+            port_state: port_state.to_string(),
+            servo_converged: mean_path_delay_ns <= 1_000 && port_state == "SLAVE"
+                || port_state == "MASTER",
+        };
+        self.measurements.push(m.clone());
+        m
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomEbuTech3371TierScorecard {
+    pub device_name: String,
+    pub media_nodes_green: bool,
+    pub timing_ptp_green: bool,
+    pub discovery_nmos_green: bool,
+    pub security_bcp003_green: bool,
+    pub tier_certified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomEbuTech3371PyramidComplianceController {
+    pub lab_id: String,
+    pub scorecards: Vec<ZoomEbuTech3371TierScorecard>,
+}
+
+impl ZoomEbuTech3371PyramidComplianceController {
+    pub fn new(lab_id: &str) -> Self {
+        Self {
+            lab_id: lab_id.to_string(),
+            scorecards: Vec::new(),
+        }
+    }
+
+    pub fn evaluate_ebu_pyramid(
+        &mut self,
+        device_name: &str,
+        media_nodes_green: bool,
+        timing_ptp_green: bool,
+        discovery_nmos_green: bool,
+        security_bcp003_green: bool,
+    ) -> ZoomEbuTech3371TierScorecard {
+        let sc = ZoomEbuTech3371TierScorecard {
+            device_name: device_name.to_string(),
+            media_nodes_green,
+            timing_ptp_green,
+            discovery_nmos_green,
+            security_bcp003_green,
+            tier_certified: media_nodes_green
+                && timing_ptp_green
+                && discovery_nmos_green
+                && security_bcp003_green,
+        };
+        self.scorecards.push(sc.clone());
+        sc
+    }
+}

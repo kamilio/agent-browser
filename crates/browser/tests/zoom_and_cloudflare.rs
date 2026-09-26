@@ -13909,3 +13909,169 @@ fn test_increment_280_zoom_info005_sdp_profile_and_css_custom_highlight() {
     let out2 = agent_browser::run_live_tcp_zoom_info005_sdp_profile_app().unwrap();
     assert!(out2.contains("AMWA NMOS INFO-005 SMPTE ST 2110-20 FMTP SDP Validator"));
 }
+
+// ============================================================================
+// Increments 281-290: End-to-End Integration Tests (Tests 281-290 -> 541-550)
+// ============================================================================
+
+#[test]
+fn test_increment_281_zoom_smpte2059_ptp_and_view_transitions() {
+    let mut ptp = agent_browser::ZoomSmpte2059PtpProfileController::new(0);
+    let ds = ptp.process_announce("00:1B:63:FF:FE:01:02:03", 128, 128, 6, true);
+    assert!(ds.locked);
+
+    let mut vt = agent_browser::LiveViewTransitionDocumentController::new("mv-wall");
+    let tr = vt.start_view_transition("quad-to-pgm-fullscreen", 250);
+    assert!(tr.pseudo_tree_ready);
+
+    let out1 = agent_browser::run_live_tcp_view_transition_multiviewer_morph_app().unwrap();
+    assert!(out1.contains("View Transitions API Seamless PIP & Quad-Split Morph"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte2059_ptp_profile_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2059-2 Synchronization Metadata TLV Inspector"));
+}
+
+#[test]
+fn test_increment_282_zoom_smpte2022_7_hitless_and_popover_top_layer() {
+    let mut st2022 = agent_browser::ZoomSmpte2022_7HitlessProtectionController::new("rx-uhd-01");
+    let diff = st2022.measure_path_skew("pgm-uhd-main", 420, 495);
+    assert!(diff.hitless_reconstructed);
+    assert_eq!(diff.differential_us, 75);
+
+    let mut pop = agent_browser::LivePopoverTopLayerController::new("hud-host");
+    let ev = pop.toggle_popover("loudness-r128-hud", "closed", "open");
+    assert!(ev.in_top_layer);
+
+    let out1 = agent_browser::run_live_tcp_popover_top_layer_inspector_app().unwrap();
+    assert!(out1.contains("Popover API Non-Modal Audio Loudness & Phase Overlay"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte2022_7_hitless_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2022-7 Dual-Fabric Amber/Blue Path Skew Monitor"));
+}
+
+#[test]
+fn test_increment_283_zoom_smpte2110_21_traffic_shaper_and_anchor_positioning() {
+    let mut shaper = agent_browser::ZoomSmpte2110_21TrafficShaperController::new("shaper-01");
+    let st = shaper.verify_leaky_bucket("cam-ccu-01", "2110TPN", 4, 8);
+    assert!(st.compliant);
+
+    let mut anc = agent_browser::LiveAnchorPositioningLayoutController::new("multiviewer-vp");
+    let pos = anc.compute_anchor_position("--cam-1-pip", "tally-callout-1", 120, 340, false);
+    assert_eq!(pos.resolved_top_px, 120);
+
+    let out1 = agent_browser::run_live_tcp_css_anchor_positioning_hud_app().unwrap();
+    assert!(out1.contains("CSS Anchor Positioning Dynamic Tally & Lens Metadata Callout"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte2110_21_traffic_shaper_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2110-21 Narrow Linear (2110TPN) Cmax/VRmax Analyzer"));
+}
+
+#[test]
+fn test_increment_284_zoom_smpte2110_31_aes3_and_scroll_driven_timeline() {
+    let mut aes3 = agent_browser::ZoomSmpte2110_31Aes3TransparentAudioController::new("aes3-gw");
+    let p = aes3.encapsulate_aes3("dolby-e-51-pgm", 8, true);
+    assert!(p.channel_status_valid);
+
+    let mut stl = agent_browser::LiveScrollDrivenTimelineController::new("replay-strip");
+    let snap = stl.sample_scroll_timeline("--replay-jog-axis", "inline", 75);
+    assert!(snap.active);
+
+    let out1 = agent_browser::run_live_tcp_scroll_driven_animations_scrubber_app().unwrap();
+    assert!(out1.contains("CSS ScrollTimeline & ViewTimeline Instant Replay Controller"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte2110_31_aes3_audio_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2110-31 Non-PCM Dolby-E & AES3 Subframe Transport"));
+}
+
+#[test]
+fn test_increment_285_zoom_smpte2110_40_ancillary_and_cookiestore_async() {
+    let mut anc40 =
+        agent_browser::ZoomSmpte2110_40AncillaryDataPacketizerController::new("vanc-01");
+    let pkt = anc40.packetize_anc(0x41, 0x07, 9, "SCTE-104-Splice");
+    assert!(pkt.checksum_ok);
+
+    let mut cs = agent_browser::LiveCookieStoreAsyncController::new("https://mcr.studio.local");
+    let rec = cs.set_async_cookie("__Host-mcr-ticket", "tok-991", "Strict", true);
+    assert!(rec.partitioned);
+
+    let out1 = agent_browser::run_live_tcp_cookiestore_async_session_vault_app().unwrap();
+    assert!(out1.contains("WICG Async CookieStore API & CHIPS Partitioned State"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte2110_40_ancillary_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2110-40 SCTE-104, CEA-708 & Timecode ANC Inserter"));
+}
+
+#[test]
+fn test_increment_286_zoom_smpte2110_43_ttml_and_trusted_types() {
+    let mut ttml = agent_browser::ZoomSmpte2110_43TtmlSubtitleStreamController::new("ttml-enc-1");
+    let cue = ttml.emit_ttml_cue(9420, "en-GB", "Live Broadcast from London");
+    assert!(cue.valid_xml);
+
+    let mut tt = agent_browser::LiveTrustedTypesPolicyController::new("https://mcr.studio.local");
+    let aud = tt.verify_sink_assignment("studio-dom-policy", "Element.innerHTML");
+    assert!(aud.trusted);
+
+    let out1 = agent_browser::run_live_tcp_trusted_types_csp_enforcer_app().unwrap();
+    assert!(out1.contains("W3C Trusted Types require-trusted-types-for 'script' Console"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte2110_43_ttml_subtitle_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2110-43 EBU-TT-D Live RTP Timed Text Subtitler"));
+}
+
+#[test]
+fn test_increment_287_zoom_aes67_interoperability_and_declarative_shadow_dom() {
+    let mut aes67 = agent_browser::ZoomAes67InteroperabilityBridgeController::new("aes67-gw-1");
+    let sdp = aes67.negotiate_aes67_session("Dante-Ravenna-TieLine", "239.69.10.1", 1.0, 48_000);
+    assert!(sdp.interoperable);
+
+    let mut dsd = agent_browser::LiveDeclarativeShadowDomParserController::new("ssr-parser");
+    let root = dsd.attach_declarative_root("broadcast-vu-meter", "open", true);
+    assert!(root.attached);
+
+    let out1 = agent_browser::run_live_tcp_declarative_shadow_dom_widget_app().unwrap();
+    assert!(out1.contains("HTML template[shadowrootmode=open] Zero-JS SSR Audio Meter"));
+    let out2 = agent_browser::run_live_tcp_zoom_aes67_interoperability_app().unwrap();
+    assert!(out2.contains("AES67-2018 L24/48000 Multicast RTP & SIP Session Bridge"));
+}
+
+#[test]
+fn test_increment_288_zoom_rfc8331_ancillary_and_speculation_rules() {
+    let mut rfc8331 = agent_browser::ZoomRfc8331AncillaryRtpPayloadController::new("anc-rtp-1");
+    let hdr = rfc8331.parse_anc_header(false, 10, 0, 32);
+    assert!(hdr.valid_rfc8331);
+
+    let mut spec = agent_browser::LiveSpeculationRulesPrerenderController::new("prerender-1");
+    let cand = spec.evaluate_speculation_rule("/camera/angle-b", "immediate");
+    assert!(cand.prerendered);
+
+    let out1 = agent_browser::run_live_tcp_speculation_rules_instant_nav_app().unwrap();
+    assert!(out1.contains("HTML script[type=speculationrules] Instant Studio View Switcher"));
+    let out2 = agent_browser::run_live_tcp_zoom_rfc8331_ancillary_rtp_app().unwrap();
+    assert!(out2.contains("IETF RFC 8331 SMPTE ST 291-1 RTP Header & Bitstream Analyzer"));
+}
+
+#[test]
+fn test_increment_289_zoom_ieee1588v2_boundary_clock_and_editcontext() {
+    let mut bc = agent_browser::ZoomIeee1588v2BoundaryClockController::new("leaf-sw-01");
+    let m = bc.record_peer_delay(24, 112, "SLAVE");
+    assert!(m.servo_converged);
+
+    let mut ec = agent_browser::LiveEditContextTextInputController::new("wgsl-canvas");
+    let sp = ec.update_text_buffer("@compute @workgroup_size(64)", 0, 28);
+    assert!(sp.active);
+
+    let out1 = agent_browser::run_live_tcp_editcontext_canvas_code_ide_app().unwrap();
+    assert!(out1.contains("W3C EditContext Direct IME & Text Input for Canvas/WebGPU Editors"));
+    let out2 = agent_browser::run_live_tcp_zoom_ieee1588v2_boundary_clock_app().unwrap();
+    assert!(out2.contains("IEEE 1588v2 Peer-Delay & PI Servo Convergence Monitor"));
+}
+
+#[test]
+fn test_increment_290_zoom_ebu_tech3371_pyramid_and_closewatcher() {
+    let mut ebu = agent_browser::ZoomEbuTech3371PyramidComplianceController::new("jtnm-lab");
+    let sc = ebu.evaluate_ebu_pyramid("Studio-Core-Router", true, true, true, true);
+    assert!(sc.tier_certified);
+
+    let mut cw = agent_browser::LiveCloseWatcherModalStackController::new("modal-stack");
+    let sig = cw.request_close("emergency-eas-modal", "escape-key");
+    assert!(sig.handled_gracefully);
+
+    let out1 = agent_browser::run_live_tcp_closewatcher_modal_rundown_app().unwrap();
+    assert!(out1.contains("WHATWG CloseWatcher Escape/Back Gesture Stack Coordinator"));
+    let out2 = agent_browser::run_live_tcp_zoom_ebu_tech3371_compliance_app().unwrap();
+    assert!(out2.contains("EBU Tech 3371 JT-NM Tested Media Node Pyramid Scorecard"));
+}

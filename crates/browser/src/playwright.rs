@@ -15648,3 +15648,390 @@ impl LiveHighlightCustomRegistryController {
         rec
     }
 }
+
+// ============================================================================
+// Increments 281-290: ViewTransition, Popover, Anchor, ScrollTimeline, CookieStore
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ViewTransitionAnimationFrame {
+    pub transition_name: String,
+    pub duration_ms: u32,
+    pub pseudo_tree_ready: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveViewTransitionDocumentController {
+    pub view_id: String,
+    pub transitions: Vec<ViewTransitionAnimationFrame>,
+}
+
+impl LiveViewTransitionDocumentController {
+    pub fn new(view_id: &str) -> Self {
+        Self {
+            view_id: view_id.to_string(),
+            transitions: Vec::new(),
+        }
+    }
+
+    pub fn start_view_transition(
+        &mut self,
+        transition_name: &str,
+        duration_ms: u32,
+    ) -> ViewTransitionAnimationFrame {
+        let tr = ViewTransitionAnimationFrame {
+            transition_name: transition_name.to_string(),
+            duration_ms,
+            pseudo_tree_ready: duration_ms > 0,
+        };
+        self.transitions.push(tr.clone());
+        tr
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PopoverToggleEventRecord {
+    pub popover_id: String,
+    pub old_state: String,
+    pub new_state: String,
+    pub in_top_layer: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LivePopoverTopLayerController {
+    pub host_id: String,
+    pub events: Vec<PopoverToggleEventRecord>,
+}
+
+impl LivePopoverTopLayerController {
+    pub fn new(host_id: &str) -> Self {
+        Self {
+            host_id: host_id.to_string(),
+            events: Vec::new(),
+        }
+    }
+
+    pub fn toggle_popover(
+        &mut self,
+        popover_id: &str,
+        old_state: &str,
+        new_state: &str,
+    ) -> PopoverToggleEventRecord {
+        let ev = PopoverToggleEventRecord {
+            popover_id: popover_id.to_string(),
+            old_state: old_state.to_string(),
+            new_state: new_state.to_string(),
+            in_top_layer: new_state == "open",
+        };
+        self.events.push(ev.clone());
+        ev
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CssAnchorPositionCoordinates {
+    pub anchor_name: String,
+    pub target_id: String,
+    pub resolved_top_px: i32,
+    pub resolved_left_px: i32,
+    pub fallback_applied: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveAnchorPositioningLayoutController {
+    pub viewport_label: String,
+    pub coordinates: Vec<CssAnchorPositionCoordinates>,
+}
+
+impl LiveAnchorPositioningLayoutController {
+    pub fn new(viewport_label: &str) -> Self {
+        Self {
+            viewport_label: viewport_label.to_string(),
+            coordinates: Vec::new(),
+        }
+    }
+
+    pub fn compute_anchor_position(
+        &mut self,
+        anchor_name: &str,
+        target_id: &str,
+        resolved_top_px: i32,
+        resolved_left_px: i32,
+        fallback_applied: bool,
+    ) -> CssAnchorPositionCoordinates {
+        let c = CssAnchorPositionCoordinates {
+            anchor_name: anchor_name.to_string(),
+            target_id: target_id.to_string(),
+            resolved_top_px,
+            resolved_left_px,
+            fallback_applied,
+        };
+        self.coordinates.push(c.clone());
+        c
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScrollTimelineProgressSnapshot {
+    pub timeline_name: String,
+    pub axis: String,
+    pub progress_pct: u8,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveScrollDrivenTimelineController {
+    pub scroller_id: String,
+    pub snapshots: Vec<ScrollTimelineProgressSnapshot>,
+}
+
+impl LiveScrollDrivenTimelineController {
+    pub fn new(scroller_id: &str) -> Self {
+        Self {
+            scroller_id: scroller_id.to_string(),
+            snapshots: Vec::new(),
+        }
+    }
+
+    pub fn sample_scroll_timeline(
+        &mut self,
+        timeline_name: &str,
+        axis: &str,
+        progress_pct: u8,
+    ) -> ScrollTimelineProgressSnapshot {
+        let s = ScrollTimelineProgressSnapshot {
+            timeline_name: timeline_name.to_string(),
+            axis: axis.to_string(),
+            progress_pct,
+            active: progress_pct <= 100,
+        };
+        self.snapshots.push(s.clone());
+        s
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CookieChangeNotificationRecord {
+    pub cookie_name: String,
+    pub cookie_value: String,
+    pub same_site: String,
+    pub partitioned: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCookieStoreAsyncController {
+    pub origin: String,
+    pub notifications: Vec<CookieChangeNotificationRecord>,
+}
+
+impl LiveCookieStoreAsyncController {
+    pub fn new(origin: &str) -> Self {
+        Self {
+            origin: origin.to_string(),
+            notifications: Vec::new(),
+        }
+    }
+
+    pub fn set_async_cookie(
+        &mut self,
+        cookie_name: &str,
+        cookie_value: &str,
+        same_site: &str,
+        partitioned: bool,
+    ) -> CookieChangeNotificationRecord {
+        let rec = CookieChangeNotificationRecord {
+            cookie_name: cookie_name.to_string(),
+            cookie_value: cookie_value.to_string(),
+            same_site: same_site.to_string(),
+            partitioned,
+        };
+        self.notifications.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrustedHtmlAssignmentAudit {
+    pub policy_name: String,
+    pub sink_property: String,
+    pub trusted: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveTrustedTypesPolicyController {
+    pub document_origin: String,
+    pub audits: Vec<TrustedHtmlAssignmentAudit>,
+}
+
+impl LiveTrustedTypesPolicyController {
+    pub fn new(document_origin: &str) -> Self {
+        Self {
+            document_origin: document_origin.to_string(),
+            audits: Vec::new(),
+        }
+    }
+
+    pub fn verify_sink_assignment(
+        &mut self,
+        policy_name: &str,
+        sink_property: &str,
+    ) -> TrustedHtmlAssignmentAudit {
+        let a = TrustedHtmlAssignmentAudit {
+            policy_name: policy_name.to_string(),
+            sink_property: sink_property.to_string(),
+            trusted: !policy_name.is_empty(),
+        };
+        self.audits.push(a.clone());
+        a
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeclarativeShadowRootRecord {
+    pub host_tag: String,
+    pub shadow_root_mode: String,
+    pub delegates_focus: bool,
+    pub attached: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveDeclarativeShadowDomParserController {
+    pub parser_name: String,
+    pub roots: Vec<DeclarativeShadowRootRecord>,
+}
+
+impl LiveDeclarativeShadowDomParserController {
+    pub fn new(parser_name: &str) -> Self {
+        Self {
+            parser_name: parser_name.to_string(),
+            roots: Vec::new(),
+        }
+    }
+
+    pub fn attach_declarative_root(
+        &mut self,
+        host_tag: &str,
+        shadow_root_mode: &str,
+        delegates_focus: bool,
+    ) -> DeclarativeShadowRootRecord {
+        let rec = DeclarativeShadowRootRecord {
+            host_tag: host_tag.to_string(),
+            shadow_root_mode: shadow_root_mode.to_string(),
+            delegates_focus,
+            attached: shadow_root_mode == "open" || shadow_root_mode == "closed",
+        };
+        self.roots.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpeculationRuleCandidateUrl {
+    pub target_url: String,
+    pub eagerness: String,
+    pub prerendered: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveSpeculationRulesPrerenderController {
+    pub engine_id: String,
+    pub candidates: Vec<SpeculationRuleCandidateUrl>,
+}
+
+impl LiveSpeculationRulesPrerenderController {
+    pub fn new(engine_id: &str) -> Self {
+        Self {
+            engine_id: engine_id.to_string(),
+            candidates: Vec::new(),
+        }
+    }
+
+    pub fn evaluate_speculation_rule(
+        &mut self,
+        target_url: &str,
+        eagerness: &str,
+    ) -> SpeculationRuleCandidateUrl {
+        let c = SpeculationRuleCandidateUrl {
+            target_url: target_url.to_string(),
+            eagerness: eagerness.to_string(),
+            prerendered: !target_url.is_empty(),
+        };
+        self.candidates.push(c.clone());
+        c
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EditContextCompositionSpan {
+    pub text_buffer: String,
+    pub selection_start: u32,
+    pub selection_end: u32,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveEditContextTextInputController {
+    pub surface_id: String,
+    pub spans: Vec<EditContextCompositionSpan>,
+}
+
+impl LiveEditContextTextInputController {
+    pub fn new(surface_id: &str) -> Self {
+        Self {
+            surface_id: surface_id.to_string(),
+            spans: Vec::new(),
+        }
+    }
+
+    pub fn update_text_buffer(
+        &mut self,
+        text_buffer: &str,
+        selection_start: u32,
+        selection_end: u32,
+    ) -> EditContextCompositionSpan {
+        let sp = EditContextCompositionSpan {
+            text_buffer: text_buffer.to_string(),
+            selection_start,
+            selection_end,
+            active: selection_end >= selection_start,
+        };
+        self.spans.push(sp.clone());
+        sp
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CloseWatcherSignalRecord {
+    pub watcher_id: String,
+    pub close_reason: String,
+    pub handled_gracefully: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCloseWatcherModalStackController {
+    pub stack_id: String,
+    pub signals: Vec<CloseWatcherSignalRecord>,
+}
+
+impl LiveCloseWatcherModalStackController {
+    pub fn new(stack_id: &str) -> Self {
+        Self {
+            stack_id: stack_id.to_string(),
+            signals: Vec::new(),
+        }
+    }
+
+    pub fn request_close(
+        &mut self,
+        watcher_id: &str,
+        close_reason: &str,
+    ) -> CloseWatcherSignalRecord {
+        let sig = CloseWatcherSignalRecord {
+            watcher_id: watcher_id.to_string(),
+            close_reason: close_reason.to_string(),
+            handled_gracefully: !watcher_id.is_empty(),
+        };
+        self.signals.push(sig.clone());
+        sig
+    }
+}

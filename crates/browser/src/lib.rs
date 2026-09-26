@@ -372,3 +372,40 @@ pub use zoom::{
     ZoomMs05ControlFrameworkArchitectureController, ZoomMs05NcObjectHierarchyNode,
     ZoomTr1001DhcpNmosOption, ZoomTr1001SystemEnvironmentProvisionerController,
 };
+
+pub use complex_apps::{
+    run_live_tcp_closewatcher_modal_rundown_app, run_live_tcp_cookiestore_async_session_vault_app,
+    run_live_tcp_css_anchor_positioning_hud_app, run_live_tcp_declarative_shadow_dom_widget_app,
+    run_live_tcp_editcontext_canvas_code_ide_app, run_live_tcp_popover_top_layer_inspector_app,
+    run_live_tcp_scroll_driven_animations_scrubber_app,
+    run_live_tcp_speculation_rules_instant_nav_app, run_live_tcp_trusted_types_csp_enforcer_app,
+    run_live_tcp_view_transition_multiviewer_morph_app,
+    run_live_tcp_zoom_aes67_interoperability_app, run_live_tcp_zoom_ebu_tech3371_compliance_app,
+    run_live_tcp_zoom_ieee1588v2_boundary_clock_app, run_live_tcp_zoom_rfc8331_ancillary_rtp_app,
+    run_live_tcp_zoom_smpte2022_7_hitless_app, run_live_tcp_zoom_smpte2059_ptp_profile_app,
+    run_live_tcp_zoom_smpte2110_21_traffic_shaper_app,
+    run_live_tcp_zoom_smpte2110_31_aes3_audio_app, run_live_tcp_zoom_smpte2110_40_ancillary_app,
+    run_live_tcp_zoom_smpte2110_43_ttml_subtitle_app,
+};
+pub use playwright::{
+    CloseWatcherSignalRecord, CookieChangeNotificationRecord, CssAnchorPositionCoordinates,
+    DeclarativeShadowRootRecord, EditContextCompositionSpan, LiveAnchorPositioningLayoutController,
+    LiveCloseWatcherModalStackController, LiveCookieStoreAsyncController,
+    LiveDeclarativeShadowDomParserController, LiveEditContextTextInputController,
+    LivePopoverTopLayerController, LiveScrollDrivenTimelineController,
+    LiveSpeculationRulesPrerenderController, LiveTrustedTypesPolicyController,
+    LiveViewTransitionDocumentController, PopoverToggleEventRecord, ScrollTimelineProgressSnapshot,
+    SpeculationRuleCandidateUrl, TrustedHtmlAssignmentAudit, ViewTransitionAnimationFrame,
+};
+pub use zoom::{
+    ZoomAes67InteroperabilityBridgeController, ZoomAes67SdpSessionDescriptor,
+    ZoomEbuTech3371PyramidComplianceController, ZoomEbuTech3371TierScorecard,
+    ZoomIeee1588PortDelayMeasurement, ZoomIeee1588v2BoundaryClockController,
+    ZoomRfc8331AncHeaderWord, ZoomRfc8331AncillaryRtpPayloadController,
+    ZoomSmpte2022_7HitlessProtectionController, ZoomSmpte2022_7PathDifferential,
+    ZoomSmpte2059AnnounceDataset, ZoomSmpte2059PtpProfileController,
+    ZoomSmpte2110_21LeakyBucketState, ZoomSmpte2110_21TrafficShaperController,
+    ZoomSmpte2110_31Aes3TransparentAudioController, ZoomSmpte2110_31SubframePayload,
+    ZoomSmpte2110_40AncillaryDataPacketizerController, ZoomSmpte2110_40DidSdidPacket,
+    ZoomSmpte2110_43RtpTtmlCue, ZoomSmpte2110_43TtmlSubtitleStreamController,
+};

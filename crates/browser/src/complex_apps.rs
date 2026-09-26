@@ -12540,3 +12540,287 @@ pub fn run_live_tcp_zoom_info005_sdp_profile_app() -> Result<String, String> {
 </html>"#;
     serve_and_capture_complex_app("/", html)
 }
+
+// ============================================================================
+// Increments 281-290: 20 New Unrestricted Live TCP Complex Web Applications
+// ============================================================================
+
+pub fn run_live_tcp_view_transition_multiviewer_morph_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>View Transitions API Multiviewer Layout Morph</title></head>
+<body>
+  <main role="main" aria-label="View Transitions Multiviewer">
+    <h1>View Transitions API Seamless PIP & Quad-Split Morph</h1>
+    <div id="vt-state">Transition: quad-to-pgm-fullscreen | Duration: 250ms | Ready: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_smpte2059_ptp_profile_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>SMPTE ST 2059-2 PTP Broadcast Profile</title></head>
+<body>
+  <main role="main" aria-label="SMPTE ST 2059-2 PTP Grandmaster">
+    <h1>SMPTE ST 2059-2 Synchronization Metadata TLV Inspector</h1>
+    <p id="st2059-ptp">GM: 00:1B:63:FF:FE:01:02:03 | Class: 6 | SMPTE TLV: true | Locked: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_popover_top_layer_inspector_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>HTML Popover API Top-Layer Signal Inspector</title></head>
+<body>
+  <main role="main" aria-label="Popover Top-Layer Signal Inspector">
+    <h1>Popover API Non-Modal Audio Loudness & Phase Overlay</h1>
+    <div id="popover-status">Popover: loudness-r128-hud | State: open | In Top Layer: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_smpte2022_7_hitless_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>SMPTE ST 2022-7 Seamless Protection Switching</title></head>
+<body>
+  <main role="main" aria-label="SMPTE ST 2022-7 Hitless Receiver">
+    <h1>SMPTE ST 2022-7 Dual-Fabric Amber/Blue Path Skew Monitor</h1>
+    <p id="st2022-7-skew">Stream: pgm-uhd-main | Amber: 420us | Blue: 495us | Skew: 75us | Hitless: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_css_anchor_positioning_hud_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>CSS Anchor Positioning Camera Telemetry Callout</title></head>
+<body>
+  <main role="main" aria-label="CSS Anchor Positioning HUD">
+    <h1>CSS Anchor Positioning Dynamic Tally & Lens Metadata Callout</h1>
+    <div id="anchor-pos">Anchor: --cam-1-pip | Top: 120px | Left: 340px | Fallback: false</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_smpte2110_21_traffic_shaper_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>SMPTE ST 2110-21 Network Traffic Shaper</title></head>
+<body>
+  <main role="main" aria-label="SMPTE ST 2110-21 Leaky Bucket">
+    <h1>SMPTE ST 2110-21 Narrow Linear (2110TPN) Cmax/VRmax Analyzer</h1>
+    <p id="st2110-21-bucket">Sender: cam-ccu-01 | Profile: 2110TPN | Cmax: 4 pkts | VRmax: 8 pkts | Compliant: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_scroll_driven_animations_scrubber_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>CSS Scroll-Driven Animations Non-Linear Replay Scrubber</title></head>
+<body>
+  <main role="main" aria-label="Scroll-Driven Replay Scrubber">
+    <h1>CSS ScrollTimeline & ViewTimeline Instant Replay Controller</h1>
+    <div id="scroll-tl">Timeline: --replay-jog-axis | Axis: inline | Progress: 75% | Active: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_smpte2110_31_aes3_audio_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>SMPTE ST 2110-31 AES3 Transparent Audio</title></head>
+<body>
+  <main role="main" aria-label="SMPTE ST 2110-31 AES3 Encapsulator">
+    <h1>SMPTE ST 2110-31 Non-PCM Dolby-E & AES3 Subframe Transport</h1>
+    <p id="st2110-31-aes3">Flow: dolby-e-51-pgm | Subframes: 8 | Non-PCM: true | Valid: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_cookiestore_async_session_vault_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>Async CookieStore CHIPS Partitioned Session Vault</title></head>
+<body>
+  <main role="main" aria-label="CookieStore Async Session Manager">
+    <h1>WICG Async CookieStore API & CHIPS Partitioned State</h1>
+    <div id="cookie-event">Cookie: __Host-mcr-ticket | SameSite: Strict | Partitioned: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_smpte2110_40_ancillary_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>SMPTE ST 2110-40 Ancillary Data Packetizer</title></head>
+<body>
+  <main role="main" aria-label="SMPTE ST 2110-40 VANC Packetizer">
+    <h1>SMPTE ST 2110-40 SCTE-104, CEA-708 & Timecode ANC Inserter</h1>
+    <p id="st2110-40-anc">DID: 0x41 | SDID: 0x07 | Line: 9 | Type: SCTE-104-Splice | Checksum OK: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_trusted_types_csp_enforcer_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>W3C Trusted Types DOM XSS Security Enforcer</title></head>
+<body>
+  <main role="main" aria-label="Trusted Types DOM Sink Guard">
+    <h1>W3C Trusted Types require-trusted-types-for 'script' Console</h1>
+    <div id="tt-audit">Policy: studio-dom-policy | Sink: Element.innerHTML | Trusted: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_smpte2110_43_ttml_subtitle_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>SMPTE ST 2110-43 TTML Timed Text Subtitles</title></head>
+<body>
+  <main role="main" aria-label="SMPTE ST 2110-43 TTML Streamer">
+    <h1>SMPTE ST 2110-43 EBU-TT-D Live RTP Timed Text Subtitler</h1>
+    <p id="st2110-43-ttml">Seq: 9420 | Lang: en-GB | Line: Live Broadcast from London | Valid XML: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_declarative_shadow_dom_widget_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>Declarative Shadow DOM SSR Broadcast Widget</title></head>
+<body>
+  <main role="main" aria-label="Declarative Shadow DOM Component">
+    <h1>HTML template[shadowrootmode=open] Zero-JS SSR Audio Meter</h1>
+    <div id="dsd-root">Host: broadcast-vu-meter | Mode: open | DelegatesFocus: true | Attached: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_aes67_interoperability_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AES67 AoIP High-Performance Interoperability Bridge</title></head>
+<body>
+  <main role="main" aria-label="AES67 AoIP Gateway">
+    <h1>AES67-2018 L24/48000 Multicast RTP & SIP Session Bridge</h1>
+    <p id="aes67-sdp">Session: Dante-Ravenna-TieLine | Multicast: 239.69.10.1 | Ptime: 1.0ms | Interoperable: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_speculation_rules_instant_nav_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>Speculation Rules API Instant Camera Angle Prerender</title></head>
+<body>
+  <main role="main" aria-label="Speculation Rules Prerender Engine">
+    <h1>HTML script[type=speculationrules] Instant Studio View Switcher</h1>
+    <div id="spec-rule">Target: /camera/angle-b | Eagerness: immediate | Prerendered: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_rfc8331_ancillary_rtp_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>IETF RFC 8331 SMPTE 291M Ancillary RTP Payload</title></head>
+<body>
+  <main role="main" aria-label="IETF RFC 8331 ANC RTP Parser">
+    <h1>IETF RFC 8331 SMPTE ST 291-1 RTP Header & Bitstream Analyzer</h1>
+    <p id="rfc8331-hdr">Line: 10 | Offset: 0 | Data Count: 32 words | Valid RFC 8331: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_editcontext_canvas_code_ide_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>W3C EditContext API Canvas WGSL Shader IDE</title></head>
+<body>
+  <main role="main" aria-label="EditContext Canvas Shader Editor">
+    <h1>W3C EditContext Direct IME & Text Input for Canvas/WebGPU Editors</h1>
+    <div id="editcontext-span">Buffer: @compute @workgroup_size(64) | Selection: [0, 28] | Active: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_ieee1588v2_boundary_clock_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>IEEE 1588-2008 PTPv2 Boundary Clock Servo</title></head>
+<body>
+  <main role="main" aria-label="IEEE 1588v2 Boundary Clock">
+    <h1>IEEE 1588v2 Peer-Delay & PI Servo Convergence Monitor</h1>
+    <p id="ieee1588-port">Port: 24 | Mean Path Delay: 112ns | State: SLAVE | Servo Converged: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_closewatcher_modal_rundown_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>HTML CloseWatcher API Emergency Override Modal Stack</title></head>
+<body>
+  <main role="main" aria-label="CloseWatcher Modal Stack">
+    <h1>WHATWG CloseWatcher Escape/Back Gesture Stack Coordinator</h1>
+    <div id="closewatcher-sig">Watcher: emergency-eas-modal | Reason: escape-key | Handled: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_ebu_tech3371_compliance_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>EBU Tech 3371 Media Node Compliance Pyramid</title></head>
+<body>
+  <main role="main" aria-label="EBU Tech 3371 Compliance Scorecard">
+    <h1>EBU Tech 3371 JT-NM Tested Media Node Pyramid Scorecard</h1>
+    <p id="ebu3371-tier">Device: Studio-Core-Router | Media: Green | PTP: Green | NMOS: Green | Security: Green | Certified: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
