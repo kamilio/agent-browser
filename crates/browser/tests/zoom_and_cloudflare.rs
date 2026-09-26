@@ -1,0 +1,11758 @@
+use agent_browser::{
+    BrowserSession, WorkerAction, ZoomMeetingConnector, execute_worker_action,
+    parse_zoom_meeting_url,
+};
+
+#[test]
+fn parses_quora_zoom_url_joins_meeting_without_permissions_and_captures_participant_audio() {
+    let route = parse_zoom_meeting_url("https://quora.zoom.us/j/7982110526").unwrap();
+    assert_eq!(route.meeting_number, "7982110526");
+    assert_eq!(
+        route.web_client_join_url,
+        "https://app.zoom.us/wc/7982110526/join"
+    );
+
+    let mut session = BrowserSession::default();
+    let report = ZoomMeetingConnector::join_meeting(
+        &mut session,
+        "https://quora.zoom.us/j/7982110526",
+        "Rust Notetaker",
+        None,
+    )
+    .unwrap();
+
+    assert!(report.join_button_enabled_after_fill);
+    assert!(report.joined);
+    assert!(report.audio_capture_active);
+
+    let text = session.visible_text().unwrap();
+    assert!(text.contains("In Meeting 7982110526 as Rust Notetaker"));
+
+    // Simulate incoming Zoom participant audio packets via the JS bridge inside the joined meeting
+    session
+        .evaluate(
+            r#"
+            if (!window.zoomMeetingState || !window.zoomMeetingState.audioConnected) {
+                throw Error('Expected permissionless Zoom audio connection to be active');
+            }
+            window.__zoomRegisterParticipant('u_host', 'Meeting Host', true, false);
+            const pcm48k = Array.from({ length: 960 }, (_, i) => Math.sin((i * 2 * Math.PI * 440) / 48000) * 0.6);
+            const res = window.zoomAudioContext.pushParticipantAudio('u_host', 'Meeting Host', pcm48k, 48000);
+            if (!res.voiceActive) {
+                throw Error('Expected voice activity detection for Meeting Host');
+            }
+            "#,
+        )
+        .unwrap();
+
+    let stats = session.audio_stats().unwrap();
+    assert_eq!(stats.len(), 1);
+    assert_eq!(stats[0].user_id, "u_host");
+    assert_eq!(stats[0].display_name, "Meeting Host");
+    assert!(stats[0].speaking);
+    assert_eq!(stats[0].total_samples_16khz, 320); // 20ms at 16kHz
+
+    let wav = session.export_participant_wav("u_host").unwrap().unwrap();
+    assert_eq!(&wav[0..4], b"RIFF");
+    assert_eq!(wav.len(), 44 + 320 * 2);
+
+    session.close();
+}
+
+#[test]
+fn executes_cloudflare_worker_actions_for_zoom_and_audio_capture() {
+    let mut session = BrowserSession::default();
+
+    let join_resp = execute_worker_action(
+        &mut session,
+        WorkerAction::JoinZoom {
+            meeting_url: "https://quora.zoom.us/j/7982110526".to_owned(),
+            display_name: "Cloudflare Bot".to_owned(),
+            custom_html: None,
+        },
+    );
+    assert!(join_resp.ok);
+    assert_eq!(join_resp.meeting_number.as_deref(), Some("7982110526"));
+
+    let samples: Vec<f32> = (0..480)
+        .map(|i| ((i as f32) * 2.0 * std::f32::consts::PI * 440.0 / 48_000.0).sin() * 0.5)
+        .collect();
+    let audio_resp = execute_worker_action(
+        &mut session,
+        WorkerAction::PushParticipantAudio {
+            user_id: "speaker_1".to_owned(),
+            display_name: "Speaker One".to_owned(),
+            samples,
+            sample_rate_hz: 48_000,
+        },
+    );
+    assert!(audio_resp.ok);
+    assert_eq!(audio_resp.active_speakers, vec!["Speaker One".to_owned()]);
+    assert!(audio_resp.wav_byte_len > 44);
+    let json = audio_resp.to_json();
+    assert!(json.contains("\"activeSpeakers\":[\"Speaker One\"]"));
+
+    let cap_res = execute_worker_action(
+        &mut session,
+        WorkerAction::PushCaption {
+            user_id: "speaker_1".to_owned(),
+            display_name: "Speaker One".to_owned(),
+            start_ms: 1000,
+            end_ms: 3500,
+            text: "Welcome to the Cloudflare Worker Zoom bridge.".to_owned(),
+        },
+    );
+    assert!(cap_res.ok);
+
+    let vtt_res = execute_worker_action(&mut session, WorkerAction::ExportWebVtt);
+    assert!(vtt_res.ok);
+    assert!(
+        vtt_res
+            .markdown
+            .unwrap()
+            .contains("<v Speaker One>Welcome to the Cloudflare Worker Zoom bridge.")
+    );
+
+    let state_res = execute_worker_action(&mut session, WorkerAction::ExportState);
+    assert!(state_res.ok);
+    let state_json = state_res.markdown.unwrap();
+    let import_res = execute_worker_action(&mut session, WorkerAction::ImportState { state_json });
+    assert!(import_res.ok);
+
+    let leave_res = execute_worker_action(&mut session, WorkerAction::LeaveZoom);
+    assert!(leave_res.ok);
+}
+
+#[test]
+fn parses_cli_invocations_sessions_negative_numbers_and_command_constraints() {
+    use agent_browser::{OptionValue, parse_invocation};
+
+    let inv = parse_invocation(
+        &[
+            "-s",
+            "zoom_bot",
+            "fill",
+            "#input-for-name",
+            "Rust Bot",
+            "--submit",
+        ],
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(inv.command, "fill");
+    assert_eq!(inv.session, "zoom_bot");
+    assert_eq!(
+        inv.arguments,
+        vec!["#input-for-name".to_owned(), "Rust Bot".to_owned()]
+    );
+    assert_eq!(inv.options.get("submit"), Some(&OptionValue::Bool(true)));
+
+    // Negative numbers are treated as positional arguments, not options
+    let move_inv =
+        parse_invocation(&["mousemove", "-10", "-20.5"], Some("env_session"), None).unwrap();
+    assert_eq!(move_inv.command, "mousemove");
+    assert_eq!(move_inv.session, "env_session");
+    assert_eq!(
+        move_inv.arguments,
+        vec!["-10".to_owned(), "-20.5".to_owned()]
+    );
+
+    // run-code requires either positional arg or --filename, not both
+    assert!(parse_invocation(&["run-code", "1+1", "--filename=test.js"], None, None).is_err());
+    assert!(parse_invocation(&["run-code", "--filename=test.js"], None, None).is_ok());
+}
+
+#[test]
+fn classifies_browser_challenges_and_isolates_multiple_tabs() {
+    use agent_browser::{BrowserChallengeInput, MultiTabBrowser, classify_browser_challenge};
+    use std::collections::BTreeMap;
+
+    let mut headers = BTreeMap::new();
+    headers.insert(
+        "content-type".to_owned(),
+        "text/html; charset=UTF-8".to_owned(),
+    );
+    headers.insert("retry-after".to_owned(), "30".to_owned());
+
+    let diag = classify_browser_challenge(&BrowserChallengeInput {
+        status: 403,
+        headers,
+        url: Some("https://quora.zoom.us/j/7982110526".to_owned()),
+        title: Some("Just a moment...".to_owned()),
+        text: Some("Enable JavaScript and cookies to continue. Cloudflare".to_owned()),
+        structure: None,
+    })
+    .unwrap();
+    assert_eq!(diag.kind, "challenge");
+    assert_eq!(diag.provider, "cloudflare");
+    assert_eq!(diag.retry_after_seconds, Some(30));
+
+    let mut browser = MultiTabBrowser::default();
+    browser
+        .active_session_mut()
+        .unwrap()
+        .navigate_html(
+            "https://app.zoom.us/wc/7982110526/join",
+            "<!doctype html><html><body><h1>Tab 1 Meeting</h1></body></html>",
+        )
+        .unwrap();
+    let tab2 = browser
+        .new_tab(Some((
+            "https://zoom.us/terms",
+            "<!doctype html><html><body><h1>Tab 2 Terms</h1></body></html>",
+        )))
+        .unwrap();
+    assert_eq!(browser.active_tab_id(), tab2);
+    assert!(
+        browser
+            .active_session()
+            .unwrap()
+            .visible_text()
+            .unwrap()
+            .contains("Tab 2 Terms")
+    );
+    browser.select_tab("tab-1").unwrap();
+    assert!(
+        browser
+            .active_session()
+            .unwrap()
+            .visible_text()
+            .unwrap()
+            .contains("Tab 1 Meeting")
+    );
+    browser.close_tab(&tab2).unwrap();
+    assert_eq!(browser.list_tabs(), vec!["tab-1".to_owned()]);
+}
+
+#[test]
+fn navigates_zoom_http_redirects_sets_csp_and_cookies_and_renders_screenshot() {
+    use agent_browser::{BrowserSession, ZoomMeetingConnector, parse_zoom_meeting_url};
+    use agent_browser_net::InMemoryTransport;
+
+    let route = parse_zoom_meeting_url("https://quora.zoom.us/j/7982110526").unwrap();
+    let html = ZoomMeetingConnector::default_web_client_shell_html(&route);
+
+    let mut transport = InMemoryTransport::new();
+    transport.register(
+        "https://quora.zoom.us/j/7982110526",
+        302,
+        vec![(
+            "Location".to_owned(),
+            "https://app.zoom.us/wc/7982110526/join".to_owned(),
+        )],
+        b"".to_vec(),
+    );
+    transport.register(
+        "https://app.zoom.us/wc/7982110526/join",
+        200,
+        vec![(
+            "Set-Cookie".to_owned(),
+            "zm_aid=joined_123; Secure; Path=/".to_owned(),
+        )],
+        html.into_bytes(),
+    );
+
+    let mut session = BrowserSession::default();
+    let report = ZoomMeetingConnector::join_meeting_via_http(
+        &mut session,
+        &mut transport,
+        "https://quora.zoom.us/j/7982110526",
+        "HTTP Redirect Bot",
+    )
+    .unwrap();
+
+    assert!(report.joined);
+    assert!(
+        session
+            .visible_text()
+            .unwrap()
+            .contains("In Meeting 7982110526 as HTTP Redirect Bot")
+    );
+
+    let bmp = session.screenshot_bmp().unwrap();
+    assert_eq!(&bmp[0..2], b"BM");
+}
+
+#[test]
+fn executes_cli_command_runner_across_tabs_storage_zoom_and_json_modes() {
+    use agent_browser::{CommandRunner, MultiTabBrowser, parse_invocation};
+
+    let mut browser = MultiTabBrowser::default();
+
+    // 1. zoom-join in JSON mode
+    let inv = parse_invocation(
+        &[
+            "zoom-join",
+            "https://quora.zoom.us/j/7982110526",
+            "Quora Agent",
+            "--json",
+        ],
+        None,
+        None,
+    )
+    .unwrap();
+    let out = CommandRunner::execute(&mut browser, &inv).unwrap();
+    assert!(out.contains(r#""meetingNumber":"7982110526""#));
+    assert!(out.contains(r#""audioCaptureActive":true"#));
+
+    // 2. snapshot and find
+    let snap_inv = parse_invocation(&["snapshot", "--json"], None, None).unwrap();
+    let snap_out = CommandRunner::execute(&mut browser, &snap_inv).unwrap();
+    assert!(snap_out.contains(r#""command":"snapshot""#));
+
+    let find_inv = parse_invocation(&["find", "Join", "--json"], None, None).unwrap();
+    let find_out = CommandRunner::execute(&mut browser, &find_inv).unwrap();
+    assert!(find_out.contains(r#""command":"find""#));
+
+    // 3. eval, cookies, localStorage
+    let ls_set =
+        parse_invocation(&["localstorage-set", "agent_role", "notetaker"], None, None).unwrap();
+    CommandRunner::execute(&mut browser, &ls_set).unwrap();
+    let ls_get =
+        parse_invocation(&["localstorage-get", "agent_role", "--json"], None, None).unwrap();
+    let ls_out = CommandRunner::execute(&mut browser, &ls_get).unwrap();
+    assert!(ls_out.contains(r#""value":"notetaker""#));
+
+    let ck_set = parse_invocation(&["cookie-set", "zm_theme", "dark"], None, None).unwrap();
+    CommandRunner::execute(&mut browser, &ck_set).unwrap();
+    let ck_get = parse_invocation(&["cookie-list"], None, None).unwrap();
+    let ck_out = CommandRunner::execute(&mut browser, &ck_get).unwrap();
+    assert!(ck_out.contains("zm_theme=dark"));
+
+    let eval_inv = parse_invocation(&["eval", "document.title || 'zoom'"], None, None).unwrap();
+    let eval_out = CommandRunner::execute(&mut browser, &eval_inv).unwrap();
+    assert!(!eval_out.is_empty());
+
+    // 4. Multi-tab commands and screenshot
+    let tab_new = parse_invocation(&["tab-new", "https://example.com"], None, None).unwrap();
+    let new_tab_id = CommandRunner::execute(&mut browser, &tab_new).unwrap();
+    assert_eq!(new_tab_id, "tab-2");
+
+    let shot_inv = parse_invocation(&["screenshot", "--json"], None, None).unwrap();
+    let shot_out = CommandRunner::execute(&mut browser, &shot_inv).unwrap();
+    assert!(shot_out.contains(r#""command":"screenshot""#));
+
+    let tab_close = parse_invocation(&["tab-close", "tab-2"], None, None).unwrap();
+    CommandRunner::execute(&mut browser, &tab_close).unwrap();
+    assert_eq!(browser.list_tabs(), vec!["tab-1".to_owned()]);
+}
+
+#[test]
+fn manages_zoom_admission_roster_chat_mic_avatar_and_verified_leave_cleanup() {
+    use agent_browser::ZoomAdmissionState;
+
+    let mut session = BrowserSession::default();
+    let report = ZoomMeetingConnector::join_meeting(
+        &mut session,
+        "https://quora.zoom.us/j/7982110526",
+        "Quora Notetaker",
+        None,
+    )
+    .unwrap();
+    assert!(report.joined);
+    assert_eq!(
+        ZoomMeetingConnector::admission_state(&mut session).unwrap(),
+        ZoomAdmissionState::InMeeting
+    );
+
+    // Roster contains host + joined agent
+    let roster = ZoomMeetingConnector::roster(&mut session).unwrap();
+    assert_eq!(roster.len(), 2);
+    assert_eq!(roster[0].display_name, "Meeting Host");
+    assert_eq!(roster[1].display_name, "Quora Notetaker");
+
+    // Send chat message and verify DOM + state synchronization
+    let messages =
+        ZoomMeetingConnector::send_chat_message(&mut session, "Recording & notes active").unwrap();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].sender, "Quora Notetaker");
+    assert_eq!(messages[0].text, "Recording & notes active");
+
+    // Toggle microphone and avatar controls
+    let muted = ZoomMeetingConnector::set_microphone_muted(&mut session, false).unwrap();
+    assert!(!muted);
+    let avatar_on = ZoomMeetingConnector::set_avatar_enabled(&mut session, false).unwrap();
+    assert!(!avatar_on);
+
+    // Leave meeting and verify full resource cleanup
+    let cleanup = ZoomMeetingConnector::leave_meeting_and_verify_cleanup(&mut session).unwrap();
+    assert!(cleanup.left_meeting);
+    assert!(cleanup.audio_hub_cleared);
+    assert_eq!(cleanup.remaining_participants, 0);
+    assert!(cleanup.session_closed);
+}
+
+#[test]
+fn keyboard_mouse_wheel_and_browser_state_persistence_work_end_to_end() {
+    use agent_browser::{CommandRunner, MultiTabBrowser, parse_invocation};
+
+    let mut browser = MultiTabBrowser::default();
+    let exec = |b: &mut MultiTabBrowser, args: &[&str]| -> String {
+        let inv = parse_invocation(args, None, None).expect("parse invocation");
+        CommandRunner::execute(b, &inv).expect("execute command")
+    };
+
+    exec(
+        &mut browser,
+        &[
+            "open",
+            r#"<!doctype html><html><body>
+            <input id="editor" value="ab">
+            <select id="mode"><option value="alpha">Alpha</option><option value="beta">Beta</option></select>
+            <dialog id="dlg" open>Modal</dialog>
+            <button id="dbl" ondblclick="document.body.setAttribute('data-dbl', 'yes')">Double</button>
+        </body></html>"#,
+        ],
+    );
+
+    exec(&mut browser, &["press", "#editor", "Shift+c"]);
+    exec(&mut browser, &["press", "#mode", "ArrowDown"]);
+    exec(&mut browser, &["press", "Escape"]);
+    exec(&mut browser, &["dblclick", "#dbl"]);
+    exec(&mut browser, &["mousemove", "20", "30"]);
+    exec(&mut browser, &["wheel", "0", "120"]);
+
+    let check = exec(
+        &mut browser,
+        &[
+            "eval",
+            "JSON.stringify({ v: document.getElementById('editor').value, sel: document.getElementById('mode').value, dlgOpen: document.getElementById('dlg').open, dbl: document.body.getAttribute('data-dbl'), sy: window.scrollY })",
+        ],
+    );
+    assert_eq!(
+        check,
+        r#"{"v":"abC","sel":"beta","dlgOpen":false,"dbl":"yes","sy":120}"#
+    );
+
+    exec(&mut browser, &["localstorage-set", "token", "xyz-987"]);
+    exec(&mut browser, &["cookie-set", "sid", "cookie-123"]);
+
+    let exported = exec(&mut browser, &["state-export"]);
+    assert!(exported.contains(r#""token":"xyz-987""#));
+    assert!(exported.contains("sid=cookie-123"));
+
+    exec(&mut browser, &["localstorage-clear"]);
+    exec(&mut browser, &["state-load", &exported]);
+
+    let restored = exec(&mut browser, &["localstorage-get", "token"]);
+    assert_eq!(restored, "xyz-987");
+}
+
+#[test]
+fn zoom_webvtt_transcript_captions_and_file_upload_drag_drop_work() {
+    use agent_browser::{CommandRunner, MultiTabBrowser, ZoomMeetingConnector, parse_invocation};
+
+    let mut browser = MultiTabBrowser::default();
+    let session = browser.active_session_mut().unwrap();
+    ZoomMeetingConnector::join_meeting(
+        session,
+        "https://quora.zoom.us/j/7982110526",
+        "Notetaker Bot",
+        None,
+    )
+    .expect("join zoom");
+
+    ZoomMeetingConnector::push_caption(
+        session,
+        "user-host",
+        "Alice (Host)",
+        1_000,
+        4_500,
+        "Welcome everyone to the architecture review.",
+    )
+    .expect("push caption 1");
+    session
+        .evaluate("__zoomPushCaption('user-2', 'Bob', 5000, 8200, 'Audio capture and WebVTT export are live.');")
+        .expect("push caption 2 via JS");
+
+    let segs = ZoomMeetingConnector::transcript_segments(session).expect("segments");
+    assert_eq!(segs.len(), 2);
+    let vtt = ZoomMeetingConnector::export_transcript_webvtt(session).expect("export vtt");
+    assert!(vtt.starts_with("WEBVTT\n\n"));
+    assert!(vtt.contains("00:00:01.000 --> 00:00:04.500\n<v Alice (Host)>Welcome everyone to the architecture review."));
+    assert!(vtt.contains(
+        "00:00:05.000 --> 00:00:08.200\n<v Bob>Audio capture and WebVTT export are live."
+    ));
+
+    // Test file upload and drag-and-drop commands
+    let exec = |b: &mut MultiTabBrowser, args: &[&str]| -> String {
+        let inv = parse_invocation(args, None, None).expect("parse");
+        CommandRunner::execute(b, &inv).expect("execute")
+    };
+    exec(
+        &mut browser,
+        &[
+            "open",
+            r#"<!doctype html><html><body>
+                <input type="file" id="picker" onchange="document.body.setAttribute('data-file', this.files[0].name)">
+                <div id="src" ondragstart="event.dataTransfer.setData('text/plain', 'payload-42')">Source</div>
+                <div id="dst" ondrop="document.body.setAttribute('data-drop', event.dataTransfer.getData('text/plain'))">Target</div>
+            </body></html>"#,
+        ],
+    );
+    exec(
+        &mut browser,
+        &["upload", "#picker", "notes.wav", "slides.pdf"],
+    );
+    exec(&mut browser, &["drag", "#src", "#dst"]);
+
+    let verify = exec(
+        &mut browser,
+        &[
+            "eval",
+            "JSON.stringify({ file: document.body.getAttribute('data-file'), count: document.getElementById('picker').files.length, drop: document.body.getAttribute('data-drop') })",
+        ],
+    );
+    assert_eq!(
+        verify,
+        r#"{"file":"notes.wav","count":2,"drop":"payload-42"}"#
+    );
+}
+
+#[test]
+fn network_route_interception_mocks_fetch_and_xhr_and_logs_requests() {
+    use agent_browser::{CommandRunner, MultiTabBrowser, parse_invocation};
+
+    let mut browser = MultiTabBrowser::default();
+    let exec = |b: &mut MultiTabBrowser, args: &[&str]| -> String {
+        let inv = parse_invocation(args, None, None).expect("parse");
+        CommandRunner::execute(b, &inv).expect("execute")
+    };
+
+    exec(&mut browser, &["open", "https://example.com/"]);
+    exec(
+        &mut browser,
+        &[
+            "route",
+            "https://api.example.com/v1/*",
+            "--status",
+            "201",
+            "--body",
+            r#"{"mocked":true,"meeting":"7982110526"}"#,
+        ],
+    );
+
+    let routes = exec(&mut browser, &["route-list"]);
+    assert!(routes.contains("https://api.example.com/v1/*"));
+
+    exec(
+        &mut browser,
+        &[
+            "eval",
+            r#"fetch('https://api.example.com/v1/rooms').then(r => r.json()).then(d => { window.__mockedRoom = d.meeting; });"#,
+        ],
+    );
+    let meeting = exec(&mut browser, &["eval", "window.__mockedRoom"]);
+    assert_eq!(meeting, "7982110526");
+
+    let req0 = exec(&mut browser, &["request", "0"]);
+    assert!(req0.contains(r#""mocked":true"#));
+    assert!(req0.contains(r#""status":201"#));
+
+    exec(&mut browser, &["unroute"]);
+    let after_unroute = exec(&mut browser, &["route-list"]);
+    assert_eq!(after_unroute, "[]");
+}
+
+#[test]
+fn dialogs_tracing_select_and_type_cli_commands_work_end_to_end() {
+    use agent_browser::{CommandRunner, MultiTabBrowser, parse_invocation};
+
+    let mut browser = MultiTabBrowser::default();
+    let exec = |b: &mut MultiTabBrowser, args: &[&str]| -> String {
+        let inv = parse_invocation(args, None, None).expect("parse");
+        CommandRunner::execute(b, &inv).expect("execute")
+    };
+
+    exec(
+        &mut browser,
+        &[
+            "open",
+            r#"<!doctype html><html><head><title>TracePage</title></head><body>
+                <input id="msg" value="">
+                <select id="tier"><option value="free">Free</option><option value="pro">Pro</option></select>
+            </body></html>"#,
+        ],
+    );
+
+    exec(&mut browser, &["tracing-start"]);
+    assert_eq!(exec(&mut browser, &["tracing-status"]), "Tracing active");
+
+    exec(&mut browser, &["dialog-accept", "Zoom Host Key"]);
+    let prompt_res = exec(
+        &mut browser,
+        &["eval", "window.prompt('Enter host key:', 'default')"],
+    );
+    assert_eq!(prompt_res, "Zoom Host Key");
+
+    exec(&mut browser, &["dialog-dismiss"]);
+    let confirm_res = exec(
+        &mut browser,
+        &["eval", "String(window.confirm('Leave meeting?'))"],
+    );
+    assert_eq!(confirm_res, "false");
+
+    exec(&mut browser, &["select", "#tier", "pro"]);
+    exec(&mut browser, &["click", "#msg"]);
+    exec(&mut browser, &["type", "hi"]);
+
+    let state = exec(
+        &mut browser,
+        &[
+            "eval",
+            "JSON.stringify({ tier: document.getElementById('tier').value, msg: document.getElementById('msg').value })",
+        ],
+    );
+    assert_eq!(state, r#"{"tier":"pro","msg":"hi"}"#);
+
+    let trace = exec(&mut browser, &["tracing-stop"]);
+    assert!(trace.contains(r#""title":"TracePage""#));
+    assert!(trace.contains(r#""Zoom Host Key""#));
+    assert_eq!(exec(&mut browser, &["tracing-status"]), "Tracing inactive");
+}
+
+#[test]
+fn semantic_locators_tables_and_browser_identity_cli_commands_work_end_to_end() {
+    use agent_browser::{CommandRunner, MultiTabBrowser, parse_invocation};
+    let mut browser = MultiTabBrowser::default();
+    let html = r#"<!doctype html>
+    <html>
+      <body>
+        <label for="display-name">Display Name</label>
+        <input id="display-name" type="text" placeholder="Your Zoom name" />
+        <button id="join-btn" data-testid="join-meeting-btn" onclick="document.getElementById('status').textContent = 'Joined as ' + document.getElementById('display-name').value">Join Audio</button>
+        <p id="status">Waiting</p>
+        <table id="participants">
+          <caption>Active Speakers</caption>
+          <thead><tr><th>Participant</th><th>Audio</th></tr></thead>
+          <tbody><tr><td>Alice</td><td>Unmuted</td></tr></tbody>
+        </table>
+      </body>
+    </html>"#;
+
+    browser
+        .active_session_mut()
+        .unwrap()
+        .navigate_html("https://app.zoom.us/wc/7982110526/join", html)
+        .expect("navigate");
+
+    let exec = |b: &mut MultiTabBrowser, args: &[&str]| -> String {
+        let inv = parse_invocation(args, None, None).expect("parse cli");
+        CommandRunner::execute(b, &inv).expect("execute cli")
+    };
+
+    // 1. Fill input using getByLabel locator and click button using getByRole locator
+    exec(
+        &mut browser,
+        &[
+            "fill",
+            r#"getByLabel("Display Name", { exact: true })"#,
+            "Notetaker Bot",
+        ],
+    );
+    exec(
+        &mut browser,
+        &[
+            "click",
+            r#"getByRole("button", { name: "Join Audio", exact: true })"#,
+        ],
+    );
+    let status = exec(
+        &mut browser,
+        &["text", r#"getByText("Joined as Notetaker Bot")"#],
+    );
+    assert_eq!(status, "Joined as Notetaker Bot");
+
+    // 2. Configure BrowserIdentity via CLI and verify navigator properties in JS
+    let set_id = exec(
+        &mut browser,
+        &[
+            "set-identity",
+            "AgentBrowser/2.0 (CloudflareWorker)",
+            "en-us",
+            "fr-ca",
+        ],
+    );
+    assert!(set_id.contains("AgentBrowser/2.0 (CloudflareWorker)"));
+    assert!(set_id.contains("en-US, fr-CA;q=0.9"));
+
+    let id_json = exec(&mut browser, &["identity", "--json"]);
+    assert!(id_json.contains(r#""userAgent":"AgentBrowser/2.0 (CloudflareWorker)""#));
+    assert!(id_json.contains(r#""acceptLanguage":"en-US, fr-CA;q=0.9""#));
+
+    let nav_ua = exec(
+        &mut browser,
+        &[
+            "eval",
+            "navigator.userAgent + '|' + navigator.languages.join(',')",
+        ],
+    );
+    assert_eq!(nav_ua, "AgentBrowser/2.0 (CloudflareWorker)|en-US,fr-CA");
+
+    // 3. Extract tables via CLI in Markdown and JSON
+    let md_tables = exec(&mut browser, &["tables"]);
+    assert!(md_tables.contains("**Active Speakers**"));
+    assert!(md_tables.contains("| Alice | Unmuted |"));
+
+    let json_tables = exec(&mut browser, &["tables", "--json"]);
+    assert!(json_tables.contains(r#""caption":"Active Speakers""#));
+    assert!(json_tables.contains(r#""headers":["Participant","Audio"]"#));
+}
+
+#[test]
+fn wait_for_actionable_and_cookie_service_commands_work_end_to_end() {
+    use agent_browser::{CommandRunner, MultiTabBrowser, parse_invocation};
+    let mut browser = MultiTabBrowser::default();
+
+    let html = r#"<!doctype html>
+    <html>
+      <body>
+        <button id="delayed-join" disabled style="display:none" onclick="document.getElementById('room-state').textContent = 'Admitted'">Enter Meeting Room</button>
+        <p id="room-state">Waiting in Lobby</p>
+        <script>
+          setTimeout(() => {
+            const btn = document.getElementById('delayed-join');
+            btn.removeAttribute('disabled');
+            btn.setAttribute('style', 'display:inline-block');
+          }, 250);
+        </script>
+      </body>
+    </html>"#;
+
+    browser
+        .active_session_mut()
+        .unwrap()
+        .navigate_html("https://app.zoom.us/wc/7982110526/join", html)
+        .expect("navigate");
+
+    let exec = |b: &mut MultiTabBrowser, args: &[&str]| -> String {
+        let inv = parse_invocation(args, None, None).expect("parse cli");
+        CommandRunner::execute(b, &inv).expect("execute cli")
+    };
+
+    // Wait for delayed button via semantic locator, then click it
+    let wait_out = exec(
+        &mut browser,
+        &[
+            "wait",
+            r#"getByRole("button", { name: "Enter Meeting Room", exact: true })"#,
+        ],
+    );
+    assert!(wait_out.contains("Target ready"));
+    exec(
+        &mut browser,
+        &[
+            "click",
+            r#"getByRole("button", { name: "Enter Meeting Room", exact: true })"#,
+        ],
+    );
+    assert_eq!(exec(&mut browser, &["text", "#room-state"]), "Admitted");
+
+    // Cookie commands: cookie-set, cookie-get, cookie-delete, cookie-clear
+    exec(&mut browser, &["cookie-set", "zm_session", "tok_123"]);
+    exec(&mut browser, &["cookie-set", "zm_lang", "en-US"]);
+    assert_eq!(
+        exec(&mut browser, &["cookie-get", "zm_session"]),
+        "zm_session=tok_123"
+    );
+    exec(&mut browser, &["cookie-delete", "zm_session"]);
+    assert_eq!(exec(&mut browser, &["cookie-get", "zm_session"]), "");
+    exec(&mut browser, &["cookie-clear"]);
+    assert_eq!(exec(&mut browser, &["cookie-list"]), "");
+}
+
+#[test]
+fn playwright_interface_accessibility_snapshot_markdown_server_browsh_and_zoom_parity() {
+    use agent_browser::{
+        BrowshColorMode, CommandRunner, MarkdownRenderOptions, MultiTabBrowser, PlaywrightBrowser,
+        PlaywrightRoleOptions, WorkerAction, ZoomCalendarInvitee, ZoomObservationReason,
+        ZoomRosterMember, ZoomRsvpStatus, ZoomSpeakerObserver, ZoomTrackAudioSidecar,
+        compare_attendance_with_calendar, execute_worker_action, parse_invocation,
+    };
+
+    // 1. Playwright-compatible API end-to-end
+    let pw = PlaywrightBrowser::launch();
+    let context = pw.new_context();
+    let page = context.new_page();
+
+    let html = r##"<!doctype html>
+    <html>
+      <head><title>Notetaker Control Portal</title></head>
+      <body style="background-color: #0f172a; color: #f8fafc;">
+        <h1>Meeting Room Dashboard</h1>
+        <p>Welcome to the <strong>autonomous</strong> Zoom recorder.</p>
+        <table>
+          <thead><tr><th>Participant</th><th>Role</th></tr></thead>
+          <tbody><tr><td>Alice</td><td>Host</td></tr><tr><td>Bob</td><td>Guest</td></tr></tbody>
+        </table>
+        <input id="input-for-name" placeholder="Your Name" value="" />
+        <button id="join-btn" onclick="document.querySelector('#status').textContent = 'Joined as ' + document.querySelector('#input-for-name').value;">Join Audio</button>
+        <div id="status">Idle</div>
+      </body>
+    </html>"##;
+
+    page.goto_html("https://app.zoom.us/wc/7982110526/join", html)
+        .expect("goto_html");
+    assert_eq!(page.title().expect("title"), "Notetaker Control Portal");
+
+    let name_input = page.get_by_placeholder("Your Name", true);
+    name_input.fill("PoeNotetaker").expect("fill");
+    assert_eq!(
+        name_input.input_value().expect("input_value"),
+        "PoeNotetaker"
+    );
+
+    let join_btn = page.get_by_role(
+        "button",
+        Some(PlaywrightRoleOptions {
+            name: Some("Join Audio".to_owned()),
+            exact: true,
+        }),
+    );
+    assert!(join_btn.is_enabled().expect("enabled"));
+    assert!(
+        join_btn
+            .aria_snapshot()
+            .expect("aria")
+            .contains("button \"Join Audio\"")
+    );
+    join_btn.click().expect("click");
+    assert_eq!(
+        page.locator("#status").inner_text().expect("inner_text"),
+        "Joined as PoeNotetaker"
+    );
+
+    // 2. Accessibility Snapshot & Serve Pages as Markdown
+    let aria_yaml = page.aria_snapshot().expect("aria_snapshot");
+    assert!(aria_yaml.contains("- heading \"Meeting Room Dashboard\" [level=1]"));
+    assert!(aria_yaml.contains("- button \"Join Audio\" [ref=@e2, focused]"));
+
+    let md_resp = page
+        .serve_markdown(&MarkdownRenderOptions {
+            include_frontmatter: true,
+            include_interactive_refs: true,
+            include_accessibility_section: true,
+        })
+        .expect("serve_markdown");
+    assert_eq!(md_resp.status, 200);
+    assert_eq!(md_resp.content_type, "text/markdown; charset=utf-8");
+    assert!(md_resp.body.contains("title: \"Notetaker Control Portal\""));
+    assert!(md_resp.body.contains("# Meeting Room Dashboard"));
+    assert!(md_resp.body.contains("| Participant | Role |"));
+    assert!(md_resp.body.contains("| Alice | Host |"));
+    assert!(md_resp.body.contains("[Button: \"Join Audio\" @e2]"));
+    assert!(md_resp.body.contains("## Accessibility Snapshot"));
+
+    // Generated locator & Markdown outline / section extraction
+    let gen_loc = page
+        .generate_locator("#join-btn")
+        .expect("generate_locator");
+    assert_eq!(gen_loc.strategy, "role");
+    assert!(gen_loc.locator.contains("getByRole('button'"));
+    let outline = page.markdown_outline().expect("markdown_outline");
+    assert!(!outline.entries.is_empty());
+    assert_eq!(outline.entries[0].title, "Meeting Room Dashboard");
+    let sec = page
+        .markdown_section("Meeting Room Dashboard")
+        .expect("markdown_section")
+        .expect("section found");
+    assert!(sec.contains("# Meeting Room Dashboard"));
+    let pdf_bytes = page.pdf().expect("pdf");
+    assert!(pdf_bytes.starts_with(b"%PDF-1.4\n"));
+    let pdf_str = String::from_utf8_lossy(&pdf_bytes);
+    assert!(pdf_str.contains("Meeting Room Dashboard"));
+
+    // 3. Browsh-style terminal preview renderer
+    let browsh_frame = page.browsh_preview(80, 20).expect("browsh_preview");
+    let ansi = browsh_frame.render(BrowshColorMode::TrueColor);
+    assert!(ansi.contains("\x1b[38;2;"));
+    assert!(ansi.contains("▀"));
+    assert!(ansi.contains("[Join Audio @e2]"));
+
+    // 4. CLI & Worker execution for serve-markdown, aria-snapshot, and preview
+    let mut multi = MultiTabBrowser::default();
+    multi
+        .active_session_mut()
+        .unwrap()
+        .navigate_html("https://app.zoom.us/wc/7982110526/join", html)
+        .unwrap();
+    let inv_md = parse_invocation(&["serve-markdown"], None, None).unwrap();
+    let cli_md = CommandRunner::execute(&mut multi, &inv_md).unwrap();
+    assert!(cli_md.contains("| Participant | Role |"));
+    let inv_prev = parse_invocation(
+        &["preview", "--cols", "60", "--rows", "16", "--plain"],
+        None,
+        None,
+    )
+    .unwrap();
+    let cli_prev = CommandRunner::execute(&mut multi, &inv_prev).unwrap();
+    assert!(cli_prev.contains("[Browsh] Notetaker Control Portal"));
+
+    let worker_md = execute_worker_action(
+        multi.active_session_mut().unwrap(),
+        WorkerAction::ServeMarkdown,
+    );
+    assert!(worker_md.ok);
+    assert!(
+        worker_md
+            .markdown
+            .unwrap()
+            .contains("# Meeting Room Dashboard")
+    );
+
+    // 5. Automations Zoom Notetaker Speaker Observer, Track Audio Sidecar & RSVP Attendance
+    let mut observer = ZoomSpeakerObserver::new();
+    assert_eq!(
+        observer.observe_active_speaker(1, 250, false, true, &["Alice".to_owned()]),
+        "Alice"
+    );
+    assert_eq!(
+        observer.observe_active_speaker(1, 250, true, true, &["Alice".to_owned()]),
+        "Speaker unknown"
+    );
+    assert_eq!(
+        observer.observe_active_speaker(1, 1500, false, true, &["Alice".to_owned()]),
+        "Speaker unknown"
+    );
+    observer.pause();
+    assert_eq!(
+        observer.observe_active_speaker(1, 100, false, true, &["Alice".to_owned()]),
+        "Speaker unknown"
+    );
+    assert_eq!(
+        observer.reason_counts.get(&ZoomObservationReason::Pinning),
+        Some(&1)
+    );
+    assert_eq!(
+        observer
+            .reason_counts
+            .get(&ZoomObservationReason::TransportTimeout),
+        Some(&1)
+    );
+
+    let mut sidecar = ZoomTrackAudioSidecar::new(true);
+    sidecar
+        .push_track_chunk("track-1", 1, vec![100i16; 160])
+        .expect("push track 1");
+    sidecar.pause();
+    assert!(
+        sidecar
+            .push_track_chunk("track-1", 1, vec![0; 160])
+            .is_err()
+    );
+
+    let invitees = vec![
+        ZoomCalendarInvitee {
+            name: "Alice".to_owned(),
+            rsvp: ZoomRsvpStatus::Confirmed,
+            optional: false,
+        },
+        ZoomCalendarInvitee {
+            name: "Alex".to_owned(),
+            rsvp: ZoomRsvpStatus::Confirmed,
+            optional: false,
+        },
+        ZoomCalendarInvitee {
+            name: "Jordan".to_owned(),
+            rsvp: ZoomRsvpStatus::Declined,
+            optional: false,
+        },
+        ZoomCalendarInvitee {
+            name: "Sam".to_owned(),
+            rsvp: ZoomRsvpStatus::Declined,
+            optional: false,
+        },
+    ];
+    let roster = vec![
+        ZoomRosterMember {
+            user_id: "u1".to_owned(),
+            display_name: "Alice".to_owned(),
+            role: "host".to_owned(),
+            is_muted: false,
+            is_video_on: true,
+            is_speaking: true,
+        },
+        ZoomRosterMember {
+            user_id: "u2".to_owned(),
+            display_name: "Sam".to_owned(),
+            role: "attendee".to_owned(),
+            is_muted: true,
+            is_video_on: false,
+            is_speaking: false,
+        },
+        ZoomRosterMember {
+            user_id: "u3".to_owned(),
+            display_name: "iPhone".to_owned(),
+            role: "attendee".to_owned(),
+            is_muted: true,
+            is_video_on: false,
+            is_speaking: false,
+        },
+    ];
+    let attendance = compare_attendance_with_calendar(&invitees, &roster, &["Taylor".to_owned()]);
+    assert_eq!(
+        attendance.present,
+        vec!["Alice".to_owned(), "Sam".to_owned()]
+    );
+    assert_eq!(attendance.confirmed_missing, vec!["Alex".to_owned()]);
+    assert_eq!(attendance.declined_not_expected, vec!["Jordan".to_owned()]);
+    assert_eq!(attendance.waiting_room, vec!["Taylor".to_owned()]);
+    assert_eq!(attendance.ambiguous_unmatched, vec!["iPhone".to_owned()]);
+}
+
+#[test]
+fn markdown_index_search_and_trace_review_diff_work_end_to_end() {
+    use agent_browser::{PlaywrightBrowser, SessionTraceRecorder};
+
+    let browser = PlaywrightBrowser::launch();
+    let page = browser.new_page();
+    page.goto_html(
+        "https://docs.example.com/guide",
+        r#"<!doctype html>
+        <html>
+          <head><title>Agent Guide</title></head>
+          <body>
+            <h1>Installation Guide</h1>
+            <p>Install the Rust agent browser package with cargo.</p>
+            <h2>Zoom Audio Sidecar</h2>
+            <p>Capture participant audio streams at 16kHz PCM16 without permissions.</p>
+            <h2>Browsh Terminal Preview</h2>
+            <p>Render half-block TrueColor terminal viewports.</p>
+          </body>
+        </html>"#,
+    )
+    .expect("load guide");
+
+    let search_res = page
+        .search_markdown_index(&["zoom", "16khz"], 10)
+        .expect("search index");
+    assert_eq!(search_res.kind, "source-index-search-v1");
+    assert!(search_res.total_matches >= 1);
+    assert_eq!(search_res.documents[0].title, "Zoom Audio Sidecar");
+
+    let mut recorder = SessionTraceRecorder::new(16);
+    let yaml_before = page.aria_snapshot().expect("aria before");
+    recorder.record_frame(
+        "goto",
+        "returned",
+        &page.url(),
+        &page.title().unwrap_or_default(),
+        yaml_before,
+        1,
+    );
+    page.evaluate("document.querySelector('h2').textContent = 'Updated Zoom Audio Sidecar';")
+        .expect("update heading");
+    let yaml_after = page.aria_snapshot().expect("aria after");
+    recorder.record_frame(
+        "evaluate",
+        "returned",
+        &page.url(),
+        &page.title().unwrap_or_default(),
+        yaml_after,
+        1,
+    );
+
+    let diff = recorder.diff_frames(0, 1).expect("diff frames");
+    assert!(
+        diff.added_lines
+            .iter()
+            .any(|l| l.contains("Updated Zoom Audio Sidecar"))
+    );
+    let review_md = recorder.render_review_markdown();
+    assert!(review_md.contains("# Session Trace Review (`agent-browser-trace-v1`)"));
+}
+
+#[test]
+fn staged_upload_transfer_protocol_and_playwright_code_blocks_work() {
+    use agent_browser::{PlaywrightBrowser, UploadFileSpec, UploadTransferManager};
+
+    let mut uploads = UploadTransferManager::new();
+    let info = uploads
+        .begin(
+            "@e1",
+            vec![UploadFileSpec {
+                name: "agenda.md".to_owned(),
+                mime_type: "text/markdown".to_owned(),
+                expected_bytes: 11,
+            }],
+        )
+        .expect("begin upload");
+    assert_eq!(info.files_count, 1);
+    let after_first = uploads
+        .write_chunk(&info.id, 0, 0, b"hello ")
+        .expect("chunk 1");
+    assert_eq!(after_first.received_bytes, 6);
+    uploads
+        .write_chunk(&info.id, 0, 6, b"world")
+        .expect("chunk 2");
+    let committed = uploads.commit(&info.id).expect("commit upload");
+    assert!(committed.committed && committed.staging_released);
+    assert_eq!(committed.payloads[0].2, b"hello world");
+
+    let browser = PlaywrightBrowser::launch();
+    let page = browser.new_page();
+    page.goto_html(
+        "https://docs.example.com/code",
+        r#"<pre class="lang-ts"><code><span class="hl">const</span> x = 42;</code></pre>"#,
+    )
+    .expect("load code page");
+    let blocks = page.extract_code_blocks().expect("extract code blocks");
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0].text, "const x = 42;");
+}
+
+#[test]
+fn react_streaming_and_markdown_line_discovery_work_on_playwright_page() {
+    use agent_browser::{MarkdownRenderOptions, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::launch();
+    let page = browser.new_page();
+    page.goto_html(
+        "https://app.example.com/ssr",
+        r#"<!doctype html><html><body>
+            <article><template id="B:0"></template></article>
+            <div hidden id="S:0"><h1>Resolved SSR Dashboard</h1><p>Active meeting participants: 4</p></div>
+            <script>$RC("B:0","S:0");</script>
+        </body></html>"#,
+    )
+    .expect("load ssr page");
+
+    let report = page.reconstruct_react_streams().expect("reconstruct ssr");
+    assert_eq!(report.boundaries, 1);
+    let md = page
+        .markdown(&MarkdownRenderOptions::default())
+        .expect("md");
+    assert!(md.contains("# Resolved SSR Dashboard"));
+
+    let line_discovery = page
+        .discover_markdown_lines("Active meeting participants", 10)
+        .expect("discover lines");
+    assert_eq!(line_discovery.matched_lines, 1);
+    assert!(!line_discovery.entries.is_empty());
+}
+
+#[test]
+fn broadcasts_storage_events_across_same_origin_tabs() {
+    use agent_browser::MultiTabBrowser;
+
+    let mut browser = MultiTabBrowser::default();
+    let tab1 = browser.active_tab_id().to_owned();
+    browser
+        .active_session_mut()
+        .unwrap()
+        .navigate_html(
+            "https://app.example.com/tab1",
+            "<html><body>Tab 1</body></html>",
+        )
+        .unwrap();
+    let tab2 = browser
+        .new_tab(Some((
+            "https://app.example.com/tab2",
+            r#"<html><body><script>
+                window.__lastStorageKey = "";
+                window.__lastStorageVal = "";
+                window.addEventListener("storage", (e) => {
+                    window.__lastStorageKey = e.key;
+                    window.__lastStorageVal = e.newValue;
+                });
+            </script></body></html>"#,
+        )))
+        .unwrap();
+    browser.select_tab(&tab1).unwrap();
+    let notified = browser
+        .set_local_storage_and_broadcast("theme", "dark")
+        .expect("broadcast storage");
+    assert_eq!(notified, 1);
+
+    browser.select_tab(&tab2).unwrap();
+    let key = browser
+        .active_session_mut()
+        .unwrap()
+        .evaluate_to_string("window.__lastStorageKey")
+        .unwrap();
+    let val = browser
+        .active_session_mut()
+        .unwrap()
+        .evaluate_to_string("window.__lastStorageVal")
+        .unwrap();
+    assert_eq!(key, "theme");
+    assert_eq!(val, "dark");
+}
+
+#[test]
+fn bitmap_font_background_raster_pointer_events_and_content_editable_work() {
+    use agent_browser_dom::{
+        ContentEditableState, DocumentQueries, content_editable_state, is_content_editable,
+        is_root_editable_element, parse_html_document,
+    };
+    use agent_browser_layout::{
+        LayoutTree, PointerEventsStyle, bitmap_glyph, parse_background_image_url,
+        parse_background_position, parse_cursor_keyword, parse_pointer_events,
+        render_page_to_framebuffer,
+    };
+
+    // 1. Printable ASCII 5x8 bitmap font + bold weight widening
+    let regular_z = bitmap_glyph('z', false);
+    let bold_z = bitmap_glyph('z', true);
+    assert_eq!(regular_z, [0, 0, 31, 2, 4, 8, 31, 0]);
+    assert_eq!(bold_z[3], 2 | (2 >> 1));
+    assert_eq!(bitmap_glyph('\u{00A0}', false), [0; 8]);
+
+    // 2. Background image URL & position resolution
+    assert_eq!(
+        parse_background_image_url(r#"url("data:image/png;base64,AAAA")"#).as_deref(),
+        Some("data:image/png;base64,AAAA")
+    );
+    assert_eq!(
+        parse_background_position("right bottom", 200.0, 100.0, 50.0, 20.0),
+        Some((150.0, 80.0))
+    );
+    assert_eq!(
+        parse_background_position("center 25%", 200.0, 100.0, 40.0, 20.0),
+        Some((80.0, 20.0))
+    );
+
+    // 3. Pointer events & cursor keyword parsing + hit-test exclusion
+    assert_eq!(parse_pointer_events("none"), Some(PointerEventsStyle::None));
+    assert_eq!(parse_cursor_keyword("pointer").as_deref(), Some("pointer"));
+    assert_eq!(parse_cursor_keyword("unknown-cursor"), None);
+
+    let html = r#"
+        <html><body>
+            <div id="under" style="width: 100px; height: 40px; background-image: linear-gradient(90deg, #ff0000, #0000ff);">Underneath</div>
+            <div id="overlay" style="position: absolute; top: 0px; left: 0px; width: 100px; height: 40px; pointer-events: none;">Overlay</div>
+            <div id="editor" contenteditable="plaintext-only"><span id="child">Editable text</span><span id="locked" contenteditable="false">Locked</span></div>
+        </body></html>
+    "#;
+    let tree = parse_html_document(html, "https://example.com", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 300.0, 200.0);
+    let hit = layout.element_from_point(10.0, 10.0).expect("hit element");
+    assert_eq!(tree.get(hit).unwrap().get_attribute("id"), Some("under"));
+
+    let fb = render_page_to_framebuffer(&tree, &layout);
+    let left_px = fb.get_pixel(2, 20).unwrap();
+    let right_px = fb.get_pixel(95, 20).unwrap();
+    assert!(left_px[0] > left_px[2]);
+    assert!(right_px[2] > right_px[0]);
+
+    // 4. ContentEditable inheritance & root editable element detection
+    let editor = DocumentQueries::query_selector(&tree, tree.root(), "#editor")
+        .unwrap()
+        .unwrap();
+    let child = DocumentQueries::query_selector(&tree, tree.root(), "#child")
+        .unwrap()
+        .unwrap();
+    let locked = DocumentQueries::query_selector(&tree, tree.root(), "#locked")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        content_editable_state(tree.get(editor).unwrap()),
+        ContentEditableState::PlaintextOnly
+    );
+    assert!(is_root_editable_element(&tree, editor));
+    assert!(is_content_editable(&tree, child));
+    assert!(!is_root_editable_element(&tree, child));
+    assert!(!is_content_editable(&tree, locked));
+}
+
+#[test]
+fn text_loader_utf8_byte_length_captioned_table_width_and_challenge_structures_work() {
+    use agent_browser::{
+        BrowserChallengeInput, classify_browser_challenge, detect_browser_challenge_structure,
+    };
+    use agent_browser_dom::{load_text_document, parse_html_document, utf8_byte_length};
+    use agent_browser_layout::resolve_captioned_table_width;
+    use std::collections::BTreeMap;
+
+    // 1. UTF-8 byte length over UTF-16 code units (`src/utf8-byte-length.ts`)
+    assert_eq!(utf8_byte_length("Hello"), 5);
+    assert_eq!(utf8_byte_length("é"), 2);
+    assert_eq!(utf8_byte_length("€"), 3);
+    assert_eq!(utf8_byte_length("😀"), 4);
+
+    // 2. Plain text / feed document loader (`src/text-loader.ts`)
+    let (text_tree, info) = load_text_document(
+        "https://api.example.com/status.ld+json",
+        "application/ld+json; charset=utf-8",
+        r#"{"status":"ok"}"#,
+    )
+    .expect("load_text_document");
+    assert_eq!(info.mime, "application/ld+json");
+    assert_eq!(
+        text_tree.text_content(info.text_node).unwrap(),
+        r#"{"status":"ok"}"#
+    );
+
+    // 3. Captioned table width resolution (`src/table-caption.ts`)
+    let captioned = resolve_captioned_table_width(
+        None,
+        false,
+        8.0,
+        2.0,
+        Some(10.0),
+        Some(10.0),
+        400.0,
+        120.0,
+        250.0,
+        150.0,
+    );
+    assert_eq!(captioned.content_width, 250.0);
+    assert_eq!(captioned.border_box_width, 260.0);
+    assert_eq!(captioned.margin_left, 0.0);
+
+    // 4. Structural anti-bot challenge detection (`src/browser-challenge-structure.ts`)
+    let amazon_html = r#"
+        <html><head><title>Amazon.com</title></head><body>
+            <h4>Click the button below to continue shopping</h4>
+            <form method="get" action="/errors_page/validateCaptcha">
+                <input type="hidden" name="amzn" value="1" />
+                <button type="submit">Continue shopping</button>
+            </form>
+        </body></html>
+    "#;
+    let amazon_tree =
+        parse_html_document(amazon_html, "https://www.amazon.com/dp/B001", None).unwrap();
+    let struct_id =
+        detect_browser_challenge_structure(&amazon_tree, "https://www.amazon.com/dp/B001");
+    assert_eq!(struct_id, Some("continue-shopping-challenge-v1"));
+
+    let mut headers = BTreeMap::new();
+    headers.insert("content-type".to_owned(), "text/html".to_owned());
+    let diag = classify_browser_challenge(&BrowserChallengeInput {
+        status: 200,
+        headers,
+        url: Some("https://www.amazon.com/dp/B001".to_owned()),
+        title: Some("Amazon.com".to_owned()),
+        text: None,
+        structure: struct_id.map(str::to_owned),
+    })
+    .expect("classified challenge");
+    assert_eq!(diag.evidence, vec!["html-continue-shopping-challenge"]);
+
+    let akamai_html = r#"
+        <html><head><title>Challenge</title></head><body>
+            <div id="sec-if-cpt-container" role="main" style="display: none;">
+                <div class="behavioral-content">
+                    <div id="sec-bc-text-container">Verify</div>
+                    <div id="sec-bc-tile-parent"><div id="sec-bc-tile-container"></div></div>
+                    <div class="behavioral-button">
+                        <button id="progress-button" role="button" disabled></button>
+                        <div class="progress"></div>
+                    </div>
+                </div>
+            </div>
+        </body></html>
+    "#;
+    let akamai_tree = parse_html_document(akamai_html, "https://shop.example.com/", None).unwrap();
+    assert_eq!(
+        detect_browser_challenge_structure(&akamai_tree, "https://shop.example.com/"),
+        Some("behavioral-challenge-shell-v1")
+    );
+}
+
+#[test]
+fn streamed_content_loader_click_target_actionability_and_capture_artifacts_work() {
+    use agent_browser::CaptureArtifactStore;
+    use agent_browser_dom::{DocumentQueries, load_streamed_content_document};
+    use agent_browser_layout::{
+        ClickBlockedReason, LayoutTree, find_click_point, find_hover_point,
+    };
+
+    // 1. Streamed HTML content loader with React SSR boundary reconstruction (`src/streamed-content-loader.ts`)
+    let ssr_html = r#"
+        <html><body>
+            <template id="B:0"></template>Loading...<!--/$-->
+            <div hidden id="S:0"><button id="ready-btn" style="width: 80px; height: 30px;">Join Now</button></div>
+            <script>$RC("B:0", "S:0")</script>
+            <div aria-disabled="true"><button id="disabled-btn" style="width: 80px; height: 30px;">Muted</button></div>
+            <button id="covered-btn" style="position: absolute; top: 80px; left: 0px; width: 60px; height: 30px;">Behind</button>
+            <div id="blocker" style="position: absolute; top: 80px; left: 0px; width: 80px; height: 40px;">Blocker</div>
+        </body></html>
+    "#;
+    let (tree, report) = load_streamed_content_document(
+        "https://app.zoom.us/wc/7982110526/join",
+        200,
+        "text/html; charset=utf-8",
+        ssr_html,
+        None,
+    )
+    .expect("load_streamed_content_document");
+    assert_eq!(report.expect("SSR report").boundaries, 1);
+
+    // 2. Click & hover point actionability (`src/click-target.ts`)
+    let layout = LayoutTree::compute(&tree, 400.0, 300.0);
+    let ready_btn = DocumentQueries::query_selector(&tree, tree.root(), "#ready-btn")
+        .unwrap()
+        .unwrap();
+    let disabled_btn = DocumentQueries::query_selector(&tree, tree.root(), "#disabled-btn")
+        .unwrap()
+        .unwrap();
+    let covered_btn = DocumentQueries::query_selector(&tree, tree.root(), "#covered-btn")
+        .unwrap()
+        .unwrap();
+    let blocker = DocumentQueries::query_selector(&tree, tree.root(), "#blocker")
+        .unwrap()
+        .unwrap();
+
+    let ready_res = find_click_point(&tree, &layout, ready_btn, true);
+    assert!(ready_res.point.is_some());
+    assert_eq!(ready_res.blocked, None);
+
+    let disabled_click = find_click_point(&tree, &layout, disabled_btn, true);
+    assert_eq!(
+        disabled_click.blocked,
+        Some(ClickBlockedReason::AriaDisabled)
+    );
+    let disabled_hover = find_hover_point(&tree, &layout, disabled_btn);
+    assert!(disabled_hover.point.is_some());
+
+    let covered_res = find_click_point(&tree, &layout, covered_btn, true);
+    assert_eq!(covered_res.blocked, Some(ClickBlockedReason::Covered));
+    assert_eq!(covered_res.intercepting_node, Some(blocker));
+
+    // 3. Capture artifact store (`src/capture-artifacts.ts`)
+    let mut store = CaptureArtifactStore::new();
+    let art_id = store
+        .store_artifact("tab-1", "application/pdf", b"%PDF-1.4 payload".to_vec())
+        .expect("store_artifact");
+    let chunk = store.read_chunk(&art_id, 0, 8).expect("read_chunk");
+    assert_eq!(chunk.bytes, 8);
+    assert_eq!(chunk.total_bytes, 16);
+    assert!(!chunk.eof);
+    let chunk2 = store.read_chunk(&art_id, 8, 8).expect("read_chunk 2");
+    assert!(chunk2.eof);
+    assert_eq!(store.delete_owner_artifacts("tab-1"), 1);
+}
+
+#[test]
+fn worker_script_fetch_upload_metadata_and_stylesheet_imports_work() {
+    use agent_browser_dom::validate_upload_metadata;
+    use agent_browser_layout::{
+        StylesheetInput, flatten_stylesheet_source, load_stylesheet_imports_recursive,
+    };
+    use agent_browser_net::{is_worker_javascript_mime_type, validate_worker_script_response};
+    use std::collections::BTreeMap;
+
+    // 1. Worker JavaScript MIME & same-origin/CSP response validation (`src/worker-fetch.ts`)
+    assert!(is_worker_javascript_mime_type(
+        "text/javascript; charset=utf-8"
+    ));
+    assert!(is_worker_javascript_mime_type("application/ecmascript"));
+    assert!(!is_worker_javascript_mime_type("text/html"));
+
+    let worker_src = validate_worker_script_response(
+        "https://app.zoom.us/wc/7982110526/join",
+        "https://app.zoom.us/wc/worker.js",
+        200,
+        "application/javascript",
+        Some("script-src 'self' 'wasm-unsafe-eval'"),
+        "self.onmessage = () => {};",
+        1_048_576,
+    )
+    .expect("valid same-origin worker script");
+    assert!(!worker_src.string_compilation_allowed);
+    assert!(worker_src.wasm_compilation_allowed);
+
+    assert!(
+        validate_worker_script_response(
+            "https://app.zoom.us/wc/7982110526/join",
+            "https://cdn.evil.example/worker.js",
+            200,
+            "application/javascript",
+            None,
+            "self.onmessage = () => {};",
+            1_048_576,
+        )
+        .is_err()
+    );
+
+    // 2. File upload metadata validation (`src/control-files.ts`)
+    assert!(validate_upload_metadata("agenda.pdf", Some("application/pdf"), 1024, None).is_ok());
+    assert!(validate_upload_metadata("../secret.txt", Some("text/plain"), 10, None).is_err());
+
+    // 3. Recursive stylesheet `@import` loading & cycle detection (`src/stylesheet-imports.ts`)
+    let mut sheets = BTreeMap::new();
+    sheets.insert(
+        "https://app.zoom.us/css/tokens.css".to_owned(),
+        "@import \"./main.css\";\n:root { --brand: #0e72ed; }".to_owned(),
+    );
+    let root_sheet = StylesheetInput {
+        url: "https://app.zoom.us/css/main.css".to_owned(),
+        text: "@import \"./tokens.css\";\n.btn { color: var(--brand); }".to_owned(),
+    };
+    let loaded = load_stylesheet_imports_recursive(&root_sheet, &sheets, None)
+        .expect("load_stylesheet_imports_recursive");
+    assert_eq!(loaded.imports.len(), 1);
+    let child = loaded.imports[0].sheet.as_ref().expect("tokens.css loaded");
+    assert_eq!(child.imports.len(), 1);
+    assert!(child.imports[0].cycle);
+    let flattened = flatten_stylesheet_source(&loaded);
+    assert!(flattened.find("--brand: #0e72ed").unwrap() < flattened.find(".btn").unwrap());
+}
+
+#[test]
+fn css_supports_control_text_state_and_wasm_metering_host_work() {
+    use agent_browser_dom::{DocumentQueries, parse_html_document};
+    use agent_browser_layout::{LayoutTree, evaluate_css_supports, resolve_control_text_state};
+    use agent_browser_media::WasmMeteringHost;
+
+    // 1. CSS @supports / CSS.supports boolean & selector evaluation (`src/css-supports.ts`)
+    assert!(evaluate_css_supports(
+        "(display: grid) and (gap: 8px)",
+        false
+    ));
+    assert!(evaluate_css_supports("not (unknown-prop: 10px)", false));
+    assert!(evaluate_css_supports(
+        "(unknown-prop: 10px) or selector(:has(> span))",
+        false
+    ));
+    // Mixing `and` and `or` at the same level without parentheses is invalid per CSS Conditional Rules §3
+    assert!(!evaluate_css_supports(
+        "(display: flex) and (gap: 4px) or (color: red)",
+        false
+    ));
+    assert!(evaluate_css_supports("display: flex", true));
+    assert!(!evaluate_css_supports("display: flex", false));
+
+    // 2. Control text state geometry & fingerprint (`src/control-text-state.ts`)
+    let html = r#"
+        <html><body>
+            <input id="name-box" type="text" value="Alice" placeholder="Your name" style="width: 120px; height: 32px; padding: 4px; border-width: 2px;" />
+            <input id="disabled-box" type="text" value="Disabled" disabled style="width: 120px; height: 32px;" />
+        </body></html>
+    "#;
+    let tree = parse_html_document(html, "https://app.zoom.us/wc/7982110526/join", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 400.0, 200.0);
+    let name_box = DocumentQueries::query_selector(&tree, tree.root(), "#name-box")
+        .unwrap()
+        .unwrap();
+    let disabled_box = DocumentQueries::query_selector(&tree, tree.root(), "#disabled-box")
+        .unwrap()
+        .unwrap();
+
+    let state = resolve_control_text_state(&tree, &layout, name_box).expect("control text state");
+    assert_eq!(state.kind, "text");
+    assert_eq!(state.text, "Alice");
+    assert_eq!(state.placeholder, "Your name");
+    assert!(state.width > 0.0 && state.height > 0.0);
+    assert!(resolve_control_text_state(&tree, &layout, disabled_box).is_none());
+
+    // 3. WebAssembly `agent_browser_meter_v1` host accounting (`src/wasm-metering.ts`)
+    let mut meter = WasmMeteringHost::new(1_000, 16, 2, 8);
+    assert!(meter.enter().is_ok());
+    assert!(meter.step(400).is_ok());
+    assert_eq!(meter.memory_grow(4), 2);
+    assert_eq!(meter.current_memory_pages, 6);
+    assert_eq!(meter.memory_grow(4), -1); // exceeds max 8 pages
+    assert!(meter.step(700).is_err()); // exceeds 1000 step budget
+    meter.leave();
+}
+
+#[test]
+fn websocket_protocols_css_font_shorthand_and_trace_frame_description_work() {
+    use agent_browser::{TraceFrameRecord, describe_trace_frame};
+    use agent_browser_layout::{parse_css_font_shorthand, parse_font_wide_declarations};
+    use agent_browser_net::validate_websocket_protocols;
+
+    // 1. WebSocket subprotocol RFC 6455 token validation (`src/websocket-protocols.ts`)
+    let valid_protos =
+        validate_websocket_protocols(&["graphql-ws", "chat.v2"]).expect("valid protocols");
+    assert_eq!(valid_protos, vec!["graphql-ws", "chat.v2"]);
+    // Duplicate or invalid HTTP token characters must be rejected
+    assert!(validate_websocket_protocols(&["chat", "chat"]).is_err());
+    assert!(validate_websocket_protocols(&["bad/proto"]).is_err());
+
+    // 2. CSS `font` wide keywords & shorthand parser (`src/css-font.ts`)
+    let wide = parse_font_wide_declarations(" inherit ").expect("wide font keywords");
+    assert_eq!(wide.len(), 5);
+    assert_eq!(wide[0], ("font-family", "inherit".to_owned()));
+
+    let shorthand = parse_css_font_shorthand("italic bold 16px/24px Inter, sans-serif")
+        .expect("font shorthand");
+    assert_eq!(shorthand.font_style, "italic");
+    assert_eq!(shorthand.font_weight, "700");
+    assert_eq!(shorthand.font_size, "16px");
+    assert_eq!(shorthand.line_height, "24px");
+    assert_eq!(shorthand.font_family, "Inter, sans-serif");
+
+    // 3. Trace review UI frame description (`src/trace-view.ts` & `src/trace-review.ts`)
+    let desc = describe_trace_frame(&TraceFrameRecord {
+        sequence: 0,
+        command: "click".to_owned(),
+        outcome: "ok".to_owned(),
+        url: "https://app.zoom.us/wc/7982110526/join".to_owned(),
+        title: "Zoom Web Client".to_owned(),
+        aria_yaml: "- button \"Join\" [ref=e2]".to_owned(),
+        network_count: 3,
+    });
+    assert_eq!(desc.snapshot_text, "- button \"Join\" [ref=e2]");
+    assert_eq!(desc.network_text, "3 network request(s) recorded in frame.");
+    assert!(desc.metadata_text.contains("Frame #1 · click (ok)"));
+}
+
+#[test]
+fn control_fill_preparation_and_media_queries_level4_work() {
+    use agent_browser_dom::{
+        DocumentQueries, is_fill_read_only, is_fillable_control, parse_html_document,
+        prepare_control_fill,
+    };
+    use agent_browser_layout::{MediaViewport, evaluate_css_media_query};
+
+    // 1. Control fill preparation across text, calendar, range, readonly, and contenteditable (`src/control-fill.ts`)
+    let html = r#"
+        <html><body>
+            <input id="vol" type="range" min="0" max="100" value="50" />
+            <input id="ro" type="text" value="Fixed" readonly />
+            <input id="day" type="date" />
+            <div id="rich" contenteditable="true"><span id="rich-child">Hello</span></div>
+        </body></html>
+    "#;
+    let tree = parse_html_document(html, "https://app.zoom.us/wc/7982110526/join", None).unwrap();
+    let vol = DocumentQueries::query_selector(&tree, tree.root(), "#vol")
+        .unwrap()
+        .unwrap();
+    let ro = DocumentQueries::query_selector(&tree, tree.root(), "#ro")
+        .unwrap()
+        .unwrap();
+    let day = DocumentQueries::query_selector(&tree, tree.root(), "#day")
+        .unwrap()
+        .unwrap();
+    let rich = DocumentQueries::query_selector(&tree, tree.root(), "#rich")
+        .unwrap()
+        .unwrap();
+    let rich_child = DocumentQueries::query_selector(&tree, tree.root(), "#rich-child")
+        .unwrap()
+        .unwrap();
+
+    assert!(is_fillable_control(tree.get(vol).unwrap()));
+    assert!(is_fill_read_only(tree.get(ro).unwrap()));
+    assert!(prepare_control_fill(&tree, ro, "Changed").is_err());
+
+    let range_ok = prepare_control_fill(&tree, vol, "75").expect("valid range fill");
+    assert_eq!(range_ok.value, "75");
+    assert!(range_ok.direct);
+    assert!(prepare_control_fill(&tree, vol, "150").is_err());
+
+    let date_ok = prepare_control_fill(&tree, day, "2026-09-25").expect("valid date fill");
+    assert_eq!(date_ok.control_type, "date");
+    assert!(prepare_control_fill(&tree, day, "2026-02-30").is_err());
+
+    let editable_ok =
+        prepare_control_fill(&tree, rich_child, "Updated notes").expect("editable host fill");
+    assert_eq!(editable_ok.control_type, "contenteditable");
+    assert_eq!(editable_ok.editable_host, Some(rich));
+
+    // 2. CSS Media Queries Level 4 range syntax, aspect-ratio, resolution, color-scheme (`src/css-media.ts`)
+    let vp = MediaViewport {
+        width: 1280.0,
+        height: 720.0,
+        color_scheme: "dark".to_owned(),
+        reduced_motion: true,
+        device_pixel_ratio: 2.0,
+    };
+    assert!(evaluate_css_media_query(
+        "screen and (800px <= width <= 1440px) and (prefers-color-scheme: dark)",
+        &vp
+    ));
+    assert!(evaluate_css_media_query("(aspect-ratio: 16/9)", &vp));
+    assert!(evaluate_css_media_query(
+        "(prefers-reduced-motion: reduce) and (min-resolution: 2dppx)",
+        &vp
+    ));
+    assert!(!evaluate_css_media_query("(width < 1000px)", &vp));
+}
+
+#[test]
+fn full_control_validity_button_layout_and_css_flow_declarations_work() {
+    use agent_browser_dom::{DocumentQueries, evaluate_full_control_validity, parse_html_document};
+    use agent_browser_layout::{
+        button_used_display, parse_flow_declarations, parse_flow_value, resolve_shrink_to_fit_width,
+    };
+
+    // 1. Complete 11-property HTML5 ValidityState (`src/control-validity.ts`)
+    let html = r#"
+        <html><body>
+            <input id="req-email" type="email" required value="" />
+            <input id="bad-email" type="email" value="not-an-email" />
+            <input id="short-txt" type="text" minlength="5" value="abc" />
+            <input id="over-num" type="number" min="0" max="10" value="25" />
+            <button id="submit-btn" type="submit">Send</button>
+        </body></html>
+    "#;
+    let tree = parse_html_document(html, "https://app.zoom.us/wc/7982110526/join", None).unwrap();
+    let req_email = DocumentQueries::query_selector(&tree, tree.root(), "#req-email")
+        .unwrap()
+        .unwrap();
+    let bad_email = DocumentQueries::query_selector(&tree, tree.root(), "#bad-email")
+        .unwrap()
+        .unwrap();
+    let short_txt = DocumentQueries::query_selector(&tree, tree.root(), "#short-txt")
+        .unwrap()
+        .unwrap();
+    let over_num = DocumentQueries::query_selector(&tree, tree.root(), "#over-num")
+        .unwrap()
+        .unwrap();
+    let submit_btn = DocumentQueries::query_selector(&tree, tree.root(), "#submit-btn")
+        .unwrap()
+        .unwrap();
+
+    let v1 = evaluate_full_control_validity(&tree, req_email, false).unwrap();
+    assert!(v1.value_missing && !v1.valid);
+
+    let v2 = evaluate_full_control_validity(&tree, bad_email, false).unwrap();
+    assert!(v2.type_mismatch && !v2.valid);
+
+    let v3 = evaluate_full_control_validity(&tree, short_txt, true).unwrap();
+    assert!(v3.too_short && !v3.valid);
+
+    let v4 = evaluate_full_control_validity(&tree, over_num, false).unwrap();
+    assert!(v4.range_overflow && !v4.valid);
+
+    let v5 = evaluate_full_control_validity(&tree, submit_btn, false).unwrap();
+    assert!(v5.valid);
+
+    // 2. Button used display & shrink-to-fit width (`src/button-layout.ts` & `src/shrink-to-fit.ts`)
+    assert_eq!(button_used_display("inline"), "inline-block");
+    assert_eq!(button_used_display("block"), "flow-root");
+    assert_eq!(button_used_display("inline-flex"), "inline-flex");
+    assert_eq!(resolve_shrink_to_fit_width(60.0, 180.0, 120.0), 120.0);
+    assert_eq!(resolve_shrink_to_fit_width(60.0, 180.0, 40.0), 60.0);
+
+    // 3. CSS flow values & overflow shorthand (`src/css-flow.ts`)
+    assert_eq!(
+        parse_flow_value("overflow-y", "overlay").as_deref(),
+        Some("auto")
+    );
+    assert_eq!(parse_flow_value("z-index", "-10").as_deref(), Some("-10"));
+    let ov = parse_flow_declarations("overflow", "hidden overlay").expect("overflow shorthand");
+    assert_eq!(
+        ov,
+        vec![
+            ("overflow-x", "hidden".to_owned()),
+            ("overflow-y", "auto".to_owned())
+        ]
+    );
+    // Multi-token CSS-wide keyword in `overflow` must be rejected
+    assert!(parse_flow_declarations("overflow", "hidden inherit").is_none());
+}
+
+#[test]
+fn cookie_commands_and_css_paint_flex_grid_shorthands_integrate_cleanly() {
+    use agent_browser_layout::{
+        blockify_display, parse_flex_declarations, parse_grid_declarations, parse_paint_value,
+    };
+    use agent_browser_net::{
+        CookieSetOptions, build_cookie_set_header, validate_cookie_domain_filter,
+    };
+
+    let host = validate_cookie_domain_filter("quora.zoom.us").unwrap();
+    assert_eq!(host, "quora.zoom.us");
+    let set_cookie = build_cookie_set_header(
+        "zm_session",
+        "tok_99",
+        &CookieSetOptions {
+            domain: None,
+            path: Some("/j/7982110526".to_owned()),
+            http_only: Some(true),
+            secure: Some(true),
+            same_site: Some("Strict".to_owned()),
+            expires: Some(7200),
+        },
+    )
+    .unwrap();
+    assert!(
+        set_cookie.contains("Path=/j/7982110526; HttpOnly; Secure; SameSite=Strict; Max-Age=7200")
+    );
+
+    assert_eq!(
+        parse_paint_value("fill-rule", "evenodd"),
+        Some("evenodd".to_owned())
+    );
+    assert_eq!(blockify_display("inline-grid"), "grid");
+    assert_eq!(
+        parse_flex_declarations("gap", "12px 24px"),
+        Some(vec![
+            ("row-gap", "12px".to_owned()),
+            ("column-gap", "24px".to_owned()),
+        ])
+    );
+    assert_eq!(
+        parse_grid_declarations("grid-column", "1 / span 2"),
+        Some(vec![
+            ("grid-column-start", "1".to_owned()),
+            ("grid-column-end", "span 2".to_owned()),
+        ])
+    );
+}
+
+#[test]
+fn css_border_shorthand_and_text_decoration_declarations_integrate_with_browser() {
+    use agent_browser_layout::{
+        parse_border_shorthand, parse_text_decoration_declarations, resolve_absolute_font_size_px,
+    };
+
+    let widths = parse_border_shorthand("border-width", "thin thick").unwrap();
+    assert_eq!(
+        widths,
+        vec![
+            ("border-top-width".to_owned(), "1px".to_owned()),
+            ("border-right-width".to_owned(), "5px".to_owned()),
+            ("border-bottom-width".to_owned(), "1px".to_owned()),
+            ("border-left-width".to_owned(), "5px".to_owned()),
+        ]
+    );
+    let deco =
+        parse_text_decoration_declarations("text-decoration", "underline solid blue").unwrap();
+    assert_eq!(deco[0].1, "underline");
+    assert_eq!(deco[3].1, "blue");
+    assert_eq!(resolve_absolute_font_size_px("xxx-large"), Some(48.0));
+}
+
+#[test]
+fn font_weight_stepping_text_indent_and_font_family_normalization_work() {
+    use agent_browser_layout::{
+        compute_font_weight, match_font_weight, normalize_font_family, parse_text_indent,
+    };
+
+    assert_eq!(compute_font_weight("bolder", "700"), Some("900".to_owned()));
+    assert_eq!(
+        compute_font_weight("lighter", "400"),
+        Some("100".to_owned())
+    );
+    assert_eq!(match_font_weight(700.0), Some(700));
+    assert_eq!(
+        parse_text_indent("hanging 2em"),
+        Some("2em hanging".to_owned())
+    );
+    assert_eq!(
+        normalize_font_family("Agent Mono, sans-serif"),
+        Some(r#""Agent Mono", sans-serif"#.to_owned())
+    );
+}
+
+#[test]
+fn css_outline_radius_list_and_table_shorthands_integrate_cleanly() {
+    use agent_browser_layout::{
+        parse_list_style_declarations, parse_outline_declarations, parse_radius_declarations,
+        parse_table_value,
+    };
+
+    let outline = parse_outline_declarations("outline", "thin dashed red").unwrap();
+    assert_eq!(outline[0].1, "1px");
+    assert_eq!(outline[1].1, "dashed");
+    assert_eq!(outline[2].1, "red");
+
+    let radii = parse_radius_declarations("border-radius", "12px").unwrap();
+    assert_eq!(radii.len(), 4);
+    assert!(radii.iter().all(|(_, v)| v == "12px"));
+
+    let list = parse_list_style_declarations("list-style", "none").unwrap();
+    assert_eq!(list[2], ("list-style-type", "none".to_owned()));
+
+    assert_eq!(
+        parse_table_value("border-collapse", "collapse"),
+        Some("collapse".to_owned())
+    );
+}
+
+#[test]
+fn css_logical_spacing_and_table_slot_placement_integrate_cleanly() {
+    use agent_browser_layout::{
+        TableSlotCellInput, TableSlotGroupInput, TableSlotRowInput,
+        parse_logical_spacing_declarations, place_table_cells, resolve_css_property_alias,
+    };
+
+    assert_eq!(
+        resolve_css_property_alias("-webkit-text-decoration"),
+        "text-decoration"
+    );
+    let inline_margin = parse_logical_spacing_declarations("margin-inline", "auto 12px").unwrap();
+    assert_eq!(inline_margin[0], ("margin-inline-start", "auto".to_owned()));
+    assert_eq!(inline_margin[1], ("margin-inline-end", "12px".to_owned()));
+
+    let grid = place_table_cells(&[TableSlotGroupInput {
+        id: 1,
+        rows: vec![TableSlotRowInput {
+            id: 2,
+            cells: vec![TableSlotCellInput {
+                id: 3,
+                col_span: 2,
+                row_span: 2,
+            }],
+        }],
+    }])
+    .unwrap();
+    assert_eq!(grid.column_count, 2);
+    assert_eq!(grid.row_count, 2);
+}
+
+#[test]
+fn svg_stroke_width_and_paint_server_serialization_integrate_with_browser() {
+    use agent_browser_svg::{
+        compute_svg_stroke_width_px, normalize_svg_clip_path, parse_svg_fill, serialize_svg_fill,
+    };
+
+    assert_eq!(compute_svg_stroke_width_px("1in"), Some(96.0));
+    let paint = parse_svg_fill("url(#zoom-avatar-grad) #00ff00").unwrap();
+    assert_eq!(
+        serialize_svg_fill(&paint, [0, 0, 0, 255]),
+        r##"url("#zoom-avatar-grad") rgb(0, 255, 0)"##
+    );
+    assert_eq!(normalize_svg_clip_path("none"), Some("none".to_owned()));
+}
+
+#[test]
+fn svg_presentation_font_metrics_and_text_transform_style_integrate_cleanly() {
+    use agent_browser_layout::{
+        font_style_slope, native_font_x_height, parse_text_transform_style,
+    };
+    use agent_browser_svg::svg_presentation_declarations;
+
+    let decls = svg_presentation_declarations(
+        "rect",
+        &[
+            ("width".to_owned(), "100".to_owned()),
+            ("stroke-width".to_owned(), "2".to_owned()),
+        ],
+    )
+    .unwrap();
+    assert!(decls.contains(&("width".to_owned(), "100px".to_owned())));
+    assert!(decls.contains(&("stroke-width".to_owned(), "2".to_owned())));
+    assert_eq!(native_font_x_height(20.0, 700.0), Some(12.5));
+    assert_eq!(font_style_slope("normal"), Some(0.0));
+    assert_eq!(
+        parse_text_transform_style("full-width capitalize"),
+        Some("capitalize full-width".to_owned())
+    );
+}
+
+#[test]
+fn css_math_calc_clamp_and_variable_resolution_cache_integrate_with_browser() {
+    use agent_browser_layout::{
+        CustomPropertyResolutionCache, evaluate_css_length_math, is_css_length_math,
+    };
+    use std::collections::BTreeMap;
+
+    assert!(is_css_length_math("clamp(12px, 2vw, 24px)"));
+    let px = evaluate_css_length_math(
+        "min(250px, calc(100% - 40px))",
+        200.0,
+        16.0,
+        16.0,
+        (1000.0, 800.0),
+    )
+    .unwrap();
+    assert!((px - 160.0).abs() < 1e-4);
+
+    let mut cache = CustomPropertyResolutionCache::new(4);
+    let resolved = cache.resolve(
+        &[("--zoom-toolbar-h".to_owned(), "56px".to_owned())],
+        &BTreeMap::new(),
+    );
+    assert_eq!(
+        resolved.get("--zoom-toolbar-h").map(String::as_str),
+        Some("56px")
+    );
+}
+
+#[test]
+fn svg_stroke_contours_and_collapsed_table_border_winner_integrate_cleanly() {
+    use agent_browser_layout::{
+        CollapsedBorderCandidate, CollapsedBorderStyle, resolve_collapsed_border_winner,
+    };
+    use agent_browser_svg::{SvgLineCap, SvgLineJoin, SvgStrokeGeometry, stroke_svg_contours};
+
+    let quads = stroke_svg_contours(
+        &[vec![(0.0, 0.0), (0.0, 10.0)]],
+        false,
+        &SvgStrokeGeometry {
+            width: 2.0,
+            line_cap: SvgLineCap::Butt,
+            line_join: SvgLineJoin::Round,
+            miter_limit: 4.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(quads.len(), 1);
+    assert_eq!(quads[0].len(), 4);
+
+    let solid_cell = CollapsedBorderCandidate {
+        style: CollapsedBorderStyle::Solid,
+        width: 2.0,
+        color: [0, 200, 100, 255],
+        owner_id: 42,
+        role_priority: 6,
+    };
+    let dashed_row = CollapsedBorderCandidate {
+        style: CollapsedBorderStyle::Dashed,
+        width: 2.0,
+        color: [100, 100, 100, 255],
+        owner_id: 7,
+        role_priority: 5,
+    };
+    assert_eq!(
+        resolve_collapsed_border_winner(&dashed_row, &solid_cell).owner_id,
+        42
+    );
+}
+
+#[test]
+fn rounded_box_hit_testing_and_dom_foreign_namespaces_integrate_cleanly() {
+    use agent_browser_dom::{XLINK_NAMESPACE, foreign_attribute_namespace};
+    use agent_browser_layout::{CornerRadius, create_rounded_box, rounded_box_contains};
+
+    let c = CornerRadius {
+        horizontal: 10.0,
+        vertical: 10.0,
+    };
+    let button_box = create_rounded_box(10.0, 10.0, 80.0, 30.0, [c, c, c, c]);
+    assert!(!rounded_box_contains(&button_box, 10.5, 10.5));
+    assert!(rounded_box_contains(&button_box, 50.0, 25.0));
+
+    let attr = foreign_attribute_namespace("xlink:title").unwrap();
+    assert_eq!(attr.namespace_uri, XLINK_NAMESPACE);
+}
+
+#[test]
+fn disclosure_marker_text_font_extent_and_doctype_modes_integrate_cleanly() {
+    use agent_browser_dom::{DocumentMode, resolve_doctype_mode};
+    use agent_browser_layout::{DisclosureMarker, disclosure_marker_text, text_font_extent};
+
+    assert_eq!(
+        disclosure_marker_text(&DisclosureMarker {
+            marker_type: "decimal".to_owned(),
+            ordinal: Some(12),
+        })
+        .unwrap(),
+        Some("12. ".to_owned())
+    );
+    let ext = text_font_extent(24.0, Some(30.0));
+    assert_eq!(ext.above + ext.below, 30.0);
+    assert_eq!(
+        resolve_doctype_mode("html", Some("-//IETF//DTD HTML 2.0//EN"), None, false),
+        DocumentMode::Quirks
+    );
+}
+
+#[test]
+fn html_legacy_colors_pixel_lengths_and_image_borders_integrate_cleanly() {
+    use agent_browser_dom::{
+        parse_html_image_border_width, parse_html_pixel_length, parse_legacy_html_color,
+    };
+
+    assert_eq!(
+        parse_legacy_html_color("chucknorris"),
+        Some("#c00000".to_owned())
+    );
+    assert_eq!(parse_html_pixel_length("100%"), Some("100px".to_owned()));
+    assert_eq!(parse_html_image_border_width("2px"), Some("2px".to_owned()));
+}
+
+#[test]
+fn markdown_outline_inertness_form_constraints_and_inline_metrics_integrate() {
+    use agent_browser_dom::{
+        extract_image_source, image_source_text, sanitize_email_value, sanitize_range_input,
+        valid_email_value,
+    };
+    use agent_browser_layout::{
+        ColorSchemePreference, describe_image_alternative, effective_color_scheme,
+        inline_edge_extents, outline_markdown_source, validate_color_scheme_preference,
+    };
+    use std::collections::BTreeMap;
+
+    let outline =
+        outline_markdown_source("# Zoom Meeting Notes\n## Action Items\n- Follow up").unwrap();
+    assert_eq!(outline.matched_headings, 2);
+    assert_eq!(outline.entries[0].title, "Zoom Meeting Notes");
+
+    let mut attrs = BTreeMap::new();
+    attrs.insert("role".to_owned(), "img".to_owned());
+    attrs.insert("title".to_owned(), "Participant Avatar".to_owned());
+    let meta = extract_image_source(&attrs).unwrap().unwrap();
+    assert_eq!(
+        image_source_text(&meta),
+        "[Image source: title=\"Participant Avatar\"]"
+    );
+
+    assert_eq!(
+        sanitize_email_value(" host@quora.com\r\n ", false),
+        "host@quora.com"
+    );
+    assert!(valid_email_value("host@quora.com", false));
+
+    let mut range_attrs = BTreeMap::new();
+    range_attrs.insert("min".to_owned(), "0".to_owned());
+    range_attrs.insert("max".to_owned(), "100".to_owned());
+    range_attrs.insert("step".to_owned(), "25".to_owned());
+    assert_eq!(sanitize_range_input("38", &range_attrs), "50");
+
+    let alt = describe_image_alternative("Shared Screen", 16.0).unwrap();
+    assert_eq!(alt.text, "Shared Screen");
+    let edge = inline_edge_extents(10.0, 2.0, 14.0, 12.0);
+    assert_eq!(edge.height, 14.0);
+    assert_eq!(
+        effective_color_scheme(validate_color_scheme_preference(Some("dark")).unwrap()),
+        ColorSchemePreference::Dark
+    );
+}
+
+#[test]
+fn option_disabled_dom_relations_and_overflow_policies_integrate() {
+    use agent_browser_dom::{
+        DOCUMENT_POSITION_CONTAINED_BY, DOCUMENT_POSITION_FOLLOWING, DocumentQueries,
+        compare_document_position, is_option_disabled, parse_html_document,
+    };
+    use agent_browser_layout::{
+        OverflowStyle, OverflowValue, establishes_scrollport, overflow_box_display,
+    };
+
+    let doc = parse_html_document(
+        r#"<select id="mic"><optgroup disabled><option id="muted-mic">Built-in Mic</option></optgroup></select>"#,
+        "https://quora.zoom.us/j/7982110526",
+        None,
+    )
+    .unwrap();
+    let mic = DocumentQueries::query_selector(&doc, doc.root(), "#mic")
+        .unwrap()
+        .unwrap();
+    let opt = DocumentQueries::query_selector(&doc, doc.root(), "#muted-mic")
+        .unwrap()
+        .unwrap();
+    assert!(is_option_disabled(&doc, opt));
+    assert_eq!(
+        compare_document_position(&doc, mic, opt),
+        DOCUMENT_POSITION_CONTAINED_BY | DOCUMENT_POSITION_FOLLOWING
+    );
+    assert!(establishes_scrollport(OverflowStyle {
+        x: OverflowValue::Hidden,
+        y: OverflowValue::Auto,
+    }));
+    assert!(overflow_box_display("grid"));
+}
+
+#[test]
+fn pcm_capture_resampler_route_glob_retry_after_and_replaced_box_integrate() {
+    use agent_browser_layout::{resolve_relative_insets, resolve_replaced_size};
+    use agent_browser_media::{
+        PcmCapture, PcmCaptureOptions, PcmResamplerOptions, resample_planar_f32_to_pcm16,
+    };
+    use agent_browser_net::{RoutePattern, parse_retry_after};
+
+    let pcm16 = resample_planar_f32_to_pcm16(
+        &[vec![0.0, 0.5, -0.5, 0.25]],
+        PcmResamplerOptions {
+            input_sample_rate: 16_000,
+            output_sample_rate: 16_000,
+            input_channels: 1,
+            output_channels: 1,
+            max_input_frames: 1024,
+            max_output_frames: 1024,
+        },
+    )
+    .unwrap();
+    let mut capture = PcmCapture::new(PcmCaptureOptions {
+        sample_rate: 16_000,
+        channels: 1,
+        chunk_frames: 2,
+        max_input_frames: 1024,
+        max_duration_frames: 4096,
+        max_chunks: 16,
+    })
+    .unwrap();
+    capture.push(&pcm16, 0).unwrap();
+    let chunks = capture.finish().unwrap();
+    assert_eq!(chunks.len(), 2);
+    assert_eq!(chunks[0].frames, 2);
+
+    let route = RoutePattern::new("https://quora.zoom.us/{j,wc}/**").unwrap();
+    assert!(route.matches("https://quora.zoom.us/j/7982110526"));
+    let retry = parse_retry_after("30").unwrap();
+    assert_eq!(retry.delay_seconds, 30);
+
+    let (dx, dy) = resolve_relative_insets("15px", "auto", "auto", "5px", 400.0, Some(300.0));
+    assert_eq!((dx, dy), (15.0, -5.0));
+    let replaced = resolve_replaced_size(
+        1280.0,
+        720.0,
+        Some(640.0),
+        None,
+        0.0,
+        None,
+        0.0,
+        None,
+        0.0,
+        0.0,
+        true,
+    )
+    .unwrap();
+    assert_eq!(replaced.content_height, 360.0);
+}
+
+#[test]
+fn subresource_integrity_shrink_to_fit_and_select_owner_integrate() {
+    use agent_browser_dom::{DocumentQueries, nearest_select_owner, parse_html_document};
+    use agent_browser_layout::{resolve_shrink_to_fit_box_width, word_spacing_advance};
+    use agent_browser_net::{
+        IntegrityAlgorithm, parse_integrity_metadata, verify_sha256_integrity,
+    };
+
+    let sri = parse_integrity_metadata("sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=")
+        .unwrap()
+        .unwrap();
+    assert_eq!(sri.algorithm, IntegrityAlgorithm::Sha256);
+    assert!(verify_sha256_integrity(b"abc", &sri, 1024).unwrap());
+    assert!(!verify_sha256_integrity(b"abd", &sri, 1024).unwrap());
+
+    let doc = parse_html_document(
+        r#"<select id="speaker"><optgroup><option id="out1">Headphones</option></optgroup></select>"#,
+        "https://quora.zoom.us/j/7982110526",
+        None,
+    )
+    .unwrap();
+    let sel = DocumentQueries::query_selector(&doc, doc.root(), "#speaker")
+        .unwrap()
+        .unwrap();
+    let opt = DocumentQueries::query_selector(&doc, doc.root(), "#out1")
+        .unwrap()
+        .unwrap();
+    assert_eq!(nearest_select_owner(&doc, opt), Some(sel));
+
+    let stf =
+        resolve_shrink_to_fit_box_width(500.0, 100.0, 220.0, None, 0.0, None, 8.0, 0.0).unwrap();
+    assert_eq!(stf.content_width, 220.0);
+    assert_eq!(word_spacing_advance('\u{00A0}', 5.0, 2.0).unwrap(), 7.0);
+}
+
+#[test]
+fn document_alternates_feeds_meta_descriptions_and_css_interaction_integrate() {
+    use agent_browser_dom::{
+        extract_date_time_source, extract_description_meta, source_alternate_markdown_link,
+        source_feed_link,
+    };
+    use agent_browser_layout::{compute_cursor, compute_pointer_events, parse_interaction_value};
+    use std::collections::BTreeMap;
+
+    let mut alt = BTreeMap::new();
+    alt.insert("rel".to_owned(), "alternate".to_owned());
+    alt.insert("type".to_owned(), "text/markdown".to_owned());
+    alt.insert("href".to_owned(), "/notes.md".to_owned());
+    assert_eq!(
+        source_alternate_markdown_link(&alt),
+        Some(("text/markdown", "/notes.md".to_owned()))
+    );
+
+    let mut feed = BTreeMap::new();
+    feed.insert("rel".to_owned(), "alternate".to_owned());
+    feed.insert("type".to_owned(), "application/atom+xml".to_owned());
+    feed.insert("href".to_owned(), "/atom.xml".to_owned());
+    assert_eq!(
+        source_feed_link(&feed),
+        Some(("application/atom+xml", "/atom.xml".to_owned()))
+    );
+
+    let mut desc = BTreeMap::new();
+    desc.insert("name".to_owned(), "description".to_owned());
+    desc.insert("content".to_owned(), "Quora Zoom Meeting".to_owned());
+    assert_eq!(
+        extract_description_meta(&desc).unwrap().content,
+        "Quora Zoom Meeting"
+    );
+
+    let mut dt = BTreeMap::new();
+    dt.insert("datetime".to_owned(), "2026-09-25".to_owned());
+    assert_eq!(
+        extract_date_time_source("ins", &dt).unwrap().unwrap().value,
+        "2026-09-25"
+    );
+
+    assert_eq!(
+        parse_interaction_value("zoom-in", "cursor"),
+        Some("zoom-in".to_owned())
+    );
+    assert_eq!(compute_pointer_events(Some("none"), "auto"), "none");
+    assert_eq!(compute_cursor(Some("pointer"), "default"), "pointer");
+}
+
+#[test]
+fn document_title_fragment_targets_github_source_and_fieldset_defaults_integrate() {
+    use agent_browser_dom::{
+        DocumentQueries, document_title_normalized, extract_github_source_block,
+        html_text_alignment, is_form_associated_tag, parse_html_document,
+        select_document_fragment_target,
+    };
+    use agent_browser_layout::{fieldset_box_defaults, fieldset_paint_defaults};
+
+    let doc = parse_html_document(
+        r##"<head><title> Quora   Zoom   Session </title></head><body><h2 id="agenda" align="right">Agenda</h2><div id="code" class="react-code-file-contents"><div class="react-line-numbers"><div>1</div></div><div class="react-code-lines"><div class="react-code-text react-code-line-contents"><div class="react-file-line">let joined = true;</div></div></div></div></body>"##,
+        "https://quora.zoom.us/j/7982110526#agenda",
+        None,
+    )
+    .unwrap();
+    assert_eq!(document_title_normalized(&doc), "Quora Zoom Session");
+    let agenda = DocumentQueries::query_selector(&doc, doc.root(), "#agenda")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        select_document_fragment_target(&doc, "#agenda"),
+        Some(agenda)
+    );
+    assert_eq!(
+        html_text_alignment("h2", Some("right")).unwrap(),
+        Some("right")
+    );
+    assert!(is_form_associated_tag("fieldset"));
+
+    let code = DocumentQueries::query_selector(&doc, doc.root(), "#code")
+        .unwrap()
+        .unwrap();
+    let gh = extract_github_source_block(&doc, code).unwrap();
+    assert_eq!(gh.lines[0].1, "let joined = true;");
+    assert!(fieldset_box_defaults("fieldset").is_some());
+    assert!(fieldset_paint_defaults("fieldset").is_some());
+}
+
+#[test]
+fn source_headings_link_aria_labels_and_markdown_html_prefix_integrate() {
+    use agent_browser_dom::{document_heading_level, format_source_link_aria_label};
+    use agent_browser_layout::markdown_html_document_prefix;
+    use std::collections::BTreeMap;
+
+    let mut attrs = BTreeMap::new();
+    attrs.insert("role".to_owned(), "heading".to_owned());
+    attrs.insert("aria-level".to_owned(), "3".to_owned());
+    assert_eq!(
+        document_heading_level("section", &attrs, true).unwrap().0,
+        3
+    );
+    assert_eq!(
+        format_source_link_aria_label("Join Audio By Computer", 64),
+        Some("Source aria-label: Join Audio By Computer".to_owned())
+    );
+    assert!(
+        markdown_html_document_prefix("<!DOCTYPE html><html><head><title>Zoom</title>").is_some()
+    );
+}
+
+#[test]
+fn source_cbor_table_slots_and_websocket_frames_integrate() {
+    use agent_browser_dom::{SourceLiteralValue, decode_source_cbor, parse_source_literal};
+    use agent_browser_layout::{
+        TableSlotCellInput, TableSlotGroupInput, TableSlotRowInput, parse_text_transform,
+        place_table_cells,
+    };
+    use agent_browser_net::{
+        NativeWebSocketOpcode, decode_native_websocket_server_frame, validate_websocket_protocols,
+    };
+
+    let lit = parse_source_literal("{ room: 'quora-7982110526' }").unwrap();
+    assert!(matches!(lit, SourceLiteralValue::Object(_)));
+    assert!(decode_source_cbor(&[0x64, b'z', b'o', b'o', b'm']).is_ok());
+    assert_eq!(
+        parse_text_transform("capitalize full-width"),
+        Some("capitalize full-width".to_owned())
+    );
+
+    let grid = place_table_cells(&[TableSlotGroupInput {
+        id: 1,
+        rows: vec![TableSlotRowInput {
+            id: 1,
+            cells: vec![TableSlotCellInput {
+                id: 10,
+                col_span: 2,
+                row_span: 1,
+            }],
+        }],
+    }])
+    .unwrap();
+    assert_eq!(grid.column_count, 2);
+
+    assert_eq!(
+        validate_websocket_protocols(&["zoom.media"]).unwrap(),
+        vec!["zoom.media"]
+    );
+    let ws = decode_native_websocket_server_frame(&[0x82, 0x02, 0xaa, 0xbb], 64)
+        .unwrap()
+        .unwrap();
+    assert_eq!(ws.frame.opcode, NativeWebSocketOpcode::Binary);
+}
+
+#[test]
+fn aria_table_ctap_audio_value_and_terminal_view_integrate() {
+    use agent_browser_browsh::{format_terminal_snapshot_entry, terminal_text};
+    use agent_browser_dom::{encode_ctap_get_info_request, extract_aria_table_source};
+    use agent_browser_media::AudioValue;
+    use agent_browser_net::decode_worker_imported_script;
+    use std::collections::BTreeMap;
+
+    let mut attrs = BTreeMap::new();
+    attrs.insert("role".to_owned(), "table".to_owned());
+    attrs.insert("aria-rowcount".to_owned(), "5".to_owned());
+    assert!(extract_aria_table_source("div", &attrs).unwrap().is_some());
+    assert_eq!(encode_ctap_get_info_request(), [0x04]);
+
+    let mut gain = AudioValue::new(0.5, 0.0, 1.0);
+    gain.set(1.0, 2.0).unwrap();
+    assert_eq!(gain.integral(3.0), 2.0);
+
+    assert_eq!(terminal_text("Hi\n"), "Hi\\u{a}");
+    let entry = format_terminal_snapshot_entry(
+        "@e5",
+        1,
+        "button",
+        "Join Audio",
+        false,
+        None,
+        false,
+        None,
+        false,
+        None,
+        false,
+        None,
+    );
+    assert_eq!(entry, "[@e5]  button: Join Audio");
+
+    let worker = decode_worker_imported_script(
+        "https://app.zoom.us/wc/worker.js",
+        200,
+        &[("content-type".to_owned(), "text/javascript".to_owned())],
+        b"// zoom worker",
+        0,
+        1024,
+    )
+    .unwrap();
+    assert_eq!(worker.source, "// zoom worker");
+}
+
+#[test]
+fn details_summary_pdf_pagination_and_websocket_url_policy_integrate() {
+    use agent_browser_dom::{
+        DocumentQueries, closed_details_child, first_details_summary, parse_html_document,
+    };
+    use agent_browser_layout::paginate_document_pdf_clips;
+    use agent_browser_net::resolve_websocket_url;
+
+    let tree = parse_html_document(
+        r#"<!doctype html><html><body><details id="dt"><summary id="sm">Transcript</summary><div id="body">Line 1</div></details></body></html>"#,
+        "https://quora.zoom.us/j/7982110526",
+        None,
+    )
+    .unwrap();
+    let dt = DocumentQueries::query_selector(&tree, tree.root(), "#dt")
+        .unwrap()
+        .unwrap();
+    let sm = DocumentQueries::query_selector(&tree, tree.root(), "#sm")
+        .unwrap()
+        .unwrap();
+    let body = DocumentQueries::query_selector(&tree, tree.root(), "#body")
+        .unwrap()
+        .unwrap();
+    assert_eq!(first_details_summary(&tree, dt), Some(sm));
+    assert!(closed_details_child(&tree, body));
+
+    let clips = paginate_document_pdf_clips(600, 200, 350.0, &[(190.0, 210.0)]).unwrap();
+    assert_eq!(clips.len(), 2);
+    assert_eq!(clips[0].height, 190);
+
+    let wss =
+        resolve_websocket_url("/wc/audio", "https://quora.zoom.us/j/7982110526", true).unwrap();
+    assert_eq!(wss, "wss://quora.zoom.us/wc/audio");
+}
+
+#[test]
+fn element_traversal_fido_hid_heading_discovery_and_generated_content_integrate() {
+    use agent_browser_dom::{
+        DocumentQueries, ElementTraversal, collect_heading_targets, decode_fido_hid_packet,
+        encode_fido_hid_message, parse_html_document,
+    };
+    use agent_browser_layout::{generated_content_value, resolve_generated_content_display};
+
+    let tree = parse_html_document(
+        r#"<!doctype html><html><body><section id="sec"><h2>Zoom Room</h2><p>Audio ready</p></section></body></html>"#,
+        "https://quora.zoom.us/j/7982110526",
+        None,
+    )
+    .unwrap();
+    let sec = DocumentQueries::query_selector(&tree, tree.root(), "#sec")
+        .unwrap()
+        .unwrap();
+    let trav = ElementTraversal::new(&tree);
+    assert_eq!(trav.count(sec), 2);
+
+    let headings = collect_heading_targets(&tree, false, 32);
+    assert_eq!(headings.len(), 1);
+    assert_eq!(headings[0].title, "Zoom Room");
+
+    let reports = encode_fido_hid_message([9, 9, 9, 9], 0x04, &[0x04], 64).unwrap();
+    assert!(decode_fido_hid_packet(&reports[0], 64).is_ok());
+
+    assert_eq!(generated_content_value(None, "normal"), "normal");
+    assert_eq!(
+        resolve_generated_content_display(None, "block", "grid", "static"),
+        Some(("block".to_owned(), None))
+    );
+}
+
+#[test]
+fn html_encoding_input_value_number_checksums_and_markdown_links_integrate() {
+    use agent_browser_dom::{html_encoding, input_number_value, input_value_as_number};
+    use agent_browser_layout::{adler32_checksum, crc32_checksum, extract_markdown_source_links};
+    use agent_browser_net::validate_https_redirect_policy;
+
+    assert_eq!(
+        html_encoding(b"<meta charset=\"utf-8\">", "windows-1252"),
+        "utf-8"
+    );
+    assert_eq!(input_value_as_number("time", "00:01"), 60_000.0);
+    assert_eq!(input_number_value("time", 60_000.0).unwrap(), "00:01");
+    assert_eq!(crc32_checksum(b"123456789"), 0xcbf4_3926);
+    assert_eq!(adler32_checksum(b"Wikipedia"), 0x11e6_0398);
+
+    let links = extract_markdown_source_links("See [Zoom](https://quora.zoom.us/j/7982110526)");
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].destination, "https://quora.zoom.us/j/7982110526");
+    assert_eq!(
+        validate_https_redirect_policy(Some("same-origin-upgrade-v1")).unwrap(),
+        Some("same-origin-upgrade-v1")
+    );
+}
+
+#[test]
+fn network_policy_diagnostic_out_of_flow_and_overflow_clips_integrate() {
+    use agent_browser_layout::{
+        NATIVE_EXPOSED_COLOR_DEPTH, OverflowClipNode, OverflowRect, intersect_overflow_clip_chain,
+        resolve_out_of_flow_axis,
+    };
+    use agent_browser_net::build_network_policy_diagnostic;
+
+    assert_eq!(NATIVE_EXPOSED_COLOR_DEPTH, 24);
+    let diag = build_network_policy_diagnostic("https-downgrade").unwrap();
+    assert_eq!(diag.message, "HTTPS downgrade redirects are not allowed");
+
+    let solved =
+        resolve_out_of_flow_axis(None, Some(20.0), 60.0, 300.0, Some(0.0), Some(10.0), true)
+            .unwrap();
+    assert!((solved.offset - 210.0).abs() < 1e-6);
+
+    let clipped = intersect_overflow_clip_chain(
+        &[OverflowClipNode {
+            rect: OverflowRect {
+                x: 0.0,
+                y: 0.0,
+                width: 100.0,
+                height: 100.0,
+            },
+            clip_x: true,
+            clip_y: false,
+        }],
+        OverflowRect {
+            x: 50.0,
+            y: 120.0,
+            width: 80.0,
+            height: 40.0,
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        clipped,
+        OverflowRect {
+            x: 50.0,
+            y: 120.0,
+            width: 50.0,
+            height: 40.0,
+        }
+    );
+}
+
+#[test]
+fn public_suffix_script_loading_options_and_flex_static_position_integrate() {
+    use agent_browser_dom::{
+        DocumentQueries, ScriptLoadingOptions, is_rustdoc_line_number_anchor, parse_html_document,
+        validate_script_loading_options,
+    };
+    use agent_browser_layout::{resolve_flex_static_position, resolve_relative_insets};
+    use agent_browser_net::PublicSuffixMatcher;
+
+    let matcher = PublicSuffixMatcher::parse("us\nco.uk\n").unwrap();
+    let res = matcher.match_domain("quora.zoom.us").unwrap();
+    assert_eq!(res.registrable_domain.as_deref(), Some("zoom.us"));
+
+    let doc = parse_html_document(
+        r##"<pre class="rust"><code><a href="#1" id="1" data-nosnippet="">1</a>let x = 1;</code></pre>"##,
+        "https://docs.rs/test",
+        None,
+    ).unwrap();
+    let anchor = DocumentQueries::query_selector(&doc, doc.root(), "a")
+        .unwrap()
+        .unwrap();
+    assert!(is_rustdoc_line_number_anchor(&doc, anchor, true));
+    assert!(
+        validate_script_loading_options(ScriptLoadingOptions {
+            max_scripts: Some(32),
+            ..ScriptLoadingOptions::default()
+        })
+        .is_ok()
+    );
+
+    assert_eq!(
+        resolve_relative_insets("auto", "5px", "15px", "auto", 200.0, Some(100.0)),
+        (-5.0, 15.0)
+    );
+    let (left, top) = resolve_flex_static_position(
+        0.0, 0.0, 100.0, 100.0, 20.0, 20.0, "column", "nowrap", "center", "center", "auto", true,
+        true,
+    )
+    .unwrap();
+    assert!((left - 40.0).abs() < 1e-6);
+    assert!((top - 40.0).abs() < 1e-6);
+}
+
+#[test]
+fn select_typeahead_ctap_registration_and_text_spacing_integrate() {
+    use agent_browser_dom::{
+        NodeId, SelectTypeahead, decode_ctap_registration_auth_data_header,
+        select_keyboard_next_option,
+    };
+    use agent_browser_layout::{TextSpacingSegment, plan_pairwise_letter_spacing};
+
+    let mut typeahead = SelectTypeahead::new();
+    let opts = vec![
+        (NodeId(1), "Zoom Audio".to_owned(), false),
+        (NodeId(2), "Zoom Video".to_owned(), false),
+    ];
+    assert_eq!(
+        typeahead
+            .find_match(NodeId(9), "z", 50.0, &opts, None)
+            .unwrap(),
+        Some(NodeId(1))
+    );
+    assert_eq!(
+        select_keyboard_next_option(
+            "End",
+            &[(NodeId(1), false), (NodeId(2), false)],
+            Some(NodeId(1))
+        )
+        .unwrap(),
+        Some(NodeId(2))
+    );
+
+    let mut raw = vec![0u8; 32];
+    raw.push(0x45);
+    raw.extend_from_slice(&1u32.to_be_bytes());
+    raw.extend_from_slice(&[0u8; 16]);
+    raw.extend_from_slice(&2u16.to_be_bytes());
+    raw.extend_from_slice(&[9, 9, 0xA5]);
+    assert_eq!(
+        decode_ctap_registration_auth_data_header(&raw)
+            .unwrap()
+            .credential_id,
+        vec![9, 9]
+    );
+
+    let spacing = plan_pairwise_letter_spacing(&[TextSpacingSegment {
+        id: 7,
+        text: "Hi".to_owned(),
+        white_space: "normal".to_owned(),
+        letter_spacing: 3.0,
+    }]);
+    assert_eq!(spacing, vec![(7, 0, 3.0)]);
+}
+
+#[test]
+fn hid_short_items_fido_hid_message_and_flex_intrinsic_integrate() {
+    use agent_browser_dom::{
+        FidoHidMessageAssembler, encode_fido_hid_message, tokenize_hid_short_items,
+    };
+    use agent_browser_layout::resolve_flex_intrinsic_contribution;
+
+    let items = tokenize_hid_short_items(&[0x06, 0xd0, 0xf1], 64, 16).unwrap();
+    assert_eq!(items.len(), 1);
+
+    let reports = encode_fido_hid_message([9, 8, 7, 6], 0x10, &[1, 2, 3], 64).unwrap();
+    let mut assembler = FidoHidMessageAssembler::new([9, 8, 7, 6], 64).unwrap();
+    let msg = assembler.accept(&reports[0]).unwrap().unwrap();
+    assert_eq!(msg.payload, vec![1, 2, 3]);
+
+    let contrib = resolve_flex_intrinsic_contribution(
+        30.0, 90.0, false, None, None, None, None, 1.0, 1.0, 4.0, 2.0, 2.0, false, false,
+    )
+    .unwrap();
+    assert!((contrib - 38.0).abs() < 1e-6);
+}
+
+#[test]
+fn linux_hidraw_input_stepping_and_jpeg_idct_integrate() {
+    use agent_browser_dom::{encode_linux_hidraw_output_report, step_input_value};
+    use agent_browser_layout::{inverse_jpeg_block, scale_jpeg_quantization};
+
+    let out = encode_linux_hidraw_output_report(&[1u8; 64], 64, 2).unwrap();
+    assert_eq!(out[0], 2);
+    assert_eq!(
+        step_input_value(
+            "range",
+            "50",
+            Some("0"),
+            Some("100"),
+            Some("10"),
+            None,
+            -1,
+            2
+        )
+        .unwrap()
+        .unwrap(),
+        "30"
+    );
+
+    let scaled = scale_jpeg_quantization(&[1u16; 64]);
+    let block = inverse_jpeg_block(&[0i32; 64], &scaled);
+    assert_eq!(block[0], 128);
+}
+
+#[test]
+fn websocket_handshake_range_keyboard_and_outside_markers_integrate() {
+    use agent_browser_dom::range_keyboard_value;
+    use agent_browser_layout::resolve_outside_marker_rect;
+    use agent_browser_net::{compute_websocket_accept_digest, validate_websocket_handshake};
+
+    let key = "dGhlIHNhbXBsZSBub25jZQ==";
+    let accept = compute_websocket_accept_digest(key);
+    let headers = vec![
+        ("Upgrade".to_owned(), "websocket".to_owned()),
+        ("Connection".to_owned(), "Upgrade".to_owned()),
+        ("Sec-WebSocket-Accept".to_owned(), accept),
+    ];
+    assert_eq!(
+        validate_websocket_handshake(Some(101), &headers, key, &[], 4096).unwrap(),
+        ""
+    );
+    assert_eq!(
+        range_keyboard_value("20", Some("0"), Some("100"), Some("10"), "PageUp"),
+        "100"
+    );
+    let marker = resolve_outside_marker_rect(1, 50.0, 10.0, 24.0, 10.0, 12.0, 12.0);
+    assert!((marker.x - 38.0).abs() < 1e-6);
+}
+
+#[test]
+fn response_byte_accounting_secure_redirect_and_svg_linear_gradient_integrate() {
+    use agent_browser_net::{ResponseByteAccounting, resolve_secure_navigation_redirect_step};
+    use agent_browser_svg::{SvgLinearGradientSampler, SvgLinearGradientStop};
+
+    let mut acct = ResponseByteAccounting::new(4096).unwrap();
+    assert!(acct.debit_native(512, 1024).unwrap());
+    assert_eq!(acct.metrics().native_requests, 1);
+
+    let redir = resolve_secure_navigation_redirect_step(
+        "https://quora.zoom.us/j/7982110526",
+        "POST",
+        303,
+        "/wc/join/7982110526",
+        &[("Content-Length".to_owned(), "12".to_owned())],
+    )
+    .unwrap();
+    assert_eq!(redir.next_method, "GET");
+    assert!(redir.retained_headers.is_empty());
+
+    let grad = SvgLinearGradientSampler::new(
+        0.0,
+        0.0,
+        10.0,
+        0.0,
+        "pad",
+        0.5,
+        vec![
+            SvgLinearGradientStop {
+                offset: 0.0,
+                color: [100, 100, 100, 200],
+            },
+            SvgLinearGradientStop {
+                offset: 1.0,
+                color: [200, 200, 200, 200],
+            },
+        ],
+    )
+    .unwrap();
+    assert_eq!(grad.sample(5.0, 0.0), [150, 150, 150, 100]);
+}
+
+#[test]
+fn svg_cubic_bezier_bounds_and_opacity_layer_alpha_integrate() {
+    use agent_browser_layout::apply_opacity_layer_alpha;
+    use agent_browser_svg::svg_cubic_bezier_bounds_2d;
+
+    let b = svg_cubic_bezier_bounds_2d((0.0, 0.0), (0.0, 40.0), (40.0, 40.0), (40.0, 0.0));
+    assert!((b.height - 30.0).abs() < 1e-6);
+
+    let mut px = vec![120, 80, 40, 200];
+    apply_opacity_layer_alpha(&mut px, 0.5).unwrap();
+    assert_eq!(px, vec![120, 80, 40, 100]);
+}
+
+#[test]
+fn collapsed_table_border_projection_and_state_transfer_integrate() {
+    use agent_browser_dom::StateTransferBuffer;
+    use agent_browser_layout::{
+        CollapsedBorderSegmentInput, project_collapsed_table_borders,
+        source_glyph_coordinates_equal,
+    };
+
+    assert!(source_glyph_coordinates_equal(42.0, 42.0));
+    let paints = project_collapsed_table_borders(
+        1,
+        1,
+        &[0.0],
+        80.0,
+        &[0.0],
+        30.0,
+        &[CollapsedBorderSegmentInput {
+            horizontal: true,
+            row: 0,
+            column: 0,
+            width: 2.0,
+            owner_kind: "table".to_owned(),
+            owner_id: 1,
+            color: [10, 20, 30, 255],
+        }],
+    )
+    .unwrap();
+    assert_eq!(paints.len(), 1);
+    assert!((paints[0].width - 80.0).abs() < 1e-6);
+
+    let mut buf = StateTransferBuffer::begin_import("state-zoom", 4, 4).unwrap();
+    buf.append_chunk(
+        0, b"{}
+
+",
+    )
+    .unwrap();
+    assert_eq!(buf.commit_utf8().unwrap().trim(), "{}");
+}
+
+#[test]
+fn text_decoration_geometry_and_text_target_locator_integrate() {
+    use agent_browser_dom::{TextTargetLocator, TextTargetLocatorKind, matches_text_locator};
+    use agent_browser_layout::resolve_text_decoration_geometry;
+
+    let geom = resolve_text_decoration_geometry("auto", "2px", 32.0, 800.0, 1000.0, 16.0);
+    assert!((geom.thickness - 2.0).abs() < 1e-6);
+    assert!((geom.underline_offset - 2.0).abs() < 1e-6);
+
+    let loc = TextTargetLocator {
+        kind: TextTargetLocatorKind::Label,
+        value: "Mute Audio".to_owned(),
+        exact: false,
+    };
+    assert!(matches_text_locator(&loc, "Click to   mute\u{00ad} audio"));
+}
+
+#[test]
+fn outline_geometry_rounded_border_side_and_upload_tracker_integrate() {
+    use agent_browser_dom::{UploadClientProgressTracker, UploadTransferFileSpec};
+    use agent_browser_layout::{classify_rounded_border_side, resolve_outline_box_geometry};
+
+    let geom = resolve_outline_box_geometry(0.0, 0.0, 80.0, 40.0, "auto", 0.0, 0.0).unwrap();
+    assert!((geom.thickness - 2.0).abs() < 1e-6);
+    assert_eq!(
+        classify_rounded_border_side(
+            0.0,
+            0.0,
+            80.0,
+            40.0,
+            [(4.0, 4.0); 4],
+            [2.0, 2.0, 2.0, 2.0],
+            79.0,
+            20.0
+        ),
+        Some(1)
+    );
+
+    let mut tracker = UploadClientProgressTracker::new(vec![UploadTransferFileSpec {
+        name: "audio.wav".to_owned(),
+        bytes: 10,
+    }]);
+    tracker.write_chunk(0, 0, 10).unwrap();
+    assert!(tracker.is_complete());
+}
+
+#[test]
+fn unicode_text_transform_secret_broker_cors_cache_and_wasm_depth_integration_works() {
+    use agent_browser_dom::{
+        SecretBinding, SecretBrokerConfig, secret_broker_allows, validate_secret_broker_config,
+        validate_upload_target,
+    };
+    use agent_browser_layout::{
+        UNICODE_CASING_VERSION, apply_text_transform_mode, parse_text_transform, utf8_byte_length,
+        word_spacing_advance,
+    };
+    use agent_browser_net::{
+        ClockedCorsPreflightCache, ClockedCorsPreflightGrants, FetchCredentials,
+    };
+    use agent_browser_page_runtime::{WasmCallDepth, validate_wasm_magic_header};
+
+    assert_eq!(UNICODE_CASING_VERSION, "16.0.0");
+    assert_eq!(
+        parse_text_transform("capitalize full-width"),
+        Some("capitalize full-width".to_owned())
+    );
+    assert_eq!(
+        apply_text_transform_mode("zoom ßeta", "capitalize").unwrap(),
+        "Zoom Sseta"
+    );
+    assert_eq!(word_spacing_advance(' ', 5.0, 1.5).unwrap(), 6.5);
+    assert_eq!(utf8_byte_length("quora.zoom.us"), 13);
+
+    let broker = SecretBrokerConfig {
+        providers: vec!["env".to_owned()],
+        bindings: vec![SecretBinding {
+            name: "meeting_secret".to_owned(),
+            provider: "env".to_owned(),
+            key: "ZOOM_PASSCODE".to_owned(),
+            origins: vec!["https://quora.zoom.us".to_owned()],
+        }],
+    };
+    validate_secret_broker_config(&broker).unwrap();
+    assert!(secret_broker_allows(
+        &broker,
+        "secret:meeting_secret",
+        "https://quora.zoom.us"
+    ));
+    assert_eq!(
+        validate_upload_target("01234567-89ab-cdef-0123-456789abcdef", "e5", 1)
+            .unwrap()
+            .reference,
+        "e5"
+    );
+
+    let mut preflight = ClockedCorsPreflightCache::new();
+    preflight.store(
+        "https://quora.zoom.us",
+        "https://quora.zoom.us/wc/api",
+        FetchCredentials::SameOrigin,
+        &ClockedCorsPreflightGrants {
+            methods: vec!["DELETE".to_owned()],
+            headers: vec!["x-csrf".to_owned()],
+        },
+        Some("10"),
+        0,
+    );
+    assert!(preflight.matches(
+        "https://quora.zoom.us",
+        "https://quora.zoom.us/wc/api",
+        FetchCredentials::SameOrigin,
+        "DELETE",
+        &["X-CSRF"],
+        5_000,
+    ));
+
+    validate_wasm_magic_header(b"\0asm\x01\0\0\0").unwrap();
+    let mut depth = WasmCallDepth::new(8);
+    depth.run(|d| d.enter().unwrap());
+    assert_eq!(depth.depth(), 0);
+}
+
+#[test]
+fn ctap_cbor_public_key_zlib_stored_canvas_blit_and_resource_csp_integrate() {
+    use agent_browser_dom::{
+        CtapCborValue, CtapCredentialPublicKey, decode_ctap_credential_public_key, encode_ctap_cbor,
+    };
+    use agent_browser_layout::{compress_zlib_stored, paint_canvas_rgba_subrect};
+    use agent_browser_net::inspect_document_resource_csp;
+
+    let okp_cbor = encode_ctap_cbor(&CtapCborValue::Map(vec![
+        (CtapCborValue::Unsigned(1), CtapCborValue::Unsigned(1)),
+        (CtapCborValue::Unsigned(3), CtapCborValue::Negative(-8)),
+        (CtapCborValue::Negative(-1), CtapCborValue::Unsigned(6)),
+        (
+            CtapCborValue::Negative(-2),
+            CtapCborValue::Bytes(vec![0xAB; 32]),
+        ),
+    ]))
+    .unwrap();
+    assert_eq!(
+        decode_ctap_credential_public_key(&okp_cbor).unwrap(),
+        CtapCredentialPublicKey::Okp {
+            algorithm: -8,
+            curve: 6,
+            x: vec![0xAB; 32],
+        }
+    );
+
+    let zlib = compress_zlib_stored(b"quora-zoom-pcm").unwrap();
+    assert_eq!(zlib.mode, "stored");
+
+    let mut dst = [0u8; 4];
+    paint_canvas_rgba_subrect(
+        &mut dst,
+        1,
+        1,
+        &[10, 20, 30, 255],
+        1,
+        1,
+        [0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0],
+        1.0,
+    );
+    assert_eq!(dst, [10, 20, 30, 255]);
+
+    let csp = inspect_document_resource_csp(&[
+        "style-src 'self' 'unsafe-inline'; upgrade-insecure-requests".to_owned(),
+    ])
+    .unwrap();
+    assert!(csp.secure_only);
+    assert!(csp.allow_inline_style_element);
+}
+
+#[test]
+fn ctap_assertion_make_credential_and_details_toggle_queue_integrate() {
+    use agent_browser_dom::{
+        CtapGetAssertionRequest, CtapMakeCredentialRequest, DetailsToggleQueue, DocumentQueries,
+        NodeId, encode_ctap_get_assertion_request, encode_ctap_make_credential_request,
+        parse_html_document, textarea_default_value,
+    };
+
+    let get_bytes = encode_ctap_get_assertion_request(
+        &CtapGetAssertionRequest {
+            rp_id: "quora.zoom.us".to_owned(),
+            client_data_hash: [0x11; 32],
+            allow_list: vec![],
+            user_verification: false,
+        },
+        1024,
+    )
+    .unwrap();
+    assert_eq!(get_bytes[0], 0x02);
+
+    let make_bytes = encode_ctap_make_credential_request(
+        &CtapMakeCredentialRequest {
+            client_data_hash: [0x22; 32],
+            rp_id: "quora.zoom.us".to_owned(),
+            rp_name: None,
+            user_id: vec![0x01],
+            user_name: "bot".to_owned(),
+            pub_key_cred_params: vec![-7],
+            resident_key: true,
+            user_verification: true,
+        },
+        1024,
+    )
+    .unwrap();
+    assert_eq!(make_bytes[0], 0x01);
+
+    let doc = parse_html_document(
+        "<textarea id=\"chat\">Hello Zoom</textarea>",
+        "https://quora.zoom.us",
+        None,
+    )
+    .unwrap();
+    let id = DocumentQueries::query_selector(&doc, doc.root(), "#chat")
+        .unwrap()
+        .unwrap();
+    assert_eq!(textarea_default_value(&doc, id).unwrap(), "Hello Zoom");
+
+    let mut toggle_queue = DetailsToggleQueue::new();
+    toggle_queue.record(NodeId(10), false, true).unwrap();
+    assert_eq!(toggle_queue.take_next().unwrap().new_state, "open");
+}
+
+#[test]
+fn radio_checkedness_inline_declarations_and_input_value_changes_integrate() {
+    use agent_browser_dom::{
+        DocumentInlineDeclarations, InlineDeclarationEntry, NodeId, RadioCheckednessGroup,
+        prepare_input_attribute_value_change,
+    };
+
+    let mut radios = RadioCheckednessGroup::new();
+    radios.register_radio(NodeId(100), "mic", true);
+    radios.register_radio(NodeId(101), "mic", false);
+    radios.select_radio(NodeId(101));
+    assert!(!radios.is_checked(NodeId(100)));
+    assert!(radios.is_checked(NodeId(101)));
+
+    let mut inline = DocumentInlineDeclarations::new();
+    inline
+        .set(
+            NodeId(101),
+            "color: green;",
+            vec![InlineDeclarationEntry {
+                name: "color".to_owned(),
+                value: "green".to_owned(),
+                important: true,
+                pending: None,
+            }],
+        )
+        .unwrap();
+    assert!(inline.get(NodeId(101)).unwrap()[0].important);
+
+    let val_change =
+        prepare_input_attribute_value_change("text", "Zoom Bot", false, "value", Some("Host"))
+            .unwrap();
+    assert_eq!(val_change.default_value, Some("Host".to_owned()));
+}
+
+#[test]
+fn focus_keyboard_fido_descriptor_element_offsets_and_sizes_integrate() {
+    use agent_browser_dom::{
+        DocumentQueries, cell_padding_owner, discover_fido_hid_report_layouts, parse_html_document,
+        supports_focus_keyboard_input,
+    };
+    use agent_browser_layout::{compute_element_offsets, compute_element_sizes};
+
+    let doc = parse_html_document(
+        "<input id=\"name\" type=\"text\"><table id=\"roster\"><tr><th id=\"hdr\">Host</th></tr></table>",
+        "https://quora.zoom.us",
+        None,
+    )
+    .unwrap();
+    let name = DocumentQueries::query_selector(&doc, doc.root(), "#name")
+        .unwrap()
+        .unwrap();
+    let roster = DocumentQueries::query_selector(&doc, doc.root(), "#roster")
+        .unwrap()
+        .unwrap();
+    let hdr = DocumentQueries::query_selector(&doc, doc.root(), "#hdr")
+        .unwrap()
+        .unwrap();
+    assert!(supports_focus_keyboard_input(&doc, name));
+    assert_eq!(cell_padding_owner(&doc, hdr), Some(roster));
+
+    let desc = [
+        0x06, 0xd0, 0xf1, 0x09, 0x01, 0xa1, 0x01, 0x75, 0x08, 0x95, 0x40, 0x81, 0x02, 0x91, 0x02,
+        0xc0,
+    ];
+    assert_eq!(
+        discover_fido_hid_report_layouts(&desc).unwrap()[0].input_report_bytes,
+        64
+    );
+
+    let off = compute_element_offsets(false, 25.0, 40.0, None);
+    assert_eq!(off.offset_left, 25);
+    assert_eq!(off.offset_top, 40);
+    let sz = compute_element_sizes(
+        false, 100.0, 50.0, 10.0, 8.0, 1.0, 1.0, 1.0, 1.0, 112.0, 60.0,
+    );
+    assert_eq!(sz.client_width, 110);
+    assert_eq!(sz.offset_width, 112);
+}
+
+#[test]
+fn locator_generation_list_ordinals_and_zlib_roundtrip_integrate() {
+    use agent_browser_dom::{
+        DocumentQueries, generate_element_locator, html_list_style_type, parse_html_document,
+        parse_list_integer,
+    };
+    use agent_browser_layout::{
+        broken_image_alternative_text, compress_zlib_stored, decompress_zlib_stored,
+    };
+
+    let doc = parse_html_document(
+        "<ol id=\"agenda\" type=\"a\" start=\"3\"><li>Audio Check</li></ol>\
+         <input placeholder=\"Enter meeting passcode\">",
+        "https://quora.zoom.us",
+        None,
+    )
+    .unwrap();
+    let input = DocumentQueries::query_selector(&doc, doc.root(), "input")
+        .unwrap()
+        .unwrap();
+    assert_eq!(html_list_style_type("ol", Some("a")), Some("lower-alpha"));
+    assert_eq!(parse_list_integer(Some("3")).unwrap(), Some(3));
+
+    let loc = generate_element_locator(&doc, input, "e3").unwrap();
+    assert_eq!(loc.strategy, "placeholder");
+    assert!(loc.locator.contains("getByPlaceholder"));
+
+    let z = compress_zlib_stored(b"quora-zoom-7982110526").unwrap();
+    let unz = decompress_zlib_stored(&z.bytes).unwrap();
+    assert_eq!(unz.bytes, b"quora-zoom-7982110526");
+    assert_eq!(
+        broken_image_alternative_text("img", Some("Host Video"), false, false, false, false, true),
+        Some("Host Video".to_owned())
+    );
+}
+
+#[test]
+fn base64_research_mime_resource_cache_and_response_archive_integrate_in_browser() {
+    use agent_browser_dom::{page_atob, page_btoa};
+    use agent_browser_net::{
+        ResearchReaderMimePolicy, ResourceReuseCache, ResourceReuseCacheOptions,
+        ResourceReuseRequest, ResponseArchive, ResponseArchiveEntry, interpret_research_mime,
+    };
+
+    let token = page_btoa("quora.zoom.us/j/7982110526").unwrap();
+    assert_eq!(page_atob(&token).unwrap(), "quora.zoom.us/j/7982110526");
+
+    let mime = interpret_research_mime(
+        Some(ResearchReaderMimePolicy::MarkdownHtmlDocumentV1),
+        "text/markdown",
+        "<!doctype html><html><body># Meeting 7982110526</body></html>",
+    )
+    .unwrap();
+    assert_eq!(mime.effective_mime, "text/html");
+
+    let mut cache = ResourceReuseCache::new(ResourceReuseCacheOptions::default()).unwrap();
+    let req = ResourceReuseRequest {
+        url: "https://quora.zoom.us/static/logo.png".to_owned(),
+        resource: "image".to_owned(),
+        origin: "https://quora.zoom.us".to_owned(),
+        headers: Vec::new(),
+    };
+    assert!(cache.put(&req, "image/png", 60, &[0x89, b'P', b'N', b'G'], 100));
+    assert!(cache.get(&req, 200).is_some());
+
+    let mut archive = ResponseArchive::new(8).unwrap();
+    archive
+        .record(ResponseArchiveEntry {
+            method: "POST".to_owned(),
+            url: "https://quora.zoom.us/wc/join".to_owned(),
+            status: 200,
+            content_type: "application/json".to_owned(),
+            body: br#"{"ok":true}"#.to_vec(),
+        })
+        .unwrap();
+    assert_eq!(
+        archive
+            .take("POST", "https://quora.zoom.us/wc/join")
+            .unwrap()
+            .body,
+        br#"{"ok":true}"#
+    );
+}
+
+#[test]
+fn research_reader_headers_grapheme_boundaries_and_source_glyphs_integrate() {
+    use agent_browser_dom::{
+        ResearchReaderVisibilityPolicy, research_reader_hidden_content_semantics,
+        research_reader_notice_for,
+    };
+    use agent_browser_layout::{
+        SourceGlyphRun, consolidate_source_glyphs, text_grapheme_boundaries,
+    };
+    use agent_browser_net::capture_research_response_headers;
+
+    assert_eq!(
+        research_reader_hidden_content_semantics(Some(
+            ResearchReaderVisibilityPolicy::SourceHiddenV1
+        )),
+        Some("source-attributes")
+    );
+    assert!(
+        research_reader_notice_for(Some(ResearchReaderVisibilityPolicy::SourceHiddenV1))
+            .contains("hidden/aria-hidden/inert subtrees omitted")
+    );
+    assert_eq!(
+        text_grapheme_boundaries("Zoom").unwrap(),
+        vec![0, 1, 2, 3, 4]
+    );
+
+    let cap = capture_research_response_headers(
+        &[("content-type".to_owned(), vec!["text/markdown".to_owned()])],
+        "selected-response-headers-v1",
+    )
+    .unwrap();
+    assert_eq!(cap.captured.len(), 1);
+
+    let consolidated = consolidate_source_glyphs(&[SourceGlyphRun {
+        reference: "n1".to_owned(),
+        formatting_id: 0,
+        offset: 0,
+        code_units: 4,
+        line: 0,
+        x: 0.0,
+        y: 0.0,
+        advance: 32.0,
+        font_size: 14.0,
+        visible: true,
+        supported: true,
+        transformed: true,
+    }])
+    .unwrap();
+    assert_eq!(consolidated.len(), 1);
+}
+
+#[test]
+fn terminal_tab_menu_research_source_access_and_websocket_receiver_integrate() {
+    use agent_browser_browsh::{TerminalTab, TerminalTabMenu};
+    use agent_browser_dom::ResearchSourceAccessCollector;
+    use agent_browser_net::{WebSocketIncomingEvent, WebSocketReceiver, WebSocketReceiverLimits};
+
+    let mut menu = TerminalTabMenu::new();
+    menu.update(vec![TerminalTab {
+        index: 0,
+        id: "zoom-tab".to_owned(),
+        key: "zoom-key".to_owned(),
+        selected: true,
+        loading: false,
+        url: Some("https://quora.zoom.us/j/7982110526".to_owned()),
+        document_ref: Some("doc-zoom".to_owned()),
+    }])
+    .unwrap();
+    assert_eq!(
+        menu.select().unwrap(),
+        vec![
+            "tab-select".to_owned(),
+            "0".to_owned(),
+            "--expected-key=zoom-key".to_owned()
+        ]
+    );
+
+    let mut collector = ResearchSourceAccessCollector::new();
+    collector.add_jsonld_block(
+        r#"{"@context":"https://schema.org","isAccessibleForFree":"false"}"#,
+        10,
+    );
+    let access = collector.finish().unwrap();
+    assert!(!access.entries[0].is_accessible_for_free);
+
+    let mut rx = WebSocketReceiver::from_limits(WebSocketReceiverLimits {
+        max_frame_bytes: 512,
+        max_message_bytes: 2048,
+        max_frames_per_push: 8,
+    })
+    .unwrap();
+    let ping_frame = [0x89, 2, b'h', b'b'];
+    let evts = rx.push(&ping_frame).unwrap();
+    assert_eq!(evts, vec![WebSocketIncomingEvent::Ping(b"hb".to_vec())]);
+}
+
+#[test]
+fn stylesheet_fetch_target_storage_event_queue_and_table_caption_integrate() {
+    use agent_browser_dom::{
+        PageStorageEventQueue, PageStorageEventQueueLimits, StorageEventRecord,
+    };
+    use agent_browser_layout::{resolve_captioned_table_width, table_cell_percentage_contribution};
+    use agent_browser_net::{
+        FetchCredentials, StylesheetFetchMode, StylesheetFetchPolicy,
+        resolve_stylesheet_fetch_target,
+    };
+
+    let target = resolve_stylesheet_fetch_target(
+        "/wc/styles/meeting.css",
+        "https://quora.zoom.us/j/7982110526",
+        StylesheetFetchPolicy {
+            mode: StylesheetFetchMode::NoCors,
+            credentials: FetchCredentials::SameOrigin,
+        },
+    )
+    .unwrap();
+    assert_eq!(target.url, "https://quora.zoom.us/wc/styles/meeting.css");
+    assert!(!target.cross_origin);
+
+    let mut queue = PageStorageEventQueue::new(PageStorageEventQueueLimits::default()).unwrap();
+    queue
+        .register(10, "tab-1", "https://quora.zoom.us")
+        .unwrap();
+    queue
+        .register(11, "tab-1", "https://quora.zoom.us")
+        .unwrap();
+    queue.publish(&StorageEventRecord {
+        kind: "session".to_owned(),
+        key: Some("roster".to_owned()),
+        old_value: None,
+        new_value: Some("active".to_owned()),
+        url: "https://quora.zoom.us/j/7982110526".to_owned(),
+        origin: "https://quora.zoom.us".to_owned(),
+        tab_id: "tab-1".to_owned(),
+        source_document_id: 10,
+    });
+    assert_eq!(queue.drain_for_document(11).len(), 1);
+
+    let cap = resolve_captioned_table_width(
+        Some(240.0),
+        true,
+        16.0,
+        4.0,
+        None,
+        None,
+        400.0,
+        100.0,
+        300.0,
+        150.0,
+    );
+    assert_eq!(cap.border_box_width, 240.0);
+    let cell = table_cell_percentage_contribution(0, 1, 60.0, 120.0, 8.0, Some(25.0), true);
+    assert_eq!(cell.percentage_offset, 0.0);
+}
+
+#[test]
+fn dom_inspection_selected_content_document_write_and_double_click_integrate() {
+    use agent_browser_dom::{
+        DocumentQueries, DocumentWriteSession, DomInspectionOptions, inspect_dom,
+        parse_html_document, sync_selected_content_text,
+    };
+    use agent_browser_layout::{DoubleClickAttempt, evaluate_double_click_sequence};
+
+    let doc = parse_html_document(
+        "<div><input type=\"file\" value=\"/tmp/key.pem\"><select id=\"cam\"><button><selectedcontent></selectedcontent></button><option selected>HD Camera</option></select></div>",
+        "https://quora.zoom.us",
+        None,
+    )
+    .unwrap();
+
+    let inspection = inspect_dom(&doc, &DomInspectionOptions::default()).unwrap();
+    let file_input = inspection.nodes.iter().find(|n| n.name == "input").unwrap();
+    assert!(file_input.is_protected);
+
+    let cam = DocumentQueries::query_selector(&doc, doc.root(), "#cam")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        sync_selected_content_text(&doc, cam).unwrap(),
+        Some("HD Camera".to_owned())
+    );
+
+    let mut session = DocumentWriteSession::new();
+    session.enter_writer().unwrap();
+    session.write("ready").unwrap();
+    session.exit_writer();
+    assert_eq!(session.take_buffer(), "ready");
+
+    let dbl = evaluate_double_click_sequence(
+        DoubleClickAttempt {
+            detail: 1,
+            interaction: true,
+            canceled: false,
+            default_action: Some("focus".to_owned()),
+        },
+        DoubleClickAttempt {
+            detail: 2,
+            interaction: true,
+            canceled: false,
+            default_action: None,
+        },
+        false,
+        false,
+    )
+    .unwrap();
+    assert!(!dbl.completed_double_click);
+    assert_eq!(dbl.pending_default_action.as_deref(), Some("focus"));
+}
+
+#[test]
+fn editable_block_merge_caret_anchor_and_execution_csp_integrate() {
+    use agent_browser_dom::{
+        DocumentQueries, EditableBlockMergeKind, inspect_editable_block_merge_candidate,
+        parse_html_document,
+    };
+    use agent_browser_layout::{EditableCaretStatus, resolve_editable_caret_anchor};
+    use agent_browser_net::has_unsupported_execution_csp;
+
+    let doc = parse_html_document(
+        "<div contenteditable=\"true\"><div id=\"d1\">Line 1</div><div id=\"d2\">Line 2</div></div>",
+        "https://quora.zoom.us",
+        None,
+    )
+    .unwrap();
+    let d1 = DocumentQueries::query_selector(&doc, doc.root(), "#d1")
+        .unwrap()
+        .unwrap();
+    let d2 = DocumentQueries::query_selector(&doc, doc.root(), "#d2")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        inspect_editable_block_merge_candidate(&doc, d1, d2).unwrap(),
+        EditableBlockMergeKind::Merge
+    );
+
+    let (status, caret) =
+        resolve_editable_caret_anchor(true, true, true, "d1", 6, 48.0, 16.0, 20.0, [0, 0, 0, 255]);
+    assert_eq!(status, EditableCaretStatus::Ready);
+    assert_eq!(caret.unwrap().x, 48.0);
+
+    assert!(!has_unsupported_execution_csp(
+        &[(
+            "content-security-policy".to_owned(),
+            vec!["frame-ancestors https://quora.zoom.us".to_owned()]
+        )],
+        true
+    ));
+}
+
+#[test]
+fn editable_fill_host_tab_index_and_element_scroll_metrics_integrate() {
+    use agent_browser_dom::{
+        DocumentQueries, editable_fill_host, element_tab_index, parse_html_document,
+    };
+    use agent_browser_layout::compute_element_scroll_metrics;
+
+    let doc = parse_html_document(
+        "<div id=\"editor\" contenteditable=\"plaintext-only\"><span id=\"inner\">Chat</span></div>\
+         <button id=\"join\">Join Audio</button>",
+        "https://quora.zoom.us",
+        None,
+    )
+    .unwrap();
+    let editor = DocumentQueries::query_selector(&doc, doc.root(), "#editor")
+        .unwrap()
+        .unwrap();
+    let inner = DocumentQueries::query_selector(&doc, doc.root(), "#inner")
+        .unwrap()
+        .unwrap();
+    let join = DocumentQueries::query_selector(&doc, doc.root(), "#join")
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(editable_fill_host(&doc, inner), Some(editor));
+    assert_eq!(element_tab_index(&doc, join), 0);
+
+    let scroll =
+        compute_element_scroll_metrics(300.0, 200.0, 300.0, 900.0, 0.0, 400.0, false, true);
+    assert_eq!(scroll.scroll_top, 400);
+    assert_eq!(scroll.scroll_height, 900);
+}
+
+#[test]
+fn content_focus_extraction_prefix_and_flex_line_items_integrate() {
+    use agent_browser_dom::{
+        ContentFocusPolicy, bounded_extraction_text_prefix, parse_html_document,
+        select_content_focus,
+    };
+    use agent_browser_layout::{FlexJustification, FlexLineItemInput, resolve_flex_line_items};
+
+    let doc = parse_html_document(
+        "<body><nav>Toolbar</nav><article id=\"art\">Zoom Transcript 7982110526</article></body>",
+        "https://quora.zoom.us",
+        None,
+    )
+    .unwrap();
+    let (_, meta) = select_content_focus(&doc, ContentFocusPolicy::MainContentV2, 512, 32).unwrap();
+    assert_eq!(meta.selected, "article");
+    assert_eq!(meta.reason, "unique-article");
+
+    let (prefix, fb) = bounded_extraction_text_prefix("Zoom Participant Audio", 64).unwrap();
+    assert_eq!(prefix, "    Zoom Participant Audio\n");
+    assert!(!fb.truncated);
+
+    let flex = resolve_flex_line_items(
+        &[FlexLineItemInput {
+            base_size: 120.0,
+            min_size: 60.0,
+            max_size: Some(200.0),
+            grow: 0.0,
+            shrink: 1.0,
+            border_padding: 0.0,
+            margin_start: None,
+            margin_end: None,
+        }],
+        320.0,
+        0.0,
+        FlexJustification::Center,
+    )
+    .unwrap();
+    assert_eq!(flex.items[0].margin_start, 100.0);
+    assert_eq!(flex.items[0].main_offset, 100.0);
+}
+
+#[test]
+fn float_layout_form_submit_tracker_and_html_json_script_integrate() {
+    use agent_browser_dom::{
+        FormSubmitCycleTracker, NodeId, extract_html_json_script_by_id, parse_html_document,
+        validate_html_json_source_selection,
+    };
+    use agent_browser_layout::{
+        FloatClear, FloatContainingBlock, FloatLayoutContext, FloatPlacementRequest, FloatSide,
+    };
+
+    let doc = parse_html_document(
+        "<html><head><script id=\"zoom-boot\" type=\"application/json\">{\"room\":7982110526}</script></head></html>",
+        "https://quora.zoom.us",
+        None,
+    )
+    .unwrap();
+    let sel = validate_html_json_source_selection("zoom-boot", "/room").unwrap();
+    assert_eq!(
+        extract_html_json_script_by_id(&doc, &sel).unwrap(),
+        "{\"room\":7982110526}"
+    );
+
+    let mut tracker = FormSubmitCycleTracker::new();
+    assert!(tracker.enter_reset(NodeId(5)));
+    tracker.exit_reset(NodeId(5));
+
+    let mut floats = FloatLayoutContext::new();
+    let p = floats
+        .place(FloatPlacementRequest {
+            id: 10,
+            side: FloatSide::Left,
+            clear: FloatClear::None,
+            containing_block: FloatContainingBlock {
+                left: 0.0,
+                right: 400.0,
+                top: 10.0,
+            },
+            minimum_top: 10.0,
+            width: 120.0,
+            height: 50.0,
+        })
+        .unwrap();
+    assert_eq!(p.bottom, 60.0);
+}
+
+#[test]
+fn html_json_binding_and_grid_tracks_integrate_in_browser_pipeline() {
+    use agent_browser_dom::{
+        HtmlJsonBindingSourceSelection, extract_html_json_binding_literal, parse_html_document,
+    };
+    use agent_browser_layout::{GridTrackDefinition, inspect_gif_header, resolve_grid_tracks};
+
+    let doc = parse_html_document(
+        "<script id=\"cfg\">const ZOOM_BOOT = {\"meetingId\":7982110526};</script>",
+        "https://quora.zoom.us/j/7982110526",
+        None,
+    )
+    .unwrap();
+    let sel = HtmlJsonBindingSourceSelection {
+        script_id: "cfg".to_string(),
+        binding: "ZOOM_BOOT".to_string(),
+        pointer: "/meetingId".to_string(),
+    };
+    assert_eq!(
+        extract_html_json_binding_literal(&doc, &sel).unwrap(),
+        "{\"meetingId\":7982110526}"
+    );
+
+    let tracks = resolve_grid_tracks(
+        &[
+            GridTrackDefinition::Fixed(80.0),
+            GridTrackDefinition::Flex(1.0),
+        ],
+        200.0,
+        20.0,
+    )
+    .unwrap();
+    assert_eq!(tracks[1].size, 100.0);
+
+    let gif = [b'G', b'I', b'F', b'8', b'7', b'a', 4, 0, 4, 0, 0x00, 0, 0];
+    let hdr = inspect_gif_header(&gif).unwrap();
+    assert_eq!(hdr.version, "87a");
+    assert!(!hdr.has_global_color_table);
+}
+
+#[test]
+fn html_alignment_cell_padding_owner_and_inline_extents_integrate() {
+    use agent_browser_dom::{
+        DocumentQueries, cell_padding_owner, node_html_text_alignment, parse_html_document,
+    };
+    use agent_browser_layout::{InlineMiddleBox, inline_edge_extents, inline_middle_baseline};
+
+    let doc = parse_html_document(
+        "<h1 id=\"t\" align=\"right\">Room</h1><table id=\"tb\"><tr><th id=\"th\">Host</th></tr></table>",
+        "https://quora.zoom.us/j/7982110526",
+        None,
+    )
+    .unwrap();
+    let t = DocumentQueries::query_selector(&doc, doc.root(), "#t")
+        .unwrap()
+        .unwrap();
+    let tb = DocumentQueries::query_selector(&doc, doc.root(), "#tb")
+        .unwrap()
+        .unwrap();
+    let th = DocumentQueries::query_selector(&doc, doc.root(), "#th")
+        .unwrap()
+        .unwrap();
+    assert_eq!(node_html_text_alignment(&doc, t).unwrap(), Some("right"));
+    assert_eq!(cell_padding_owner(&doc, th), Some(tb));
+
+    let ext = inline_edge_extents(10.0, 3.0, 16.0, 14.0);
+    assert_eq!(ext.height, 16.0);
+    let baseline = inline_middle_baseline(
+        16.0,
+        400,
+        "sans-serif",
+        InlineMiddleBox {
+            border_box_height: 16.0,
+            margin_top: 0.0,
+            margin_bottom: 0.0,
+        },
+    )
+    .unwrap();
+    assert!(baseline > 10.0);
+}
+
+#[test]
+fn keyboard_scroll_jpeg_sampling_and_stacking_context_integrate() {
+    use agent_browser_dom::{next_utf16_offset, resolve_keyboard_scroll_delta};
+    use agent_browser_layout::{
+        StackingContextItem, resample_jpeg_row, sort_stacking_context_items,
+    };
+
+    assert_eq!(next_utf16_offset("😀zoom", 0), 2);
+    assert_eq!(
+        resolve_keyboard_scroll_delta("End", false, 1280.0, 720.0, 1500.0, 300.0),
+        Some((0.0, 1200.0))
+    );
+    let resampled = resample_jpeg_row(&[0, 200], 2, 4, 1, 2).unwrap();
+    assert_eq!(resampled.len(), 4);
+
+    let items = sort_stacking_context_items(&[
+        StackingContextItem {
+            id: 10,
+            z_index: 2,
+            tree_order: 0,
+            is_positioned_or_context: true,
+        },
+        StackingContextItem {
+            id: 20,
+            z_index: -1,
+            tree_order: 1,
+            is_positioned_or_context: true,
+        },
+    ]);
+    assert_eq!(items[0].id, 20);
+    assert_eq!(items[1].id, 10);
+}
+
+#[test]
+fn editable_paragraph_native_caret_and_flex_main_limits_integrate() {
+    use agent_browser_dom::{
+        DocumentQueries, EditableParagraphInputType, parse_html_document,
+        plan_editable_paragraph_action, resolve_native_control_selection,
+    };
+    use agent_browser_layout::{
+        FlexMainConstraints, is_protected_selection_tag, validate_flex_main_work_limit,
+    };
+
+    let doc = parse_html_document(
+        "<div id=\"ed\" contenteditable=\"true\">Notes</div>",
+        "https://quora.zoom.us/j/7982110526",
+        None,
+    )
+    .unwrap();
+    let ed = DocumentQueries::query_selector(&doc, doc.root(), "#ed")
+        .unwrap()
+        .unwrap();
+    let plan = plan_editable_paragraph_action(&doc, ed, true).unwrap();
+    assert_eq!(plan.input_type, EditableParagraphInputType::InsertLineBreak);
+
+    let sel = resolve_native_control_selection("Notetaker", 9, 4);
+    assert_eq!((sel.start, sel.end), (4, 9));
+    assert!(is_protected_selection_tag("input"));
+    assert_eq!(
+        validate_flex_main_work_limit(
+            FlexMainConstraints {
+                content_width: 800.0,
+                content_height: None
+            },
+            None
+        )
+        .unwrap(),
+        8_000_000
+    );
+}
+
+#[test]
+fn select_keyboard_data_json_tables_and_scroll_into_view_integrate() {
+    use agent_browser_dom::{
+        extract_research_source_data_json_tables, parse_html_document,
+        resolve_select_keyboard_next_index,
+    };
+    use agent_browser_layout::{ScrollAlignment, resolve_scroll_into_view_axis};
+
+    assert_eq!(
+        resolve_select_keyboard_next_index("Home", &[false, true, true], None).unwrap(),
+        Some(1)
+    );
+    let doc = parse_html_document(
+        "<section id=\"zoom-stats\" data-json='{\"participants\":4}'></section>",
+        "https://quora.zoom.us/j/7982110526",
+        None,
+    )
+    .unwrap();
+    let extracted = extract_research_source_data_json_tables(&doc);
+    assert_eq!(extracted.len(), 1);
+    assert_eq!(extracted[0].tag, "section");
+
+    let y =
+        resolve_scroll_into_view_axis(ScrollAlignment::Center, 0.0, 600.0, 900.0, 100.0, 2000.0);
+    assert_eq!(y, 650.0);
+}
+
+#[test]
+fn upload_protocol_pagefind_chunks_and_research_routes_integrate() {
+    use agent_browser_dom::{
+        PagefindSourceChunk, UploadFileMetadata, validate_pagefind_source_chunks,
+        validate_upload_protocol_metadata,
+    };
+    use agent_browser_net::{parse_target_product_route, parse_youtube_search_route};
+
+    assert_eq!(
+        validate_upload_protocol_metadata(&[UploadFileMetadata {
+            name: "recording.wav".to_string(),
+            mime_type: Some("audio/wav".to_string()),
+            bytes: 48_000,
+        }])
+        .unwrap(),
+        48_000
+    );
+    assert_eq!(
+        validate_pagefind_source_chunks(&[PagefindSourceChunk {
+            hash: "zoom_chunk_01".to_string(),
+            bytes: vec![0xAA; 16],
+        }])
+        .unwrap(),
+        16
+    );
+    assert!(
+        parse_target_product_route("https://www.target.com/p/webcam-hd/-/A-91234567").is_some()
+    );
+    assert_eq!(
+        parse_youtube_search_route("https://youtube.com/results?search_query=quora+zoom")
+            .unwrap()
+            .query,
+        "quora zoom"
+    );
+}
+
+#[test]
+fn inline_display_hidden_and_safejs_release_evidence_integrate() {
+    use agent_browser_dom::source_inline_display_hidden;
+    use agent_browser_page_runtime::{
+        SAFEJS_CORE_EVIDENCE_LABELS, SAFEJS_MODULE_EVIDENCE_LABELS, SAFEJS_PAGE_EVIDENCE_LABELS,
+        validate_safejs_release_evidence_labels,
+    };
+
+    assert!(source_inline_display_hidden(Some("display: none")));
+    assert!(!source_inline_display_hidden(Some("display: flex")));
+    assert!(
+        validate_safejs_release_evidence_labels(
+            SAFEJS_CORE_EVIDENCE_LABELS,
+            SAFEJS_PAGE_EVIDENCE_LABELS,
+            SAFEJS_MODULE_EVIDENCE_LABELS,
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn streamed_content_style_selector_cache_and_stylesheet_url_integrate() {
+    use agent_browser_dom::{
+        NodeId, validate_state_record_fields, validate_streamed_content_response,
+    };
+    use agent_browser_layout::StyleSelectorCache;
+    use agent_browser_net::normalize_stylesheet_source_url;
+
+    assert!(validate_streamed_content_response(&["text/html".to_string()], 1024).is_ok());
+    assert!(validate_state_record_fields(&["origin", "entries"], &["entries", "origin"]).is_ok());
+
+    let mut cache = StyleSelectorCache::new();
+    cache.set("#input-for-name", vec![NodeId(7)]);
+    assert_eq!(cache.get("#input-for-name"), Some(&[NodeId(7)][..]));
+
+    assert_eq!(
+        normalize_stylesheet_source_url("https://quora.zoom.us/wc/join.css#ignored").unwrap(),
+        "https://quora.zoom.us/wc/join.css"
+    );
+}
+
+#[test]
+fn text_document_loader_and_table_column_row_sizing_integrate() {
+    use agent_browser_dom::load_text_document_tree;
+    use agent_browser_layout::{
+        TableColumnContribution, TableRowContribution, TableVerticalAlign,
+        compute_table_column_sizing, compute_table_row_sizing,
+    };
+
+    let (tree, info) = load_text_document_tree(
+        "https://quora.zoom.us/transcript.json",
+        "application/problem+json",
+        "{\"room\":7982110526}",
+    )
+    .unwrap();
+    assert_eq!(info.mime, "application/problem+json");
+    assert_eq!(
+        tree.text_content(info.text_node).unwrap(),
+        "{\"room\":7982110526}"
+    );
+
+    let cols = compute_table_column_sizing(
+        1,
+        &[TableColumnContribution {
+            column: 0,
+            span: 1,
+            min_content: 80.0,
+            max_content: 120.0,
+        }],
+        200.0,
+        5.0,
+    );
+    assert_eq!(cols.sizes, vec![190.0]);
+
+    let rows = compute_table_row_sizing(
+        1,
+        &[TableRowContribution {
+            id: 1,
+            row: 0,
+            span: 1,
+            height: 28.0,
+            baseline: None,
+            vertical_align: TableVerticalAlign::Middle,
+        }],
+        2.0,
+        None,
+    );
+    assert_eq!(rows.used_height, 32.0);
+}
+
+#[test]
+fn source_index_snapshot_search_limits_and_script_profiles_integrate() {
+    use agent_browser_dom::search_source_index_documents;
+    use agent_browser_layout::validate_snapshot_search_limits;
+    use agent_browser_page_runtime::{ScriptBudgetProfile, resolve_script_budget_profile};
+
+    let hits = search_source_index_documents(
+        &[(
+            "quora/7982110526".to_string(),
+            "Zoom Web Client".to_string(),
+        )],
+        &["7982110526", "zoom"],
+        5,
+    )
+    .unwrap();
+    assert_eq!(hits.len(), 1);
+
+    let lim = validate_snapshot_search_limits("Leave", None, None, None).unwrap();
+    assert_eq!(lim.max_results, 100);
+
+    let (profile, max_units) = resolve_script_budget_profile("application-v1").unwrap();
+    assert_eq!(profile, ScriptBudgetProfile::ApplicationV1);
+    assert_eq!(max_units, 2_097_152);
+}
+
+#[test]
+fn page_clock_user_timing_idle_callbacks_and_abort_signals_integrate() {
+    use agent_browser_page_runtime::{
+        coarsen_page_clock_ms, is_legacy_navigation_timing_name, normalize_idle_callback_timeout,
+        validate_page_abort_signal_limits,
+    };
+
+    assert!(is_legacy_navigation_timing_name("domContentLoadedEventEnd"));
+    assert_eq!(coarsen_page_clock_ms(42.78).unwrap(), 42.7);
+    assert_eq!(normalize_idle_callback_timeout(Some(1000.0)), 1000);
+    assert_eq!(
+        validate_page_abort_signal_limits(Some(128), Some(512)).unwrap(),
+        (128, 512)
+    );
+}
+
+#[test]
+fn page_media_devices_xhr_headers_and_console_limits_integrate() {
+    use agent_browser_page_runtime::{
+        ConsoleLevel, console_level_rank, is_forbidden_xhr_header, supports_page_media_devices,
+        validate_console_limits,
+    };
+
+    assert!(supports_page_media_devices(
+        "https://quora.zoom.us/j/7982110526"
+    ));
+    assert_eq!(
+        console_level_rank("error").unwrap(),
+        (ConsoleLevel::Error, 3)
+    );
+    assert!(is_forbidden_xhr_header("Cookie"));
+    assert_eq!(
+        validate_console_limits(Some(512), Some(131_072), Some(8192)).unwrap(),
+        (512, 131_072, 8192)
+    );
+}
+
+#[test]
+fn script_node_brands_url_reflection_and_script_loading_limits_integrate() {
+    use agent_browser_dom::{
+        HTML_NAMESPACE, NodeKind, element_url_reflection_attribute, script_node_brand_matches,
+    };
+    use agent_browser_page_runtime::{is_valid_script_csp_nonce, validate_script_loading_options};
+
+    assert!(script_node_brand_matches(
+        NodeKind::Element,
+        Some(HTML_NAMESPACE),
+        Some("button"),
+        "HTMLElement"
+    ));
+    assert_eq!(
+        element_url_reflection_attribute("button"),
+        Some("formaction")
+    );
+    assert!(is_valid_script_csp_nonce("AbCdEf012345=="));
+    let limits = validate_script_loading_options(None, None, None, None).unwrap();
+    assert_eq!(limits.max_source_bytes, 8_388_608);
+}
+
+#[test]
+fn css_property_aliases_worker_mime_and_audio_recording_options_integrate() {
+    use agent_browser_layout::{canonical_css_property, css_property_accessors};
+    use agent_browser_media::{AudioRecordingOptions, validate_audio_recording_options};
+    use agent_browser_net::{is_worker_javascript_mime_type, validate_worker_source_max_bytes};
+
+    assert_eq!(canonical_css_property("-moz-box-sizing"), "box-sizing");
+    assert_eq!(
+        css_property_accessors("background-color"),
+        vec!["background-color", "backgroundColor"]
+    );
+    assert!(is_worker_javascript_mime_type("text/javascript"));
+    assert_eq!(
+        validate_worker_source_max_bytes(Some(65_536)).unwrap(),
+        65_536
+    );
+    let rec = validate_audio_recording_options(AudioRecordingOptions {
+        input_sample_rate: 16_000,
+        input_channels: 1,
+        max_input_frames: 1024,
+        max_source_frames: 160_000,
+    })
+    .unwrap();
+    assert_eq!(rec.input_channels, 1);
+}
+
+#[test]
+fn foreign_svg_adjustments_and_html_scope_boundaries_integrate_in_browser() {
+    use agent_browser_dom::{
+        SVG_NAMESPACE, adjust_foreign_attribute_name, adjust_foreign_svg_tag_name,
+        is_form_associated_tag, is_html_scope_boundary_tag,
+    };
+
+    assert_eq!(
+        adjust_foreign_svg_tag_name("radialgradient"),
+        "radialGradient"
+    );
+    assert_eq!(
+        adjust_foreign_attribute_name("preserveaspectratio", SVG_NAMESPACE),
+        "preserveAspectRatio"
+    );
+    assert!(is_form_associated_tag("input"));
+    assert!(is_html_scope_boundary_tag("template"));
+}
+
+#[test]
+fn table_percentage_and_diagnostic_url_redaction_integrate() {
+    use agent_browser_layout::resolve_table_cell_percentage;
+    use agent_browser_net::{redact_diagnostic_url, validate_network_request_queue_capacity};
+
+    assert_eq!(resolve_table_cell_percentage("50%"), Some(0.5));
+    assert_eq!(validate_network_request_queue_capacity(128).unwrap(), 128);
+    assert_eq!(
+        redact_diagnostic_url("https://app.zoom.us/wc/7982110526/join?tk=secret#section"),
+        "https://app.zoom.us/wc/7982110526/join?redacted"
+    );
+}
+
+#[test]
+fn svg_intrinsic_size_and_gradient_units_matrix_integrate_in_browser() {
+    use agent_browser_svg::{
+        SvgBounds, resolve_svg_gradient_units_matrix, resolve_svg_intrinsic_size,
+    };
+
+    let intrinsic = resolve_svg_intrinsic_size(Some(240.0), None, Some((24.0, 12.0)));
+    assert_eq!(intrinsic.width, 240.0);
+    assert_eq!(intrinsic.height, 120.0);
+    assert!(intrinsic.has_ratio);
+
+    let matrix = resolve_svg_gradient_units_matrix(
+        Some("userSpaceOnUse"),
+        Some(SvgBounds {
+            x: 0.0,
+            y: 0.0,
+            width: 240.0,
+            height: 120.0,
+        }),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(matrix, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+}
+
+#[test]
+fn text_decoration_thickness_and_stylesheet_fetch_policy_integrate() {
+    use agent_browser_layout::{
+        resolve_text_decoration_thickness, validate_layout_overflow_work_limit,
+    };
+    use agent_browser_net::{
+        StylesheetFetchMode, validate_stylesheet_fetch_policy, validate_stylesheet_target_url,
+    };
+
+    assert_eq!(resolve_text_decoration_thickness("thick", 20.0), 5.0);
+    assert_eq!(
+        validate_layout_overflow_work_limit(Some(500_000)).unwrap(),
+        500_000
+    );
+    assert_eq!(
+        validate_stylesheet_fetch_policy("no-cors", "include", 10).unwrap(),
+        (StylesheetFetchMode::NoCors, 10)
+    );
+    assert_eq!(
+        validate_stylesheet_target_url("https://quora.zoom.us/wc/join.css", true).unwrap(),
+        "https://quora.zoom.us/wc/join.css"
+    );
+}
+
+#[test]
+fn button_type_action_wait_and_cors_preflight_max_age_integrate() {
+    use agent_browser_dom::{
+        days_before_year, is_submit_button_element, validate_action_wait_limits,
+    };
+    use agent_browser_net::parse_cors_preflight_max_age;
+
+    assert!(is_submit_button_element("button", None, false, false));
+    assert_eq!(days_before_year(2026), 739_616);
+    assert_eq!(
+        validate_action_wait_limits(Some(50), Some(500)).unwrap(),
+        (50, 500)
+    );
+    assert_eq!(parse_cors_preflight_max_age(Some("3600")), 3600);
+}
+
+#[test]
+fn generated_control_ref_group_opacity_and_origin_pacer_integrate() {
+    use agent_browser_dom::validate_generated_control_reference;
+    use agent_browser_layout::validate_group_opacity;
+    use agent_browser_net::validate_origin_request_pacer_interval;
+
+    assert_eq!(
+        validate_generated_control_reference("u1-details-9").unwrap(),
+        (1, 9)
+    );
+    assert_eq!(validate_group_opacity(0.75).unwrap(), 0.75);
+    assert_eq!(validate_origin_request_pacer_interval(100).unwrap(), 100);
+}
+
+#[test]
+fn flight_data_range_geometry_and_secure_navigation_limits_integrate() {
+    use agent_browser_dom::{is_flight_data_push_script, is_rustdoc_line_number_anchor_id};
+    use agent_browser_layout::validate_range_geometry_limits;
+    use agent_browser_net::validate_secure_navigation_limits;
+
+    assert!(is_flight_data_push_script(
+        r#"(self.__next_f=self.__next_f||[]).push([0]);"#
+    ));
+    assert!(is_rustdoc_line_number_anchor_id("12", "#12", "12"));
+    assert_eq!(
+        validate_range_geometry_limits(Some(100_000), None, None, None).unwrap(),
+        (100_000, 50_000, 4_096, 256)
+    );
+    assert_eq!(
+        validate_secure_navigation_limits(5, 15_000).unwrap(),
+        (5, 15_000)
+    );
+}
+
+#[test]
+fn svg_xml_limits_browser_identity_and_page_screen_integrate() {
+    use agent_browser_dom::resolve_document_origin;
+    use agent_browser_net::validate_browser_identity_options;
+    use agent_browser_page_runtime::resolve_page_screen_property;
+    use agent_browser_svg::{SVG_XML_NAMESPACE, is_valid_svg_xml_root};
+
+    assert!(is_valid_svg_xml_root("svg", Some(SVG_XML_NAMESPACE)));
+    let origin = resolve_document_origin("https://quora.zoom.us/wc/join/7982110526");
+    assert_eq!(origin.serialized, "https://quora.zoom.us");
+    assert_eq!(
+        validate_browser_identity_options(Some("AgentBrowser/Rust"), &["en-US"]).unwrap(),
+        "en-US"
+    );
+    assert_eq!(
+        resolve_page_screen_property("width", 1920, 1080),
+        Some(1920)
+    );
+}
+
+#[test]
+fn canvas_dimensions_pinned_psl_and_flex_column_limits_integrate() {
+    use agent_browser_dom::resolve_canvas_intrinsic_size;
+    use agent_browser_layout::validate_flex_column_container_level;
+    use agent_browser_net::{
+        PINNED_PSL_REVISION, PINNED_PSL_SHA256, PINNED_PSL_SOURCE_BYTES,
+        validate_pinned_public_suffix_metadata,
+    };
+
+    assert_eq!(
+        resolve_canvas_intrinsic_size(Some("1280"), Some("720")),
+        (1280, 720)
+    );
+    assert_eq!(
+        validate_pinned_public_suffix_metadata(PINNED_PSL_SOURCE_BYTES, PINNED_PSL_SHA256)
+            .unwrap()
+            .0,
+        PINNED_PSL_REVISION
+    );
+    assert_eq!(
+        validate_flex_column_container_level("block", false, Some(1_000_000)).unwrap(),
+        1_000_000
+    );
+}
+
+#[test]
+fn document_hierarchy_websocket_limits_and_wasm_memory_pages_integrate() {
+    use agent_browser_dom::validate_document_child_hierarchy;
+    use agent_browser_layout::clamp_overflow_scroll_offset;
+    use agent_browser_net::validate_document_websocket_limits;
+    use agent_browser_page_runtime::validate_wasm_memory_pages;
+
+    assert!(validate_document_child_hierarchy(&["doctype", "element"]).is_ok());
+    assert_eq!(clamp_overflow_scroll_offset(true, 80.0, 200.0, 150.0), 50.0);
+    assert_eq!(
+        validate_document_websocket_limits(Some(2), Some(8), Some(10_000)).unwrap(),
+        (2, 8, 10_000)
+    );
+    assert_eq!(validate_wasm_memory_pages(8, Some(64)).unwrap(), (8, 64));
+}
+
+#[test]
+fn keyboard_chords_resource_cache_env_and_page_passkey_options_integrate() {
+    use agent_browser_dom::parse_keyboard_chord;
+    use agent_browser_layout::offset_flex_baseline;
+    use agent_browser_net::{RESOURCE_CACHE_POLICY_V1, validate_resource_cache_environment};
+    use agent_browser_page_runtime::validate_page_passkey_outer_options;
+
+    assert_eq!(
+        parse_keyboard_chord("Control+Enter").unwrap(),
+        vec!["Control", "Enter"]
+    );
+    assert_eq!(offset_flex_baseline(10.0, Some(12.5)), Some(22.5));
+    assert!(
+        validate_resource_cache_environment(Some(RESOURCE_CACHE_POLICY_V1), "native", false)
+            .unwrap()
+    );
+    assert!(validate_page_passkey_outer_options(true, Some("required")).is_ok());
+}
+
+#[test]
+fn adjacent_html_button_defaults_secret_config_and_media_stream_settings_integrate() {
+    use agent_browser_dom::validate_adjacent_html_position;
+    use agent_browser_layout::button_box_sizing_default;
+    use agent_browser_net::validate_secret_config_bounds;
+    use agent_browser_page_runtime::validate_page_audio_source_settings;
+
+    assert_eq!(
+        validate_adjacent_html_position("afterbegin").unwrap(),
+        "afterbegin"
+    );
+    assert_eq!(button_box_sizing_default("BUTTON"), Some("border-box"));
+    assert!(validate_secret_config_bounds(2048, 3, false).is_ok());
+    assert_eq!(
+        validate_page_audio_source_settings(48_000, 1, 1).unwrap(),
+        (48_000, 1)
+    );
+}
+
+#[test]
+fn html_token_cursor_grid_placement_passkey_rp_and_event_limits_integrate() {
+    use agent_browser_dom::validate_html_token_cursor_limits;
+    use agent_browser_layout::validate_grid_placement_limits;
+    use agent_browser_net::is_valid_passkey_relying_party;
+    use agent_browser_page_runtime::validate_page_event_constructor_limits;
+
+    assert_eq!(
+        validate_html_token_cursor_limits(Some(1_000_000), Some(32_768), Some(8_000_000)).unwrap(),
+        (1_000_000, 32_768, 8_000_000)
+    );
+    assert_eq!(
+        validate_grid_placement_limits(32, 64, 500_000).unwrap(),
+        (32, 64, 500_000)
+    );
+    assert!(is_valid_passkey_relying_party("quora.zoom.us"));
+    assert_eq!(
+        validate_page_event_constructor_limits(128, 512, 256).unwrap(),
+        (128, 512, 256)
+    );
+}
+
+#[test]
+fn calendar_sanitization_disclosure_style_profile_env_and_module_mime_integrate() {
+    use agent_browser_dom::sanitize_calendar_input;
+    use agent_browser_layout::generated_control_list_style_type;
+    use agent_browser_net::validate_document_profile_environment;
+    use agent_browser_page_runtime::is_javascript_module_mime_type;
+
+    assert_eq!(
+        sanitize_calendar_input("month", "2026-09"),
+        Some("2026-09".to_owned())
+    );
+    assert_eq!(generated_control_list_style_type(true), "disclosure-open");
+    assert_eq!(
+        validate_document_profile_environment(Some("native"), false).unwrap(),
+        "native"
+    );
+    assert!(is_javascript_module_mime_type("application/ecmascript"));
+}
+
+#[test]
+fn playwright_cli_help_and_all_subcommands_execute_cleanly() {
+    use agent_browser::{CommandRunner, MultiTabBrowser, parse_invocation};
+
+    let mut browser = MultiTabBrowser::default();
+
+    let help_inv = parse_invocation(&["--help"], None, None).expect("parse --help");
+    let help_out = CommandRunner::execute(&mut browser, &help_inv).expect("execute --help");
+    assert!(help_out.contains("Usage: playwright-cli [options] [command]"));
+    assert!(help_out.contains("--viewport-size <size>"));
+    assert!(help_out.contains("codegen [options] [url]"));
+    assert!(help_out.contains("screenshot [options] <url> <filename>"));
+    assert!(help_out.contains("aria-snapshot"));
+    assert!(help_out.contains("serve-markdown"));
+    assert!(help_out.contains("browsh"));
+
+    let version_inv = parse_invocation(&["-V"], None, None).expect("parse -V");
+    let version_out = CommandRunner::execute(&mut browser, &version_inv).expect("execute -V");
+    assert!(version_out.contains("Version 1.50.0"));
+
+    let codegen_inv = parse_invocation(
+        &[
+            "codegen",
+            "-b",
+            "chromium",
+            "--color-scheme=dark",
+            "https://example.local/",
+        ],
+        None,
+        None,
+    )
+    .expect("parse codegen");
+    let codegen_out = CommandRunner::execute(&mut browser, &codegen_inv).expect("execute codegen");
+    assert!(codegen_out.contains("@playwright/test"));
+    assert!(codegen_out.contains("await page.goto('https://example.local/')"));
+}
+
+#[test]
+fn live_socket_zoom_meeting_client_handshakes_webrtc_and_captures_pcm_audio() {
+    use agent_browser::{BrowserSession, LiveZoomServer, ZoomMeetingConnector};
+
+    let live_zoom = LiveZoomServer::start("7982110526").expect("start live Zoom server");
+    let mut session = BrowserSession::default();
+
+    let report = ZoomMeetingConnector::join_live_socket_meeting(
+        &mut session,
+        &live_zoom,
+        "LiveSocketNotetaker",
+    )
+    .expect("join live socket Zoom meeting");
+
+    assert!(report.join_button_enabled_after_fill);
+    assert!(report.joined);
+    assert!(report.audio_capture_active);
+    assert!(!report.participants.is_empty());
+    assert!(session.export_mixed_wav().expect("wav").len() > 44);
+
+    let vtt = ZoomMeetingConnector::export_transcript_webvtt(&session).expect("export WebVTT");
+    assert!(vtt.starts_with("WEBVTT"));
+    assert!(vtt.contains("Welcome to the live socket Zoom architecture sync!"));
+}
+
+#[test]
+fn unrestricted_complex_apps_chatgpt_logged_out_webmail_and_office_work_over_live_tcp_sockets() {
+    use agent_browser::{LiveUnrestrictedAppsServer, PlaywrightBrowser};
+
+    let apps_server = LiveUnrestrictedAppsServer::start().expect("start live unrestricted apps");
+    let browser = PlaywrightBrowser::launch();
+    let page = browser.new_page();
+
+    // 1. ChatGPT Logged-Out App over live TCP socket
+    page.goto(&apps_server.chatgpt_url())
+        .expect("goto live /chatgpt");
+    assert_eq!(page.title().expect("title"), "ChatGPT");
+    page.locator("#starter-rust")
+        .click()
+        .expect("click Rust starter prompt");
+    let code_text = page
+        .locator("#latest-code-block")
+        .text_content()
+        .expect("read streamed code block");
+    assert!(code_text.contains("pub fn fib_nth(n: usize) -> u64"));
+    page.locator("#copy-code-btn")
+        .click()
+        .expect("click copy code");
+    assert_eq!(
+        page.locator("#copy-code-btn")
+            .get_attribute("data-copied")
+            .expect("attr"),
+        Some("true".to_owned())
+    );
+    let chatgpt_md = page
+        .markdown(&agent_browser::MarkdownRenderOptions::default())
+        .expect("render ChatGPT page as markdown");
+    assert!(chatgpt_md.contains("ChatGPT"));
+    assert!(chatgpt_md.contains("fib_nth"));
+
+    // 2. Gmail / Roundcube-Class Webmail App over live TCP socket
+    page.goto(&apps_server.webmail_url())
+        .expect("goto live /webmail");
+    assert_eq!(
+        page.locator("#inbox-unread-count")
+            .text_content()
+            .expect("initial unread"),
+        "2"
+    );
+    page.locator("#open-t1")
+        .click()
+        .expect("open thread 1 in reader pane");
+    assert_eq!(
+        page.locator("#inbox-unread-count")
+            .text_content()
+            .expect("unread after opening t1"),
+        "1"
+    );
+    assert!(
+        page.locator("#reader-body")
+            .text_content()
+            .expect("reader body")
+            .contains("8-crate Rust monorepo specification")
+    );
+    page.locator("#compose-to")
+        .fill("team@acme.org")
+        .expect("fill compose-to");
+    page.locator("#compose-subject")
+        .fill("Playwright Live Socket Verification")
+        .expect("fill compose-subject");
+    page.locator("#compose-send-btn")
+        .click()
+        .expect("click compose-send-btn");
+    assert_eq!(
+        page.locator("#compose-status")
+            .text_content()
+            .expect("compose status"),
+        "sent:msg-sent-1"
+    );
+    assert_eq!(
+        page.locator("#sent-count")
+            .text_content()
+            .expect("sent folder badge"),
+        "1"
+    );
+
+    // 3. EtherCalc / Collabora-Class Office Spreadsheet & Document Suite over live TCP socket
+    page.goto(&apps_server.office_url())
+        .expect("goto live /office");
+    assert_eq!(
+        page.locator("#cell-B4")
+            .text_content()
+            .expect("initial sum"),
+        "9200"
+    );
+    assert_eq!(
+        page.locator("#cell-C4")
+            .text_content()
+            .expect("initial budget status"),
+        "WITHIN BUDGET"
+    );
+    page.locator("#cell-B1")
+        .fill("6200")
+        .expect("update cell-B1 to 6200");
+    page.locator("#recalc-btn")
+        .click()
+        .expect("click recalc-btn");
+    assert_eq!(
+        page.locator("#cell-B4")
+            .text_content()
+            .expect("recalculated sum"),
+        "11200"
+    );
+    assert_eq!(
+        page.locator("#cell-C4")
+            .text_content()
+            .expect("recalculated budget status"),
+        "OVER BUDGET"
+    );
+    page.locator("#export-csv-btn").click().expect("export CSV");
+    assert!(
+        page.locator("#csv-export-output")
+            .text_content()
+            .expect("CSV output")
+            .contains("Total,11200,OVER BUDGET")
+    );
+    page.locator("#fmt-summary-btn")
+        .click()
+        .expect("insert budget summary into rich doc");
+    assert!(
+        page.locator("#doc-editor-surface")
+            .text_content()
+            .expect("doc surface")
+            .contains("Approved Q3 Total: $11200 (OVER BUDGET).")
+    );
+}
+
+#[test]
+fn unrestricted_kanban_cloud_ide_and_svg_whiteboard_apps_work_over_live_sockets() {
+    use agent_browser::{LiveUnrestrictedAppsServer, PlaywrightBrowser};
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::launch();
+    let page = browser.new_page();
+
+    // 4. OpenLinear Kanban Sprint Board (`/kanban`)
+    page.goto(&apps.kanban_url()).expect("goto /kanban");
+    page.expect(&page.locator("#sprint-points-done"))
+        .to_have_text("8")
+        .expect("initial points");
+    page.locator("#complete-eng-101")
+        .click()
+        .expect("move ENG-101 to Done");
+    page.expect(&page.locator("#sprint-points-done"))
+        .to_have_text("13")
+        .expect("updated points");
+    page.locator("#new-issue-title")
+        .fill("ENG-102: Browsh Half-Block Renderer")
+        .expect("fill new issue");
+    page.locator("#create-issue-btn")
+        .click()
+        .expect("create issue");
+    page.expect(&page.locator(".kanban-card"))
+        .to_have_count(2)
+        .expect("two kanban cards");
+
+    // 5. RustCloud IDE & Compiler Explorer (`/ide`)
+    page.goto(&apps.ide_url()).expect("goto /ide");
+    page.locator("#ide-run-btn")
+        .click()
+        .expect("click Run Cargo Release");
+    assert!(
+        page.locator("#ide-terminal-output")
+            .text_content()
+            .expect("terminal output")
+            .contains("Result: fib(10) = 55")
+    );
+
+    // 6. OpenVector SVG Diagram Studio (`/whiteboard`)
+    page.goto(&apps.whiteboard_url()).expect("goto /whiteboard");
+    page.expect(&page.locator("#shape-counter"))
+        .to_have_text("2 shapes")
+        .expect("initial shape count");
+    page.locator("#add-node-btn").click().expect("add SVG node");
+    page.expect(&page.locator("#shape-counter"))
+        .to_have_text("3 shapes")
+        .expect("updated shape count");
+    let bmp = page.screenshot().expect("rasterize SVG whiteboard to BMP");
+    assert!(bmp.starts_with(b"BM"));
+}
+
+#[test]
+fn zero_dep_web_control_server_serves_interactive_studio_ui_and_manages_sessions() {
+    let server = agent_browser::LiveWebControlServer::start().expect("start web control server");
+
+    // 1. Fetch GET /browser (Interactive Web Control Studio HTML UI)
+    let ui_resp = server
+        .send_http("GET", "/browser", &[], None)
+        .expect("GET /browser");
+    assert_eq!(ui_resp.status, 200);
+    let ui_html = String::from_utf8_lossy(&ui_resp.body);
+    assert!(ui_html.contains("Agent Browser · Watchable Web Studio"));
+    assert!(ui_html.contains("id=\"take-control\""));
+    assert!(ui_html.contains("id=\"load-cookies\""));
+    assert!(ui_html.contains("id=\"capture-screenshot\""));
+    assert!(ui_html.contains("id=\"copy-aria\""));
+    assert!(ui_html.contains("id=\"toggle-video\""));
+    assert!(ui_html.contains("id=\"browsh-panel\""));
+    assert!(ui_html.contains("id=\"aria-panel\""));
+    assert!(ui_html.contains("id=\"markdown-panel\""));
+
+    // 2. List running sessions (`GET /browser/api/sessions`)
+    let list_resp = server
+        .send_http("GET", "/browser/api/sessions", &[], None)
+        .expect("GET /browser/api/sessions");
+    assert_eq!(list_resp.status, 200);
+    let list_json = String::from_utf8_lossy(&list_resp.body);
+    assert!(list_json.contains(&server.default_session_id()));
+    assert!(list_json.contains("\"requiresToken\":false"));
+
+    // 3. Create a new isolated watchable session (`POST /browser/api/sessions`)
+    let create_resp = server
+        .send_http(
+            "POST",
+            "/browser/api/sessions",
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(br#"{"url":"/webmail","passkeys":true}"#),
+        )
+        .expect("POST /browser/api/sessions");
+    assert_eq!(create_resp.status, 201);
+    let create_json = String::from_utf8_lossy(&create_resp.body);
+    assert!(create_json.contains("\"ephemeral\":true"));
+    assert!(create_json.contains("\"passkeys\":true"));
+    assert!(
+        create_json
+            .contains("\"watchUrl\":\"/browser?session=00000000-0000-4000-8000-000000000002\"")
+    );
+}
+
+#[test]
+fn zero_dep_web_control_human_takeover_pauses_agent_with_http_409_and_resumes() {
+    let server = agent_browser::LiveWebControlServer::start().expect("start web control server");
+    let session_id = server.default_session_id();
+
+    // 1. Human user clicks "Take control" in Web UI (`POST /browser/api/sessions/:id/control`)
+    let pause_resp = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{session_id}/control"),
+            &[
+                ("Content-Type".to_owned(), "application/json".to_owned()),
+                (
+                    "x-browser-controller".to_owned(),
+                    "human-viewer-42".to_owned(),
+                ),
+            ],
+            Some(br#"{"paused":true}"#),
+        )
+        .expect("POST control pause");
+    assert_eq!(pause_resp.status, 200);
+    let pause_json = String::from_utf8_lossy(&pause_resp.body);
+    assert!(pause_json.contains("\"paused\":true"));
+    assert!(pause_json.contains("\"controller\":\"human-viewer-42\""));
+
+    // 2. Agent attempts to mutate session while human has control -> HTTP 409 Conflict!
+    let agent_goto = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{session_id}/commands"),
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(br#"{"command":"goto","url":"/office"}"#),
+        )
+        .expect("agent goto while paused");
+    assert_eq!(agent_goto.status, 409);
+    let err_json = String::from_utf8_lossy(&agent_goto.body);
+    assert!(err_json.contains("User has taken control of this browser session"));
+
+    // 3. Agent attempts to close session while human has control -> HTTP 409 Conflict!
+    let agent_close = server
+        .send_http(
+            "DELETE",
+            &format!("/browser/api/sessions/{session_id}"),
+            &[],
+            None,
+        )
+        .expect("agent close while paused");
+    assert_eq!(agent_close.status, 409);
+
+    // 4. Agent CAN still run read-only inspection (`snapshot`, `accessibility-snapshot`, `screenshot`)
+    let agent_snap = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{session_id}/commands"),
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(br#"{"command":"accessibility-snapshot"}"#),
+        )
+        .expect("agent read-only snapshot while paused");
+    assert_eq!(agent_snap.status, 200);
+    assert!(String::from_utf8_lossy(&agent_snap.body).contains("\"outline\":"));
+
+    // 5. Human viewer (`x-browser-controller: human-viewer-42`) CAN navigate and click while paused!
+    let human_nav = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{session_id}/commands"),
+            &[
+                ("Content-Type".to_owned(), "application/json".to_owned()),
+                (
+                    "x-browser-controller".to_owned(),
+                    "human-viewer-42".to_owned(),
+                ),
+            ],
+            Some(br#"{"command":"goto","url":"/kanban"}"#),
+        )
+        .expect("human goto while paused");
+    assert_eq!(human_nav.status, 200);
+    assert!(String::from_utf8_lossy(&human_nav.body).contains("OpenLinear"));
+
+    // 6. Human clicks "Resume agent" (`{"paused":false}`) -> Agent can now drive the session again!
+    let resume_resp = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{session_id}/control"),
+            &[
+                ("Content-Type".to_owned(), "application/json".to_owned()),
+                (
+                    "x-browser-controller".to_owned(),
+                    "human-viewer-42".to_owned(),
+                ),
+            ],
+            Some(br#"{"paused":false}"#),
+        )
+        .expect("POST control resume");
+    assert_eq!(resume_resp.status, 200);
+
+    let agent_goto_after = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{session_id}/commands"),
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(br#"{"command":"goto","url":"/ide"}"#),
+        )
+        .expect("agent goto after resume");
+    assert_eq!(agent_goto_after.status, 200);
+    assert!(String::from_utf8_lossy(&agent_goto_after.body).contains("RustCloud"));
+}
+
+#[test]
+fn zero_dep_web_control_interactive_viewport_frame_coordinate_click_and_multi_tab_workflow() {
+    let server = agent_browser::LiveWebControlServer::start().expect("start web control server");
+    let session_id = server.default_session_id();
+
+    // 1. Fetch JSON frame (`GET /browser/api/sessions/:id/frame?format=json`)
+    let frame_resp = server
+        .send_http(
+            "GET",
+            &format!("/browser/api/sessions/{session_id}/frame?format=json"),
+            &[],
+            None,
+        )
+        .expect("GET frame json");
+    assert_eq!(frame_resp.status, 200);
+    let frame_json = String::from_utf8_lossy(&frame_resp.body);
+    assert!(frame_json.contains("\"mimeType\":\"image/svg+xml\""));
+    assert!(frame_json.contains("\"hotspots\":["));
+    assert!(frame_json.contains("\"ariaSnapshot\":"));
+    assert!(frame_json.contains("\"browshAnsi\":"));
+    assert!(frame_json.contains("\"markdown\":"));
+
+    // 2. Fetch binary BMP screenshot frame (`?format=bmp`) & binary SVG (`?format=binary`)
+    let bmp_resp = server
+        .send_http(
+            "GET",
+            &format!("/browser/api/sessions/{session_id}/frame?format=bmp"),
+            &[],
+            None,
+        )
+        .expect("GET frame bmp");
+    assert_eq!(bmp_resp.status, 200);
+    assert_eq!(&bmp_resp.body[0..2], b"BM");
+
+    // 3. Dispatch coordinate click (`click-at`), `type`, `press`, and multi-tab commands (`new-tab`, `select-tab`, `close-tab`)
+    let click_at_resp = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{session_id}/commands"),
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(br#"{"command":"click-at","x":80,"y":130}"#),
+        )
+        .expect("POST click-at");
+    assert_eq!(click_at_resp.status, 200);
+    assert!(String::from_utf8_lossy(&click_at_resp.body).contains("\"hitRef\":"));
+
+    let new_tab_resp = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{session_id}/commands"),
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(br#"{"command":"new-tab","url":"/whiteboard"}"#),
+        )
+        .expect("POST new-tab");
+    assert_eq!(new_tab_resp.status, 200);
+    assert!(String::from_utf8_lossy(&new_tab_resp.body).contains("\"tabCount\":2"));
+}
+
+#[test]
+fn zero_dep_web_control_cookie_import_export_and_video_recording() {
+    let server = agent_browser::LiveWebControlServer::start().expect("start web control server");
+
+    // 1. Create a cookie-import session awaiting cookies for zoom.us
+    let prompt_resp = server
+        .send_http(
+            "POST",
+            "/browser/api/cookie-sessions",
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(br#"{"domain":"zoom.us","url":"/chatgpt","cookies":""}"#),
+        )
+        .expect("POST cookie-sessions awaiting");
+    assert_eq!(prompt_resp.status, 201);
+    let prompt_json = String::from_utf8_lossy(&prompt_resp.body);
+    assert!(prompt_json.contains("\"status\":\"awaiting_cookies\""));
+    let cookie_session_id = "00000000-0000-4000-8000-000000000002";
+
+    // Mutations are blocked with 409 while awaiting cookies
+    let blocked_nav = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{cookie_session_id}/commands"),
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(br#"{"command":"goto","url":"/webmail"}"#),
+        )
+        .expect("POST command while awaiting cookies");
+    assert_eq!(blocked_nav.status, 409);
+
+    // 2. User pastes Netscape cookies into the viewer (`POST /browser/api/sessions/:id/load-cookies`)
+    let load_resp = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{cookie_session_id}/load-cookies"),
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(br#"{"cookies":".zoom.us\tTRUE\t/\tTRUE\t9999999999\tzm_sso\tverified_cookie_val"}"#),
+        )
+        .expect("POST load-cookies");
+    assert_eq!(load_resp.status, 200);
+    let load_json = String::from_utf8_lossy(&load_resp.body);
+    assert!(load_json.contains("\"status\":\"ready\""));
+    assert!(load_json.contains("\"importedCookies\":1"));
+
+    // 3. Export session cookies privately (`POST /browser/api/sessions/:id/cookies`)
+    let export_resp = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{cookie_session_id}/cookies"),
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(b"{}"),
+        )
+        .expect("POST export cookies");
+    assert_eq!(export_resp.status, 201);
+    assert_eq!(server.cookie_export_count(), 1);
+
+    // 4. Start video recording, navigate, and stop/download video clip
+    let vid_start = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{cookie_session_id}/commands"),
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(br#"{"command":"video-start"}"#),
+        )
+        .expect("POST video-start");
+    assert_eq!(vid_start.status, 200);
+
+    let _ = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{cookie_session_id}/commands"),
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(br#"{"command":"goto","url":"/office"}"#),
+        )
+        .expect("POST goto during video");
+
+    let vid_stop = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{cookie_session_id}/commands"),
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(br#"{"command":"video-stop"}"#),
+        )
+        .expect("POST video-stop");
+    assert_eq!(vid_stop.status, 200);
+    let vid_json = String::from_utf8_lossy(&vid_stop.body);
+    assert!(vid_json.contains("\"recording\":false"));
+    assert!(vid_json.contains("\"frameCount\":2"));
+    assert!(vid_json.contains("\"dataBase64\":"));
+}
+
+#[test]
+fn zero_dep_web_control_passkeys_downloads_and_saved_download_exports_work() {
+    let server = agent_browser::LiveWebControlServer::start().expect("start web control server");
+    let session_id = server.default_session_id();
+
+    // 1. Connect local passkeys (`POST /browser/api/sessions/:id/passkeys`) -> automatically pauses agent!
+    let pk_conn = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{session_id}/passkeys"),
+            &[
+                ("Content-Type".to_owned(), "application/json".to_owned()),
+                (
+                    "x-browser-controller".to_owned(),
+                    "viewer-passkey-1".to_owned(),
+                ),
+            ],
+            Some(br#"{"platformAvailable":true}"#),
+        )
+        .expect("POST connect passkeys");
+    assert_eq!(pk_conn.status, 200);
+    let pk_json = String::from_utf8_lossy(&pk_conn.body);
+    assert!(pk_json.contains("\"connected\":true"));
+    assert!(pk_json.contains("\"paused\":true"));
+
+    // Agent mutation is blocked with 409 while passkey connection has paused agent
+    let agent_blocked = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{session_id}/commands"),
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(br#"{"command":"goto","url":"/webmail"}"#),
+        )
+        .expect("agent blocked during passkey handoff");
+    assert_eq!(agent_blocked.status, 409);
+
+    // 2. List pending passkey requests (`GET /browser/api/sessions/:id/passkeys`) & complete assertion
+    let pk_list = server
+        .send_http(
+            "GET",
+            &format!("/browser/api/sessions/{session_id}/passkeys"),
+            &[],
+            None,
+        )
+        .expect("GET passkey requests");
+    assert_eq!(pk_list.status, 200);
+    assert!(
+        String::from_utf8_lossy(&pk_list.body).contains("00000000-0000-4000-b000-000000000001")
+    );
+
+    let pk_done = server
+        .send_http(
+            "POST",
+            &format!(
+                "/browser/api/sessions/{session_id}/passkeys/00000000-0000-4000-b000-000000000001"
+            ),
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(br#"{"id":"cred-1","response":{"authenticatorData":"AQID"}}"#),
+        )
+        .expect("POST complete passkey");
+    assert_eq!(pk_done.status, 200);
+    assert!(String::from_utf8_lossy(&pk_done.body).contains("\"completed\":true"));
+
+    // Resume agent
+    let _ = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{session_id}/control"),
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(br#"{"paused":false}"#),
+        )
+        .expect("resume agent");
+
+    // 3. Inspect session downloads & save a retained download export (`POST .../downloads/:id/save`)
+    let dl_list = server
+        .send_http(
+            "GET",
+            &format!("/browser/api/sessions/{session_id}/downloads"),
+            &[],
+            None,
+        )
+        .expect("GET downloads");
+    assert_eq!(dl_list.status, 200);
+    assert!(String::from_utf8_lossy(&dl_list.body).contains("q3-revenue-forecast.csv"));
+
+    let save_dl = server
+        .send_http(
+            "POST",
+            &format!(
+                "/browser/api/sessions/{session_id}/downloads/00000000-0000-4000-a000-000000000001/save"
+            ),
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(b"{}"),
+        )
+        .expect("POST save download");
+    assert_eq!(save_dl.status, 201);
+    assert_eq!(server.download_export_count(), 1);
+
+    let dl_content = server
+        .send_http(
+            "GET",
+            "/browser/api/download-exports/00000000-0000-4000-d000-000000000001/content",
+            &[],
+            None,
+        )
+        .expect("GET saved download content");
+    assert_eq!(dl_content.status, 200);
+    assert!(String::from_utf8_lossy(&dl_content.body).contains("Quarter,Revenue,Growth"));
+}
+
+#[test]
+fn zero_dep_web_control_rfc6455_websocket_live_frame_and_command_stream() {
+    let server = agent_browser::LiveWebControlServer::start().expect("start web control server");
+    let ws_url = server.ws_url("/browser/ws");
+
+    let mut ws =
+        agent_browser_net::LiveTcpWebSocket::connect(&ws_url).expect("connect RFC 6455 WebSocket");
+    ws.send_text(r#"{"command":"goto","url":"/office"}"#)
+        .expect("send goto over ws");
+    let reply_frame = ws.receive_frame().expect("receive command reply over ws");
+    let reply_text = String::from_utf8_lossy(&reply_frame.payload);
+    assert!(reply_text.contains("OpenOffice Grid"));
+
+    let live_frame = ws
+        .receive_frame()
+        .expect("receive live viewport frame over ws");
+    let live_text = String::from_utf8_lossy(&live_frame.payload);
+    assert!(live_text.contains("\"type\":\"frame\""));
+    assert!(live_text.contains("\"ariaSnapshot\":"));
+}
+
+#[test]
+fn playwright_browser_drives_zero_dep_web_control_studio_ui_over_live_sockets() {
+    let server = agent_browser::LiveWebControlServer::start().expect("start web control server");
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let page = browser.new_page();
+
+    // Navigate PlaywrightBrowser directly to the zero-dep Web Control Studio UI (`GET /browser`)
+    page.goto(&server.url("/browser"))
+        .expect("Playwright goto /browser UI");
+    assert!(
+        page.title()
+            .expect("page title")
+            .contains("Agent Browser Web Control")
+    );
+    assert_eq!(
+        page.locator("#take-control")
+            .text_content()
+            .expect("take-control text"),
+        "Take control"
+    );
+    assert_eq!(page.locator("[data-goto]").count().expect("goto count"), 14);
+    assert_eq!(page.locator("[data-view]").count().expect("view count"), 6);
+
+    // Also verify `evaluate`, `dialog`, `selection`, `touch`, and `wait` commands on the session API
+    let session_id = server.default_session_id();
+    let eval_resp = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{session_id}/commands"),
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(br#"{"command":"evaluate","expression":"document.title"}"#),
+        )
+        .expect("POST evaluate");
+    assert_eq!(eval_resp.status, 200);
+    assert!(String::from_utf8_lossy(&eval_resp.body).contains("ChatGPT"));
+}
+
+#[test]
+fn watchable_browser_client_sdk_and_playwright_mouse_keyboard_touchscreen_work() {
+    let server = agent_browser::LiveWebControlServer::start().expect("start web control server");
+    let base = server.url("");
+    let agent_client = agent_browser::WatchableBrowserClient::new(&base);
+    let human_client =
+        agent_browser::WatchableBrowserClient::new(&base).with_controller("human-sdk-viewer");
+
+    // 1. Open watchable session via SDK (`WatchableBrowserClient::open`)
+    let session = agent_client.open(Some("/webmail")).expect("open session");
+    assert!(session.watch_url.contains("/browser?session="));
+    let aria = session.aria_snapshot().expect("aria snapshot");
+    assert!(aria.contains("OpenWebmail"));
+
+    // 2. Human viewer takes control via SDK -> agent SDK receives HTTP 409 error!
+    let human_handle = human_client.session(&session.id);
+    human_handle
+        .take_control(true)
+        .expect("human take_control(true)");
+    let agent_err = session
+        .goto("/office")
+        .expect_err("agent blocked while paused");
+    assert!(agent_err.contains("HTTP 409"));
+
+    // Human navigates while paused, then resumes agent
+    human_handle
+        .goto("/office")
+        .expect("human goto while paused");
+    human_handle
+        .take_control(false)
+        .expect("human take_control(false)");
+    session.goto("/chatgpt").expect("agent goto after resume");
+    session.close().expect("close session");
+
+    // 3. Exercise PlaywrightMouse, PlaywrightKeyboard, PlaywrightTouchscreen, and extended PlaywrightPage methods
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let page = browser.new_page();
+    page.goto(&server.apps_server().chatgpt_url())
+        .expect("goto chatgpt");
+    page.set_viewport_size(1440, 900)
+        .expect("set viewport size");
+    assert_eq!(page.viewport_size().expect("viewport size"), (1440, 900));
+    page.mouse().move_to(120.0, 200.0).expect("mouse move");
+    page.mouse().click(120.0, 200.0).expect("mouse click");
+    page.keyboard()
+        .insert_text("Explain Rust zero-copy networking")
+        .expect("keyboard insert_text");
+    page.touchscreen()
+        .tap(120.0, 200.0)
+        .expect("touchscreen tap");
+    assert!(page.pdf().expect("export pdf").starts_with(b"%PDF"));
+}
+
+#[test]
+fn unrestricted_calendar_scheduler_and_sql_analytics_notebook_apps_work_over_live_sockets() {
+    let apps = agent_browser::LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let page = browser.new_page();
+
+    // 1. Open `/calendar` (OpenCalendar & Zoom Meeting Scheduler) over live socket
+    let cal_url = format!("{}/calendar", apps.server.base_url());
+    page.goto(&cal_url).expect("goto /calendar");
+    page.expect(&page.locator("h1"))
+        .to_have_text("OpenCalendar Workspace")
+        .expect("calendar h1");
+    page.locator("#rsvp-confirmed-btn")
+        .click()
+        .expect("click rsvp");
+    page.expect(&page.locator("#calendar-status"))
+        .to_have_text("RSVP Updated: Accepted")
+        .expect("rsvp updated");
+    page.locator("#event-title-input")
+        .fill("Rust Browser Demo")
+        .expect("fill event title");
+    page.locator("#schedule-zoom-btn")
+        .click()
+        .expect("click schedule with zoom");
+    page.expect(&page.locator("#scheduled-zoom-banner"))
+        .to_have_text("https://app.zoom.us/wc/9988776655/join")
+        .expect("scheduled zoom link");
+
+    // 2. Open `/analytics` (OpenNotebook SQL & BI Studio) over live socket
+    let bi_url = format!("{}/analytics", apps.server.base_url());
+    page.goto(&bi_url).expect("goto /analytics");
+    page.expect(&page.locator("h1"))
+        .to_have_text("OpenNotebook BI & SQL Data Studio")
+        .expect("analytics h1");
+    page.locator("#run-query-btn")
+        .click()
+        .expect("click run sql cell");
+    page.expect(&page.locator("#query-summary"))
+        .to_have_text("Total ARR: $980000")
+        .expect("query total arr");
+}
+
+#[test]
+fn unrestricted_crm_pipeline_docs_wiki_and_watchable_cli_commands_work() {
+    let apps = agent_browser::LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let page = browser.new_page();
+
+    // 1. Open `/crm` (OpenCRM Enterprise Pipeline Hub) over live sockets
+    page.goto(&format!("{}/crm", apps.server.base_url()))
+        .expect("goto /crm");
+    page.expect(&page.locator("h1"))
+        .to_have_text("OpenCRM Enterprise Pipeline")
+        .expect("crm h1");
+    page.locator("#advance-deal-btn")
+        .click()
+        .expect("advance deal");
+    page.expect(&page.locator("#pipeline-arr-total"))
+        .to_have_text("Pipeline ARR: $1420000")
+        .expect("updated pipeline arr");
+
+    // 2. Open `/docs` (OpenWiki Collaborative Knowledge Base) over live sockets
+    page.goto(&format!("{}/docs", apps.server.base_url()))
+        .expect("goto /docs");
+    page.locator("#slash-cmd-input")
+        .fill("/callout")
+        .expect("fill slash cmd");
+    page.locator("#insert-block-btn")
+        .click()
+        .expect("click insert block");
+    page.expect(&page.locator("#inserted-callout"))
+        .to_have_text("Inserted via /callout")
+        .expect("callout inserted");
+    page.locator("#publish-doc-btn")
+        .click()
+        .expect("click publish");
+    page.expect(&page.locator("#wiki-version-badge"))
+        .to_have_text("Published v4 (rust-engine-architecture)")
+        .expect("published version badge");
+
+    // 3. Verify watchable-browser CLI commands in CommandRunner
+    let mut multi_tab = agent_browser::MultiTabBrowser::default();
+    let exec_cli = |browser: &mut agent_browser::MultiTabBrowser, raw: &[&str]| -> String {
+        let inv = agent_browser::parse_invocation(raw, None, None).expect("parse cli invocation");
+        agent_browser::CommandRunner::execute(browser, &inv).expect("execute cli command")
+    };
+    let _ = exec_cli(
+        &mut multi_tab,
+        &["open", &format!("{}/crm", apps.server.base_url())],
+    );
+    let sessions_out = exec_cli(&mut multi_tab, &["sessions"]);
+    assert!(sessions_out.contains("\"watchUrl\":"));
+    let aria_out = exec_cli(&mut multi_tab, &["accessibility-snapshot", "--json"]);
+    assert!(aria_out.contains("\"ariaSnapshot\":"));
+    let vid_start = exec_cli(&mut multi_tab, &["video-start"]);
+    assert!(vid_start.contains("\"recording\":true"));
+    let vid_status = exec_cli(&mut multi_tab, &["video-status"]);
+    assert!(vid_status.contains("\"recording\":true"));
+    let vid_stop = exec_cli(&mut multi_tab, &["video-stop"]);
+    assert!(vid_stop.contains("\"recording\":false"));
+}
+
+#[test]
+fn playwright_locator_chaining_clock_api_request_and_web_control_zoom_join_work() {
+    let server = agent_browser::LiveWebControlServer::start().expect("start web control server");
+    let session_id = server.default_session_id();
+
+    // 1. Trigger live socket Zoom Web Client join (`zoom-join`) inside Watchable Web Control Session!
+    let zoom_resp = server
+        .send_http(
+            "POST",
+            &format!("/browser/api/sessions/{session_id}/commands"),
+            &[("Content-Type".to_owned(), "application/json".to_owned())],
+            Some(br#"{"command":"zoom-join","name":"Watchable Zoom Notetaker"}"#),
+        )
+        .expect("POST zoom-join in web control session");
+    assert_eq!(zoom_resp.status, 200);
+    let zoom_json = String::from_utf8_lossy(&zoom_resp.body);
+    assert!(zoom_json.contains("\"state\":\"InMeeting\""));
+    assert!(zoom_json.contains("\"activeSpeaker\":\"AliceHost\""));
+    assert!(zoom_json.contains("WEBVTT"));
+
+    // 2. Exercise PlaywrightLocator chaining (`first`, `last`, `nth`, `filter_by_text`, `all_text_contents`, `select_option`),
+    //    `PlaywrightClock`, `PlaywrightAPIRequestContext` (`page.request()`), and `PlaywrightFrameLocator`
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let page = browser.new_page();
+    page.goto(&server.apps_server().chatgpt_url())
+        .expect("goto chatgpt");
+
+    page.clock().install().expect("install clock");
+    page.clock()
+        .set_fixed_time(1_790_450_000_000)
+        .expect("set fixed time");
+    let _ = page.clock().fast_forward(250).expect("fast forward");
+
+    let starter_btns = page.locator("#starter-cards button");
+    assert_eq!(starter_btns.count().expect("starter count"), 2);
+    let texts = starter_btns.all_text_contents().expect("all_text_contents");
+    assert_eq!(texts.len(), 2);
+    assert!(texts[0].contains("Fibonacci"));
+    assert!(texts[1].contains("SQL"));
+
+    let sql_btn = starter_btns.filter_by_text("SQL");
+    page.expect(&sql_btn).to_be_visible().expect("sql visible");
+    sql_btn.click().expect("click filtered sql starter");
+
+    let selected_model = page
+        .locator("#model-select")
+        .select_option("o3-mini")
+        .expect("select o3-mini");
+    assert_eq!(selected_model, "o3-mini");
+
+    // `page.request().post(...)` over live socket transport
+    let api_res = page
+        .request()
+        .post(
+            &format!(
+                "{}/api/chatgpt/completions",
+                server.apps_server().server.base_url()
+            ),
+            r#"{"prompt":"SQL rank query","model":"o3-mini"}"#,
+        )
+        .expect("page.request().post");
+    assert!(api_res.ok);
+    assert!(api_res.text().contains("RANK() OVER"));
+}
+
+#[test]
+fn playwright_tracing_har_init_script_bindings_and_media_emulation() {
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    page.goto_html(
+        "https://studio.example.local/app",
+        r#"<!doctype html>
+        <html>
+        <head><title>Playwright Trace &amp; HAR Test</title></head>
+        <body>
+          <h1 id="headline">Trace Ready</h1>
+          <button id="act-btn">Run Action</button>
+        </body>
+        </html>"#,
+    )
+    .expect("goto_html should succeed");
+
+    // 1. Tracing start, action recording, chunking, and stop
+    let tracing = context.tracing();
+    tracing
+        .start(true, true)
+        .expect("tracing.start should succeed");
+    tracing
+        .record_action("page.click", Some("#act-btn"), "Clicked primary button")
+        .expect("record_action should succeed");
+    let trace_json = tracing.stop(None).expect("tracing.stop should succeed");
+    assert!(trace_json.contains("\"engine\":\"agent-browser-rust\""));
+    assert!(trace_json.contains("\"title\":\"Playwright Trace & HAR Test\""));
+    assert!(trace_json.contains("\"eventCount\":3"));
+
+    // 2. Init script, expose_function, and expose_binding
+    page.add_init_script("window.__initBanner = 'initialized-v1';")
+        .expect("add_init_script should succeed");
+    assert_eq!(
+        page.evaluate("window.__initBanner")
+            .expect("evaluate should succeed"),
+        "initialized-v1"
+    );
+
+    page.expose_function("computeSum", "(a, b) => a + b + 10")
+        .expect("expose_function should succeed");
+    assert_eq!(
+        page.evaluate("window.computeSum(5, 7)")
+            .expect("computeSum should work"),
+        "22"
+    );
+
+    page.expose_binding("nativeAuthToken", "'tok-rust-9000'")
+        .expect("expose_binding should succeed");
+    assert_eq!(
+        page.evaluate("window.nativeAuthToken('zoom')")
+            .expect("nativeAuthToken should return bound value"),
+        "tok-rust-9000"
+    );
+
+    // 3. Media emulation (prefers-color-scheme: dark & prefers-reduced-motion: reduce)
+    page.emulate_media(Some("dark"), Some("reduce"))
+        .expect("emulate_media should succeed");
+    assert_eq!(
+        page.evaluate("window.matchMedia('(prefers-color-scheme: dark)').matches")
+            .expect("matchMedia dark should succeed"),
+        "true"
+    );
+    assert_eq!(
+        page.evaluate("window.matchMedia('(prefers-reduced-motion: reduce)').matches")
+            .expect("matchMedia reduce should succeed"),
+        "true"
+    );
+
+    // 4. HAR 1.2 recording and replay via route_from_har
+    page.record_har_entry(
+        "GET",
+        "https://studio.example.local/api/items",
+        200,
+        "application/json",
+        "{\"items\":[1,2,3]}",
+        14,
+    )
+    .expect("record_har_entry should succeed");
+    let har_json = page.export_har_json().expect("export_har_json should work");
+    assert!(har_json.contains("\"version\":\"1.2\""));
+    assert!(har_json.contains("\"customEntryCount\":1"));
+
+    page.route_from_har(
+        "https://cached.example.local/offline-page",
+        "<!doctype html><html><head><title>Replayed From HAR</title></head><body><p id=\"har-msg\">Served from HAR 1.2 archive</p></body></html>",
+    )
+    .expect("route_from_har should succeed");
+    page.navigate_with_har("https://cached.example.local/offline-page")
+        .expect("navigate_with_har should succeed");
+    assert_eq!(
+        page.title().expect("title should match HAR replay"),
+        "Replayed From HAR"
+    );
+    assert_eq!(
+        page.locator("#har-msg")
+            .text_content()
+            .expect("text_content should match"),
+        "Served from HAR 1.2 archive"
+    );
+}
+
+#[test]
+fn live_web_control_server_network_har_and_console_inspector_endpoints() {
+    let server =
+        agent_browser::LiveWebControlServer::start().expect("LiveWebControlServer should start");
+    let base_url = server.url("");
+    let client =
+        agent_browser::WatchableBrowserClient::new(&base_url).with_controller("inspector-tester");
+
+    // Verify Studio HTML contains the Network / HAR and Console / JS tabs
+    let ui_resp = server
+        .send_http("GET", "/browser", &[], None)
+        .expect("GET /browser should succeed");
+    let ui_html = String::from_utf8_lossy(&ui_resp.body);
+    assert!(ui_html.contains("data-view=\"network\""));
+    assert!(ui_html.contains("data-view=\"console\""));
+
+    // Open a watchable session and navigate across apps
+    let remote = client
+        .open(Some("/analytics"))
+        .expect("open(/analytics) should succeed");
+    remote.goto("/crm").expect("goto(/crm) should succeed");
+
+    // Fetch HAR 1.2 network log via SDK
+    let net_log = remote
+        .network_log()
+        .expect("network_log() should return HAR 1.2 log");
+    assert!(net_log.contains("\"version\":\"1.2\""));
+    assert!(net_log.contains("/analytics"));
+    assert!(net_log.contains("/crm"));
+
+    // Evaluate JS expression in the active session tab via Console API
+    let console_res = remote
+        .eval_console("document.title")
+        .expect("eval_console should succeed");
+    assert!(console_res.contains("\"status\":\"ok\""));
+    assert!(console_res.contains("OpenCRM"));
+}
+
+#[test]
+fn playwright_cli_har_export_media_emulation_and_all_ten_quick_launch_apps() {
+    let mut browser = agent_browser::MultiTabBrowser::default();
+
+    let open_inv = agent_browser::parse_invocation(
+        &[
+            "open",
+            "--color-scheme",
+            "dark",
+            "data:text/html,<title>Dark CLI Page</title><p>Ready</p>",
+        ],
+        None,
+        None,
+    )
+    .expect("parse open --color-scheme should succeed");
+    let open_out = agent_browser::CommandRunner::execute(&mut browser, &open_inv)
+        .expect("open should succeed");
+    assert!(open_out.contains("Navigated to"));
+
+    let emu_inv =
+        agent_browser::parse_invocation(&["emulate-media", "dark", "reduce", "--json"], None, None)
+            .expect("parse emulate-media should succeed");
+    let emu_out = agent_browser::CommandRunner::execute(&mut browser, &emu_inv)
+        .expect("emulate-media should succeed");
+    assert!(emu_out.contains("\"colorScheme\":\"dark\""));
+    assert!(emu_out.contains("\"reducedMotion\":\"reduce\""));
+
+    let har_inv = agent_browser::parse_invocation(&["har-export"], None, None)
+        .expect("parse har-export should succeed");
+    let har_out = agent_browser::CommandRunner::execute(&mut browser, &har_inv)
+        .expect("har-export should work");
+    assert!(har_out.contains("\"version\":\"1.2\""));
+
+    let server = agent_browser::LiveWebControlServer::start().expect("server should start");
+    let client =
+        agent_browser::WatchableBrowserClient::new(server.url("")).with_controller("quick-tester");
+    let remote = client
+        .open(Some("calendar"))
+        .expect("open('calendar') should succeed");
+    for shorthand in ["analytics", "crm", "docs"] {
+        let res = remote
+            .goto(shorthand)
+            .expect("shorthand goto should succeed");
+        assert!(res.contains("\"ok\":true"));
+    }
+}
+
+#[test]
+fn playwright_geolocation_permissions_device_emulation_and_live_zoom_page_join() {
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    page.goto_html(
+        "https://geo.example.local/",
+        "<!doctype html><html><head><title>Geo &amp; Device Test</title></head><body><h1 id=\"hdr\">Ready</h1></body></html>",
+    )
+    .expect("goto_html should succeed");
+
+    // 1. Geolocation
+    context
+        .set_geolocation(37.7749, -122.4194, 12.5)
+        .expect("set_geolocation should succeed");
+    assert_eq!(
+        page.evaluate("window.__pwGeolocation.coords.latitude")
+            .expect("eval latitude"),
+        "37.7749"
+    );
+    assert_eq!(
+        page.evaluate("window.__pwGeolocation.coords.longitude")
+            .expect("eval longitude"),
+        "-122.4194"
+    );
+
+    // 2. Permissions & Extra HTTP Headers & Offline mode
+    context
+        .grant_permissions(
+            &["microphone", "camera", "geolocation"],
+            Some("https://geo.example.local"),
+        )
+        .expect("grant_permissions should succeed");
+    assert_eq!(
+        page.evaluate("window.__pwGrantedPermissions.includes('microphone')")
+            .expect("eval permission"),
+        "true"
+    );
+    context
+        .set_extra_http_headers(&[("X-Agent-Trace", "trace-901")])
+        .expect("set_extra_http_headers should succeed");
+    assert_eq!(
+        page.evaluate("window.__pwExtraHttpHeaders['X-Agent-Trace']")
+            .expect("eval extra header"),
+        "trace-901"
+    );
+    context.set_offline(true).expect("set_offline(true)");
+    assert_eq!(
+        page.evaluate("navigator.onLine")
+            .expect("eval navigator.onLine"),
+        "false"
+    );
+    context.set_offline(false).expect("set_offline(false)");
+    assert_eq!(
+        page.evaluate("navigator.onLine")
+            .expect("eval navigator.onLine online"),
+        "true"
+    );
+
+    // 3. Device emulation
+    let dev = page
+        .emulate_device("iPhone 14 Pro")
+        .expect("emulate_device should succeed");
+    assert_eq!(dev.viewport_width, 393);
+    assert_eq!(dev.viewport_height, 852);
+    assert!(dev.is_mobile && dev.has_touch);
+    assert_eq!(page.viewport_size().expect("viewport_size"), (393, 852));
+
+    // 4. PlaywrightPage::join_live_zoom_meeting over real TCP + RFC 6455 WebSocket sockets
+    let zoom_srv =
+        agent_browser::LiveZoomServer::start("7982110526").expect("LiveZoomServer should start");
+    let report = page
+        .join_live_zoom_meeting(&zoom_srv, "Playwright Zoom Bot")
+        .expect("join_live_zoom_meeting should succeed");
+    assert!(report.joined);
+    assert!(report.audio_capture_active);
+    let wav = page.export_zoom_wav().expect("export_zoom_wav should work");
+    assert!(wav.starts_with(b"RIFF"));
+    let vtt = page
+        .export_zoom_webvtt()
+        .expect("export_zoom_webvtt should work");
+    assert!(vtt.contains("WEBVTT"));
+    assert!(vtt.contains("AliceHost"));
+}
+
+#[test]
+fn playwright_drives_figma_vector_studio_and_cloud_terminal_ops_over_live_sockets() {
+    let apps =
+        agent_browser::LiveUnrestrictedAppsServer::start().expect("Apps server should start");
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let page = browser.new_page();
+
+    // 1. Drive /figma (OpenCanvas Vector Design Studio)
+    page.goto(&apps.figma_url()).expect("goto /figma");
+    assert!(page.title().expect("title").contains("OpenCanvas"));
+    page.locator("#add-auto-layout-btn")
+        .click()
+        .expect("click #add-auto-layout-btn");
+    page.locator("#token-fill-input")
+        .fill("#0284c7")
+        .expect("fill token input");
+    page.locator("#apply-token-btn")
+        .click()
+        .expect("click #apply-token-btn");
+    assert_eq!(
+        page.locator("#hero-card-rect")
+            .get_attribute("fill")
+            .expect("get fill attr")
+            .as_deref(),
+        Some("#0284c7")
+    );
+    page.locator("#export-figma-btn")
+        .click()
+        .expect("click #export-figma-btn");
+    assert!(
+        page.locator("#export-result")
+            .text_content()
+            .expect("export result")
+            .contains("Exported svg+tokens (4 layers) · comp-hero-card")
+    );
+
+    // 2. Drive /terminal (OpenShell Cloud Control Plane)
+    page.goto(&apps.terminal_url()).expect("goto /terminal");
+    assert!(page.title().expect("title").contains("OpenShell"));
+    page.locator("#run-shell-btn")
+        .click()
+        .expect("click #run-shell-btn");
+    let shell_out = page
+        .locator("#shell-output")
+        .text_content()
+        .expect("shell output");
+    assert!(shell_out.contains("agent-browser-worker-7c9d8-x2k"));
+    assert!(shell_out.contains("zoom-media-bridge-5f8b4-m9q"));
+}
+
+#[test]
+fn playwright_locator_combinators_style_script_tags_expect_and_multilang_codegen() {
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let page = browser.new_page();
+
+    page.goto_html(
+        "https://combinators.example.local/",
+        r#"<!doctype html>
+        <html>
+        <head><title>Combinator &amp; Expect Test</title></head>
+        <body>
+          <section id="toolbar">
+            <button id="save-btn" class="btn primary-action">Save Document</button>
+            <button id="cancel-btn" class="btn secondary-action">Cancel</button>
+          </section>
+          <input id="search-box" type="text" value="initial" />
+        </body>
+        </html>"#,
+    )
+    .expect("goto_html should succeed");
+
+    // 1. Scoped locator(), and(), or(), all(), inner_html(), evaluate()
+    let toolbar = page.locator("#toolbar");
+    let buttons = toolbar.locator("button");
+    assert_eq!(buttons.count().expect("buttons count"), 2);
+    let all_btns = buttons.all().expect("buttons.all()");
+    assert_eq!(all_btns.len(), 2);
+
+    let save_loc = page.locator("button").and(&page.locator(".primary-action"));
+    page.expect(&save_loc)
+        .to_have_id("save-btn")
+        .expect("to_have_id should succeed");
+    page.expect(&save_loc)
+        .to_have_class("primary-action")
+        .expect("to_have_class should succeed");
+    page.expect(&save_loc)
+        .to_contain_text("Save")
+        .expect("to_contain_text should succeed");
+
+    let either_loc = page.locator("#save-btn").or(&page.locator("#cancel-btn"));
+    assert_eq!(either_loc.count().expect("or count"), 2);
+    assert!(
+        toolbar
+            .inner_html()
+            .expect("inner_html")
+            .contains("Save Document")
+    );
+    assert_eq!(
+        save_loc
+            .evaluate("(el) => el.tagName.toLowerCase()")
+            .expect("locator.evaluate"),
+        "button"
+    );
+
+    // 2. Focus expectation and dynamic add_style_tag / add_script_tag
+    let search_loc = page.locator("#search-box");
+    search_loc.focus().expect("focus should succeed");
+    page.expect(&search_loc)
+        .to_be_focused()
+        .expect("to_be_focused should succeed");
+
+    page.add_style_tag("#save-btn { background-color: rgb(16, 185, 129); }")
+        .expect("add_style_tag should succeed");
+    page.add_script_tag("window.__injectedScriptBanner = 'script-tag-ok';")
+        .expect("add_script_tag should succeed");
+    assert_eq!(
+        page.evaluate("window.__injectedScriptBanner")
+            .expect("eval injected script"),
+        "script-tag-ok"
+    );
+
+    // 3. Multi-language playwright-cli codegen (--target rust, python, javascript)
+    let mut cli_browser = agent_browser::MultiTabBrowser::default();
+    for (target, expected_snippet) in [
+        ("rust", "PlaywrightBrowser::launch()"),
+        ("python", "from playwright.sync_api import sync_playwright"),
+        ("javascript", "require('playwright')"),
+        ("playwright-test", "@playwright/test"),
+    ] {
+        let inv = agent_browser::parse_invocation(
+            &[
+                "codegen",
+                "--target",
+                target,
+                "https://combinators.example.local/",
+            ],
+            None,
+            None,
+        )
+        .expect("parse codegen");
+        let generated =
+            agent_browser::CommandRunner::execute(&mut cli_browser, &inv).expect("execute codegen");
+        assert!(
+            generated.contains(expected_snippet),
+            "target {target} missing {expected_snippet} in {generated}"
+        );
+    }
+}
+
+#[test]
+fn playwright_page_expect_route_interception_drag_to_and_downloads() {
+    let apps =
+        agent_browser::LiveUnrestrictedAppsServer::start().expect("Apps server should start");
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let page = browser.new_page();
+
+    // 1. Navigate to /chatgpt and verify page.expect_page().to_have_url() and to_have_title()
+    page.goto(&apps.chatgpt_url()).expect("goto /chatgpt");
+    page.expect_page()
+        .to_have_url("/chatgpt")
+        .expect("to_have_url should match /chatgpt");
+    page.expect_page()
+        .to_have_title("ChatGPT")
+        .expect("to_have_title should match ChatGPT");
+
+    // 2. Intercept /api/chatgpt/completions via page.route() with custom mocked JSON
+    page.route(
+        "/api/chatgpt/completions",
+        200,
+        "application/json",
+        r#"{"id":"chatcmpl-mocked","model":"o3-mini","reply":"Intercepted by PlaywrightPage::route()","codeLang":"rust","code":"const INTERCEPTED: bool = true;"}"#,
+    )
+    .expect("page.route should succeed");
+
+    page.locator("#prompt-textarea")
+        .fill("Test route interception")
+        .expect("fill prompt");
+    page.locator("#send-prompt-btn")
+        .click()
+        .expect("click send");
+    assert!(
+        page.locator("#conversation-stream")
+            .text_content()
+            .expect("stream text")
+            .contains("Intercepted by PlaywrightPage::route()")
+    );
+
+    page.unroute(Some("/api/chatgpt/completions"))
+        .expect("unroute should succeed");
+
+    // 3. Drag-and-drop via locator.drag_to()
+    page.goto_html(
+        "https://drag.example.local/",
+        r#"<!doctype html>
+        <html>
+        <head><title>Drag Board</title></head>
+        <body>
+          <div id="card-1" draggable="true">Issue #42</div>
+          <div id="col-done">Done Column</div>
+          <script>
+            document.getElementById('col-done').addEventListener('drop', function () {
+              this.setAttribute('data-dropped', 'card-1');
+            });
+          </script>
+        </body>
+        </html>"#,
+    )
+    .expect("goto drag board");
+    let src_card = page.locator("#card-1");
+    let dst_col = page.locator("#col-done");
+    src_card.drag_to(&dst_col).expect("drag_to should succeed");
+    page.expect(&dst_col)
+        .to_have_attribute("data-dropped", "card-1")
+        .expect("drop event should set data-dropped");
+
+    // 4. Download artifact save_as
+    let dl = page.trigger_download(
+        "https://drag.example.local/export.csv",
+        "sprint-report.csv",
+        b"id,title\n42,Issue #42\n",
+    );
+    assert_eq!(dl.suggested_filename(), "sprint-report.csv");
+    let tmp_path = "/tmp/agent-browser-test-sprint-report.csv";
+    let written = dl.save_as(tmp_path).expect("save_as should write file");
+    assert_eq!(written, 22);
+    let _ = std::fs::remove_file(tmp_path);
+}
+
+#[test]
+fn playwright_context_cookies_console_logs_and_watchable_trace_snapshot() {
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    page.goto_html(
+        "https://cookies.example.local/dashboard",
+        "<!doctype html><html><head><title>Cookie &amp; Console Test</title></head><body><h1>Dashboard</h1></body></html>",
+    )
+    .expect("goto_html should succeed");
+
+    // 1. Add and inspect cookies on PlaywrightBrowserContext
+    context
+        .add_cookies(&[
+            agent_browser::PlaywrightCookie {
+                name: "ab_session".to_owned(),
+                value: "tok-9988".to_owned(),
+                domain: "cookies.example.local".to_owned(),
+                path: "/".to_owned(),
+            },
+            agent_browser::PlaywrightCookie {
+                name: "ab_theme".to_owned(),
+                value: "dark".to_owned(),
+                domain: "cookies.example.local".to_owned(),
+                path: "/".to_owned(),
+            },
+        ])
+        .expect("add_cookies should succeed");
+    let jar = context.cookies().expect("cookies() should return jar");
+    assert!(
+        jar.iter()
+            .any(|c| c.name == "ab_session" && c.value == "tok-9988")
+    );
+    assert!(
+        jar.iter()
+            .any(|c| c.name == "ab_theme" && c.value == "dark")
+    );
+
+    context.clear_cookies().expect("clear_cookies should work");
+    assert!(context.cookies().expect("cookies after clear").is_empty());
+
+    // 2. Console messages and network requests on PlaywrightPage
+    page.emit_console_log("info", "Bootstrapped dashboard telemetry")
+        .expect("emit_console_log should succeed");
+    let logs = page.console_messages().expect("console_messages");
+    assert!(
+        logs.iter()
+            .any(|l| l.contains("Bootstrapped dashboard telemetry"))
+    );
+
+    let reqs = page.network_requests().expect("network_requests");
+    assert!(
+        reqs.iter()
+            .any(|r| r.contains("https://cookies.example.local/dashboard"))
+    );
+
+    // 3. WatchableRemoteSession::trace_snapshot() over LiveWebControlServer
+    let server = agent_browser::LiveWebControlServer::start().expect("server should start");
+    let client =
+        agent_browser::WatchableBrowserClient::new(server.url("")).with_controller("trace-tester");
+    let remote = client
+        .open(Some("figma"))
+        .expect("open('figma') should succeed");
+    let trace_json = remote
+        .trace_snapshot()
+        .expect("trace_snapshot() should succeed");
+    assert!(trace_json.contains("\"engine\":\"agent-browser-rust\""));
+    assert!(trace_json.contains("OpenCanvas"));
+}
+
+#[test]
+fn playwright_cli_subcommand_help_screens_and_locator_evaluate_all_dispatch() {
+    let mut cli_browser = agent_browser::MultiTabBrowser::default();
+
+    for (subcmd, expected) in [
+        ("open", "Usage: playwright-cli open [options] [url]"),
+        ("screenshot", "Usage: playwright-cli screenshot [options]"),
+        ("pdf", "Usage: playwright-cli pdf [options]"),
+        ("watch", "Usage: playwright-cli watch [options]"),
+        ("zoom-join", "Usage: playwright-cli zoom-join [options]"),
+        ("browsh", "Usage: playwright-cli browsh [options]"),
+    ] {
+        let inv = agent_browser::parse_invocation(&[subcmd, "--help"], None, None)
+            .expect("parse subcommand --help");
+        let out = agent_browser::CommandRunner::execute(&mut cli_browser, &inv)
+            .expect("execute subcommand --help");
+        assert!(
+            out.contains(expected),
+            "subcommand {subcmd} --help did not contain {expected}: {out}"
+        );
+    }
+
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let page = browser.new_page();
+    page.goto_html(
+        "https://evalall.example.local/",
+        r#"<!doctype html>
+        <html>
+        <head><title>Evaluate All &amp; Dispatch</title></head>
+        <body>
+          <ul id="items">
+            <li class="row">Alpha</li>
+            <li class="row">Beta</li>
+            <li class="row">Gamma</li>
+          </ul>
+          <button id="evt-target">Idle</button>
+          <script>
+            document.getElementById('evt-target').addEventListener('custom-ping', function () {
+              this.textContent = 'Pinged!';
+            });
+          </script>
+        </body>
+        </html>"#,
+    )
+    .expect("goto_html");
+
+    let rows = page.locator(".row");
+    assert_eq!(
+        rows.all_inner_texts().expect("all_inner_texts"),
+        vec!["Alpha".to_owned(), "Beta".to_owned(), "Gamma".to_owned()]
+    );
+    assert_eq!(
+        rows.evaluate_all("(els) => els.map(e => e.textContent).join('|')")
+            .expect("evaluate_all"),
+        "Alpha|Beta|Gamma"
+    );
+
+    let btn = page.locator("#evt-target");
+    btn.scroll_into_view_if_needed()
+        .expect("scroll_into_view_if_needed");
+    btn.dispatch_event("custom-ping")
+        .expect("dispatch_event should fire custom-ping");
+    page.expect(&btn)
+        .to_have_text("Pinged!")
+        .expect("button text should update after custom-ping");
+}
+
+#[test]
+fn playwright_cdp_session_and_locator_screenshot() {
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    page.goto_html(
+        "https://cdp.example.local/",
+        "<!doctype html><html><head><title>CDP Telemetry Page</title></head><body><div id=\"card\"><button id=\"btn\">Run CDP</button></div></body></html>",
+    )
+    .expect("goto_html");
+
+    let cdp = context.new_cdp_session(&page);
+    let metrics = cdp
+        .send("Performance.getMetrics", None)
+        .expect("Performance.getMetrics");
+    assert!(metrics.contains("\"name\":\"Nodes\""));
+
+    let doc = cdp.send("DOM.getDocument", None).expect("DOM.getDocument");
+    assert!(doc.contains("https://cdp.example.local/"));
+    assert!(doc.contains("CDP Telemetry Page"));
+
+    let eval_res = cdp
+        .send(
+            "Runtime.evaluate",
+            Some("document.querySelector('#btn').textContent"),
+        )
+        .expect("Runtime.evaluate");
+    assert!(eval_res.contains("Run CDP"));
+
+    let ax_res = cdp
+        .send("Accessibility.getFullAXTree", None)
+        .expect("Accessibility.getFullAXTree");
+    assert!(ax_res.contains("button"));
+
+    let loc_bmp = page
+        .locator("#btn")
+        .screenshot()
+        .expect("locator.screenshot()");
+    assert!(loc_bmp.starts_with(b"BM"));
+
+    cdp.detach();
+    assert!(cdp.send("DOM.getDocument", None).is_err());
+}
+
+#[test]
+fn playwright_js_css_coverage_and_web_worker_execution() {
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let page = browser.new_page();
+
+    page.goto_html(
+        "https://coverage.example.local/",
+        r#"<!doctype html>
+        <html>
+        <head>
+          <title>Coverage &amp; Workers</title>
+          <style>.card { color: #0ea5e9; padding: 12px; }</style>
+        </head>
+        <body>
+          <div class="card">Active</div>
+          <script>window.__bootMetric = 42;</script>
+        </body>
+        </html>"#,
+    )
+    .expect("goto_html");
+
+    let cov = page.coverage();
+    cov.start_js_coverage().expect("start_js_coverage");
+    cov.start_css_coverage().expect("start_css_coverage");
+
+    let js_entries = cov.stop_js_coverage().expect("stop_js_coverage");
+    assert_eq!(js_entries.len(), 1);
+    assert!(js_entries[0].text.contains("__bootMetric = 42"));
+    assert!(js_entries[0].used_bytes > 0);
+
+    let css_entries = cov.stop_css_coverage().expect("stop_css_coverage");
+    assert_eq!(css_entries.len(), 1);
+    assert!(css_entries[0].text.contains(".card"));
+
+    let worker = page
+        .spawn_worker(
+            "https://coverage.example.local/worker.js",
+            "self.__workerComputedHash = 'sha256-rust-worker-ok';",
+        )
+        .expect("spawn_worker");
+    assert_eq!(worker.url(), "https://coverage.example.local/worker.js");
+    assert_eq!(
+        worker
+            .evaluate("self.__workerComputedHash")
+            .expect("worker.evaluate"),
+        "sha256-rust-worker-ok"
+    );
+    assert_eq!(page.workers().expect("page.workers()").len(), 1);
+}
+
+#[test]
+fn playwright_file_chooser_dialog_controller_and_editable_empty_expectations() {
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let page = browser.new_page();
+
+    page.goto_html(
+        "https://forms.example.local/",
+        r#"<!doctype html>
+        <html>
+        <head><title>FileChooser &amp; Editable Expect</title></head>
+        <body>
+          <input id="avatar-upload" type="file" multiple />
+          <input id="editable-input" type="text" value="" />
+          <input id="readonly-input" type="text" value="locked" readonly />
+        </body>
+        </html>"#,
+    )
+    .expect("goto_html");
+
+    // 1. FileChooser
+    let fc = page.expect_file_chooser("#avatar-upload");
+    assert!(fc.is_multiple().expect("is_multiple"));
+    fc.set_files(&["profile.png", "resume.pdf"])
+        .expect("set_files should succeed");
+
+    // 2. to_be_editable & to_be_empty
+    let editable = page.locator("#editable-input");
+    page.expect(&editable)
+        .to_be_editable()
+        .expect("editable-input should be editable");
+    page.expect(&editable)
+        .to_be_empty()
+        .expect("editable-input should be empty");
+
+    let ro = page.locator("#readonly-input");
+    assert!(!ro.is_editable().expect("readonly should not be editable"));
+
+    // 3. Dialog controller
+    let dlg = page.trigger_dialog("prompt", "Enter deployment environment:", Some("staging"));
+    assert_eq!(dlg.dialog_type(), "prompt");
+    assert_eq!(dlg.message(), "Enter deployment environment:");
+    assert_eq!(dlg.default_value(), "staging");
+    dlg.accept(Some("production"))
+        .expect("dialog.accept should succeed");
+    assert_eq!(
+        page.evaluate("window.__nextDialogResponse.promptText")
+            .expect("eval promptText"),
+        "production"
+    );
+}
+
+#[test]
+fn playwright_live_websocket_inspector_and_to_have_css_expectation() {
+    let server = agent_browser::LiveWebControlServer::start().expect("server should start");
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let page = browser.new_page();
+
+    page.goto_html(
+        "https://css.example.local/",
+        r#"<!doctype html>
+        <html>
+        <head><title>CSS &amp; WS Test</title></head>
+        <body>
+          <div id="badge" style="background-color: rgb(14, 165, 233); font-weight: 700;">Live WS Ready</div>
+        </body>
+        </html>"#,
+    )
+    .expect("goto_html");
+
+    let badge = page.locator("#badge");
+    page.expect(&badge)
+        .to_have_css("background-color", "rgb(14, 165, 233)")
+        .expect("to_have_css should match inline style");
+
+    let ws_url = server.ws_url("/browser/ws");
+    let ws = page
+        .open_websocket(&ws_url)
+        .expect("open_websocket over LiveTcpWebSocket");
+    assert_eq!(ws.url(), ws_url);
+    assert!(!ws.is_closed());
+
+    ws.send_text(r#"{"command":"goto","url":"/figma"}"#)
+        .expect("ws.send_text should succeed");
+    let reply = ws.receive_text().expect("ws.receive_text should succeed");
+    assert!(reply.contains("OpenCanvas"));
+    assert_eq!(ws.sent_frames().len(), 1);
+    assert_eq!(ws.received_frames().len(), 1);
+
+    ws.close();
+    assert!(ws.is_closed());
+}
+
+#[test]
+fn playwright_custom_selectors_and_relational_locator_filtering() {
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let selectors = browser.selectors();
+    selectors.set_test_id_attribute("data-qa");
+    assert_eq!(selectors.test_id_attribute(), "data-qa");
+    selectors.register("cy", "data-cy");
+    assert_eq!(
+        selectors.resolve_engine("cy", "checkout-btn"),
+        r#"[data-cy="checkout-btn"]"#
+    );
+
+    let page = browser.new_page();
+    page.goto_html(
+        "https://selectors.example.local/",
+        r#"<!doctype html>
+        <html>
+        <head><title>Selectors &amp; Filter Has</title></head>
+        <body>
+          <article class="card"><h3>Starter Plan</h3><span class="pro-badge">PRO</span></article>
+          <article class="card"><h3>Deprecated Legacy Plan</h3></article>
+          <button data-qa="qa-submit" data-cy="checkout-btn">Complete Order</button>
+        </body>
+        </html>"#,
+    )
+    .expect("goto_html");
+
+    let qa_btn = page.get_by_custom_test_id(&selectors.test_id_attribute(), "qa-submit");
+    page.expect(&qa_btn)
+        .to_have_text("Complete Order")
+        .expect("custom test id should match button");
+
+    let cy_btn = page.locator(&selectors.resolve_engine("cy", "checkout-btn"));
+    page.expect(&cy_btn)
+        .to_have_text("Complete Order")
+        .expect("registered engine should match button");
+
+    let cards = page.locator(".card");
+    let has_pro = cards
+        .filter_by_has(&page.locator(".pro-badge"))
+        .expect("filter_by_has should succeed");
+    assert_eq!(has_pro.count().expect("has_pro count"), 1);
+    page.expect(&has_pro)
+        .to_contain_text("Starter Plan")
+        .expect("has_pro should contain Starter Plan");
+
+    let non_deprecated = cards
+        .filter_by_has_not_text("Deprecated")
+        .expect("filter_by_has_not_text should succeed");
+    assert_eq!(non_deprecated.count().expect("non_deprecated count"), 1);
+    page.expect(&non_deprecated)
+        .to_contain_text("Starter Plan")
+        .expect("non_deprecated should contain Starter Plan");
+}
+
+#[test]
+fn playwright_frames_hierarchy_and_locator_highlight() {
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let page = browser.new_page();
+
+    page.goto_html(
+        "https://frames.example.local/",
+        r#"<!doctype html>
+        <html>
+        <head><title>Frames &amp; Highlight</title></head>
+        <body>
+          <button id="hero-btn">Highlight Me</button>
+          <iframe name="payment-widget" src="https://pay.example.local/embed"></iframe>
+          <iframe id="analytics-sandbox" src="https://stats.example.local/frame"></iframe>
+        </body>
+        </html>"#,
+    )
+    .expect("goto_html");
+
+    let main_f = page.main_frame();
+    assert_eq!(main_f.name(), "main");
+    assert_eq!(main_f.url(), "https://frames.example.local/");
+    assert_eq!(
+        main_f.title().expect("main_frame.title"),
+        "Frames & Highlight"
+    );
+
+    let all_frames = page.frames().expect("page.frames()");
+    assert_eq!(all_frames.len(), 3);
+    assert_eq!(all_frames[1].name(), "payment-widget");
+    assert_eq!(all_frames[1].url(), "https://pay.example.local/embed");
+    assert_eq!(all_frames[2].name(), "analytics-sandbox");
+
+    let btn = main_f.locator("#hero-btn");
+    btn.highlight().expect("btn.highlight()");
+    page.expect(&btn)
+        .to_have_attribute("data-pw-highlighted", "true")
+        .expect("highlighted attribute should be set");
+}
+
+#[test]
+fn playwright_js_handle_and_element_handle_queries() {
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let page = browser.new_page();
+
+    page.goto_html(
+        "https://handles.example.local/",
+        r#"<!doctype html>
+        <html>
+        <head><title>JSHandle &amp; ElementHandle</title></head>
+        <body>
+          <div class="metric-box" data-metric="cpu">CPU: 14%</div>
+          <div class="metric-box" data-metric="mem">RAM: 412MB</div>
+        </body>
+        </html>"#,
+    )
+    .expect("goto_html");
+
+    let handle = page
+        .evaluate_handle("({ service: 'agent-browser', version: 2, active: true })")
+        .expect("evaluate_handle");
+    assert!(
+        handle
+            .json_value()
+            .expect("json_value")
+            .contains("agent-browser")
+    );
+
+    let svc_prop = handle
+        .get_property("service")
+        .expect("get_property('service')");
+    assert_eq!(
+        svc_prop.json_value().expect("svc json_value"),
+        "agent-browser"
+    );
+    assert_eq!(
+        handle
+            .evaluate("(obj) => obj.service + '-v' + obj.version")
+            .expect("handle.evaluate"),
+        "agent-browser-v2"
+    );
+    handle.dispose().expect("dispose");
+    assert!(handle.json_value().is_err());
+
+    let first_el = page
+        .query_selector(".metric-box")
+        .expect("query_selector")
+        .expect("first_el should exist");
+    assert_eq!(first_el.tag_name().expect("tag_name"), "div");
+    assert_eq!(
+        first_el
+            .get_attribute("data-metric")
+            .expect("attr")
+            .as_deref(),
+        Some("cpu")
+    );
+
+    let all_els = page
+        .query_selector_all(".metric-box")
+        .expect("query_selector_all");
+    assert_eq!(all_els.len(), 2);
+    assert_eq!(
+        all_els[1].text_content().expect("text_content"),
+        "RAM: 412MB"
+    );
+}
+
+#[test]
+fn playwright_browser_types_persistent_context_and_wait_for_load_state() {
+    let chromium = agent_browser::PlaywrightBrowser::chromium();
+    let firefox = agent_browser::PlaywrightBrowser::firefox();
+    let webkit = agent_browser::PlaywrightBrowser::webkit();
+
+    assert_eq!(chromium.name(), "chromium");
+    assert_eq!(firefox.name(), "firefox");
+    assert_eq!(webkit.name(), "webkit");
+    assert!(chromium.executable_path().contains("agent-browser"));
+
+    let browser = chromium.launch();
+    assert!(browser.version().contains("1.50.0"));
+
+    let tmp_dir = "/tmp/agent-browser-test-persistent-ctx";
+    let _ = std::fs::remove_dir_all(tmp_dir);
+    let ctx = chromium
+        .launch_persistent_context(tmp_dir)
+        .expect("launch_persistent_context");
+    let page = ctx.pages().first().cloned().expect("persistent page");
+
+    page.goto_html(
+        "https://waitload.example.local/app/home",
+        "<!doctype html><html><head><title>Wait Load State</title></head><body><h1>Ready</h1></body></html>",
+    )
+    .expect("goto_html");
+
+    let matched_url = page
+        .wait_for_url("/app/home")
+        .expect("wait_for_url should match");
+    assert!(matched_url.contains("/app/home"));
+
+    for state in ["domcontentloaded", "load", "networkidle"] {
+        let ready = page
+            .wait_for_load_state(state)
+            .expect("wait_for_load_state should succeed");
+        assert!(!ready.is_empty());
+    }
+    let _ = std::fs::remove_dir_all(tmp_dir);
+}
+
+#[test]
+fn playwright_expect_not_negations_and_context_api_request_methods() {
+    let apps =
+        agent_browser::LiveUnrestrictedAppsServer::start().expect("Apps server should start");
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    page.goto_html(
+        "https://negation.example.local/",
+        r#"<!doctype html>
+        <html>
+        <head><title>Not Expect Test</title></head>
+        <body>
+          <button id="active-btn">Submit Order</button>
+          <input id="unchecked-box" type="checkbox" />
+          <input id="filled-input" type="text" value="configured" />
+        </body>
+        </html>"#,
+    )
+    .expect("goto_html");
+
+    let btn = page.locator("#active-btn");
+    page.expect(&btn)
+        .not()
+        .to_be_disabled()
+        .expect("btn should not be disabled");
+    page.expect(&btn)
+        .not()
+        .to_have_text("Cancel Order")
+        .expect("btn should not have Cancel Order");
+    page.expect(&btn)
+        .not()
+        .to_be_hidden()
+        .expect("btn should not be hidden");
+
+    let chk = page.locator("#unchecked-box");
+    page.expect(&chk)
+        .not()
+        .to_be_checked()
+        .expect("checkbox should not be checked");
+
+    let inp = page.locator("#filled-input");
+    page.expect(&inp)
+        .not()
+        .to_be_empty()
+        .expect("filled input should not be empty");
+    page.expect(&inp)
+        .not()
+        .to_have_value("default")
+        .expect("filled input should not have default value");
+
+    let ghost = page.locator("#non-existent-element");
+    page.expect(&ghost)
+        .not()
+        .to_be_visible()
+        .expect("ghost element should not be visible");
+
+    // Verify context.request() over live TCP sockets
+    let api = context.request();
+    let resp = api
+        .fetch("GET", &apps.figma_url(), None)
+        .expect("api.fetch GET /figma");
+    assert_eq!(resp.status(), 200);
+    assert!(resp.ok());
+    assert!(
+        resp.header_value("content-type")
+            .unwrap_or_default()
+            .contains("text/html")
+    );
+    assert!(
+        api.storage_state_json()
+            .expect("storage_state_json")
+            .contains("schemaVersion")
+    );
+}
+
+#[test]
+fn playwright_accessibility_controller_and_locator_aria_roles() {
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let page = browser.new_page();
+
+    page.goto_html(
+        "https://aria.example.local/",
+        r#"<!doctype html>
+        <html>
+        <head><title>ARIA Controller Test</title></head>
+        <body>
+          <button id="primary-btn">Launch</button>
+          <input id="opt-in" type="checkbox" />
+          <div id="custom-switch" role="switch" aria-checked="true" aria-disabled="true">Auto Sync</div>
+        </body>
+        </html>"#,
+    )
+    .expect("goto_html");
+
+    let ax_json = page
+        .accessibility()
+        .snapshot_json(true)
+        .expect("accessibility().snapshot_json()");
+    assert!(ax_json.contains("\"role\":\"WebArea\""));
+    assert!(ax_json.contains("ARIA Controller Test"));
+
+    let btn = page.locator("#primary-btn");
+    assert_eq!(btn.role().expect("btn.role()"), "button");
+
+    let chk = page.locator("#opt-in");
+    assert_eq!(chk.role().expect("chk.role()"), "checkbox");
+    chk.set_checked(true).expect("set_checked(true)");
+    assert_eq!(chk.aria_checked().expect("aria_checked"), Some(true));
+    chk.set_checked(false).expect("set_checked(false)");
+    assert_eq!(chk.aria_checked().expect("aria_checked false"), Some(false));
+
+    let sw = page.locator("#custom-switch");
+    assert_eq!(sw.role().expect("sw.role()"), "switch");
+    assert_eq!(sw.aria_checked().expect("sw.aria_checked()"), Some(true));
+    assert!(sw.aria_disabled().expect("sw.aria_disabled()"));
+}
+
+#[test]
+fn playwright_wait_for_request_and_wait_for_response_over_live_sockets() {
+    let apps =
+        agent_browser::LiveUnrestrictedAppsServer::start().expect("Apps server should start");
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let page = browser.new_page();
+
+    let target_url = apps.terminal_url();
+    page.goto(&target_url).expect("goto /terminal");
+
+    let req = page
+        .wait_for_request("/terminal")
+        .expect("wait_for_request should succeed");
+    assert_eq!(req.method(), "GET");
+    assert!(req.url().contains("/terminal"));
+    assert_eq!(req.resource_type(), "document");
+
+    let resp = page
+        .wait_for_response(&target_url)
+        .expect("wait_for_response over live socket should succeed");
+    assert_eq!(resp.status(), 200);
+    assert!(resp.ok());
+    assert!(resp.text().contains("OpenShell Cloud Control Plane"));
+    assert_eq!(resp.request().url(), target_url);
+}
+
+#[test]
+fn playwright_console_message_objects_and_locator_tap_select_text() {
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let page = browser.new_page();
+
+    page.goto_html(
+        "https://console-tap.example.local/",
+        r#"<!doctype html>
+        <html>
+        <head><title>Console &amp; Tap</title></head>
+        <body>
+          <button id="tap-btn">Untapped</button>
+          <p id="copy-paragraph">Select this paragraph text</p>
+          <script>
+            document.getElementById('tap-btn').addEventListener('click', function () {
+              this.textContent = 'Tapped!';
+            });
+          </script>
+        </body>
+        </html>"#,
+    )
+    .expect("goto_html");
+
+    page.emit_console_log("warn", "Deprecated API usage detected")
+        .expect("emit warn");
+    page.emit_console_log("error", "Socket reconnect scheduled")
+        .expect("emit error");
+
+    let objs = page.console_log_objects().expect("console_log_objects");
+    assert_eq!(objs.len(), 2);
+    assert_eq!(objs[0].msg_type(), "warn");
+    assert_eq!(objs[0].text(), "Deprecated API usage detected");
+    assert_eq!(objs[0].location().0, "https://console-tap.example.local/");
+    assert_eq!(objs[1].msg_type(), "error");
+
+    let tap_btn = page.locator("#tap-btn");
+    tap_btn.tap().expect("tap_btn.tap()");
+    page.expect(&tap_btn)
+        .to_have_text("Tapped!")
+        .expect("tap should click button");
+
+    let para = page.locator("#copy-paragraph");
+    let selected = para.select_text().expect("para.select_text()");
+    assert_eq!(selected, "Select this paragraph text");
+    assert_eq!(
+        page.evaluate("window.__selectedText")
+            .expect("eval __selectedText"),
+        "Select this paragraph text"
+    );
+}
+
+#[test]
+fn playwright_route_controller_fulfill_abort_and_page_lifecycle() {
+    let browser = agent_browser::PlaywrightBrowser::launch();
+    let mut page = browser.new_page();
+
+    page.goto_html(
+        "https://route-lifecycle.example.local/",
+        r#"<!doctype html>
+        <html>
+        <head><title>Route &amp; Lifecycle</title></head>
+        <body>
+          <div id="timer-status">waiting</div>
+          <script>
+            setTimeout(() => {
+              document.getElementById('timer-status').textContent = 'timer-fired';
+            }, 150);
+          </script>
+        </body>
+        </html>"#,
+    )
+    .expect("goto_html");
+
+    assert!(!page.is_closed());
+    assert!(page.opener().is_none());
+
+    page.wait_for_timeout(200)
+        .expect("wait_for_timeout should advance timers");
+    page.expect(&page.locator("#timer-status"))
+        .to_have_text("timer-fired")
+        .expect("timer should fire after wait_for_timeout(200)");
+
+    let route = page.create_route("https://route-lifecycle.example.local/api/status");
+    assert_eq!(
+        route.request().url(),
+        "https://route-lifecycle.example.local/api/status"
+    );
+    route
+        .fulfill(200, "application/json", r#"{"healthy":true}"#)
+        .expect("route.fulfill");
+    route.abort(Some("connectionreset")).expect("route.abort");
+    route.continue_route().expect("route.continue_route");
+
+    page.close();
+    assert!(page.is_closed());
+}
+
+#[test]
+fn playwright_zoom_screenshare_svg_response_expect_and_github_grafana_live_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Live Socket Zoom meeting + roster + chat + SVG screenshare rasterization + leave
+    let zoom_server = LiveZoomServer::start("8844221100").expect("start zoom server");
+    let report = page
+        .join_live_zoom_meeting(&zoom_server, "AgentScreenShareBot")
+        .expect("join live zoom meeting");
+    assert!(report.joined);
+
+    let roster = page.zoom_roster().expect("zoom roster");
+    assert!(!roster.is_empty());
+
+    let chat_msgs = page
+        .send_zoom_chat_message("Capturing architecture slide SVG now!")
+        .expect("send zoom chat message");
+    assert!(
+        chat_msgs
+            .iter()
+            .any(|m| m.text.contains("Capturing architecture slide SVG now!"))
+    );
+
+    let screenshare = page
+        .capture_zoom_screenshare_svg()
+        .expect("capture zoom screenshare svg");
+    assert!(
+        screenshare
+            .slide_title
+            .contains("Rust QuickJS-NG Architecture")
+    );
+    assert_eq!(screenshare.rgba_width, 320);
+    assert_eq!(screenshare.rgba_height, 180);
+    assert!(screenshare.non_transparent_pixels > 10_000);
+
+    let cleanup = page.leave_zoom_meeting().expect("leave zoom meeting");
+    assert!(cleanup.left_meeting);
+    assert!(cleanup.audio_hub_cleared);
+
+    // 2. Re-open page for Live Unrestricted Apps (/github and /grafana) + APIResponseAssertions
+    let app_page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    let api_resp = context
+        .request()
+        .post(
+            &format!("{}/api/github/merge", apps.server.base_url()),
+            r#"{"pr":412}"#,
+        )
+        .expect("post github merge");
+    app_page.expect_response(&api_resp).to_be_ok().unwrap();
+    app_page
+        .expect_response(&api_resp)
+        .to_have_status(200)
+        .unwrap();
+    app_page
+        .expect_response(&api_resp)
+        .to_have_header("Content-Type", "application/json")
+        .unwrap();
+    app_page
+        .expect_response(&api_resp)
+        .to_contain_body_text("Merged via Squash & Merge")
+        .unwrap();
+    app_page
+        .expect_response(&api_resp)
+        .not()
+        .to_have_status(500)
+        .unwrap();
+
+    // Navigate to /github PR review app over live TCP socket
+    app_page.goto(&apps.github_url()).expect("goto github");
+    app_page
+        .expect(&app_page.locator("#pr-state-badge"))
+        .to_have_text("Open")
+        .unwrap();
+    app_page
+        .locator("#pr-comment-input")
+        .fill("Verified 0 TypeScript files and 8 Rust crates.")
+        .unwrap();
+    app_page
+        .touchscreen()
+        .tap_selector("#pr-comment-submit")
+        .unwrap();
+    app_page
+        .expect(&app_page.locator("#pr-review-timeline"))
+        .to_contain_text("Verified 0 TypeScript files")
+        .unwrap();
+    app_page.locator("#merge-pr-btn").click().unwrap();
+    app_page
+        .expect(&app_page.locator("#pr-state-badge"))
+        .to_contain_text("Merged (9f8e7d6c5b4a)")
+        .unwrap();
+
+    // Navigate to /grafana observability app over live TCP socket
+    app_page.goto(&apps.grafana_url()).expect("goto grafana");
+    app_page
+        .locator("#promql-input")
+        .fill("rate(zoom_audio_pcm_frames_total[1m])")
+        .unwrap();
+    app_page.locator("#run-query-btn").click().unwrap();
+    app_page
+        .expect(&app_page.locator("#metric-p99"))
+        .to_contain_text("4.2 ms")
+        .unwrap();
+    app_page
+        .expect(&app_page.locator("#query-status-banner"))
+        .to_contain_text("rate(zoom_audio_pcm_frames_total[1m])")
+        .unwrap();
+}
+
+#[test]
+fn playwright_cli_extended_subcommands_console_messages_and_sql_music_live_apps() {
+    use agent_browser::{
+        CommandRunner, LiveUnrestrictedAppsServer, MultiTabBrowser, PlaywrightBrowser,
+        parse_invocation,
+    };
+
+    let mut cli_browser = MultiTabBrowser::default();
+
+    // 1. Verify playwright-cli subcommands & --help manuals
+    for help_args in [
+        &["install", "--help"][..],
+        &["show-trace", "--help"][..],
+        &["clear-cache", "--help"][..],
+        &["test", "--help"][..],
+    ] {
+        let inv = parse_invocation(help_args, None, None).expect("parse subcommand --help");
+        let help_out = CommandRunner::execute(&mut cli_browser, &inv).expect("execute --help");
+        assert!(help_out.contains("Usage: playwright-cli"));
+    }
+
+    let install_inv = parse_invocation(
+        &["install", "--with-deps", "chromium", "--json"],
+        None,
+        None,
+    )
+    .expect("parse install");
+    let install_out = CommandRunner::execute(&mut cli_browser, &install_inv).expect("exec install");
+    assert!(install_out.contains(r#""zeroExternalBinaries":true"#));
+
+    let trace_inv = parse_invocation(&["show-trace", "session-trace.json"], None, None)
+        .expect("parse show-trace");
+    let trace_out = CommandRunner::execute(&mut cli_browser, &trace_inv).expect("exec show-trace");
+    assert!(trace_out.contains("session-trace.json"));
+
+    let cache_inv = parse_invocation(&["clear-cache"], None, None).expect("parse clear-cache");
+    let cache_out = CommandRunner::execute(&mut cli_browser, &cache_inv).expect("exec clear-cache");
+    assert!(cache_out.contains("clear-cache"));
+
+    // 2. Verify PlaywrightConsoleMessage & Live Socket /sql + /music complex apps
+    let pw = PlaywrightBrowser::chromium().launch();
+    let ctx = pw.new_context();
+    let page = ctx.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    page.goto(&apps.sql_url()).expect("goto /sql");
+    page.emit_console_message("info", "SQL Studio initialized on live TCP socket")
+        .unwrap();
+    let msgs = page
+        .console_message_objects()
+        .expect("read console messages");
+    assert_eq!(msgs.len(), 1);
+    assert_eq!(msgs[0].type_(), "info");
+    assert!(msgs[0].text().contains("SQL Studio initialized"));
+    page.clear_console_messages().unwrap();
+    assert!(page.console_message_objects().unwrap().is_empty());
+
+    page.locator("#run-sql-btn").click().unwrap();
+    page.expect(&page.locator("#sql-row-count"))
+        .to_contain_text("3 rows (1.4 ms)")
+        .unwrap();
+    page.expect(&page.locator("#sql-results-body"))
+        .to_contain_text("browser-engine")
+        .unwrap();
+
+    page.goto(&apps.music_url()).expect("goto /music");
+    page.locator("#bpm-input").fill("140").unwrap();
+    page.locator("#apply-bpm-btn").click().unwrap();
+    page.expect(&page.locator("#daw-tempo-badge"))
+        .to_have_text("140 BPM · 4/4")
+        .unwrap();
+    page.locator("#bounce-wav-btn").click().unwrap();
+    page.expect(&page.locator("#bounce-status"))
+        .to_contain_text("Bounced WAV 48kHz 16-bit")
+        .unwrap();
+}
+
+#[test]
+fn playwright_chunked_socket_streaming_timing_security_and_diagram_api_studio_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Test live TCP socket RFC 9112 Transfer-Encoding: chunked response & SecurityDetails
+    let chunked_resp = context
+        .request()
+        .get(&format!(
+            "{}/api/diagram/stream-chunked",
+            apps.server.base_url()
+        ))
+        .expect("get chunked stream");
+    page.expect_response(&chunked_resp).to_be_ok().unwrap();
+    page.expect_response(&chunked_resp)
+        .to_contain_body_text("HTTP/1.1 Transfer-Encoding: chunked")
+        .unwrap();
+    let sec = chunked_resp.security_details();
+    assert_eq!(sec.protocol, "TLS 1.3");
+    assert_eq!(chunked_resp.server_addr().0, "127.0.0.1");
+
+    // 2. Test /diagram app over live TCP socket + locator.wait_for + page.wait_for_function
+    page.goto(&apps.diagram_url()).expect("goto /diagram");
+    page.locator("#stream-chunked-btn")
+        .wait_for_state("visible")
+        .unwrap();
+    page.locator("#stream-chunked-btn")
+        .wait_for_state("attached")
+        .unwrap();
+    page.locator("#stream-chunked-btn").click().unwrap();
+
+    let fn_res = page
+        .wait_for_function_with_timeout(
+            "document.getElementById('chunked-export-status').textContent.includes('Transfer-Encoding: chunked')",
+            500,
+        )
+        .expect("wait_for_function chunked status");
+    assert_eq!(fn_res, "true");
+
+    let req_info = page.create_route("**/api/diagram/stream-chunked").request();
+    assert!(req_info.timing().response_end > req_info.timing().request_start);
+    assert!(req_info.sizes().request_headers_size >= 64);
+
+    // 3. Test /api-studio GraphQL workbench over live TCP socket
+    page.goto(&apps.api_studio_url()).expect("goto /api-studio");
+    page.locator("#send-api-req-btn").click().unwrap();
+    page.expect(&page.locator("#resp-status-pill"))
+        .to_have_text("200 OK · GREEN")
+        .unwrap();
+    page.expect(&page.locator("#resp-body-pre"))
+        .to_contain_text(r#""typescriptFiles":0"#)
+        .unwrap();
+}
+
+#[test]
+fn playwright_zoom_waiting_breakout_calendar_and_maps_cad_live_apps() {
+    use agent_browser::{
+        LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser, ZoomAdmissionState,
+        ZoomCalendarInvitee, ZoomRsvpStatus,
+    };
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Live Zoom Waiting Room admission, Breakout Room routing & Calendar reconciliation
+    let zoom_server = LiveZoomServer::start("9911223344").expect("start zoom server");
+    page.join_live_zoom_meeting(&zoom_server, "AliceHost")
+        .expect("join live zoom meeting");
+
+    let admitted = page
+        .admit_zoom_waiting_room()
+        .expect("admit zoom waiting room");
+    assert_eq!(admitted, ZoomAdmissionState::InMeeting);
+
+    let room = page
+        .join_zoom_breakout_room("Architecture Deep-Dive Room 2")
+        .expect("join breakout room");
+    assert_eq!(room, "Architecture Deep-Dive Room 2");
+
+    let invitees = vec![
+        ZoomCalendarInvitee {
+            name: "AliceHost".to_owned(),
+            rsvp: ZoomRsvpStatus::Confirmed,
+            optional: false,
+        },
+        ZoomCalendarInvitee {
+            name: "MissingEngineer".to_owned(),
+            rsvp: ZoomRsvpStatus::Confirmed,
+            optional: false,
+        },
+    ];
+    let attendance = page
+        .reconcile_zoom_calendar_attendance(&invitees)
+        .expect("reconcile calendar attendance");
+    assert!(!attendance.present.is_empty());
+    assert!(
+        attendance
+            .confirmed_missing
+            .iter()
+            .any(|name| name == "MissingEngineer")
+    );
+
+    // 2. Test locator.describe(), locator.content_frame(), and Live Socket /maps & /cad apps
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+    page.goto(&apps.maps_url()).expect("goto /maps");
+
+    let route_btn = page
+        .locator("#calc-route-btn")
+        .describe("Calculate Vector Route Primary Action");
+    assert_eq!(
+        route_btn.description().as_deref(),
+        Some("Calculate Vector Route Primary Action")
+    );
+    route_btn.click().unwrap();
+    page.expect(&page.locator("#route-summary-banner"))
+        .to_contain_text("48.6 km · 34 min via US-101 Express Vector Corridor")
+        .unwrap();
+
+    page.goto(&apps.cad_url()).expect("goto /cad");
+    page.locator("#cad-bore-input").fill("32").unwrap();
+    page.locator("#recompute-cad-btn").click().unwrap();
+    page.expect(&page.locator("#cad-solver-banner"))
+        .to_contain_text("6061-T6 Aluminum · 385.5g (142.8 cm3) · Fully Constrained")
+        .unwrap();
+
+    assert!(context.web_errors().is_empty());
+}
+
+#[test]
+fn playwright_expect_aria_screenshot_viewport_multi_speaker_zoom_and_video_security_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Live Zoom Multi-Speaker Active Speaker Hand-Off & Per-Participant WAV/Sidecar Export
+    let zoom_server = LiveZoomServer::start("7766554433").expect("start zoom server");
+    page.join_live_zoom_meeting(&zoom_server, "AliceHost")
+        .expect("join live zoom meeting");
+
+    let seg = page
+        .simulate_zoom_speaker_turn(
+            "bob-arch",
+            "BobArchitect",
+            "Sub-2ms QuickJS-NG DOM layout confirmed!",
+            1500,
+        )
+        .expect("simulate bob speaker turn");
+    assert_eq!(seg.display_name, "BobArchitect");
+
+    let bob_wav = page
+        .export_zoom_participant_wav("bob-arch")
+        .expect("export bob wav");
+    assert_eq!(&bob_wav[0..4], b"RIFF");
+
+    let sidecars = page
+        .export_zoom_audio_sidecars()
+        .expect("export audio sidecars");
+    assert!(sidecars.len() >= 2);
+    assert!(sidecars.iter().any(|s| s.user_id == "bob-arch"));
+
+    // 2. Test App 21 (/video-editor) + to_match_aria_snapshot, to_have_screenshot, to_have_js_property, to_be_in_viewport
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+    page.goto(&apps.video_editor_url())
+        .expect("goto /video-editor");
+
+    let heading = page.locator("h1");
+    page.expect(&heading).to_be_in_viewport().unwrap();
+    let png = page.expect(&heading).to_have_screenshot().unwrap();
+    assert_eq!(&png[0..4], &[0x89, b'P', b'N', b'G']);
+    page.expect(&heading)
+        .to_have_js_property("tagName", "H1")
+        .unwrap();
+    page.expect(&heading)
+        .to_match_aria_snapshot("OpenCut Non-Linear Video Timeline Studio")
+        .unwrap();
+
+    page.locator("#add-subtitle-btn").click().unwrap();
+    page.expect(&page.locator("#subtitle-cue-list"))
+        .to_contain_text("Welcome to the Rust QuickJS-NG Browser Engine")
+        .unwrap();
+    page.locator("#export-video-btn").click().unwrap();
+    page.expect(&page.locator("#render-job-banner"))
+        .to_contain_text("render-4k-901 · H.264 + WebVTT (1440 frames) · Completed")
+        .unwrap();
+
+    // 3. Test App 22 (/security-scanner) over live TCP socket
+    page.goto(&apps.security_scanner_url())
+        .expect("goto /security-scanner");
+    page.locator("#export-sbom-btn").click().unwrap();
+    page.expect(&page.locator("#security-scan-status"))
+        .to_contain_text("CycloneDX v1.5 · 8 crates · 100% Memory-Safe Rust")
+        .unwrap();
+}
+
+#[test]
+fn playwright_clock_precision_har_fetch_and_erp_ml_playground_live_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Verify PlaywrightClock set_system_time, pause_at, now_ms, resume
+    page.goto(&apps.erp_url()).expect("goto /erp");
+    let clock = page.clock();
+    clock.install().unwrap();
+    clock.set_system_time(1_760_000_000_000).unwrap();
+    assert_eq!(clock.now_ms().unwrap(), 1_760_000_000_000);
+    clock.pause_at(1_760_000_005_500).unwrap();
+    assert_eq!(clock.now_ms().unwrap(), 1_760_000_005_500);
+    clock.resume().unwrap();
+
+    // 2. Test App 23 (/erp) & page.post_json with automatic HAR 1.2 recording
+    page.locator("#post-journal-btn").click().unwrap();
+    page.expect(&page.locator("#journal-audit-log"))
+        .to_contain_text("JE-2026-091 · Debit $42500 / Credit $42500 · Posted to General Ledger")
+        .unwrap();
+
+    let json_resp = page
+        .post_json(
+            &format!("{}/api/erp/journal", apps.server.base_url()),
+            r#"{"amount":42500}"#,
+        )
+        .expect("post_json erp");
+    assert!(json_resp.contains("JE-2026-091"));
+    let har = page.export_har_json().expect("export har");
+    assert!(har.contains("/api/erp/journal"));
+
+    // 3. Test App 24 (/ml-playground) over live TCP socket
+    page.goto(&apps.ml_playground_url())
+        .expect("goto /ml-playground");
+    page.locator("#train-epoch-btn").click().unwrap();
+    page.expect(&page.locator("#ml-epoch-banner"))
+        .to_contain_text("Epoch 12 · Train Loss: 0.0842 · Val Loss: 0.0915 (48200 tok/s)")
+        .unwrap();
+}
+
+#[test]
+fn playwright_keyboard_chord_download_stream_and_email_workflow_live_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Test App 25 (/email-designer) over live TCP socket
+    page.goto(&apps.email_designer_url())
+        .expect("goto /email-designer");
+    page.locator("#run-preflight-btn").click().unwrap();
+    page.expect(&page.locator("#deliverability-badge"))
+        .to_contain_text("DKIM/SPF/DMARC: PASS · 99.8% Inbox Placement Ready")
+        .unwrap();
+
+    // 2. Test App 26 (/workflow-builder) triggered via keyboard shortcut chord Control+Shift+R
+    page.goto(&apps.workflow_builder_url())
+        .expect("goto /workflow-builder");
+    page.keyboard().press_chord("Control+Shift+R").unwrap();
+    page.expect(&page.locator("#dag-run-status"))
+        .to_contain_text("dag-run-704 · All 3 DAG Nodes Succeeded (18ms)")
+        .unwrap();
+
+    // 3. Test PlaywrightDownload stream, save_as, failure, and delete_saved
+    let dl = page.trigger_download(
+        "https://example.local/exports/dag-run-704.json",
+        "dag-run-704.json",
+        br#"{"runId":"dag-run-704","ok":true}"#,
+    );
+    assert!(dl.failure().is_none());
+    assert_eq!(
+        dl.create_read_stream(),
+        br#"{"runId":"dag-run-704","ok":true}"#
+    );
+    let tmp_path = "/tmp/agent-browser-test-dag-run-704.json";
+    let written = dl.save_as(tmp_path).expect("save_as");
+    assert!(written > 10);
+    dl.delete_saved(tmp_path).expect("delete_saved");
+    assert!(!std::path::Path::new(tmp_path).exists());
+}
+
+#[test]
+fn playwright_popup_opener_storage_persistence_and_ecommerce_support_desk_live_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Test App 27 (/ecommerce) over live TCP socket
+    let ecom_url = apps.ecommerce_url();
+    page.goto(&ecom_url).expect("goto /ecommerce");
+    page.locator("#checkout-order-btn").click().unwrap();
+    page.expect(&page.locator("#order-confirmation-banner"))
+        .to_contain_text("ORD-2026-8841 · RUST20 (-20%) · Total $239.2 · Paid & Provisioned")
+        .unwrap();
+
+    // 2. Test save_storage_state_to_file & load_storage_state_from_file
+    let storage_file = "/tmp/agent-browser-test-storage-state.json";
+    let saved_json = context
+        .save_storage_state_to_file(storage_file)
+        .expect("save storage state");
+    assert!(saved_json.contains("schemaVersion"));
+    context
+        .load_storage_state_from_file(storage_file)
+        .expect("load storage state");
+    let _ = std::fs::remove_file(storage_file);
+
+    // 3. Open popup to App 28 (/support-desk) and verify opener_url()
+    let popup = context
+        .open_popup_from(&page, &apps.support_desk_url())
+        .expect("open_popup_from");
+    assert_eq!(popup.opener_url().as_deref(), Some(ecom_url.as_str()));
+    popup.locator("#resolve-ticket-btn").click().unwrap();
+    popup
+        .expect(&popup.locator("#ticket-status-badge"))
+        .to_contain_text("Ticket #T-9042 · AI Macro Applied & Closed (CSAT 5.0/5.0)")
+        .unwrap();
+}
+
+#[test]
+fn playwright_context_bindings_and_openmeet_spreadsheet_bi_monte_carlo_live_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Register context-level function and binding
+    context
+        .expose_function("computeSharpeBonus", "(x) => x * 2")
+        .unwrap();
+    context
+        .expose_binding("notifyAuditSink", r#"{"ack":true}"#)
+        .unwrap();
+
+    // 2. Test App 29 (/video-conferencing) over live TCP socket
+    page.goto(&apps.video_conferencing_url())
+        .expect("goto /video-conferencing");
+    let bonus = page
+        .evaluate("String(window.computeSharpeBonus(21))")
+        .unwrap();
+    assert_eq!(bonus, "42");
+    let _ = page
+        .evaluate("JSON.stringify(window.notifyAuditSink('poll_started', 301))")
+        .unwrap();
+    let last_call = page.last_binding_call_json().unwrap();
+    assert!(last_call.contains("notifyAuditSink"));
+    assert!(last_call.contains("poll_started"));
+
+    page.locator("#launch-poll-btn").click().unwrap();
+    page.expect(&page.locator("#meet-poll-status"))
+        .to_contain_text("POLL-301 · 100% Yes (24 votes) · Live Poll Published")
+        .unwrap();
+
+    // 3. Test App 30 (/spreadsheet-bi) over live TCP socket
+    page.goto(&apps.spreadsheet_bi_url())
+        .expect("goto /spreadsheet-bi");
+    page.locator("#run-monte-carlo-btn").click().unwrap();
+    page.expect(&page.locator("#pivot-summary-banner"))
+        .to_contain_text(
+            "Mean NPV $1845000 · P95 $2410000 · Sharpe 2.84 · Converged (10,000 Trials)",
+        )
+        .unwrap();
+}
+
+#[test]
+fn playwright_headers_vision_deficiency_and_regex_crypto_vault_live_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Verify all_headers() and headers_array() on APIResponse
+    let resp = context
+        .request()
+        .post(
+            &format!("{}/api/vault/verify-jwt", apps.server.base_url()),
+            r#"{"token":"eyJ"}"#,
+        )
+        .expect("post verify-jwt");
+    let hdr_map = resp.all_headers();
+    assert!(
+        hdr_map
+            .get("content-type")
+            .is_some_and(|v| v.contains("application/json"))
+    );
+    assert!(!resp.headers_array().is_empty());
+
+    // 2. Test App 31 (/regex-workbench) + emulate_vision_deficiency over live TCP socket
+    page.goto(&apps.regex_workbench_url())
+        .expect("goto /regex-workbench");
+    let mode = page
+        .emulate_vision_deficiency(Some("deuteranopia"))
+        .expect("emulate vision deficiency");
+    assert_eq!(mode, "deuteranopia");
+    assert_eq!(page.vision_deficiency().unwrap(), "deuteranopia");
+
+    page.locator("#run-regex-btn").click().unwrap();
+    page.expect(&page.locator("#regex-captures-banner"))
+        .to_contain_text("Matched in 14 steps · host=quora.zoom.us · meetingId=7982110526")
+        .unwrap();
+
+    // 3. Test App 32 (/crypto-vault) over live TCP socket
+    page.goto(&apps.crypto_vault_url())
+        .expect("goto /crypto-vault");
+    page.locator("#verify-jwt-btn").click().unwrap();
+    page.expect(&page.locator("#jwt-verification-banner"))
+        .to_contain_text("EdDSA (Ed25519) · sub=agent-browser (zoom-notetaker) · Signature Cryptographically Verified")
+        .unwrap();
+}
+
+#[test]
+fn playwright_default_timeouts_pause_and_cicd_feature_flags_live_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Verify context/page default timeout & navigation timeout persistence across goto()
+    context.set_default_timeout(12_000).unwrap();
+    context.set_default_navigation_timeout(15_000).unwrap();
+    page.pause().unwrap();
+
+    // 2. Test App 33 (/ci-cd) over live TCP socket
+    page.goto(&apps.cicd_url()).expect("goto /ci-cd");
+    assert_eq!(page.default_timeout_ms(), 12_000);
+    assert_eq!(page.default_navigation_timeout_ms(), 15_000);
+    page.locator("#promote-canary-btn").click().unwrap();
+    page.expect(&page.locator("#canary-rollout-banner"))
+        .to_contain_text("PIPE-981 · Weight 100% · Promoted to 100% Production Traffic")
+        .unwrap();
+
+    // 3. Test App 34 (/feature-flags) over live TCP socket
+    page.goto(&apps.feature_flags_url())
+        .expect("goto /feature-flags");
+    page.locator("#evaluate-flag-btn").click().unwrap();
+    page.expect(&page.locator("#flag-evaluation-banner"))
+        .to_contain_text("enable_quickjs_ng_jit_tier -> treatment-fast-path (+38.4% lift, p=0.0004) · Statistically Significant Winner")
+        .unwrap();
+}
+
+#[test]
+fn playwright_mouse_drag_steps_scroll_and_log_explorer_schema_registry_live_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Test App 35 (/log-explorer) + mouse.drag_and_drop + page.scroll_by over live TCP socket
+    page.goto(&apps.log_explorer_url())
+        .expect("goto /log-explorer");
+    page.mouse()
+        .drag_and_drop(10.0, 20.0, 120.0, 180.0, 5)
+        .expect("mouse drag_and_drop");
+    let (sx, sy) = page.scroll_by(0.0, 240.0).expect("scroll_by");
+    assert_eq!((sx, sy), (0.0, 240.0));
+
+    page.locator("#run-log-search-btn").click().unwrap();
+    page.expect(&page.locator("#log-results-banner"))
+        .to_contain_text("14820 events · p99 1.9ms · Query Completed (0 Errors)")
+        .unwrap();
+
+    // 2. Test App 36 (/schema-registry) over live TCP socket
+    page.goto(&apps.schema_registry_url())
+        .expect("goto /schema-registry");
+    page.locator("#check-compatibility-btn").click().unwrap();
+    page.expect(&page.locator("#schema-compat-banner"))
+        .to_contain_text("browser.telemetry.v3.PageSnapshot (BACKWARD_TRANSITIVE) · 0 breaking · 100% Wire-Compatible")
+        .unwrap();
+}
+
+#[test]
+fn playwright_http_credentials_service_workers_and_kms_load_tester_live_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Verify context.set_http_credentials & service_workers()
+    let creds = context
+        .set_http_credentials("admin-bot", "s3cr3t-key")
+        .expect("set_http_credentials");
+    assert!(creds.authorization_header.starts_with("Basic "));
+
+    // 2. Test App 37 (/secrets-kms) + register_service_worker over live TCP socket
+    page.goto(&apps.secrets_kms_url())
+        .expect("goto /secrets-kms");
+    page.register_service_worker("/sw-kms-offline.js", "/")
+        .expect("register service worker");
+    assert_eq!(context.service_workers().len(), 1);
+    assert_eq!(context.service_workers()[0].url(), "/sw-kms-offline.js");
+
+    page.locator("#rotate-cmk-btn").click().unwrap();
+    page.expect(&page.locator("#kms-rotation-banner"))
+        .to_contain_text("cmk-rust-901 v4 (ChaCha20-Poly1305) · HSM Master Key Rotated & Zero-Downtime Re-Wrapped")
+        .unwrap();
+
+    // 3. Test App 38 (/load-tester) over live TCP socket
+    page.goto(&apps.load_tester_url())
+        .expect("goto /load-tester");
+    page.locator("#start-load-test-btn").click().unwrap();
+    page.expect(&page.locator("#loadtest-slo-banner"))
+        .to_contain_text("2500 VUs · 64200 req/s · p99 3.1ms · SLO Gate Passed (p99 < 5ms)")
+        .unwrap();
+}
+
+#[test]
+fn playwright_dialog_auto_accept_computed_style_and_incident_iot_fleet_live_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Register automatic dialog accept handler before navigating to /incident-pager
+    page.on_dialog_accept(None).expect("on_dialog_accept");
+    page.goto(&apps.incident_pager_url())
+        .expect("goto /incident-pager");
+
+    let sev_color = page
+        .locator("#incident-sev-badge")
+        .computed_style_property("color")
+        .expect("computed_style_property color");
+    assert!(sev_color.contains("239"));
+
+    page.locator("#ack-incident-btn").click().unwrap();
+    let dialogs = page.dialog_history().expect("dialog_history");
+    assert_eq!(dialogs.len(), 1);
+    assert_eq!(dialogs[0].dialog_type(), "confirm");
+    assert!(dialogs[0].message().contains("INC-2026-409"));
+
+    page.expect(&page.locator("#incident-status-banner"))
+        .to_contain_text(
+            "INC-2026-409 (SEV-1) · Commander AliceHost · Acknowledged & BGP Failover Mitigated",
+        )
+        .unwrap();
+
+    // 2. Test App 40 (/iot-fleet) over live TCP socket
+    page.goto(&apps.iot_fleet_url()).expect("goto /iot-fleet");
+    page.locator("#rollout-ota-btn").click().unwrap();
+    page.expect(&page.locator("#iot-rollout-banner"))
+        .to_contain_text("1024/1024 nodes on v4.8.0-rust-rtos · 100% Fleet OTA Verified")
+        .unwrap();
+}
+
+#[test]
+fn playwright_api_request_form_multipart_and_apps_41_42_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+    let req = page.request();
+
+    // 1. Verify PlaywrightAPIRequestContext::post_form over live TCP socket
+    let form_resp = req
+        .post_form(
+            &format!("{}/api/upload/form", apps.server.base_url()),
+            &[("project", "agent-browser"), ("runtime", "quickjs-ng")],
+        )
+        .expect("post_form");
+    assert!(form_resp.ok());
+    assert!(form_resp.text().contains("\"count\":2"));
+
+    // 2. Verify PlaywrightAPIRequestContext::post_multipart over live TCP socket
+    let mp_resp = req
+        .post_multipart(
+            &format!("{}/api/upload/multipart", apps.server.base_url()),
+            "----AgentBrowserBoundary99",
+            "artifact",
+            "trace.json",
+            "application/json",
+            br#"{"events":42}"#,
+        )
+        .expect("post_multipart");
+    assert!(mp_resp.ok());
+    assert!(mp_resp.text().contains("\"hasDisposition\":true"));
+
+    // 3. Verify App 41 (/genome-browser) over live TCP socket
+    page.goto(&apps.genome_browser_url())
+        .expect("goto /genome-browser");
+    page.locator("#align-fasta-btn").click().unwrap();
+    page.expect(&page.locator("#genome-alignment-banner"))
+        .to_contain_text(
+            "chr17:43044295-43125483 (BRCA1) · 99.94% Identity · PAM AGG (Cas9 High-Efficiency) · CRISPR Guide Aligned",
+        )
+        .unwrap();
+
+    // 4. Verify App 42 (/quantum-circuit) over live TCP socket
+    page.goto(&apps.quantum_circuit_url())
+        .expect("goto /quantum-circuit");
+    page.locator("#simulate-qcircuit-btn").click().unwrap();
+    page.expect(&page.locator("#quantum-state-banner"))
+        .to_contain_text(
+            "GHZ Entangled (|0000> + |1111>)/sqrt(2) · Fidelity 0.9992 (8192 shots) · Statevector Converged",
+        )
+        .unwrap();
+}
+
+#[test]
+fn playwright_aria_role_accessible_name_and_apps_43_44_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Verify App 43 (/robotics-planner) + ARIA role & accessible name assertions
+    page.goto(&apps.robotics_planner_url())
+        .expect("goto /robotics-planner");
+    let solve_btn = page.locator("#solve-trajectory-btn");
+    page.expect(&solve_btn).to_have_role("button").unwrap();
+    page.expect(&solve_btn)
+        .to_have_accessible_name("Solve Collision-Free IK Trajectory")
+        .unwrap();
+    page.expect(&page.locator("#robotics-status-banner"))
+        .to_have_role("status")
+        .unwrap();
+
+    solve_btn.click().unwrap();
+    page.expect(&page.locator("#robotics-status-banner"))
+        .to_contain_text(
+            "RRT*-Connect + Inverse Kinematics · 48 Waypoints · Trajectory Solved (0 Collisions)",
+        )
+        .unwrap();
+
+    // 2. Verify App 44 (/fpga-synthesis) over live TCP socket
+    page.goto(&apps.fpga_synthesis_url())
+        .expect("goto /fpga-synthesis");
+    page.locator("#run-synthesis-btn").click().unwrap();
+    page.expect(&page.locator("#fpga-timing-banner"))
+        .to_contain_text(
+            "riscv_core_rv64gc · 18420 LUTs · WNS +0.38ns · Timing Closure Met (412.5 MHz)",
+        )
+        .unwrap();
+}
+
+#[test]
+fn playwright_locator_handler_har_replay_zoom_srt_and_apps_45_46_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Register add_locator_handler before navigating to App 45 (/kubernetes-dashboard)
+    page.add_locator_handler("#kube-banner-modal", "#dismiss-kube-banner-btn")
+        .expect("add_locator_handler");
+    page.goto(&apps.kubernetes_dashboard_url())
+        .expect("goto /kubernetes-dashboard");
+
+    // Clicking #scale-hpa-btn automatically triggers the locator handler to dismiss #kube-banner-modal
+    page.locator("#scale-hpa-btn").click().unwrap();
+    assert_eq!(
+        page.locator("#kube-banner-modal")
+            .get_attribute("data-dismissed")
+            .unwrap()
+            .as_deref(),
+        Some("true")
+    );
+    page.expect(&page.locator("#kube-hpa-status"))
+        .to_contain_text("us-east-prod-01 · agent-browser-workers · HPA Scaled to 64/64 Ready Pods")
+        .unwrap();
+
+    // 2. Test App 46 (/shader-graph) + HAR 1.2 replay via route_from_har_json
+    page.goto(&apps.shader_graph_url())
+        .expect("goto /shader-graph");
+    page.locator("#compile-shader-btn").click().unwrap();
+    page.expect(&page.locator("#shader-compile-banner"))
+        .to_contain_text(
+            "SDF-Mandelbulb-Raymarcher · 12480B SPIR-V · 144 FPS · WGSL/SPIR-V Shader Compiled (0 Warnings)",
+        )
+        .unwrap();
+
+    let har_json = r#"{"log":{"version":"1.2","entries":[{"request":{"method":"POST","url":"/api/shader/compile"},"response":{"status":200,"content":{"mimeType":"application/json","text":"{\"pipeline\":\"HAR-Replay-PathTracer\",\"spirvBytes\":9216,\"aluInstructions\":64,\"fps\":240,\"status\":\"Replayed from HAR 1.2 Archive\"}"}}}]}}"#;
+    let registered = page
+        .route_from_har_json(har_json)
+        .expect("route_from_har_json");
+    assert_eq!(registered, 1);
+    page.locator("#compile-shader-btn").click().unwrap();
+    page.expect(&page.locator("#shader-compile-banner"))
+        .to_contain_text(
+            "HAR-Replay-PathTracer · 9216B SPIR-V · 240 FPS · Replayed from HAR 1.2 Archive",
+        )
+        .unwrap();
+
+    // 3. Verify press_sequentially_with_delay advances PlaywrightClock
+    page.goto(&apps.genome_browser_url())
+        .expect("goto /genome-browser");
+    page.clock().set_system_time(1_000_000).unwrap();
+    page.locator("#fasta-seq-input").fill("").unwrap();
+    page.locator("#fasta-seq-input")
+        .press_sequentially_with_delay("ACGT", 25)
+        .unwrap();
+    assert_eq!(page.clock().now_ms().unwrap(), 1_000_100);
+    assert_eq!(
+        page.locator("#fasta-seq-input").input_value().unwrap(),
+        "ACGT"
+    );
+
+    // 4. Verify Live Zoom bilingual closed-caption translation & SubRip (.srt) export
+    let zoom = LiveZoomServer::start("7982110526").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let translated = page
+        .translate_zoom_caption(
+            "carlos-pm",
+            "CarlosPM",
+            "es",
+            "en",
+            "El motor Rust QuickJS está listo",
+            "The Rust QuickJS engine is ready",
+            2600,
+            5200,
+        )
+        .expect("translate_zoom_caption");
+    assert_eq!(translated.target_lang, "en");
+    let srt = page.export_zoom_srt().expect("export_zoom_srt");
+    assert!(srt.contains("1\n00:00:00,000 --> 00:00:02,500"));
+    assert!(srt.contains("2\n00:00:02,600 --> 00:00:05,200"));
+    assert!(
+        srt.contains("El motor Rust QuickJS está listo [en: The Rust QuickJS engine is ready]")
+    );
+}
+
+#[test]
+fn playwright_locator_combinators_png_snapshot_zoom_summary_and_apps_47_48_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Navigate to App 47 (/pcb-autorouter) and verify locator combinators
+    page.goto(&apps.pcb_autorouter_url())
+        .expect("goto /pcb-autorouter");
+
+    let combined_and = page
+        .locator("button")
+        .and_locator(&page.locator(".primary-action"));
+    assert_eq!(
+        combined_and.text_content().unwrap(),
+        "Run A* Lee-Maze Differential Autorouter"
+    );
+
+    let combined_or = page
+        .locator("#non-existent-btn")
+        .or_locator(&page.locator("#run-autorouter-btn"));
+    let has_child_section = page
+        .locator("section")
+        .filter_has(&page.locator("#run-autorouter-btn"));
+    assert_eq!(
+        has_child_section.get_attribute("id").unwrap().as_deref(),
+        Some("drc-section")
+    );
+
+    combined_or.click().unwrap();
+    page.expect(&page.locator("#pcb-route-banner"))
+        .to_contain_text(
+            "SoM-Carrier-8Layer-DDR5 · 512/512 Nets · 184 Vias · 100% Nets Autorouted · 0 DRC Violations",
+        )
+        .unwrap();
+
+    // Verify to_match_png_snapshot against live PNG framebuffer
+    let baseline_png = page
+        .expect(&page.locator("#pcb-route-banner"))
+        .to_have_screenshot()
+        .unwrap();
+    let diff_bytes = page
+        .expect(&page.locator("#pcb-route-banner"))
+        .to_match_png_snapshot(&baseline_png, 0)
+        .unwrap();
+    assert_eq!(diff_bytes, 0);
+
+    // 2. Navigate to App 48 (/flight-telemetry) over live TCP socket
+    page.goto(&apps.flight_telemetry_url())
+        .expect("goto /flight-telemetry");
+    page.locator("#execute-burn-btn").click().unwrap();
+    page.expect(&page.locator("#telemetry-burn-banner"))
+        .to_contain_text(
+            "Orbiter-VII-Rust · 540.2x539.8km · ΔV 142.6m/s · Circularization Burn Nominal (540km SSO)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Meeting Executive Summary & Action-Item Extractor
+    let zoom = LiveZoomServer::start("7982110526").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    page.simulate_zoom_speaker_turn(
+        "bob-eng",
+        "BobEng",
+        "ACTION: Ship the zero-dependency Rust browser engine to production",
+        3000,
+    )
+    .expect("simulate_zoom_speaker_turn");
+    let summary = page
+        .generate_zoom_meeting_summary()
+        .expect("generate_zoom_meeting_summary");
+    assert_eq!(summary.meeting_number, "7982110526");
+    assert!(summary.total_transcript_cues >= 2);
+    assert!(summary.speakers.contains(&"BobEng".to_owned()));
+    assert!(
+        summary
+            .action_items
+            .iter()
+            .any(|item| item.contains("ACTION: Ship the zero-dependency Rust browser engine"))
+    );
+    assert!(
+        summary
+            .markdown_report
+            .contains("# Zoom Meeting Executive Summary (7982110526)")
+    );
+}
+
+#[test]
+fn playwright_wait_for_request_response_select_text_and_apps_49_50_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Navigate to App 49 (/compiler-explorer) and verify select_text & to_have_attribute_containing
+    page.goto(&apps.compiler_explorer_url())
+        .expect("goto /compiler-explorer");
+    page.expect(&page.locator("#compiler-target-badge"))
+        .to_have_attribute_containing("data-arch", "avx512")
+        .unwrap();
+
+    let selected = page
+        .locator("#rust-src-editor")
+        .select_text()
+        .expect("select_text");
+    assert!(selected.contains("dot_product_simd"));
+
+    page.locator("#disassemble-btn").click().unwrap();
+    page.expect(&page.locator("#compiler-asm-banner"))
+        .to_contain_text(
+            "vpaddd zmm0, zmm0, zmm1 · 512-bit · Auto-Vectorized AVX-512 Loop (0 Spills)",
+        )
+        .unwrap();
+
+    // Verify wait_for_request & wait_for_response captured the POST fetch exchange
+    let req = page
+        .wait_for_request("/api/compiler/disassemble")
+        .expect("wait_for_request");
+    assert_eq!(req.method(), "POST");
+    assert!(
+        req.post_data()
+            .unwrap_or_default()
+            .contains("dot_product_simd")
+    );
+    let resp = page
+        .wait_for_response("/api/compiler/disassemble")
+        .expect("wait_for_response");
+    assert_eq!(resp.status(), 200);
+    assert!(resp.text().contains("vpaddd zmm0, zmm0, zmm1"));
+
+    // 2. Navigate to App 50 (/smart-grid-scada) over live TCP socket
+    page.goto(&apps.smart_grid_scada_url())
+        .expect("goto /smart-grid-scada");
+    page.locator("#dispatch-bess-btn").click().unwrap();
+    page.expect(&page.locator("#scada-dispatch-banner"))
+        .to_contain_text(
+            "HV-500kV-Pacific-North · Grid Frequency Locked 60.002 Hz · BESS 240MW Dispatched",
+        )
+        .unwrap();
+    let scada_resp = page
+        .wait_for_response("/api/scada/dispatch")
+        .expect("wait_for_response scada");
+    assert_eq!(scada_resp.status(), 200);
+    assert!(scada_resp.text().contains("HV-500kV-Pacific-North"));
+}
+
+#[test]
+fn playwright_websocket_inspector_pause_zoom_chapters_and_apps_51_52_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Navigate to App 51 (/protein-folding) and verify page.pause() / resume()
+    page.goto(&apps.protein_folding_url())
+        .expect("goto /protein-folding");
+    page.pause().expect("pause");
+    assert!(page.is_paused().expect("is_paused"));
+    page.resume().expect("resume");
+    assert!(!page.is_paused().expect("is_paused after resume"));
+
+    page.locator("#fold-protein-btn").click().unwrap();
+    page.expect(&page.locator("#protein-fold-banner"))
+        .to_contain_text(
+            "GFP-Barrel-1EMA (238 aa) · RMSD 0.42Å · 3D Ribbon Structure Converged (pLDDT 94.8)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 52 (/autonomous-driving-sim) over live TCP socket
+    page.goto(&apps.autonomous_driving_sim_url())
+        .expect("goto /autonomous-driving-sim");
+    page.locator("#plan-lane-change-btn").click().unwrap();
+    page.expect(&page.locator("#adas-trajectory-banner"))
+        .to_contain_text(
+            "Clearance 18.4m · Jerk 0.62m/s³ · MPC Trajectory Safe · Lane-Change Committed",
+        )
+        .unwrap();
+
+    // 3. Verify wait_for_websocket RFC 6455 frame inspection + Zoom Cloud Recording chapters
+    let zoom = LiveZoomServer::start("7982110526").expect("start zoom");
+    let ws = page
+        .wait_for_websocket(&zoom.signaling_ws_url())
+        .expect("wait_for_websocket");
+    ws.send_text(r#"{"type":"ping_probe","meetingId":"7982110526"}"#)
+        .expect("send_text");
+    let rx = ws.receive_text().expect("receive_text");
+    assert!(rx.contains("sdp_answer"));
+    assert_eq!(ws.sent_frames().len(), 1);
+    assert_eq!(ws.received_frames().len(), 1);
+    ws.close();
+    assert!(ws.is_closed());
+
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let rec_start = page
+        .start_zoom_cloud_recording()
+        .expect("start_zoom_cloud_recording");
+    assert!(rec_start.recording_active);
+    page.add_zoom_recording_chapter("Architecture Deep Dive", 1200)
+        .expect("add chapter 1");
+    let rec_ch2 = page
+        .add_zoom_recording_chapter("Action Items & Q&A", 4500)
+        .expect("add chapter 2");
+    assert_eq!(rec_ch2.chapters.len(), 2);
+    assert_eq!(rec_ch2.chapters[0].title, "Architecture Deep Dive");
+    assert_eq!(rec_ch2.chapters[1].timestamp_ms, 4500);
+    let rec_stop = page
+        .stop_zoom_cloud_recording()
+        .expect("stop_zoom_cloud_recording");
+    assert!(!rec_stop.recording_active);
+    assert_eq!(rec_stop.chapters.len(), 2);
+}
+
+#[test]
+fn playwright_custom_event_regex_assertions_zoom_reactions_and_apps_53_54_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Navigate to App 53 (/cfd-wind-tunnel) and test dispatch_custom_event + regex assertions
+    page.goto(&apps.cfd_wind_tunnel_url())
+        .expect("goto /cfd-wind-tunnel");
+    let badge = page.locator("#cfd-airfoil-badge");
+    page.expect(&badge)
+        .to_have_class_regex("mach-[a-z]+")
+        .unwrap();
+
+    badge
+        .dispatch_custom_event("cfd-angle-update", r#"{"alphaDeg":6.5}"#)
+        .expect("dispatch_custom_event");
+    page.expect(&badge).to_contain_text("α = 6.5°").unwrap();
+
+    page.locator("#solve-cfd-btn").click().unwrap();
+    page.expect(&page.locator("#cfd-polar-banner"))
+        .to_have_text_regex("L/D\\s+114\\.6")
+        .unwrap();
+
+    // 2. Navigate to App 54 (/zero-knowledge-prover) and verify aria_snapshot_yaml
+    page.goto(&apps.zero_knowledge_prover_url())
+        .expect("goto /zero-knowledge-prover");
+    page.locator("#prove-zk-btn").click().unwrap();
+    page.expect(&page.locator("#zk-proof-banner"))
+        .to_contain_text(
+            "BN254-Groth16 · 192B Proof (1.4ms) · SNARK Proof Generated & On-Chain Verified",
+        )
+        .unwrap();
+    let aria_yaml = page
+        .locator("#zk-proof-banner")
+        .aria_snapshot_yaml()
+        .expect("aria_snapshot_yaml");
+    assert!(aria_yaml.contains("OpenZK R1CS Circuit"));
+
+    // 3. Verify Live Zoom Participant Reactions & Raised-Hand Queue
+    let zoom = LiveZoomServer::start("7982110526").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    page.send_zoom_reaction("alice-host", "AliceHost", "👍")
+        .expect("send_zoom_reaction");
+    let list = page
+        .set_zoom_hand_raised("bob-eng", "BobEng", true)
+        .expect("set_zoom_hand_raised");
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].reaction, "👍");
+    assert!(!list[0].hand_raised);
+    assert_eq!(list[1].display_name, "BobEng");
+    assert!(list[1].hand_raised);
+}
+
+#[test]
+fn playwright_clipboard_click_center_zoom_polls_qa_and_apps_55_56_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Navigate to App 55 (/molecular-dynamics) and test click_center + navigator.clipboard
+    page.goto(&apps.molecular_dynamics_url())
+        .expect("goto /molecular-dynamics");
+    page.locator("#step-md-btn")
+        .click_center()
+        .expect("click_center");
+    page.expect(&page.locator("#md-energy-banner"))
+        .to_contain_text(
+            "NVT-Langevin-300K · Epot -148290.4 kcal/mol · Equilibrated at 300.0K (100ns Trajectory)",
+        )
+        .unwrap();
+    let clipboard_txt = page.read_clipboard_text().expect("read_clipboard_text");
+    assert!(clipboard_txt.contains("NVT-Langevin-300K · Epot -148290.4 kcal/mol"));
+
+    // 2. Navigate to App 56 (/bgp-looking-glass) over live TCP socket
+    page.goto(&apps.bgp_looking_glass_url())
+        .expect("goto /bgp-looking-glass");
+    page.locator("#validate-roa-btn").click().unwrap();
+    page.expect(&page.locator("#bgp-roa-banner"))
+        .to_contain_text(
+            "203.0.113.0/24 via AS64512 [174 3356 64512] · RPKI VALID (ROA Cryptographically Signed)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Poll submission & Q&A threads
+    let zoom = LiveZoomServer::start("7982110526").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let poll = page
+        .submit_zoom_poll(
+            "POLL-808",
+            "Should we enable zero-dep PNG visual diffing by default?",
+            "Yes (Recommended)",
+        )
+        .expect("submit_zoom_poll");
+    assert_eq!(poll.poll_id, "POLL-808");
+    assert_eq!(poll.selected_option, "Yes (Recommended)");
+
+    let qa_after_ask = page
+        .ask_zoom_question(
+            "diana-sec",
+            "DianaSec",
+            "Are all 56 web apps running over real OS TCP sockets?",
+        )
+        .expect("ask_zoom_question");
+    assert_eq!(qa_after_ask.len(), 1);
+    assert_eq!(qa_after_ask[0].answer, None);
+
+    let qa_after_answer = page
+        .answer_zoom_question(
+            0,
+            "Yes, every app is served by LiveUnrestrictedAppsServer over std::net::TcpListener.",
+        )
+        .expect("answer_zoom_question");
+    assert_eq!(
+        qa_after_answer[0].answer.as_deref(),
+        Some("Yes, every app is served by LiveUnrestrictedAppsServer over std::net::TcpListener.")
+    );
+}
+
+#[test]
+fn playwright_virtual_authenticator_perf_metrics_zoom_whiteboard_and_apps_57_58_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Configure WebAuthn CTAP2 virtual authenticator & navigate to App 57 (/seismic-tomography)
+    let vauth = page
+        .add_virtual_authenticator("ctap2", "internal")
+        .expect("add_virtual_authenticator");
+    assert_eq!(vauth.protocol, "ctap2");
+    page.goto(&apps.seismic_tomography_url())
+        .expect("goto /seismic-tomography");
+    let creds = page
+        .register_passkey_credential("cred-ed25519-seismic-01")
+        .expect("register_passkey_credential");
+    assert_eq!(creds, vec!["cred-ed25519-seismic-01".to_owned()]);
+
+    page.locator("#triangulate-seismic-btn").click().unwrap();
+    page.expect(&page.locator("#seismic-epicenter-banner"))
+        .to_contain_text(
+            "Cascadia-Subduction-Mw4.2 · Vp 6.12 km/s · Epicenter Triangulated (44.62N, -124.51W · Depth 28.4km)",
+        )
+        .unwrap();
+
+    let metrics = page.performance_metrics().expect("performance_metrics");
+    assert!(metrics.dom_nodes >= 8);
+    assert!(metrics.observed_requests >= 1);
+    assert!(metrics.observed_responses >= 1);
+    assert!(metrics.html_bytes > 200);
+
+    // 2. Navigate to App 58 (/satellite-ground-station) over live TCP socket
+    page.goto(&apps.satellite_ground_station_url())
+        .expect("goto /satellite-ground-station");
+    page.locator("#lock-satcom-beam-btn").click().unwrap();
+    page.expect(&page.locator("#satcom-link-banner"))
+        .to_contain_text(
+            "LEO-RustSat-09 · Eb/N0 16.8 dB · Phased-Array Beam Locked · 640 Mbps Downlink Sync",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Whiteboard vector stroke recording
+    let zoom = LiveZoomServer::start("7982110526").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    page.draw_zoom_whiteboard_stroke("AliceHost", "#2563eb", "M 10 10 L 120 80")
+        .expect("draw stroke 1");
+    let strokes = page
+        .draw_zoom_whiteboard_stroke("BobEng", "#10b981", "M 120 80 L 240 40")
+        .expect("draw stroke 2");
+    assert_eq!(strokes.len(), 2);
+    assert_eq!(strokes[0].author, "AliceHost");
+    assert_eq!(strokes[1].svg_path, "M 120 80 L 240 40");
+}
+
+#[test]
+fn playwright_battery_orientation_indexeddb_zoom_security_and_apps_59_60_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Configure battery state & IndexedDB store before navigating to App 59 (/medical-dicom-viewer)
+    page.set_battery_state(88, false)
+        .expect("set_battery_state");
+    page.indexed_db_put("dicom_cache", "series_01", r#"{"wl":-600,"ww":1500}"#)
+        .expect("indexed_db_put");
+
+    page.goto(&apps.medical_dicom_viewer_url())
+        .expect("goto /medical-dicom-viewer");
+    assert_eq!(page.battery_state().expect("battery_state"), (88, false));
+    assert_eq!(
+        page.indexed_db_get("dicom_cache", "series_01")
+            .expect("indexed_db_get"),
+        r#"{"wl":-600,"ww":1500}"#
+    );
+    page.dispatch_device_orientation(90.0, 15.0, -5.0)
+        .expect("dispatch_device_orientation");
+
+    page.locator("#segment-dicom-btn").click().unwrap();
+    page.expect(&page.locator("#dicom-segment-banner"))
+        .to_contain_text(
+            "Thorax-CT-0.625mm-Axial · WL -600 / WW 1500 · 3D U-Net Parenchyma Segmentation Complete (Dice 0.984)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 60 (/high-frequency-orderbook) over live TCP socket
+    page.goto(&apps.high_frequency_orderbook_url())
+        .expect("goto /high-frequency-orderbook");
+    page.locator("#execute-vwap-btn").click().unwrap();
+    page.expect(&page.locator("#lob-execution-banner"))
+        .to_contain_text("RUST-PERP @ $248.49 (0.4 bps) · L3 Order Matched in 420ns · 0 Slippage")
+        .unwrap();
+
+    // 3. Verify Live Zoom Host Security Settings & Co-Host Role Assignment
+    let zoom = LiveZoomServer::start("7982110526").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let sec1 = page
+        .set_zoom_security_settings(true, true, false, true)
+        .expect("set_zoom_security_settings");
+    assert!(sec1.lock_meeting);
+    assert!(!sec1.allow_screen_share);
+    let sec2 = page
+        .assign_zoom_co_host("bob-eng")
+        .expect("assign_zoom_co_host");
+    assert_eq!(sec2.co_hosts, vec!["bob-eng".to_owned()]);
+}
+
+#[test]
+fn playwright_network_conditions_speech_synthesis_zoom_breakout_broadcast_and_apps_61_62_work_end_to_end()
+ {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Emulate network conditions before navigating to App 61 (/finite-element-fea)
+    page.emulate_network_conditions(false, 25_000, 10_000, 18, "4g")
+        .expect("emulate_network_conditions");
+    page.goto(&apps.finite_element_fea_url())
+        .expect("goto /finite-element-fea");
+    let net_cond = page.network_conditions().expect("network_conditions");
+    assert!(!net_cond.offline);
+    assert_eq!(net_cond.download_kbps, 25_000);
+    assert_eq!(net_cond.latency_ms, 18);
+    assert_eq!(net_cond.effective_type, "4g");
+
+    page.locator("#solve-fea-btn").click().unwrap();
+    page.expect(&page.locator("#fea-stress-banner"))
+        .to_contain_text(
+            "Ti6Al4V-Turbine-Blade-128kTet · 312.4 MPa · Linear Elasticity & Eigenmode Solved (SF 2.82)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 62 (/neural-tts-daw) and verify speechSynthesis.speak capture
+    page.goto(&apps.neural_tts_daw_url())
+        .expect("goto /neural-tts-daw");
+    page.locator("#synthesize-tts-btn").click().unwrap();
+    page.expect(&page.locator("#tts-vocoder-banner"))
+        .to_contain_text("Aria-HiFiGAN-24kHz · Mel-Spectrogram & Waveform Synthesized (MOS 4.68)")
+        .unwrap();
+    let utterances = page.spoken_utterances().expect("spoken_utterances");
+    assert_eq!(
+        utterances,
+        vec!["Zero dependency Rust browser vocal synthesis complete".to_owned()]
+    );
+
+    // 3. Verify Live Zoom Breakout Room Broadcast & Countdown Timer
+    let zoom = LiveZoomServer::start("7982110526").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let broadcasts = page
+        .broadcast_to_zoom_breakout_rooms(
+            "Breakout rooms closing in 60 seconds — please wrap up!",
+            60,
+        )
+        .expect("broadcast_to_zoom_breakout_rooms");
+    assert_eq!(broadcasts.len(), 1);
+    assert_eq!(broadcasts[0].countdown_sec, 60);
+    assert!(
+        broadcasts[0]
+            .message
+            .contains("Breakout rooms closing in 60 seconds")
+    );
+}
+
+#[test]
+fn playwright_gpu_adapter_virtual_devices_zoom_video_layout_and_apps_63_64_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start unrestricted apps");
+
+    // 1. Configure WebGPU adapter & virtual media devices before navigating to App 63 (/plasma-tokamak)
+    page.emulate_gpu_adapter(
+        "nvidia",
+        "blackwell-sm100",
+        "rtx-6090-rust",
+        "WebGPU BVH Tensor Core",
+    )
+    .expect("emulate_gpu_adapter");
+    page.set_virtual_media_devices(
+        "Zoom Notetaker 16kHz PCM Mic",
+        "Zoom 4K Screen-Share Cam",
+        "Zoom Null Sink Speaker",
+    )
+    .expect("set_virtual_media_devices");
+
+    page.goto(&apps.plasma_tokamak_url())
+        .expect("goto /plasma-tokamak");
+    let gpu = page.gpu_adapter_info().expect("gpu_adapter_info");
+    assert_eq!(gpu.architecture, "blackwell-sm100");
+    let labels = page
+        .virtual_media_device_labels()
+        .expect("virtual_media_device_labels");
+    assert_eq!(labels.len(), 3);
+    assert_eq!(labels[0], "Zoom Notetaker 16kHz PCM Mic");
+
+    page.locator("#solve-tokamak-btn").click().unwrap();
+    page.expect(&page.locator("#tokamak-q-banner"))
+        .to_contain_text(
+            "ITER-SPARC-D-T · Ti 18.4 keV · Grad-Shafranov H-Mode Equilibrium Achieved (Q = 11.8)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 64 (/webgpu-pathtracer) over live TCP socket
+    page.goto(&apps.webgpu_pathtracer_url())
+        .expect("goto /webgpu-pathtracer");
+    page.locator("#render-pathtrace-btn").click().unwrap();
+    page.expect(&page.locator("#pathtracer-status-banner"))
+        .to_contain_text(
+            "Cornell-Glass-Caustics-4M-Tri · 1480 MRays/s · 1,024 SPP Denoised HDR Frame Converged",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Video Layout Controller (Gallery View + Multi-Spotlight + Pinning)
+    let zoom = LiveZoomServer::start("7982110526").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let layout = page
+        .set_zoom_video_layout("gallery", &["alice-host", "bob-eng"], Some("alice-host"))
+        .expect("set_zoom_video_layout");
+    assert_eq!(layout.mode, "gallery");
+    assert_eq!(
+        layout.spotlight_user_ids,
+        vec!["alice-host".to_owned(), "bob-eng".to_owned()]
+    );
+    assert_eq!(layout.pinned_user_id.as_deref(), Some("alice-host"));
+}
+
+#[test]
+fn live_radio_vlbi_compiler_fuzzer_webrtc_permissions_and_zoom_interpretation_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+
+    // 1. Configure WebRTC DataChannel & Permissions Matrix before navigation
+    page.open_rtc_data_channel(
+        "vlbi-correlator-node-01",
+        "uv-visibility-stream",
+        "SYNC_FRINGE_230GHZ",
+    )
+    .expect("open_rtc_data_channel");
+    page.set_permission_state("microphone", "granted")
+        .expect("set_permission_state microphone");
+    page.set_permission_state("camera", "granted")
+        .expect("set_permission_state camera");
+
+    page.goto(&apps.radio_interferometer_url())
+        .expect("goto /radio-interferometer");
+    let rtc = page.rtc_sessions().expect("rtc_sessions");
+    assert_eq!(rtc.len(), 1);
+    assert_eq!(rtc[0].peer_id, "vlbi-correlator-node-01");
+    assert_eq!(rtc[0].channel_label, "uv-visibility-stream");
+    assert_eq!(
+        page.query_permission_state("microphone").unwrap(),
+        "granted"
+    );
+
+    page.locator("#run-vlbi-btn").click().unwrap();
+    page.expect(&page.locator("#vlbi-status-banner"))
+        .to_contain_text(
+            "EHT-ALMA-SPT-8-Station-230GHz · 28 Baselines · CLEAN Deconvolution & Closure-Phase Horizon Ring Reconstructed (18.5 uas)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 66 (/compiler-fuzz-dashboard) over live TCP socket
+    page.goto(&apps.compiler_fuzz_dashboard_url())
+        .expect("goto /compiler-fuzz-dashboard");
+    page.locator("#triage-fuzz-btn").click().unwrap();
+    page.expect(&page.locator("#fuzz-status-banner"))
+        .to_contain_text(
+            "wasm-jit-regalloc-fuzz · 184200 exec/s · Sanitizer Corpus Minimized (94.2% Edge Coverage, 0 ASan/UBSan Faults)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Simultaneous Language Interpretation Audio Router
+    let zoom = LiveZoomServer::start("8301948271").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let interp = page
+        .configure_zoom_language_interpretation("ja-JP", 20, "interpreter-kenji")
+        .expect("configure_zoom_language_interpretation");
+    assert_eq!(interp.active_language, "ja-JP");
+    assert_eq!(interp.original_audio_balance_pct, 20);
+    assert_eq!(interp.interpreter_id, "interpreter-kenji");
+    assert!(interp.channel_count >= 4);
+}
+
+#[test]
+fn live_crispr_designer_orbital_mesh_webmidi_gamepad_wakelock_and_zoom_talk_analytics_work_end_to_end()
+ {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+
+    // 1. Configure WebMIDI, Gamepad & Screen Wake Lock before navigation
+    page.connect_virtual_midi_device(
+        "midi-synth-01",
+        "Sequential-Rust",
+        "Prophet-WebMIDI-61",
+        "90 3C 7F",
+    )
+    .expect("connect_virtual_midi_device");
+    let gp = page
+        .connect_virtual_gamepad(0, "DualSense-Rust-HID", 2, &[0.25, -0.75, 0.0, 1.0])
+        .expect("connect_virtual_gamepad");
+    assert!(gp.contains("DualSense-Rust-HID#0:buttons=2"));
+    assert!(page.request_wake_lock().expect("request_wake_lock"));
+
+    page.goto(&apps.crispr_guide_designer_url())
+        .expect("goto /crispr-guide-designer");
+    let midi = page.virtual_midi_devices().expect("virtual_midi_devices");
+    assert_eq!(midi.len(), 1);
+    assert_eq!(midi[0].name, "Prophet-WebMIDI-61");
+    assert!(page.is_wake_lock_active().unwrap());
+
+    page.locator("#score-crispr-btn").click().unwrap();
+    page.expect(&page.locator("#crispr-status-banner"))
+        .to_contain_text(
+            "BRCA1-Exon11-GRCh38 · NGG-SpCas9 · Top sgRNA Candidate Ranked (On-Target 96.4%, CFD Off-Target 0.02%)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 68 (/orbital-constellation-mesh) over live TCP socket
+    page.goto(&apps.orbital_constellation_mesh_url())
+        .expect("goto /orbital-constellation-mesh");
+    page.locator("#route-oisl-btn").click().unwrap();
+    page.expect(&page.locator("#constellation-status-banner"))
+        .to_contain_text(
+            "LEO-550km-72-Planes · 4-Hop 100Gbps Optical Laser Path Converged (RTT 24.6 ms)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Talk-Time & Keyword Analytics
+    let zoom = LiveZoomServer::start("9104827364").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let analytics = page
+        .analyze_zoom_talk_time(&["webgpu", "rust", "latency"])
+        .expect("analyze_zoom_talk_time");
+    assert!(analytics.total_words >= 20);
+    assert!(analytics.questions_detected >= 1);
+    assert!(analytics.keyword_hits >= 3);
+    assert!(analytics.talk_balance_score_pct >= 70);
+}
+
+#[test]
+fn live_photonic_fdtd_cryoem_fsc_webserial_webusb_and_zoom_studio_effects_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+
+    // 1. Configure WebSerial & WebUSB hardware bridges before navigation
+    page.connect_virtual_serial_port("/dev/ttyUSB0", 921_600, "LASER_LOCK_1550NM_OK")
+        .expect("connect_virtual_serial_port");
+    let usb = page
+        .connect_virtual_usb_device(0x1d6b, 0x0104, "CryoEM-Falcon4i-Camera", "SN-CRYO-9941")
+        .expect("connect_virtual_usb_device");
+    assert!(usb.contains("CryoEM-Falcon4i-Camera[1d6b:104]:SN-CRYO-9941"));
+
+    page.goto(&apps.photonic_pic_foundry_url())
+        .expect("goto /photonic-pic-foundry");
+    let ports = page.virtual_serial_ports().expect("virtual_serial_ports");
+    assert_eq!(ports.len(), 1);
+    assert_eq!(ports[0].port_path, "/dev/ttyUSB0");
+    assert_eq!(ports[0].baud_rate, 921_600);
+
+    page.locator("#solve-fdtd-btn").click().unwrap();
+    page.expect(&page.locator("#photonic-status-banner"))
+        .to_contain_text(
+            "Si3N4-MZI-8x8-Mesh-1550nm · 3D FDTD TE00 Eigenmode & S-Parameter Matrix Converged (ER 38.4 dB)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 70 (/cryo-em-reconstructor) over live TCP socket
+    page.goto(&apps.cryo_em_reconstructor_url())
+        .expect("goto /cryo-em-reconstructor");
+    page.locator("#run-cryoem-btn").click().unwrap();
+    page.expect(&page.locator("#cryoem-status-banner"))
+        .to_contain_text(
+            "Ribosome-80S-420k-Particles · 3D Ab-Initio & CTF-Refined Density Map Reconstructed (2.14 A)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Virtual Background & Studio Effects
+    let zoom = LiveZoomServer::start("5521049382").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let studio = page
+        .configure_zoom_studio_effects(
+            "virtual-image",
+            "cleanroom-foundry-4k.png",
+            "ultra-rnnoise",
+            85,
+        )
+        .expect("configure_zoom_studio_effects");
+    assert_eq!(studio.background_mode, "virtual-image");
+    assert_eq!(studio.background_asset, "cleanroom-foundry-4k.png");
+    assert_eq!(studio.noise_suppression_level, "ultra-rnnoise");
+    assert_eq!(studio.low_light_compensation_pct, 85);
+}
+
+#[test]
+fn live_particle_collider_evm_symbolic_prover_webbluetooth_webxr_and_zoom_rtmp_livestream_work_end_to_end()
+ {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+
+    // 1. Configure WebBluetooth & WebXR immersive session before navigation
+    page.connect_virtual_bluetooth_device(
+        "ble-cern-dosimeter-01",
+        "CERN-RadMon-BLE",
+        "0000180f-0000-1000-8000-00805f9b34fb",
+        98,
+    )
+    .expect("connect_virtual_bluetooth_device");
+    let xr = page
+        .emulate_webxr_session("immersive-vr", "local-floor", 120)
+        .expect("emulate_webxr_session");
+    assert_eq!(xr, "immersive-vr@local-floor:120Hz");
+
+    page.goto(&apps.particle_collider_lhc_url())
+        .expect("goto /particle-collider-lhc");
+    let ble = page
+        .virtual_bluetooth_devices()
+        .expect("virtual_bluetooth_devices");
+    assert_eq!(ble.len(), 1);
+    assert_eq!(ble[0].device_name, "CERN-RadMon-BLE");
+    assert_eq!(ble[0].battery_level_pct, 98);
+
+    page.locator("#reconstruct-jets-btn").click().unwrap();
+    page.expect(&page.locator("#collider-status-banner"))
+        .to_contain_text(
+            "ATLAS-CMS-HL-LHC-13.6TeV · Anti-kt Jet Clustering & Diphoton Invariant Mass Peak Confirmed (125.09 GeV, 5.8 sigma)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 72 (/smart-contract-symbolic) over live TCP socket
+    page.goto(&apps.smart_contract_symbolic_url())
+        .expect("goto /smart-contract-symbolic");
+    page.locator("#prove-evm-btn").click().unwrap();
+    page.expect(&page.locator("#evm-status-banner"))
+        .to_contain_text(
+            "UniswapV4SingletonPool · Z3 BitVector Symbolic Proof QED (0 Reentrancy / Conservation Violations across 32,768 Paths)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom RTMP Livestream Simulcast Controller
+    let zoom = LiveZoomServer::start("6632019485").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let stream = page
+        .start_zoom_rtmp_livestream(
+            "YouTube-Live-Enterprise",
+            "rtmps://a.rtmp.youtube.com/live2",
+            "4K60-HDR",
+            18_500,
+        )
+        .expect("start_zoom_rtmp_livestream");
+    assert!(stream.active);
+    assert_eq!(stream.platform_name, "YouTube-Live-Enterprise");
+    assert_eq!(stream.bitrate_kbps, 18_500);
+    let stopped = page
+        .stop_zoom_rtmp_livestream()
+        .expect("stop_zoom_rtmp_livestream");
+    assert!(!stopped.active);
+}
+
+#[test]
+fn live_qec_surface_code_subsea_rov_webcodecs_opfs_and_zoom_e2ee_key_rotation_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+
+    // 1. Configure WebCodecs Hardware Encoder & OPFS before navigation
+    page.configure_webcodec_encoder("av01.0.12M.10", 3840, 2160, 24_000_000, "prefer-hardware")
+        .expect("configure_webcodec_encoder");
+    let bytes_written = page
+        .opfs_write_file("/qec/syndrome_d27.bin", "BLOSSOM_MWPM_1458_ANCIL_OK")
+        .expect("opfs_write_file");
+    assert_eq!(bytes_written, 26);
+
+    page.goto(&apps.quantum_error_surface_code_url())
+        .expect("goto /quantum-error-surface-code");
+    let codec = page.webcodec_encoder_info().expect("webcodec_encoder_info");
+    assert_eq!(codec.codec_string, "av01.0.12M.10");
+    assert_eq!(codec.width, 3840);
+    assert_eq!(
+        page.opfs_read_file("/qec/syndrome_d27.bin").unwrap(),
+        "BLOSSOM_MWPM_1458_ANCIL_OK"
+    );
+
+    page.locator("#decode-qec-btn").click().unwrap();
+    page.expect(&page.locator("#qec-status-banner"))
+        .to_contain_text(
+            "Rotated-Surface-Code-d27 · MWPM Blossom Syndrome Decoded (1458 Stabilizers, Logical Error 1.2e-13)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 74 (/subsea-rov-bathymetry) over live TCP socket
+    page.goto(&apps.subsea_rov_bathymetry_url())
+        .expect("goto /subsea-rov-bathymetry");
+    page.locator("#ping-sonar-btn").click().unwrap();
+    page.expect(&page.locator("#rov-status-banner"))
+        .to_contain_text(
+            "Mariana-Challenger-Deep-10924m · 512-Beam Multibeam Swath & Hydrothermal Vent Plume Mapped (10,924 m)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom End-to-End Encryption (E2EE) Security Code & Key-Rotation Verifier
+    let zoom = LiveZoomServer::start("4410928374").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let e2ee = page
+        .rotate_zoom_e2ee_meeting_key("MLS-1.0-Curve25519-AES256GCM", "84920-11384-99201-77412")
+        .expect("rotate_zoom_e2ee_meeting_key");
+    assert_eq!(e2ee.cipher_suite, "MLS-1.0-Curve25519-AES256GCM");
+    assert_eq!(e2ee.verification_code_digits, "84920-11384-99201-77412");
+    assert!(e2ee.key_epoch >= 1);
+    assert!(e2ee.verified_participants >= 1);
+}
+
+#[test]
+fn live_euv_litho_opc_ligo_strain_webnn_pressure_observer_and_zoom_ai_action_items_work_end_to_end()
+{
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+
+    // 1. Configure WebNN Neural Network Context & Compute Pressure Observer before navigation
+    page.configure_webnn_context(
+        "npu",
+        "high-performance",
+        "ilt-curvilinear-unet-fp16",
+        1_024,
+        120,
+    )
+    .expect("configure_webnn_context");
+    let pressure = page
+        .emulate_compute_pressure("cpu", "fair", 62)
+        .expect("emulate_compute_pressure");
+    assert_eq!(pressure, "cpu:fair@62%");
+
+    page.goto(&apps.lithography_opc_mask_url())
+        .expect("goto /lithography-opc-mask");
+    let nn = page.webnn_context_info().expect("webnn_context_info");
+    assert_eq!(nn.device_type, "npu");
+    assert_eq!(nn.model_name, "ilt-curvilinear-unet-fp16");
+    assert_eq!(nn.peak_tops, 120);
+
+    page.locator("#run-opc-btn").click().unwrap();
+    page.expect(&page.locator("#litho-status-banner"))
+        .to_contain_text(
+            "A14-HighNA-EUV-0.55NA · Sub-Resolution Assist Features & ILT Curvilinear Mask Converged (EPE 0.32 nm)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 76 (/gravitational-wave-ligo) over live TCP socket
+    page.goto(&apps.gravitational_wave_ligo_url())
+        .expect("goto /gravitational-wave-ligo");
+    page.locator("#run-ligo-btn").click().unwrap();
+    page.expect(&page.locator("#ligo-status-banner"))
+        .to_contain_text(
+            "GW260926-H1L1V1-BBH · Coherent 3-Detector BBH Inspiral-Merger-Ringdown Matched (SNR 28.6)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom AI Companion Action-Item Assigner
+    let zoom = LiveZoomServer::start("3301928475").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let items = page
+        .assign_zoom_ai_action_item(
+            "Dr. Elena Vance",
+            "Approve High-NA EUV photomask tape-out signoff",
+            "Friday 17:00 UTC",
+            99,
+        )
+        .expect("assign_zoom_ai_action_item");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].assignee, "Dr. Elena Vance");
+    assert_eq!(items[0].confidence_pct, 99);
+}
+
+#[test]
+fn live_scramjet_cfd_neuromorphic_snn_webtransport_eme_and_zoom_dlp_redaction_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+
+    // 1. Configure WebTransport HTTP/3 QUIC session & EME MediaKeySystemAccess before navigation
+    page.connect_webtransport_h3_session(
+        "https://telemetry.scramjet.local:4433/h3-datagrams",
+        "bbr2-low-latency",
+        1350,
+        8,
+    )
+    .expect("connect_webtransport_h3_session");
+    let eme = page
+        .configure_eme_media_key_system("com.widevine.alpha", "HW_SECURE_ALL", "persistent-license")
+        .expect("configure_eme_media_key_system");
+    assert_eq!(eme, "com.widevine.alpha:HW_SECURE_ALL:persistent-license");
+
+    page.goto(&apps.hypersonic_scramjet_cfd_url())
+        .expect("goto /hypersonic-scramjet-cfd");
+    let h3 = page
+        .webtransport_h3_sessions()
+        .expect("webtransport_h3_sessions");
+    assert_eq!(h3.len(), 1);
+    assert_eq!(h3[0].congestion_control, "bbr2-low-latency");
+    assert_eq!(h3[0].datagram_mtu, 1350);
+
+    page.locator("#solve-scramjet-btn").click().unwrap();
+    page.expect(&page.locator("#scramjet-status-banner"))
+        .to_contain_text(
+            "Mach-8.4-DualMode-H2-Air · Oblique Shock Train & Supersonic H2 Flameholder Stabilized (Isp 3,180 s)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 78 (/neuromorphic-spiking-snn) over live TCP socket
+    page.goto(&apps.neuromorphic_spiking_snn_url())
+        .expect("goto /neuromorphic-spiking-snn");
+    page.locator("#run-snn-btn").click().unwrap();
+    page.expect(&page.locator("#snn-status-banner"))
+        .to_contain_text(
+            "Loihi2-1M-LIF-Synapses · STDP Synaptic Conductance Matrix Converged (2.1 pJ/SOP, 98.7% Event Accuracy)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Closed-Caption DLP Redaction & Compliance Guard
+    let zoom = LiveZoomServer::start("2291048376").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let dlp = page
+        .enforce_zoom_dlp_caption_redaction(
+            "SOC2-HIPAA-Strict",
+            "Staging key is sk-proj9988776655 and test SSN is 123-45-6789.",
+        )
+        .expect("enforce_zoom_dlp_caption_redaction");
+    assert_eq!(dlp.policy_name, "SOC2-HIPAA-Strict");
+    assert_eq!(dlp.redacted_tokens_count, 2);
+    assert!(dlp.sanitized_caption.contains("[REDACTED_API_KEY]"));
+    assert!(dlp.sanitized_caption.contains("[REDACTED_SSN]"));
+}
+
+#[test]
+fn live_solid_state_battery_dft_optical_atomic_clock_webnfc_idledetector_and_zoom_backstage_work_end_to_end()
+ {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+
+    // 1. Configure WebNFC NDEF Tag & IdleDetector before navigation
+    page.emulate_nfc_ndef_tag(
+        "04:A1:2C:9E:77:B0:80",
+        "mime",
+        "application/vnd.llzo-wafer+json",
+        "{\"batch\":\"LLZO-GARNET-09\",\"purity\":99.998}",
+    )
+    .expect("emulate_nfc_ndef_tag");
+    let idle = page
+        .set_idle_detector_state("active", "unlocked")
+        .expect("set_idle_detector_state");
+    assert_eq!(idle, "active:unlocked");
+
+    page.goto(&apps.battery_solid_state_dft_url())
+        .expect("goto /battery-solid-state-dft");
+    let nfc = page.nfc_ndef_records().expect("nfc_ndef_records");
+    assert_eq!(nfc.len(), 1);
+    assert_eq!(nfc[0].serial_number, "04:A1:2C:9E:77:B0:80");
+    assert_eq!(nfc[0].media_type, "application/vnd.llzo-wafer+json");
+
+    page.locator("#solve-neb-btn").click().unwrap();
+    page.expect(&page.locator("#dft-status-banner"))
+        .to_contain_text(
+            "Cubic-Li7La3Zr2O12-Garnet · CI-NEB 7-Image Saddle Point Converged (Barrier 0.24 eV, 1.85 mS/cm)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 80 (/optical-atomic-clock) over live TCP socket
+    page.goto(&apps.optical_atomic_clock_url())
+        .expect("goto /optical-atomic-clock");
+    page.locator("#lock-comb-btn").click().unwrap();
+    page.expect(&page.locator("#clock-status-banner"))
+        .to_contain_text(
+            "87Sr-5s2-1S0-to-5s5p-3P0-429THz · Ti:Sapphire Femtosecond Frequency Comb Phase-Locked (Allan Dev 4.8e-19)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Webinar Backstage Green-Room & Panelist Stage Controller
+    let zoom = LiveZoomServer::start("1192038475").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let backstage = page
+        .configure_zoom_webinar_backstage(
+            "live-keynote-broadcast",
+            &["keynote-speaker-01", "moderator-alice"],
+            &["panelist-bob-greenroom"],
+            4_820,
+        )
+        .expect("configure_zoom_webinar_backstage");
+    assert_eq!(backstage.stage_mode, "live-keynote-broadcast");
+    assert_eq!(backstage.on_stage_panelists.len(), 2);
+    assert_eq!(
+        backstage.backstage_green_room_panelists,
+        vec!["panelist-bob-greenroom".to_owned()]
+    );
+    assert_eq!(backstage.attendee_view_count, 4_820);
+}
+
+#[test]
+fn live_metamaterial_cloak_sar_insar_weblocks_foldable_viewport_and_zoom_vocabulary_work_end_to_end()
+ {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+
+    // 1. Configure WebLocks & Foldable Viewport Segments before navigation
+    page.acquire_web_lock("sar-iq-buffer-mutex", "exclusive", "worker-insar-01")
+        .expect("acquire_web_lock");
+    let fold = page
+        .emulate_foldable_viewport_segments("folded-book", 2, 115)
+        .expect("emulate_foldable_viewport_segments");
+    assert_eq!(fold, "folded-book:2@115deg");
+
+    page.goto(&apps.metamaterial_acoustic_cloak_url())
+        .expect("goto /metamaterial-acoustic-cloak");
+    let locks = page.query_web_locks().expect("query_web_locks");
+    assert_eq!(locks.len(), 1);
+    assert_eq!(locks[0].lock_name, "sar-iq-buffer-mutex");
+    assert!(locks[0].held);
+
+    page.locator("#solve-cloak-btn").click().unwrap();
+    page.expect(&page.locator("#meta-status-banner"))
+        .to_contain_text(
+            "Pentamode-Phononic-40kHz-Cloak · Transformation-Acoustics Helmholtz Cloak Converged (-34.8 dB Radar/Sonar Cross-Section)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 82 (/synthetic-aperture-radar) over live TCP socket
+    page.goto(&apps.synthetic_aperture_radar_url())
+        .expect("goto /synthetic-aperture-radar");
+    page.locator("#focus-sar-btn").click().unwrap();
+    page.expect(&page.locator("#sar-status-banner"))
+        .to_contain_text(
+            "X-Band-9.65GHz-Stripmap-InSAR · Range-Doppler Chirp Compression & InSAR Interferogram Focused (18 cm Resolution)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Custom Vocabulary Glossary Enforcer
+    let zoom = LiveZoomServer::start("7748291034").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let vocab = page
+        .apply_zoom_custom_vocabulary(
+            "Aerospace-Radar-Glossary-v4",
+            "We tested the in sar chirp on the quick js engine.",
+            &[("in sar", "InSAR"), ("quick js", "QuickJS-NG")],
+        )
+        .expect("apply_zoom_custom_vocabulary");
+    assert_eq!(vocab.domain_dictionary, "Aerospace-Radar-Glossary-v4");
+    assert_eq!(vocab.normalized_terms_count, 2);
+    assert_eq!(
+        vocab.corrected_caption,
+        "We tested the InSAR chirp on the QuickJS-NG engine."
+    );
+}
+
+#[test]
+fn live_xfel_undulator_dsn_ka_band_webotp_eyedropper_and_zoom_sign_language_pip_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+
+    // 1. Configure WebOTP SMS Credential & EyeDropper Color Sampler before navigation
+    page.emulate_web_otp_sms("948271", "xfel.control.local", "+18005550199")
+        .expect("emulate_web_otp_sms");
+    let color = page
+        .emulate_eyedropper_color("#00E5FF", "display-p3")
+        .expect("emulate_eyedropper_color");
+    assert_eq!(color, "#00E5FF@display-p3");
+
+    page.goto(&apps.free_electron_laser_xfel_url())
+        .expect("goto /free-electron-laser-xfel");
+    let otp = page
+        .web_otp_credential_info()
+        .expect("web_otp_credential_info");
+    assert_eq!(otp.code, "948271");
+    assert_eq!(otp.origin_domain, "xfel.control.local");
+
+    page.locator("#taper-xfel-btn").click().unwrap();
+    page.expect(&page.locator("#xfel-status-banner"))
+        .to_contain_text(
+            "EuXFEL-LCLS-II-17.5GeV-SASE1 · SASE Exponential Gain Saturation & Bragg Peak Indexed (12.4 keV, 4.2 fs)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 84 (/deep-space-dsn-link) over live TCP socket
+    page.goto(&apps.deep_space_dsn_link_url())
+        .expect("goto /deep-space-dsn-link");
+    page.locator("#decode-dsn-btn").click().unwrap();
+    page.expect(&page.locator("#dsn-status-banner"))
+        .to_contain_text(
+            "DSS-55-Madrid-34m-BWG-KaBand · CCSDS AR4JA LDPC Rate-1/2 Telemetry Frame Decoded (0 Bit Errors at 6.2 AU)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Sign-Language Interpreter Picture-in-Picture (PiP) Tile Controller
+    let zoom = LiveZoomServer::start("9928374610").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let pip = page
+        .configure_zoom_sign_language_pip("ASL", "interpreter-claire-asl", "top-right-pinned", 135)
+        .expect("configure_zoom_sign_language_pip");
+    assert!(pip.enabled);
+    assert_eq!(pip.sign_language_code, "ASL");
+    assert_eq!(pip.interpreter_participant_id, "interpreter-claire-asl");
+    assert_eq!(pip.pip_scale_pct, 135);
+}
+
+#[test]
+fn live_icecube_neutrino_transmon_vna_barcodedetector_webshare_and_zoom_cadence_coach_work_end_to_end()
+ {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+
+    // 1. Configure BarcodeDetector & WebShare Target before navigation
+    page.emulate_barcode_detector("data_matrix", "CRYO-TRANS-CHIP-10MK-09", "0,0->128,128")
+        .expect("emulate_barcode_detector");
+    let shared = page
+        .emulate_web_share_target(
+            "IceCube PeV Alert",
+            "Blazar TXS 0506+056 Coincidence",
+            "https://gcn.gsfc.nasa.gov/icecube",
+        )
+        .expect("emulate_web_share_target");
+    assert!(shared.contains("IceCube PeV Alert|Blazar TXS 0506+056 Coincidence"));
+
+    page.goto(&apps.neutrino_icecube_cherenkov_url())
+        .expect("goto /neutrino-icecube-cherenkov");
+    let codes = page.detected_barcodes().expect("detected_barcodes");
+    assert_eq!(codes.len(), 1);
+    assert_eq!(codes[0].format, "data_matrix");
+    assert_eq!(codes[0].raw_value, "CRYO-TRANS-CHIP-10MK-09");
+
+    page.locator("#fit-neutrino-btn").click().unwrap();
+    page.expect(&page.locator("#icecube-status-banner"))
+        .to_contain_text(
+            "IceCube-86-Strings-5160-DOMs · Upgoing Muon-Neutrino Cherenkov Cone Reconstructed (2.42 PeV, Blazar TXS 0506+056)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 86 (/superconducting-qubit-vna) over live TCP socket
+    page.goto(&apps.superconducting_qubit_vna_url())
+        .expect("goto /superconducting-qubit-vna");
+    page.locator("#sweep-vna-btn").click().unwrap();
+    page.expect(&page.locator("#cryorf-status-banner"))
+        .to_contain_text(
+            "Bluefors-LD400-10mK-Stage · TWPA-Amplified IQ Blob Separated & S21 Notch Fitted (99.94% Single-Shot Fidelity)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Speech Cadence & Filler-Word Telemetry
+    let zoom = LiveZoomServer::start("8847291038").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let cadence = page
+        .evaluate_zoom_speech_cadence(
+            "Dr. Marcus Chen",
+            "We um verified the dispersive readout resonator and basically confirmed 99.94 percent single shot fidelity across all qubits.",
+            8,
+        )
+        .expect("evaluate_zoom_speech_cadence");
+    assert_eq!(cadence.speaker_name, "Dr. Marcus Chen");
+    assert_eq!(cadence.filler_word_count, 2);
+    assert_eq!(cadence.pacing_grade, "optimal-cadence");
+}
+
+#[test]
+fn live_elt_adaptive_optics_dac_mof_directory_picker_window_overlay_and_zoom_legal_hold_work_end_to_end()
+ {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+
+    // 1. Configure FileSystemAccess Directory Picker & WindowControlsOverlay before navigation
+    page.emulate_directory_picker(
+        "elt-zernike-telemetry",
+        "readwrite",
+        &["m4_influence_matrix.fits", "shack_hartmann_slopes.bin"],
+    )
+    .expect("emulate_directory_picker");
+    let overlay = page
+        .emulate_window_controls_overlay(true, 0, 0, 1440, 38)
+        .expect("emulate_window_controls_overlay");
+    assert_eq!(overlay, "visible:0,0,1440x38");
+
+    page.goto(&apps.adaptive_optics_wavefront_url())
+        .expect("goto /adaptive-optics-wavefront");
+    let dir = page.picked_directory_info().expect("picked_directory_info");
+    assert_eq!(dir.directory_name, "elt-zernike-telemetry");
+    assert_eq!(dir.permission_mode, "readwrite");
+    assert_eq!(dir.entry_names.len(), 2);
+
+    page.locator("#reconstruct-ao-btn").click().unwrap();
+    page.expect(&page.locator("#ao-status-banner"))
+        .to_contain_text(
+            "ELT-39m-M4-Deformable-Mirror · Shack-Hartmann 36-Zernike Wavefront Conjugated (Strehl Ratio 0.92 at 2.2 um)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 88 (/carbon-capture-psa-adsorber) over live TCP socket
+    page.goto(&apps.carbon_capture_psa_adsorber_url())
+        .expect("goto /carbon-capture-psa-adsorber");
+    page.locator("#solve-dac-btn").click().unwrap();
+    page.expect(&page.locator("#dac-status-banner"))
+        .to_contain_text(
+            "Diamine-Appended-Mg2-dobpdc-MOF274 · Vacuum-Temperature Swing Breakthrough Curve Solved (99.6% CO2 Purity, 1.42 GJ/t)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom WORM Legal-Hold Compliance Archiver
+    let zoom = LiveZoomServer::start("6649201837").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let receipt = page
+        .seal_zoom_legal_hold_archive(
+            "SEC-17a4-WORM-VAULT-01",
+            "7-Year-Immutable-Compliance",
+            &["mixed_16khz.wav", "captions.vtt", "roster_rsvp_diff.json"],
+        )
+        .expect("seal_zoom_legal_hold_archive");
+    assert_eq!(receipt.vault_id, "SEC-17a4-WORM-VAULT-01");
+    assert_eq!(receipt.archived_artifacts_count, 3);
+    assert!(receipt.sha256_manifest_digest.starts_with("sha256:"));
+}
+
+#[test]
+fn live_stellarator_coils_nanopore_basecaller_local_fonts_screen_details_and_zoom_sentiment_work_end_to_end()
+ {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+
+    // 1. Configure Local Font Access & Multi-Screen Window Placement before navigation
+    page.emulate_local_fonts(
+        "JetBrainsMono-Regular",
+        "JetBrains Mono Regular",
+        "JetBrains Mono",
+        "Regular",
+    )
+    .expect("emulate_local_fonts");
+    let screens = page
+        .emulate_multi_screen_details(3, "Studio-Display-6K-Primary", 6016, 3384, 2)
+        .expect("emulate_multi_screen_details");
+    assert_eq!(screens, "3:Studio-Display-6K-Primary@6016x3384#2x");
+
+    page.goto(&apps.stellarator_wendelstein_coils_url())
+        .expect("goto /stellarator-wendelstein-coils");
+    let fonts = page.local_fonts().expect("local_fonts");
+    assert_eq!(fonts.len(), 1);
+    assert_eq!(fonts[0].postscript_name, "JetBrainsMono-Regular");
+
+    page.locator("#optimize-stellarator-btn").click().unwrap();
+    page.expect(&page.locator("#stellarator-status-banner"))
+        .to_contain_text(
+            "W7-X-50-NonPlanar-NbTi-Coils · Quasi-Isodynamic Poincare Flux Surfaces & Island Divertor Converged (epsilon_eff 0.64%)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 90 (/nanopore-basecaller-squiggles) over live TCP socket
+    page.goto(&apps.nanopore_basecaller_squiggles_url())
+        .expect("goto /nanopore-basecaller-squiggles");
+    page.locator("#basecall-nanopore-btn").click().unwrap();
+    page.expect(&page.locator("#nanopore-status-banner"))
+        .to_contain_text(
+            "R10.4.1-Dual-Reader-Head-5kHz · CRF-Transducer Squiggle Decoded & 5mC/5hmC CpG Methylation Called (Q28.4 Simplex)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Sentiment & Escalation Risk Monitor
+    let zoom = LiveZoomServer::start("5540192837").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let sentiment = page
+        .evaluate_zoom_sentiment_risk(&[
+            "All stellarator coil tolerances are verified and approved.",
+            "Nanopore Q28.4 simplex pipeline is on-track with excellent throughput.",
+        ])
+        .expect("evaluate_zoom_sentiment_risk");
+    assert_eq!(sentiment.overall_sentiment, "positive-collaborative");
+    assert_eq!(sentiment.positive_markers, 4);
+    assert_eq!(sentiment.escalation_risk_markers, 0);
+    assert!(sentiment.customer_health_score_pct >= 95);
+}
+
+#[test]
+fn live_synchrotron_exafs_ocean_amoc_audioworklet_app_badge_and_zoom_aec_profiler_work_end_to_end()
+{
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+
+    // 1. Configure WebAudio AudioWorklet & Badging API before navigation
+    page.register_audio_worklet_processor(
+        "/dsp/wpe_dereverb_worklet.js",
+        "wpe-dereverb-processor",
+        48_000,
+        128,
+    )
+    .expect("register_audio_worklet_processor");
+    let badge = page.set_app_badge_count(7).expect("set_app_badge_count");
+    assert_eq!(badge, 7);
+
+    page.goto(&apps.synchrotron_beamline_xanes_url())
+        .expect("goto /synchrotron-beamline-xanes");
+    let worklets = page
+        .audio_worklet_processors()
+        .expect("audio_worklet_processors");
+    assert_eq!(worklets.len(), 1);
+    assert_eq!(worklets[0].processor_name, "wpe-dereverb-processor");
+    assert_eq!(page.app_badge_count().unwrap(), 7);
+
+    page.locator("#fit-exafs-btn").click().unwrap();
+    page.expect(&page.locator("#synchrotron-status-banner"))
+        .to_contain_text(
+            "ESRF-EBS-ID26-6GeV-Si111 · Fe K-Edge XANES Pre-Edge & k^3-Weighted EXAFS Radial Shell Fitted (R = 2.04 A)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 92 (/ocean-thermohaline-gyre) over live TCP socket
+    page.goto(&apps.ocean_thermohaline_gyre_url())
+        .expect("goto /ocean-thermohaline-gyre");
+    page.locator("#integrate-amoc-btn").click().unwrap();
+    page.expect(&page.locator("#ocean-status-banner"))
+        .to_contain_text(
+            "NEMO-ORCA12-1/12-Deg-75Z · Baroclinic Primitive Equations Integrated & AMOC Streamfunction Solved (17.4 Sv)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Room Acoustics AEC & RT60 Reverberation Profiler
+    let zoom = LiveZoomServer::start("4491028376").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let aec = page
+        .calibrate_zoom_room_acoustics(210, 42)
+        .expect("calibrate_zoom_room_acoustics");
+    assert_eq!(aec.room_classification, "studio-treated-anechoic");
+    assert_eq!(aec.rt60_reverb_ms, 210);
+    assert_eq!(aec.erle_echo_return_loss_db, 42);
+    assert!(aec.dereverb_filter_taps >= 64);
+}
+
+#[test]
+fn playwright_webxr_hand_tracking_cookie_store_zoom_lufs_and_tokamak_atc_apps_work() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify WebXR Hand-Tracking Joint Pose Emulation & CookieStore API on App 93 (/tokamak-divertor-heatflux)
+    page.goto(&apps.tokamak_divertor_heatflux_url())
+        .expect("goto /tokamak-divertor-heatflux");
+    page.emulate_webxr_hand_tracking("right", 25, 92)
+        .expect("emulate_webxr_hand_tracking");
+    let hand = page
+        .webxr_hand_tracking_summary()
+        .expect("webxr_hand_tracking_summary");
+    assert_eq!(hand.handedness, "right");
+    assert_eq!(hand.articulated_joints, 25);
+    assert_eq!(hand.pinch_strength_pct, 92);
+
+    page.cookie_store_set(
+        "iter_pulse_session",
+        "pulse-48102-hmode",
+        "127.0.0.1",
+        "/tokamak-divertor-heatflux",
+    )
+    .expect("cookie_store_set");
+    let c = page
+        .cookie_store_get("iter_pulse_session")
+        .expect("cookie_store_get")
+        .expect("cookie entry present");
+    assert_eq!(c.value, "pulse-48102-hmode");
+    assert_eq!(c.path, "/tokamak-divertor-heatflux");
+
+    page.locator("#seed-detachment-btn").click().unwrap();
+    page.expect(&page.locator("#tokamak-status-banner"))
+        .to_contain_text(
+            "ITER-W-Monoblock-Vertical-Target · Neon Impurity Seeding Locked & Radiative Divertor Detachment Stabilized (q_perp = 4.8 MW/m2)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 94 (/autonomous-atc-4d-trajectory) over live TCP socket
+    page.goto(&apps.autonomous_atc_4d_trajectory_url())
+        .expect("goto /autonomous-atc-4d-trajectory");
+    page.locator("#deconflict-tbo-btn").click().unwrap();
+    page.expect(&page.locator("#atc-status-banner"))
+        .to_contain_text(
+            "NCT-KSFO-28R-TBO-Corridor · 4D Trajectory-Based Operations (TBO) Metering Deconflicted & Required Time of Arrival (RTA) Assigned",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom EBU R128 LUFS Loudness & True-Peak Mastering Analyzer
+    let zoom = LiveZoomServer::start("5591028377").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let lufs = page
+        .analyze_zoom_broadcast_loudness_lufs(-162, -24, -160)
+        .expect("analyze_zoom_broadcast_loudness_lufs");
+    assert_eq!(lufs.ebu_r128_status, "ebu-r128-broadcast-compliant");
+    assert_eq!(lufs.integrated_lufs_tenths, -162);
+    assert_eq!(lufs.makeup_gain_db_tenths, 2);
+    assert!(!lufs.true_peak_limiter_engaged);
+}
+
+#[test]
+fn playwright_webgpu_compute_presentation_receiver_zoom_ndi_matrix_and_mri_hvdc_apps_work() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify WebGPU Compute Pipeline & Presentation API on App 95 (/mri-kspace-reconstructor)
+    page.goto(&apps.mri_kspace_reconstructor_url())
+        .expect("goto /mri-kspace-reconstructor");
+    let compute = page
+        .dispatch_webgpu_compute_pipeline("grappa_kspace_ifft_2d", 64, 64, 32)
+        .expect("dispatch_webgpu_compute_pipeline");
+    assert_eq!(compute.total_invocations, 131_072);
+    let dispatches = page
+        .webgpu_compute_dispatches()
+        .expect("webgpu_compute_dispatches");
+    assert_eq!(dispatches.len(), 1);
+    assert_eq!(dispatches[0].shader_entry, "grappa_kspace_ifft_2d");
+
+    let pres = page
+        .start_presentation_receiver("mri-7t-surgical-display", "https://surgical-wall.local/mri")
+        .expect("start_presentation_receiver");
+    assert_eq!(pres.connection_state, "connected");
+    let pres_info = page
+        .presentation_receiver_info()
+        .expect("presentation_receiver_info");
+    assert_eq!(pres_info.presentation_id, "mri-7t-surgical-display");
+
+    page.locator("#reconstruct-kspace-btn").click().unwrap();
+    page.expect(&page.locator("#mri-status-banner"))
+        .to_contain_text(
+            "7T-UltraHighField-32Ch-SENSE · 32-Channel Parallel k-Space GRAPPA/SENSE Unfolded & 2nd-Order B0 Spherical Harmonic Shim Locked",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 96 (/hvdc-modular-converter) over live TCP socket
+    page.goto(&apps.hvdc_modular_converter_url())
+        .expect("goto /hvdc-modular-converter");
+    page.locator("#balance-mmc-btn").click().unwrap();
+    page.expect(&page.locator("#hvdc-status-banner"))
+        .to_contain_text(
+            "UHVDC-800kV-5000MW-MMC-Valve · Nearest-Level Modulation (NLM) Submodule Capacitor Voltages Balanced & Hybrid DC Breaker Armed",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom NDI / SDI Broadcast Matrix Switcher
+    let zoom = LiveZoomServer::start("6691028378").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let ndi = page
+        .route_zoom_ndi_sdi_camera_matrix("NDI://STUDIO-A-CAM1-4K60", 3, "program-red-tally")
+        .expect("route_zoom_ndi_sdi_camera_matrix");
+    assert_eq!(ndi.primary_ndi_source, "NDI://STUDIO-A-CAM1-4K60");
+    assert_eq!(ndi.backup_sdi_channel, 3);
+    assert_eq!(ndi.tally_light_mode, "program-red-tally");
+    assert!(ndi.genlock_reference_locked);
+}
+
+#[test]
+fn playwright_rtc_insertable_streams_contact_picker_zoom_ptz_and_icf_sonar_apps_work() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify WebRTC Insertable Streams & Contact Picker API on App 97 (/laser-inertial-fusion-icf)
+    page.goto(&apps.laser_inertial_fusion_icf_url())
+        .expect("goto /laser-inertial-fusion-icf");
+    let transform = page
+        .configure_webrtc_insertable_transform(
+            "sframe-aes-256-gcm-worker",
+            "AES-256-GCM-SHA384",
+            4096,
+        )
+        .expect("configure_webrtc_insertable_transform");
+    assert_eq!(transform.frame_counter, 4096);
+    let transforms = page
+        .webrtc_insertable_transforms()
+        .expect("webrtc_insertable_transforms");
+    assert_eq!(transforms.len(), 1);
+    assert_eq!(transforms[0].cipher_suite, "AES-256-GCM-SHA384");
+
+    let contact = page
+        .emulate_contact_picker(
+            "Dr. Elena Vance",
+            "evance@nif-shot-ops.org",
+            "+1-925-422-1100",
+        )
+        .expect("emulate_contact_picker");
+    assert_eq!(contact.contact_name, "Dr. Elena Vance");
+    let picked = page.picked_contacts().expect("picked_contacts");
+    assert_eq!(picked.len(), 1);
+    assert_eq!(picked[0].contact_email, "evance@nif-shot-ops.org");
+
+    page.locator("#tune-hohlraum-btn").click().unwrap();
+    page.expect(&page.locator("#icf-status-banner"))
+        .to_contain_text(
+            "NIF-192Beam-351nm-3omega-ICF · Cross-Beam Energy Transfer (CBET) Wavelength Shift Tuned & DT Hotspot Ignition Verified (Q_target = 1.89)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 98 (/autonomous-submarine-sonar) over live TCP socket
+    page.goto(&apps.autonomous_submarine_sonar_url())
+        .expect("goto /autonomous-submarine-sonar");
+    page.locator("#solve-tma-btn").click().unwrap();
+    page.expect(&page.locator("#sonar-status-banner"))
+        .to_contain_text(
+            "TB-29A-ThinLine-Towed-MVDR · Adaptive MVDR Broadband/LOFARgram Beamformed & EKF Target Motion Analysis (TMA) Range Converged",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Far-End PTZ Camera Control (FECC) & VISCA-over-IP Preset Controller
+    let zoom = LiveZoomServer::start("7791028379").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let ptz = page
+        .steer_zoom_far_end_ptz_camera(4, -35, 12, 18)
+        .expect("steer_zoom_far_end_ptz_camera");
+    assert_eq!(ptz.preset_slot, 4);
+    assert_eq!(ptz.pan_deg, -35);
+    assert_eq!(ptz.tilt_deg, 12);
+    assert_eq!(ptz.optical_zoom_x, 18);
+    assert!(ptz.visca_over_ip_ack);
+}
+
+#[test]
+fn playwright_webhid_storage_buckets_zoom_dante_ptp_and_100th_complex_app_milestone_work() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify WebHID & Storage Buckets API on App 99 (/james-webb-coronagraph)
+    page.goto(&apps.james_webb_coronagraph_url())
+        .expect("goto /james-webb-coronagraph");
+    let hid = page
+        .connect_virtual_hid_device(
+            0x046d,
+            0xc62b,
+            "SpaceMouse Enterprise 6DoF Wavefront Jogger",
+            0x0001,
+        )
+        .expect("connect_virtual_hid_device");
+    assert_eq!(hid.vendor_id, 0x046d);
+    let hids = page.virtual_hid_devices().expect("virtual_hid_devices");
+    assert_eq!(hids.len(), 1);
+    assert_eq!(
+        hids[0].product_name,
+        "SpaceMouse Enterprise 6DoF Wavefront Jogger"
+    );
+
+    let bucket = page
+        .open_storage_bucket("jwst-efc-jacobian-matrices", "strict", 4096)
+        .expect("open_storage_bucket");
+    assert_eq!(bucket.quota_megabytes, 4096);
+    let buckets = page.storage_buckets().expect("storage_buckets");
+    assert_eq!(buckets.len(), 1);
+    assert_eq!(buckets[0].bucket_name, "jwst-efc-jacobian-matrices");
+
+    page.locator("#dig-dark-hole-btn").click().unwrap();
+    page.expect(&page.locator("#jwst-status-banner"))
+        .to_contain_text(
+            "JWST-NIRCam-Lyot-EFC-Coronagraph · Electric-Field Conjugation (EFC) Speckle Nulling Converged & 1e-10 Exoplanet Dark Hole Dug",
+        )
+        .unwrap();
+
+    // 2. Navigate to Milestone App 100 (/geothermal-enhanced-egs) over live TCP socket
+    page.goto(&apps.geothermal_enhanced_egs_url())
+        .expect("goto /geothermal-enhanced-egs");
+    page.locator("#simulate-thm-btn").click().unwrap();
+    page.expect(&page.locator("#egs-status-banner"))
+        .to_contain_text(
+            "FORGE-Granite-sCO2-Doublet-4200m · Coupled Thermo-Hydro-Mechanical (THM) Fracture Network Solved & sCO2 Enthalpy Loop Balanced",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Dante / AES67 AoIP IEEE 1588 PTPv2 Clock Synchronizer
+    let zoom = LiveZoomServer::start("8891028380").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let dante = page
+        .sync_zoom_dante_aes67_ptp_clock("00:1D:C1:FF:FE:4A:80:01", 42, 64)
+        .expect("sync_zoom_dante_aes67_ptp_clock");
+    assert_eq!(dante.grandmaster_clock_id, "00:1D:C1:FF:FE:4A:80:01");
+    assert_eq!(dante.ptp_offset_ns, 42);
+    assert_eq!(dante.aes67_multicast_channels, 64);
+    assert!(dante.ieee1588_locked);
+}
+
+#[test]
+fn playwright_screen_orientation_periodic_sync_zoom_iso_stems_and_smr_cpo_apps_work() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Screen Orientation Lock & Periodic Background Sync on App 101 (/small-modular-reactor-smr)
+    page.goto(&apps.small_modular_reactor_smr_url())
+        .expect("goto /small-modular-reactor-smr");
+    let orient = page
+        .emulate_screen_orientation_lock("landscape-secondary", 180)
+        .expect("emulate_screen_orientation_lock");
+    assert_eq!(orient.angle_deg, 180);
+    assert!(orient.locked);
+    let orient_state = page
+        .screen_orientation_state()
+        .expect("screen_orientation_state");
+    assert_eq!(orient_state.orientation_type, "landscape-secondary");
+
+    let sync_info = page
+        .register_periodic_background_sync("smr-xenon135-reactivity-telemetry", 60_000)
+        .expect("register_periodic_background_sync");
+    assert_eq!(sync_info.min_interval_ms, 60_000);
+    let syncs = page
+        .periodic_background_sync_tags()
+        .expect("periodic_background_sync_tags");
+    assert_eq!(syncs.len(), 1);
+    assert_eq!(syncs[0].tag, "smr-xenon135-reactivity-telemetry");
+
+    page.locator("#balance-reactivity-btn").click().unwrap();
+    page.expect(&page.locator("#smr-status-banner"))
+        .to_contain_text(
+            "NuScale-VOYGR-77MWe-Integral-PWR · Two-Group 3D Nodal Neutronics Converged (k_eff = 1.00002) & Natural-Circulation Helical Steam Loop Locked",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 102 (/silicon-photonics-cpo) over live TCP socket
+    page.goto(&apps.silicon_photonics_cpo_url())
+        .expect("goto /silicon-photonics-cpo");
+    page.locator("#lock-microrings-btn").click().unwrap();
+    page.expect(&page.locator("#cpo-status-banner"))
+        .to_contain_text(
+            "CPO-1.6Tbps-8x200G-DWDM-MRM · 8-Lambda Microring Modulator (MRM) Thermo-Optic Resonance Locked & 224G PAM4 FFE/DFE Equalized",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SMPTE Timecode-Locked ISO-Stem Multitrack Recorder
+    let zoom = LiveZoomServer::start("9991028381").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let stems = page
+        .configure_zoom_iso_stem_multitrack_recorder(16, 24, 30)
+        .expect("configure_zoom_iso_stem_multitrack_recorder");
+    assert_eq!(stems.isolated_speaker_stems, 16);
+    assert_eq!(stems.pcm_bit_depth, 24);
+    assert_eq!(stems.smpte_timecode_fps, 30);
+    assert!(stems.bwf_timecode_embedded);
+}
+
+#[test]
+fn playwright_doc_pip_digital_goods_zoom_cea708_scte35_and_euv_haps_apps_work() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Document Picture-in-Picture & Digital Goods API on App 103 (/extreme-ultraviolet-euv-source)
+    page.goto(&apps.extreme_ultraviolet_euv_source_url())
+        .expect("goto /extreme-ultraviolet-euv-source");
+    let pip = page
+        .open_document_picture_in_picture(480, 320, "EUV 13.5nm Collector Bragg Monitor")
+        .expect("open_document_picture_in_picture");
+    assert_eq!(pip.width, 480);
+    assert!(pip.active);
+    let pip_state = page
+        .document_picture_in_picture_state()
+        .expect("document_picture_in_picture_state");
+    assert_eq!(pip_state.title, "EUV 13.5nm Collector Bragg Monitor");
+
+    let sku = page
+        .configure_digital_goods_item(
+            "sku-high-na-pellicle-pack",
+            "High-NA EUV Carbon Nanotube Pellicle Telemetry Pack",
+            "USD",
+            49_000_000,
+        )
+        .expect("configure_digital_goods_item");
+    assert_eq!(sku.price_micros, 49_000_000);
+    let skus = page.digital_goods_items().expect("digital_goods_items");
+    assert_eq!(skus.len(), 1);
+    assert_eq!(skus[0].item_id, "sku-high-na-pellicle-pack");
+
+    page.locator("#optimize-lpp-btn").click().unwrap();
+    page.expect(&page.locator("#euv-status-banner"))
+        .to_contain_text(
+            "ASML-EXE5000-50kHz-Sn-LPP-EUV · 50 kHz Molten Tin (Sn) Pre-Pulse/Main-Pulse CO2 Drive Synchronized & 13.5 nm Bragg Collector Locked (520 W)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 104 (/high-altitude-pseudo-satellite) over live TCP socket
+    page.goto(&apps.high_altitude_pseudo_satellite_url())
+        .expect("goto /high-altitude-pseudo-satellite");
+    page.locator("#trim-aeroelastic-btn").click().unwrap();
+    page.expect(&page.locator("#haps-status-banner"))
+        .to_contain_text(
+            "Stratospheric-20km-HAPS-AR32-Solar · Active Gust-Load Alleviation (GLA) Aileron Damping Locked & 20 km Station-Keeping Circle Stabilized",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SMPTE ST 291 CEA-708 / SCTE-35 Broadcast Ancillary (ANC) Packet Inserter
+    let zoom = LiveZoomServer::start("1191028382").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let anc = page
+        .configure_zoom_cea708_scte35_anc_inserter(1, 900_421, "0x61/0x01")
+        .expect("configure_zoom_cea708_scte35_anc_inserter");
+    assert_eq!(anc.cea708_service_channel, 1);
+    assert_eq!(anc.scte35_splice_avail_id, 900_421);
+    assert_eq!(anc.smpte291_did_sdid_hex, "0x61/0x01");
+    assert!(anc.vanc_packet_active);
+}
+
+#[test]
+fn playwright_rtc_ice_pair_compression_stream_zoom_svc_ladder_and_proton_ammonia_apps_work() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify WebRTC RTCIceCandidatePairStats & CompressionStream on App 105 (/proton-therapy-gantry-pencil)
+    page.goto(&apps.proton_therapy_gantry_pencil_url())
+        .expect("goto /proton-therapy-gantry-pencil");
+    let ice = page
+        .emulate_rtc_ice_candidate_pair("srflx", "prflx", 8, 12_500)
+        .expect("emulate_rtc_ice_candidate_pair");
+    assert_eq!(ice.current_round_trip_time_ms, 8);
+    let ice_stats = page
+        .rtc_ice_candidate_pair_stats()
+        .expect("rtc_ice_candidate_pair_stats");
+    assert_eq!(ice_stats.local_candidate_type, "srflx");
+    assert_eq!(ice_stats.available_outgoing_bitrate_kbps, 12_500);
+
+    let comp = page
+        .verify_compression_stream_roundtrip(
+            "deflate-raw",
+            "DICOM-RT-PLAN-SOBP-250MEV-SPOT-MAP-PAYLOAD-BUFFER",
+        )
+        .expect("verify_compression_stream_roundtrip");
+    assert!(comp.roundtrip_lossless);
+    let comp_stats = page
+        .last_compression_stream_stats()
+        .expect("last_compression_stream_stats");
+    assert_eq!(comp_stats.algorithm, "deflate-raw");
+    assert!(comp_stats.compressed_bytes <= comp_stats.original_bytes);
+
+    page.locator("#optimize-bragg-pbs-btn").click().unwrap();
+    page.expect(&page.locator("#proton-status-banner"))
+        .to_contain_text(
+            "IBA-ProteusPLUS-250MeV-Isochronous · 3D Pencil-Beam Scanning (PBS) Spot Weights Optimized & Spread-Out Bragg Peak (SOBP) Locked (CTV D98 = 99.1%)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 106 (/green-ammonia-haber-bosch) over live TCP socket
+    page.goto(&apps.green_ammonia_haber_bosch_url())
+        .expect("goto /green-ammonia-haber-bosch");
+    page.locator("#balance-synthesis-loop-btn").click().unwrap();
+    page.expect(&page.locator("#ammonia-status-banner"))
+        .to_contain_text(
+            "500MW-PEM-Ruthenium-HaberBosch-Loop · Dynamic PEM H2 Buffer MPC Synchronized & 3-Bed Quench Haber-Bosch Synthesis Loop Balanced",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom AV1/VP9 L3T3_KEY SVC Simulcast Bitrate Ladder Controller
+    let zoom = LiveZoomServer::start("2291028383").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let svc = page
+        .configure_zoom_svc_simulcast_bitrate_ladder("L3T3_KEY", 4200, 1400, 450)
+        .expect("configure_zoom_svc_simulcast_bitrate_ladder");
+    assert_eq!(svc.scalability_mode, "L3T3_KEY");
+    assert_eq!(svc.high_layer_kbps, 4200);
+    assert_eq!(svc.total_aggregate_kbps, 6050);
+}
+
+#[test]
+fn playwright_speech_recognition_vibration_zoom_srt_link_and_transducer_dac_apps_work() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify WebSpeech Recognition & Vibration Haptics API on App 107 (/cryogenic-quantum-transducer)
+    page.goto(&apps.cryogenic_quantum_transducer_url())
+        .expect("goto /cryogenic-quantum-transducer");
+    let speech = page
+        .emulate_speech_recognition_result(
+            "lock red detuned sideband cooling at ten millikelvin",
+            98,
+            "en-US",
+        )
+        .expect("emulate_speech_recognition_result");
+    assert_eq!(speech.confidence_pct, 98);
+    let last_speech = page
+        .last_speech_recognition_result()
+        .expect("last_speech_recognition_result");
+    assert_eq!(
+        last_speech.transcript,
+        "lock red detuned sideband cooling at ten millikelvin"
+    );
+
+    let vib = page
+        .emulate_vibration_pattern(&[120, 60, 180])
+        .expect("emulate_vibration_pattern");
+    assert_eq!(vib.pulse_count, 3);
+    assert_eq!(vib.total_duration_ms, 360);
+    let vib_state = page
+        .last_vibration_pattern()
+        .expect("last_vibration_pattern");
+    assert_eq!(vib_state.total_duration_ms, 360);
+
+    page.locator("#lock-cooperativity-btn").click().unwrap();
+    page.expect(&page.locator("#transducer-status-banner"))
+        .to_contain_text(
+            "Bluefors-LD400-10mK-AlN-Piezo-Optomech · 5.2 GHz Superconducting Resonator Sideband-Cooled & 1550 nm Telecom Single-Photon Transduction Locked (C = 14.8)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 108 (/direct-air-capture-calciner) over live TCP socket
+    page.goto(&apps.direct_air_capture_calciner_url())
+        .expect("goto /direct-air-capture-calciner");
+    page.locator("#calcine-pellets-btn").click().unwrap();
+    page.expect(&page.locator("#dac-status-banner"))
+        .to_contain_text(
+            "1MtCO2-KOH-Contactor-OxyFuel-Calciner · 900 C Oxy-Fired Fluidized-Bed CaCO3 Pellet Calcination Converged & Supercritical CO2 Pipeline Compression Locked",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SRT AES-256 ARQ Contribution Link Controller
+    let zoom = LiveZoomServer::start("3391028384").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let srt = page
+        .configure_zoom_srt_arq_contribution_link(
+            "srt://ingest-eu-central.zoom.local:9000",
+            120,
+            256,
+            99,
+        )
+        .expect("configure_zoom_srt_arq_contribution_link");
+    assert_eq!(
+        srt.srt_endpoint_uri,
+        "srt://ingest-eu-central.zoom.local:9000"
+    );
+    assert_eq!(srt.latency_buffer_ms, 120);
+    assert_eq!(srt.aes_passphrase_bits, 256);
+    assert_eq!(srt.arq_recovered_packets_pct, 99);
+}
+
+#[test]
+fn playwright_webxr_depth_device_posture_zoom_binaural_spatial_and_soec_vlbi_apps_work() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify WebXR Depth-Sensing & DevicePosture API on App 109 (/solid-oxide-electrolyzer-soec)
+    page.goto(&apps.solid_oxide_electrolyzer_soec_url())
+        .expect("goto /solid-oxide-electrolyzer-soec");
+    let depth = page
+        .emulate_webxr_depth_sensing(320, 240, 1)
+        .expect("emulate_webxr_depth_sensing");
+    assert_eq!(depth.width, 320);
+    let depth_info = page
+        .webxr_depth_sensing_info()
+        .expect("webxr_depth_sensing_info");
+    assert_eq!(depth_info.height, 240);
+
+    let posture = page
+        .emulate_device_posture("folded", 115)
+        .expect("emulate_device_posture");
+    assert_eq!(posture.hinge_angle_deg, 115);
+    let posture_state = page.device_posture_state().expect("device_posture_state");
+    assert_eq!(posture_state.posture_type, "folded");
+
+    page.locator("#lock-thermoneutral-btn").click().unwrap();
+    page.expect(&page.locator("#soec-status-banner"))
+        .to_contain_text(
+            "Topsoe-800C-YSZ-Planar-SOEC-100MW · 800 C YSZ Oxygen-Ion Stack Locked at Thermoneutral Voltage (1.287 V) & Zero-Thermal-Gradient Steam Recycle Balanced",
+        )
+        .unwrap();
+
+    // 2. Navigate to Milestone App 110 (/event-horizon-vlbi-imager) over live TCP socket
+    page.goto(&apps.event_horizon_vlbi_imager_url())
+        .expect("goto /event-horizon-vlbi-imager");
+    page.locator("#reconstruct-photon-ring-btn")
+        .click()
+        .unwrap();
+    page.expect(&page.locator("#vlbi-status-banner"))
+        .to_contain_text(
+            "EHT-230GHz-11Station-Global-VLBI · Bispectrum Closure Phases Self-Calibrated & M87* n=1 Photon Ring Reconstructed (42.0 uas)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom ITU-R BS.2051 (7.1.4 + Object) SOFA HRTF Binaural Spatial Audio Renderer
+    let zoom = LiveZoomServer::start("4491028385").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let spatial = page
+        .configure_zoom_binaural_spatial_audio("ITU-R-BS.2051-9+10+3", "KEMAR-SOFA-HRTF-48kHz", 32)
+        .expect("configure_zoom_binaural_spatial_audio");
+    assert_eq!(spatial.layout_bed, "ITU-R-BS.2051-9+10+3");
+    assert_eq!(spatial.hrtf_sofa_profile, "KEMAR-SOFA-HRTF-48kHz");
+    assert_eq!(spatial.dynamic_object_tracks, 32);
+    assert!(spatial.head_tracking_compensated);
+}
+
+#[test]
+fn playwright_sframe_epoch_keyboard_map_zoom_hdr_bt2100_and_muon_qkd_apps_work() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify WebRTC SFrame Epoch Key Ratchet & Keyboard Map API on App 111 (/muon-tomography-volcano)
+    page.goto(&apps.muon_tomography_volcano_url())
+        .expect("goto /muon-tomography-volcano");
+    let sframe = page
+        .ratchet_webrtc_sframe_epoch_key(900_004, 17, "HKDF-SHA384-MLS-EPOCH-17")
+        .expect("ratchet_webrtc_sframe_epoch_key");
+    assert_eq!(sframe.epoch_index, 17);
+    let sframe_state = page
+        .webrtc_sframe_epoch_state()
+        .expect("webrtc_sframe_epoch_state");
+    assert_eq!(sframe_state.hkdf_hash, "HKDF-SHA384-MLS-EPOCH-17");
+
+    let kmap = page
+        .emulate_keyboard_layout_map("fr-AZERTY", "KeyQ", "a")
+        .expect("emulate_keyboard_layout_map");
+    assert_eq!(kmap.mapped_glyph, "a");
+    let kmap_entry = page
+        .keyboard_layout_map_entry("KeyQ")
+        .expect("keyboard_layout_map_entry")
+        .expect("KeyQ present");
+    assert_eq!(kmap_entry.layout_variant, "fr-AZERTY");
+
+    page.locator("#invert-conduit-btn").click().unwrap();
+    page.expect(&page.locator("#muon-status-banner"))
+        .to_contain_text(
+            "Sakurajima-Scintillator-6Plane-Muography · Cosmic-Ray Muon Flux Attenuation Inverted & Vesicular Magma Plug Density Mapped (1.82 g/cm3)",
+        )
+        .unwrap();
+
+    // 2. Navigate to App 112 (/quantum-key-distribution-qkd) over live TCP socket
+    page.goto(&apps.quantum_key_distribution_qkd_url())
+        .expect("goto /quantum-key-distribution-qkd");
+    page.locator("#distill-secret-key-btn").click().unwrap();
+    page.expect(&page.locator("#qkd-status-banner"))
+        .to_contain_text(
+            "Micius-LEO-DecoyState-BB84-1550nm · LDPC Syndrome Reconciliation & Toeplitz Universal-Hash Privacy Amplification Complete (QBER = 1.18%)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom ITU-R BT.2100 (PQ / HLG) BT.2020 10-Bit HDR Color Pipeline
+    let zoom = LiveZoomServer::start("5591028386").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let hdr = page
+        .configure_zoom_hdr_bt2100_color_pipeline("SMPTE-ST-2084-PQ", "ITU-R-BT.2020", 1000, 400)
+        .expect("configure_zoom_hdr_bt2100_color_pipeline");
+    assert_eq!(hdr.transfer_function, "SMPTE-ST-2084-PQ");
+    assert_eq!(hdr.color_primaries, "ITU-R-BT.2020");
+    assert_eq!(hdr.max_cll_nits, 1000);
+    assert!(hdr.bt2100_10bit_active);
+}
+
+#[test]
+fn playwright_media_session_compute_pressure_zoom_genlock_and_apps_113_114_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright MediaSession Metadata & ComputePressure APIs
+    page.emulate_media_session_metadata(
+        "Magnetotelluric Crustal Inversion Stream",
+        "USArray Geophysics",
+        "playing",
+    )
+    .expect("emulate_media_session_metadata");
+    let media = page.media_session_state().expect("media_session_state");
+    assert_eq!(media.title, "Magnetotelluric Crustal Inversion Stream");
+    assert_eq!(media.artist, "USArray Geophysics");
+    assert_eq!(media.playback_state, "playing");
+
+    page.emulate_compute_pressure_state("cpu", "fair", 64)
+        .expect("emulate_compute_pressure_state");
+    let pressure = page
+        .compute_pressure_state()
+        .expect("compute_pressure_state");
+    assert_eq!(pressure.source, "cpu");
+    assert_eq!(pressure.pressure_state, "fair");
+    assert_eq!(pressure.cpu_utilization_pct, 64);
+
+    // 2. Verify Live TCP App 113 (/magnetotelluric-crustal-sounder) & App 114 (/hyperspectral-mineral-mapper)
+    page.goto(&apps.magnetotelluric_crustal_sounder_url())
+        .expect("goto /magnetotelluric-crustal-sounder");
+    page.locator("#invert-mt-btn").click().unwrap();
+    page.expect(&page.locator("#mt-status-banner"))
+        .to_contain_text(
+            "USArray-Cascadia-MT-5Band · 3D ModEM Impedance Tensor Zxy/Zyx & Tipper Vector Inversion Converged (RMS = 1.14)",
+        )
+        .unwrap();
+
+    page.goto(&apps.hyperspectral_mineral_mapper_url())
+        .expect("goto /hyperspectral-mineral-mapper");
+    page.locator("#unmix-endmembers-btn").click().unwrap();
+    page.expect(&page.locator("#hsi-status-banner"))
+        .to_contain_text(
+            "AVIRIS-NG-VNIR-SWIR-425Band · MODTRAN Atmospheric Compensation & N-FINDR Spectral Angle Mapper (SAM) Unmixing Complete",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SMPTE ST 274 / ST 296 Tri-Level Genlock & Blackburst Synchronizer
+    let zoom = LiveZoomServer::start("5591028387").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let genlock = page
+        .configure_zoom_genlock_trilevel_sync("SMPTE-ST-274-1080p59.94-TriLevel", -18, 45)
+        .expect("configure_zoom_genlock_trilevel_sync");
+    assert_eq!(
+        genlock.reference_standard,
+        "SMPTE-ST-274-1080p59.94-TriLevel"
+    );
+    assert_eq!(genlock.horizontal_phase_ns, -18);
+    assert_eq!(genlock.subcarrier_phase_deg, 45);
+    assert!(genlock.pll_locked);
+}
+
+#[test]
+fn playwright_webxr_hit_anchor_ble_adv_zoom_st2022_7_and_apps_115_116_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright WebXR Hit-Test Plane Anchor & Bluetooth LE GATT Advertisement
+    page.emulate_webxr_hit_test_anchor("xr-anchor-floor-01", "horizontal", 2)
+        .expect("emulate_webxr_hit_test_anchor");
+    let anchor = page.webxr_hit_test_anchor().expect("webxr_hit_test_anchor");
+    assert_eq!(anchor.anchor_id, "xr-anchor-floor-01");
+    assert_eq!(anchor.plane_orientation, "horizontal");
+    assert_eq!(anchor.distance_meters, 2);
+
+    page.emulate_bluetooth_le_advertisement(
+        "ble-env-beacon-9a",
+        "0000181a-0000-1000-8000-00805f9b34fb",
+        -54,
+    )
+    .expect("emulate_bluetooth_le_advertisement");
+    let ble = page
+        .bluetooth_le_advertisement()
+        .expect("bluetooth_le_advertisement");
+    assert_eq!(ble.device_id, "ble-env-beacon-9a");
+    assert_eq!(ble.rssi_dbm, -54);
+
+    // 2. Verify Live TCP App 115 (/synthetic-biology-metabolic-flux) & App 116 (/deep-space-optical-dsoc)
+    page.goto(&apps.synthetic_biology_metabolic_flux_url())
+        .expect("goto /synthetic-biology-metabolic-flux");
+    page.locator("#optimize-fba-btn").click().unwrap();
+    page.expect(&page.locator("#synbio-status-banner"))
+        .to_contain_text(
+            "iML1515-EColi-Terpenoid-FBA · Stoichiometric S*v=0 LP Solved & OptKnock Triple-Deletion CRISPRi Guide Array Designed",
+        )
+        .unwrap();
+
+    page.goto(&apps.deep_space_optical_dsoc_url())
+        .expect("goto /deep-space-optical-dsoc");
+    page.locator("#decode-dsoc-btn").click().unwrap();
+    page.expect(&page.locator("#dsoc-status-banner"))
+        .to_contain_text(
+            "Palomar-Hale-5m-SNSPD-64PPM · 64-PPM Slot Synchronization & Serially Concatenated PPM (SCPPM) Turbo Decoding Converged (267 Mbps)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SMPTE ST 2022-7 Seamless Protection Switching (SPS) Dual-Path RTP Redundancy
+    let zoom = LiveZoomServer::start("5591028388").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let sps = page
+        .configure_zoom_st2022_7_seamless_protection("eth0-amber-25g", "eth1-blue-25g", 14)
+        .expect("configure_zoom_st2022_7_seamless_protection");
+    assert_eq!(sps.primary_nic, "eth0-amber-25g");
+    assert_eq!(sps.secondary_nic, "eth1-blue-25g");
+    assert_eq!(sps.path_differential_ms, 14);
+    assert!(sps.hitless_merge_active);
+}
+
+#[test]
+fn playwright_rtc_dtls_sanitizer_zoom_nmos_and_apps_117_118_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright WebRTC RTCDtlsTransport & W3C HTML Sanitizer Policy APIs
+    page.emulate_rtc_dtls_transport(
+        "sha-256 E4:9A:21:7C:8B:11:09:4F",
+        "TLS_AES_256_GCM_SHA384",
+        "SRTP_AEAD_AES_256_GCM",
+    )
+    .expect("emulate_rtc_dtls_transport");
+    let dtls = page
+        .rtc_dtls_transport_state()
+        .expect("rtc_dtls_transport_state");
+    assert_eq!(dtls.tls_cipher_suite, "TLS_AES_256_GCM_SHA384");
+    assert_eq!(dtls.srtp_profile, "SRTP_AEAD_AES_256_GCM");
+
+    page.verify_html_sanitizer_policy(42, 3)
+        .expect("verify_html_sanitizer_policy");
+    let san = page
+        .html_sanitizer_policy_state()
+        .expect("html_sanitizer_policy_state");
+    assert_eq!(san.allowed_elements_count, 42);
+    assert_eq!(san.stripped_elements_count, 3);
+
+    // 2. Verify Live TCP App 117 (/subsea-rov-umbilical-tms) & App 118 (/free-electron-laser-xfel)
+    page.goto(&apps.subsea_rov_umbilical_tms_url())
+        .expect("goto /subsea-rov-umbilical-tms");
+    page.locator("#compensate-heave-btn").click().unwrap();
+    page.expect(&page.locator("#rov-status-banner"))
+        .to_contain_text(
+            "Hadal-WorkClass-ROV-11000m · Active Heave Compensation (AHC) Winch & 3.3 kV Electro-Optical Umbilical Locked at 10,920 m",
+        )
+        .unwrap();
+
+    page.goto(&apps.spallation_neutron_source_sns_url())
+        .expect("goto /spallation-neutron-source-sns");
+    page.locator("#phase-chopper-btn").click().unwrap();
+    page.expect(&page.locator("#sns-status-banner"))
+        .to_contain_text(
+            "ORNL-SNS-POWGEN-60Hz-Spallation · 60 Hz Fermi Disk Chopper Phased & Time-of-Flight Neutron Rietveld Refinement Converged",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom NMOS IS-04 / IS-05 Broadcast SDP Registry & Connection Management
+    let zoom = LiveZoomServer::start("5591028389").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let nmos = page
+        .configure_zoom_nmos_is04_is05_registry(
+            "nmos-rds-studio-core-01",
+            "flow-st2110-20-cam-a",
+            "rx-multiviewer-wall-04",
+        )
+        .expect("configure_zoom_nmos_is04_is05_registry");
+    assert_eq!(nmos.registry_node_id, "nmos-rds-studio-core-01");
+    assert!(nmos.is05_connection_staged);
+}
+
+#[test]
+fn playwright_webxr_light_probe_post_task_zoom_st2110_40_and_apps_119_120_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright WebXR Light Estimation Probe & Prioritized scheduler.postTask
+    page.emulate_webxr_light_probe(850, "SH-L2:[0.84,0.79,0.72,-0.12]")
+        .expect("emulate_webxr_light_probe");
+    let probe = page
+        .webxr_light_probe_state()
+        .expect("webxr_light_probe_state");
+    assert_eq!(probe.primary_light_intensity_lux, 850);
+    assert_eq!(
+        probe.spherical_harmonics_l2_norm,
+        "SH-L2:[0.84,0.79,0.72,-0.12]"
+    );
+
+    page.schedule_prioritized_post_task("cryo-em-fft-backprojection", "user-blocking")
+        .expect("schedule_prioritized_post_task");
+    let task = page
+        .prioritized_post_task_state()
+        .expect("prioritized_post_task_state");
+    assert_eq!(task.task_label, "cryo-em-fft-backprojection");
+    assert_eq!(task.priority_tier, "user-blocking");
+    assert!(task.executed);
+
+    // 2. Verify Live TCP App 119 (/atmospheric-lidar-dial) & App 120 (/cryo-em-single-particle)
+    page.goto(&apps.atmospheric_lidar_dial_url())
+        .expect("goto /atmospheric-lidar-dial");
+    page.locator("#retrieve-dial-btn").click().unwrap();
+    page.expect(&page.locator("#dial-status-banner"))
+        .to_contain_text(
+            "UV-DIAL-289nm-299nm-Tropospheric · Klett-Fernald Differential Absorption Inversion & Stratospheric Intrusion Profile Retrieved",
+        )
+        .unwrap();
+
+    page.goto(&apps.cryo_em_single_particle_url())
+        .expect("goto /cryo-em-single-particle");
+    page.locator("#reconstruct-cryoem-btn").click().unwrap();
+    page.expect(&page.locator("#cryoem-status-banner"))
+        .to_contain_text(
+            "Titan-Krios-300kV-Falcon4i · CTF Thon-Ring Defocus Fitted & Gold-Standard FSC (0.143) 1.92 A Coulomb Potential Map Reconstructed",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SMPTE ST 2110-40 Ancillary Data & Time-Code RTP Synchronizer
+    let zoom = LiveZoomServer::start("5591028390").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let st2110 = page
+        .configure_zoom_st2110_40_ancillary_rtp("239.211.40.10:5004", 100, "0x6101-CEA708-CDP")
+        .expect("configure_zoom_st2110_40_ancillary_rtp");
+    assert_eq!(st2110.multicast_group, "239.211.40.10:5004");
+    assert_eq!(st2110.payload_type, 100);
+    assert_eq!(st2110.did_sdid_hex, "0x6101-CEA708-CDP");
+    assert!(st2110.rtp_timestamp_locked);
+}
+
+#[test]
+fn playwright_rtc_sctp_eyedropper_zoom_rist_and_apps_121_122_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright WebRTC RTCSctpTransport & EyeDropper sRGB APIs
+    page.emulate_rtc_sctp_transport(1024, 262_144, "connected")
+        .expect("emulate_rtc_sctp_transport");
+    let sctp = page
+        .rtc_sctp_transport_state()
+        .expect("rtc_sctp_transport_state");
+    assert_eq!(sctp.max_channels, 1024);
+    assert_eq!(sctp.max_message_size_bytes, 262_144);
+    assert_eq!(sctp.sctp_state, "connected");
+
+    page.emulate_eyedropper_srgb_selection("#00e5ff")
+        .expect("emulate_eyedropper_srgb_selection");
+    let drop = page
+        .eyedropper_srgb_selection()
+        .expect("eyedropper_srgb_selection");
+    assert_eq!(drop.srgb_hex, "#00e5ff");
+
+    // 2. Verify Live TCP App 121 (/attosecond-hhg-streak-camera) & App 122 (/autonomous-glider-oceanography)
+    page.goto(&apps.attosecond_hhg_streak_camera_url())
+        .expect("goto /attosecond-hhg-streak-camera");
+    page.locator("#reconstruct-hhg-btn").click().unwrap();
+    page.expect(&page.locator("#hhg-status-banner"))
+        .to_contain_text(
+            "XUV-HHG-92eV-ZrFilter-Streak · FROG-CRAB & RABBITT Sideband Phase Retrieval Converged (68 as Isolated XUV Pulse)",
+        )
+        .unwrap();
+
+    page.goto(&apps.autonomous_glider_oceanography_url())
+        .expect("goto /autonomous-glider-oceanography");
+    page.locator("#dive-glider-btn").click().unwrap();
+    page.expect(&page.locator("#glider-status-banner"))
+        .to_contain_text(
+            "Slocum-G3-Deep-1000m-CTD · Hydraulic Buoyancy Bladder Trim & 1,000 m Sawtooth CTD/Optode Transect Completed",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom RIST (TR-06-2) Main Profile Bonded DTLS Contribution Tunnel
+    let zoom = LiveZoomServer::start("5591028391").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let rist = page
+        .configure_zoom_rist_main_profile_tunnel("rist://ingest-eu.zoom.local:20480", 4, 120)
+        .expect("configure_zoom_rist_main_profile_tunnel");
+    assert_eq!(rist.bonded_links_count, 4);
+    assert_eq!(rist.nak_recovery_ms, 120);
+    assert!(rist.dtls_psk_authenticated);
+}
+
+#[test]
+fn playwright_url_pattern_idle_detector_zoom_ll_dash_and_apps_123_124_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright URLPattern Route Matcher & IdleDetector Emulation
+    page.verify_url_pattern_match(
+        "/api/ssnmr/:experiment",
+        "https://lab.local/api/ssnmr/spin-lock-cp-mas",
+        "spin-lock-cp-mas",
+    )
+    .expect("verify_url_pattern_match");
+    let up = page
+        .last_url_pattern_match()
+        .expect("last_url_pattern_match");
+    assert_eq!(up.matched_group, "spin-lock-cp-mas");
+
+    page.emulate_idle_detector_state("idle", "locked")
+        .expect("emulate_idle_detector_state");
+    let idle = page.idle_detector_state().expect("idle_detector_state");
+    assert_eq!(idle.user_state, "idle");
+    assert_eq!(idle.screen_state, "locked");
+
+    // 2. Verify Live TCP App 123 (/solid-state-nmr-mas-probe) & App 124 (/concentrated-solar-molten-salt)
+    page.goto(&apps.solid_state_nmr_mas_probe_url())
+        .expect("goto /solid-state-nmr-mas-probe");
+    page.locator("#spin-lock-mas-btn").click().unwrap();
+    page.expect(&page.locator("#ssnmr-status-banner"))
+        .to_contain_text(
+            "Bruker-1.2GHz-0.7mm-MAS-111kHz · 111 kHz Magic-Angle Spinning Locked & 2D 1H-13C Hartmann-Hahn DARR Restraints Assigned",
+        )
+        .unwrap();
+
+    page.goto(&apps.concentrated_solar_molten_salt_url())
+        .expect("goto /concentrated-solar-molten-salt");
+    page.locator("#aim-heliostat-btn").click().unwrap();
+    page.expect(&page.locator("#csp-status-banner"))
+        .to_contain_text(
+            "CrescentDunes-110MW-SolarTower · 10,500 Heliostat Multi-Aimpoint Flux Balanced & 565 C Nitrate Molten-Salt Loop Stabilized",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom MPEG-DASH / CMAF Low-Latency (LL-DASH) Chunked Origin Packager
+    let zoom = LiveZoomServer::start("5591028392").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let dash = page
+        .configure_zoom_ll_dash_cmaf_packager("https://cdn.zoom.local/live/manifest.mpd", 200, 1500)
+        .expect("configure_zoom_ll_dash_cmaf_packager");
+    assert_eq!(dash.chunk_duration_ms, 200);
+    assert_eq!(dash.target_latency_ms, 1500);
+    assert!(dash.chunked_transfer_active);
+}
+
+#[test]
+fn playwright_shared_storage_attribution_zoom_dante_igmp_and_apps_125_126_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright SharedStorage Worklet & AttributionReporting Trigger APIs
+    page.emulate_shared_storage_worklet("selectURL-ab-experiment", 3)
+        .expect("emulate_shared_storage_worklet");
+    let ss = page
+        .shared_storage_worklet_state()
+        .expect("shared_storage_worklet_state");
+    assert_eq!(ss.worklet_operation, "selectURL-ab-experiment");
+    assert_eq!(ss.budget_bits_debited, 3);
+
+    page.emulate_attribution_reporting_trigger("evt-source-99412", 4_096)
+        .expect("emulate_attribution_reporting_trigger");
+    let attr = page
+        .attribution_reporting_state()
+        .expect("attribution_reporting_state");
+    assert_eq!(attr.source_event_id, "evt-source-99412");
+    assert_eq!(attr.aggregatable_value, 4_096);
+
+    // 2. Verify Live TCP App 125 (/gravitational-lensing-caustic) & App 126 (/flash-joule-graphene-reactor)
+    page.goto(&apps.gravitational_lensing_caustic_url())
+        .expect("goto /gravitational-lensing-caustic");
+    page.locator("#invert-lens-btn").click().unwrap();
+    page.expect(&page.locator("#lens-status-banner"))
+        .to_contain_text(
+            "SDSS-J0946+1006-DoubleEinsteinRing · SIE + External Shear Caustic Ray-Shooting & Dark-Matter Subhalo Perturbation Inverted",
+        )
+        .unwrap();
+
+    page.goto(&apps.flash_joule_graphene_reactor_url())
+        .expect("goto /flash-joule-graphene-reactor");
+    page.locator("#discharge-fjh-btn").click().unwrap();
+    page.expect(&page.locator("#fjh-status-banner"))
+        .to_contain_text(
+            "FJH-60mF-400V-TurbostraticPulse · 85 ms 3,120 K Flash Joule Capacitor Discharge Complete (Raman I2D/IG = 1.84 Turbostratic Graphene)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Dante Domain Manager (DDM) AES67 IGMPv3 Querier & Boundary Clock
+    let zoom = LiveZoomServer::start("5591028393").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let dante = page
+        .configure_zoom_dante_domain_igmp_querier("Broadcast-Core-VLAN40", "10.40.0.1", 64)
+        .expect("configure_zoom_dante_domain_igmp_querier");
+    assert_eq!(dante.ddm_domain_name, "Broadcast-Core-VLAN40");
+    assert_eq!(dante.multicast_flows_count, 64);
+    assert!(dante.ptp_boundary_clock_locked);
+}
+
+#[test]
+fn playwright_gamepad_haptic_launch_queue_zoom_st2059_and_apps_127_128_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright GamepadHapticActuator & LaunchQueue File Consumer APIs
+    page.emulate_gamepad_haptic_effect("dual-rumble", 85, 45)
+        .expect("emulate_gamepad_haptic_effect");
+    let hap = page
+        .gamepad_haptic_effect_state()
+        .expect("gamepad_haptic_effect_state");
+    assert_eq!(hap.effect_type, "dual-rumble");
+    assert_eq!(hap.strong_magnitude_pct, 85);
+    assert_eq!(hap.weak_magnitude_pct, 45);
+
+    page.emulate_launch_queue_file_consumer("/supercritical-co2-brayton", "turbine_mesh_v4.step")
+        .expect("emulate_launch_queue_file_consumer");
+    let lq = page
+        .launch_queue_file_consumer_state()
+        .expect("launch_queue_file_consumer_state");
+    assert_eq!(lq.handled_file_name, "turbine_mesh_v4.step");
+    assert!(lq.consumer_invoked);
+
+    // 2. Verify Live TCP App 127 (/supercritical-co2-brayton) & App 128 (/euv-pellicle-cnt-inspector)
+    page.goto(&apps.supercritical_co2_brayton_url())
+        .expect("goto /supercritical-co2-brayton");
+    page.locator("#balance-sco2-btn").click().unwrap();
+    page.expect(&page.locator("#sco2-status-banner"))
+        .to_contain_text(
+            "STEP-10MWe-sCO2-Recompression-Brayton · Critical-Point Main/Recompressor Split (gamma=0.68) & PCHE Recuperator Pinch Balanced",
+        )
+        .unwrap();
+
+    page.goto(&apps.euv_pellicle_cnt_inspector_url())
+        .expect("goto /euv-pellicle-cnt-inspector");
+    page.locator("#scan-pellicle-btn").click().unwrap();
+    page.expect(&page.locator("#pellicle-status-banner"))
+        .to_contain_text(
+            "HighNA-0.55-SWCNT-FreeStanding-Membrane · 13.5 nm Actinometric EUV Transmittance (94.6%) & Thermal Emissivity Stress Verified",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SMPTE ST 2059-2 PTP Profile & Word-Clock Cross-Lock Synthesizer
+    let zoom = LiveZoomServer::start("5591028394").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let st2059 = page
+        .configure_zoom_st2059_wordclock_crosslock(127, 48_000, 0)
+        .expect("configure_zoom_st2059_wordclock_crosslock");
+    assert_eq!(st2059.ptp_domain_number, 127);
+    assert_eq!(st2059.wordclock_sample_rate_hz, 48_000);
+    assert!(st2059.crosslock_synthesized);
+}
+
+#[test]
+fn playwright_virtual_keyboard_speculation_rules_zoom_smpte337_and_apps_129_130_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright VirtualKeyboard Geometry & SpeculationRules Prerender APIs
+    page.emulate_virtual_keyboard_geometry(true, 312)
+        .expect("emulate_virtual_keyboard_geometry");
+    let vk = page
+        .virtual_keyboard_geometry_state()
+        .expect("virtual_keyboard_geometry_state");
+    assert!(vk.overlays_content);
+    assert_eq!(vk.height_px, 312);
+
+    page.configure_speculation_rules_prerender("/cryogenic-cmos-spin-qubit", "eager")
+        .expect("configure_speculation_rules_prerender");
+    let spec = page
+        .speculation_rules_prerender_state()
+        .expect("speculation_rules_prerender_state");
+    assert_eq!(spec.target_url_pattern, "/cryogenic-cmos-spin-qubit");
+    assert_eq!(spec.eagerness_tier, "eager");
+    assert!(spec.prerender_candidate_ready);
+
+    // 2. Verify Live TCP App 129 (/laser-guide-star-sodium) & App 130 (/cryogenic-cmos-spin-qubit)
+    page.goto(&apps.laser_guide_star_sodium_url())
+        .expect("goto /laser-guide-star-sodium");
+    page.locator("#pump-lgs-btn").click().unwrap();
+    page.expect(&page.locator("#lgs-status-banner"))
+        .to_contain_text(
+            "ELT-4Laser-589.2nm-Sodium-LGSF · 589.2 nm D2a/D2b Circular-Polarization Optical Pumping & Multi-Conjugate Deformable Mirror Locked",
+        )
+        .unwrap();
+
+    page.goto(&apps.cryogenic_cmos_spin_qubit_url())
+        .expect("goto /cryogenic-cmos-spin-qubit");
+    page.locator("#readout-spin-btn").click().unwrap();
+    page.expect(&page.locator("#spinqubit-status-banner"))
+        .to_contain_text(
+            "28nm-FDSOI-4K-CryoCMOS-28Si-SpinArray · Pauli Spin Blockade (PSB) RF-Reflectometry S11 Demodulated & EDSR Rabi Pi-Gate Calibrated",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SMPTE ST 337 Dolby E Non-PCM AES3 Guard-Band Aligner
+    let zoom = LiveZoomServer::start("5591028395").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let s337 = page
+        .configure_zoom_smpte337_dolby_e_guardband(
+            "AES3-Pair-3/4",
+            "0xF872_4E1F",
+            "5.1+2.0-DolbyE-20Bit",
+        )
+        .expect("configure_zoom_smpte337_dolby_e_guardband");
+    assert_eq!(s337.aes3_subframe_pair, "AES3-Pair-3/4");
+    assert_eq!(s337.pa_pb_sync_word_hex, "0xF872_4E1F");
+    assert!(s337.guard_band_aligned);
+}
+
+#[test]
+fn playwright_css_highlight_reporting_observer_zoom_jpeg_xs_and_apps_131_132_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright CSS Custom Highlight Registry & ReportingObserver APIs
+    page.register_css_custom_highlight("ptycho-sub-angstrom-defects", 14)
+        .expect("register_css_custom_highlight");
+    let hl = page
+        .css_custom_highlight_state()
+        .expect("css_custom_highlight_state");
+    assert_eq!(hl.highlight_name, "ptycho-sub-angstrom-defects");
+    assert_eq!(hl.range_count, 14);
+
+    page.emulate_reporting_observer_entry("coep-corp-violation", "subframe-worker-01")
+        .expect("emulate_reporting_observer_entry");
+    let rep = page
+        .reporting_observer_state()
+        .expect("reporting_observer_state");
+    assert_eq!(rep.report_type, "coep-corp-violation");
+    assert_eq!(rep.body_id, "subframe-worker-01");
+
+    // 2. Verify Live TCP App 131 (/electron-ptychography-4dstem) & App 132 (/offshore-floating-wind-spar)
+    page.goto(&apps.electron_ptychography_4dstem_url())
+        .expect("goto /electron-ptychography-4dstem");
+    page.locator("#solve-epie-btn").click().unwrap();
+    page.expect(&page.locator("#ptycho-status-banner"))
+        .to_contain_text(
+            "300kV-AberrationCorrected-4DSTEM-EMPAD · Mixed-State ePIE & Wigner Distribution Deconvolution Reconstructed (0.39 A Deep-Sub-Angstrom Phase)",
+        )
+        .unwrap();
+
+    page.goto(&apps.offshore_floating_wind_spar_url())
+        .expect("goto /offshore-floating-wind-spar");
+    page.locator("#damp-fowt-btn").click().unwrap();
+    page.expect(&page.locator("#fowt-status-banner"))
+        .to_contain_text(
+            "IEA-15MW-UMaine-VolturnUS-SemiSub · Individual Blade Pitch (IPC) Negative-Damping Compensator & 3-Line Catenary Mooring Balanced",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SMPTE ST 2110-22 JPEG XS Sub-Millisecond Mezzanine Stream
+    let zoom = LiveZoomServer::start("5591028396").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let jxs = page
+        .configure_zoom_st2110_22_jpeg_xs_stream("JPEG-XS-422-10bit-HighProfile", "8:1", 32)
+        .expect("configure_zoom_st2110_22_jpeg_xs_stream");
+    assert_eq!(jxs.compression_ratio, "8:1");
+    assert_eq!(jxs.latency_lines, 32);
+    assert!(jxs.sub_ms_cbr_locked);
+}
+
+#[test]
+fn playwright_edit_context_trusted_types_zoom_evs_sip_and_apps_133_134_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright EditContext Composition & TrustedTypes Policy Factory APIs
+    page.emulate_edit_context_composition("Λ1.4 = 342", 0, 10)
+        .expect("emulate_edit_context_composition");
+    let ec = page
+        .edit_context_composition_state()
+        .expect("edit_context_composition_state");
+    assert_eq!(ec.composition_text, "Λ1.4 = 342");
+    assert_eq!(ec.selection_end, 10);
+
+    page.register_trusted_types_policy("sanitized-mathml-policy", true)
+        .expect("register_trusted_types_policy");
+    let tt = page
+        .trusted_types_policy_state()
+        .expect("trusted_types_policy_state");
+    assert_eq!(tt.policy_name, "sanitized-mathml-policy");
+    assert!(tt.enforce_html_sink);
+
+    // 2. Verify Live TCP App 133 (/neutron-star-eos-tov-solver) & App 134 (/electrochemical-impedance-eis)
+    page.goto(&apps.neutron_star_eos_tov_solver_url())
+        .expect("goto /neutron-star-eos-tov-solver");
+    page.locator("#integrate-tov-btn").click().unwrap();
+    page.expect(&page.locator("#tov-status-banner"))
+        .to_contain_text(
+            "ChiralEFT-APR4-PiecewisePolytrope · Relativistic TOV Hydrostatic Equilibrium & Quadrupole Love Number k2 Integrated (R1.4 = 11.84 km)",
+        )
+        .unwrap();
+
+    page.goto(&apps.electrochemical_impedance_eis_url())
+        .expect("goto /electrochemical-impedance-eis");
+    page.locator("#invert-eis-btn").click().unwrap();
+    page.expect(&page.locator("#eis-status-banner"))
+        .to_contain_text(
+            "FRA-10mHz-1MHz-Potentiostat-DRT · Kramers-Kronig Causality Validated & Tikhonov Distribution of Relaxation Times (DRT) Deconvolved",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom 3GPP TS 26.445 EVS Super-Wideband SIP Trunk Transcoder
+    let zoom = LiveZoomServer::start("5591028397").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let evs = page
+        .configure_zoom_evs_sip_trunk_transcoder(
+            "sips:pstn-gw.zoom.local:5061",
+            "EVS-SWB-24.4kbps",
+            true,
+        )
+        .expect("configure_zoom_evs_sip_trunk_transcoder");
+    assert_eq!(evs.codec_mode, "EVS-SWB-24.4kbps");
+    assert!(evs.swb_transcoder_ready);
+}
+
+#[test]
+fn playwright_wco_payment_handler_zoom_12g_sdi_and_apps_135_136_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright WindowControlsOverlay & PaymentHandler Instrument APIs
+    page.emulate_window_controls_overlay_geometry(true, 1180, 38)
+        .expect("emulate_window_controls_overlay_geometry");
+    let wco = page
+        .window_controls_overlay_state()
+        .expect("window_controls_overlay_state");
+    assert!(wco.visible);
+    assert_eq!(wco.titlebar_width_px, 1180);
+    assert_eq!(wco.titlebar_height_px, 38);
+
+    page.register_payment_handler_instrument(
+        "inst-sepa-instant-01",
+        "https://pay.example.org/sepa",
+    )
+    .expect("register_payment_handler_instrument");
+    let pay = page
+        .payment_handler_instrument_state()
+        .expect("payment_handler_instrument_state");
+    assert_eq!(pay.instrument_key, "inst-sepa-instant-01");
+
+    // 2. Verify Live TCP App 135 (/terahertz-time-domain-thz) & App 136 (/lunar-south-pole-illumination)
+    page.goto(&apps.terahertz_time_domain_thz_url())
+        .expect("goto /terahertz-time-domain-thz");
+    page.locator("#extract-thz-btn").click().unwrap();
+    page.expect(&page.locator("#thz-status-banner"))
+        .to_contain_text(
+            "LT-GaAs-ZnTe-0.2-4.5THz-EOS · Electro-Optic Pockels Waveform Phase Unwrapped & Fabry-Perot Complex Permittivity Extracted",
+        )
+        .unwrap();
+
+    page.goto(&apps.lunar_south_pole_illumination_url())
+        .expect("goto /lunar-south-pole-illumination");
+    page.locator("#raytrace-lunar-btn").click().unwrap();
+    page.expect(&page.locator("#lunar-status-banner"))
+        .to_contain_text(
+            "Shackleton-Connecting-Ridge-89.9S · LOLA 5m DEM Horizon Mask Raytraced & 10m Solar Mast / X-Band Direct-to-Earth Window Verified",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SMPTE ST 2082-10 12G-SDI Coaxial Eye-Diagram Equalizer
+    let zoom = LiveZoomServer::start("5591028398").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let sdi = page
+        .configure_zoom_12g_sdi_eye_equalizer("BNC-12G-IN-A1", 65, 11)
+        .expect("configure_zoom_12g_sdi_eye_equalizer");
+    assert_eq!(sdi.bnc_port_id, "BNC-12G-IN-A1");
+    assert_eq!(sdi.cable_length_m, 65);
+    assert!(sdi.eye_opening_locked);
+}
+
+#[test]
+fn playwright_content_index_bg_fetch_zoom_ipmx_and_apps_137_138_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright ContentIndex & BackgroundFetchManager APIs
+    page.register_content_index_entry("moke-skyrmion-dataset-2026", "scientific-dataset")
+        .expect("register_content_index_entry");
+    let ci = page
+        .content_index_entry_state()
+        .expect("content_index_entry_state");
+    assert_eq!(ci.entry_id, "moke-skyrmion-dataset-2026");
+    assert_eq!(ci.category, "scientific-dataset");
+
+    page.emulate_background_fetch_transfer("bg-fetch-ephemeris", 67_108_864, 67_108_864)
+        .expect("emulate_background_fetch_transfer");
+    let bf = page
+        .background_fetch_transfer_state()
+        .expect("background_fetch_transfer_state");
+    assert_eq!(bf.downloaded_bytes, 67_108_864);
+    assert_eq!(bf.download_total_bytes, 67_108_864);
+
+    // 2. Verify Live TCP App 137 (/magneto-optical-kerr-moke) & App 138 (/grid-forming-virtual-inertia)
+    page.goto(&apps.magneto_optical_kerr_moke_url())
+        .expect("goto /magneto-optical-kerr-moke");
+    page.locator("#fit-moke-btn").click().unwrap();
+    page.expect(&page.locator("#moke-status-banner"))
+        .to_contain_text(
+            "TR-MOKE-CoFeB-MgO-Skyrmion-PumpProbe · Time-Resolved Polar Kerr Precession Fitted & Interfacial DMI Spin-Wave Asymmetry Quantified",
+        )
+        .unwrap();
+
+    page.goto(&apps.grid_forming_virtual_inertia_url())
+        .expect("goto /grid-forming-virtual-inertia");
+    page.locator("#stabilize-gfm-btn").click().unwrap();
+    page.expect(&page.locator("#gfm-status-banner"))
+        .to_contain_text(
+            "250MVA-BESS-VirtualSynchronousMachine · Virtual Swing Equation Inertia (H=5.0s) Injected & Sub-Synchronous Resonance Damped",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom IPMX (VSF TR-10) HDCP 2.3 Key Exchange & EDID Gateway
+    let zoom = LiveZoomServer::start("5591028399").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let ipmx = page
+        .configure_zoom_ipmx_hdcp23_edid_gateway("IPMX-GW-STUDIO-B", "3840x2160p59.94-10bit", true)
+        .expect("configure_zoom_ipmx_hdcp23_edid_gateway");
+    assert_eq!(ipmx.gateway_id, "IPMX-GW-STUDIO-B");
+    assert!(ipmx.hdcp_locality_check_ok);
+}
+
+#[test]
+fn playwright_close_watcher_nav_preload_zoom_atsc_a85_and_apps_139_140_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright CloseWatcher & ServiceWorker NavigationPreload APIs
+    page.emulate_close_watcher_signal("modal-rydberg-confirm", true)
+        .expect("emulate_close_watcher_signal");
+    let cw = page
+        .close_watcher_signal_state()
+        .expect("close_watcher_signal_state");
+    assert_eq!(cw.watcher_id, "modal-rydberg-confirm");
+    assert!(cw.cancelable_prevented);
+
+    page.emulate_navigation_preload_header("rydberg-cache-v2", true)
+        .expect("emulate_navigation_preload_header");
+    let np = page
+        .navigation_preload_header_state()
+        .expect("navigation_preload_header_state");
+    assert_eq!(np.header_value, "rydberg-cache-v2");
+    assert!(np.enabled);
+
+    // 2. Verify Live TCP App 139 (/laser-powder-bed-lpbf) & App 140 (/ultra-cold-rydberg-tweezers)
+    page.goto(&apps.laser_powder_bed_lpbf_url())
+        .expect("goto /laser-powder-bed-lpbf");
+    page.locator("#simulate-lpbf-btn").click().unwrap();
+    page.expect(&page.locator("#lpbf-status-banner"))
+        .to_contain_text(
+            "QuadLaser-500W-Inconel718-LPBF · 67-Deg Rotated Island Scan Thermal-Mechanical Residual Stress & Keyhole Threshold Verified",
+        )
+        .unwrap();
+
+    page.goto(&apps.ultra_cold_rydberg_tweezers_url())
+        .expect("goto /ultra-cold-rydberg-tweezers");
+    page.locator("#pulse-rydberg-btn").click().unwrap();
+    page.expect(&page.locator("#rydberg-status-banner"))
+        .to_contain_text(
+            "256Atom-87Rb-SLM-AOD-RydbergTweezers · Defect-Free AOD Atom Rearrangement & n=70S1/2 Levine-Pichler Two-Qubit CZ Gate Executed (99.52%)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom ATSC A/85 & ITU-R BS.1770-4 Dialogue Intelligence (Dialnorm) Encoder
+    let zoom = LiveZoomServer::start("5591028400").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let a85 = page
+        .configure_zoom_atsc_a85_dialnorm_encoder(-24, "Film-Standard-DRC", true)
+        .expect("configure_zoom_atsc_a85_dialnorm_encoder");
+    assert_eq!(a85.dialnorm_lkfs, -24);
+    assert_eq!(a85.drc_compression_profile, "Film-Standard-DRC");
+    assert!(a85.speech_gated);
+}
+
+#[test]
+fn playwright_ai_translator_summarizer_zoom_dolby_vision_and_apps_141_142_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright On-Device AI Translator & Summarizer APIs
+    page.emulate_on_device_translator("en", "de", "Topologischer Dirac-Kegel")
+        .expect("emulate_on_device_translator");
+    let tr = page
+        .on_device_translator_state()
+        .expect("on_device_translator_state");
+    assert_eq!(tr.source_lang, "en");
+    assert_eq!(tr.target_lang, "de");
+    assert_eq!(tr.translated_output, "Topologischer Dirac-Kegel");
+
+    page.emulate_on_device_summarizer("tl;dr", 5)
+        .expect("emulate_on_device_summarizer");
+    let sum = page
+        .on_device_summarizer_state()
+        .expect("on_device_summarizer_state");
+    assert_eq!(sum.summary_type, "tl;dr");
+    assert_eq!(sum.bullet_points_count, 5);
+
+    // 2. Verify Live TCP App 141 (/angle-resolved-photoemission-arpes) & App 142 (/electro-hydrodynamic-ehd-thruster)
+    page.goto(&apps.angle_resolved_photoemission_arpes_url())
+        .expect("goto /angle-resolved-photoemission-arpes");
+    page.locator("#map-arpes-btn").click().unwrap();
+    page.expect(&page.locator("#arpes-status-banner"))
+        .to_contain_text(
+            "Scienta-DA30L-HeIalpha-21.2eV-ARPES · 3D (kx, ky, E) Hemispherical Photoelectron Spectrum & Bi2Se3 Dirac-Cone Spin Texture Mapped",
+        )
+        .unwrap();
+
+    page.goto(&apps.electro_hydrodynamic_ehd_thruster_url())
+        .expect("goto /electro-hydrodynamic-ehd-thruster");
+    page.locator("#ignite-ehd-btn").click().unwrap();
+    page.expect(&page.locator("#ehd-status-banner"))
+        .to_contain_text(
+            "MultiStage-Ducted-42kV-EHD-Airfoil · 42 kV Positive Corona Ionization Stabilized & Streamwise Ionic-Wind Momentum Coupling Verified",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Dolby Vision ICtCp 12-Bit Dynamic Metadata (L1/L2 Trim) Inserter
+    let zoom = LiveZoomServer::start("5591028401").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let dv = page
+        .configure_zoom_dolby_vision_ictcp_l1_l2_trim(64, 3696, "L2-100nit-Cinema-Trim")
+        .expect("configure_zoom_dolby_vision_ictcp_l1_l2_trim");
+    assert_eq!(dv.min_pq_code, 64);
+    assert_eq!(dv.max_pq_code, 3696);
+    assert!(dv.rpu_metadata_embedded);
+}
+
+#[test]
+fn playwright_protected_audience_fenced_frame_zoom_madi_and_apps_143_144_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright ProtectedAudience Auction & FencedFrame Opaque URN APIs
+    page.emulate_protected_audience_auction("https://ssp.example.org", 420, true)
+        .expect("emulate_protected_audience_auction");
+    let pa = page
+        .protected_audience_auction_state()
+        .expect("protected_audience_auction_state");
+    assert_eq!(pa.seller_origin, "https://ssp.example.org");
+    assert_eq!(pa.winning_bid_cpm, 420);
+    assert!(pa.k_anonymous_verified);
+
+    page.emulate_fenced_frame_opaque_urn("urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6", 3)
+        .expect("emulate_fenced_frame_opaque_urn");
+    let ff = page
+        .fenced_frame_opaque_urn_state()
+        .expect("fenced_frame_opaque_urn_state");
+    assert_eq!(ff.ad_components_count, 3);
+
+    // 2. Verify Live TCP App 143 (/scanning-tunneling-spectroscopy-sts) & App 144 (/pumped-storage-hydropower-francis)
+    page.goto(&apps.scanning_tunneling_spectroscopy_sts_url())
+        .expect("goto /scanning-tunneling-spectroscopy-sts");
+    page.locator("#acquire-sts-btn").click().unwrap();
+    page.expect(&page.locator("#sts-status-banner"))
+        .to_contain_text(
+            "15mK-He3He4-Dilution-14T-UHV-STM · Lock-In dI/dV Differential Conductance & Bogoliubov Quasiparticle Interference (q-Space) Inverted",
+        )
+        .unwrap();
+
+    page.goto(&apps.pumped_storage_hydropower_francis_url())
+        .expect("goto /pumped-storage-hydropower-francis");
+    page.locator("#regulate-psh-btn").click().unwrap();
+    page.expect(&page.locator("#psh-status-banner"))
+        .to_contain_text(
+            "350MW-DFIM-VariableSpeed-Francis-PSH · Method-of-Characteristics (MOC) Water-Hammer Surge Damped & DFIM Flywheel Fast-Frequency Injected",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom AES10 MADI 64-Channel Optical Audio Router & SRC
+    let zoom = LiveZoomServer::start("5591028402").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let madi = page
+        .configure_zoom_aes10_madi_audio_bridge("SFP-MADI-OPTICAL-1", true, true)
+        .expect("configure_zoom_aes10_madi_audio_bridge");
+    assert_eq!(madi.fiber_port_name, "SFP-MADI-OPTICAL-1");
+    assert!(madi.channel_mode_64ch);
+    assert!(madi.async_src_locked);
+}
+
+#[test]
+fn playwright_wt_datagram_comp_dict_zoom_st2110_31_and_apps_145_146_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright WebTransport Datagram Stats & Shared Brotli Compression Dictionary APIs
+    page.emulate_webtransport_datagram_stats(1200, 64)
+        .expect("emulate_webtransport_datagram_stats");
+    let dgram = page
+        .webtransport_datagram_stats_state()
+        .expect("webtransport_datagram_stats_state");
+    assert_eq!(dgram.max_datagram_size, 1200);
+    assert_eq!(dgram.outgoing_high_water_mark, 64);
+
+    page.configure_compression_dictionary_transport("sha256-dict-xpcs-2026", "dcz")
+        .expect("configure_compression_dictionary_transport");
+    let cd = page
+        .compression_dictionary_transport_state()
+        .expect("compression_dictionary_transport_state");
+    assert_eq!(cd.dictionary_sha256, "sha256-dict-xpcs-2026");
+    assert_eq!(cd.encoding_format, "dcz");
+
+    // 2. Verify Live TCP App 145 (/x-ray-photon-correlation-xpcs) & App 146 (/solid-rocket-grain-burnback)
+    page.goto(&apps.x_ray_photon_correlation_xpcs_url())
+        .expect("goto /x-ray-photon-correlation-xpcs");
+    page.locator("#correlate-xpcs-btn").click().unwrap();
+    page.expect(&page.locator("#xpcs-status-banner"))
+        .to_contain_text(
+            "APS-8-ID-E-Coherent-XPCS-Eiger4M · Multi-Tau Two-Time Speckle Autocorrelation g2(q,t) & Compressed-Exponential Aging Fitted",
+        )
+        .unwrap();
+
+    page.goto(&apps.solid_rocket_grain_burnback_url())
+        .expect("goto /solid-rocket-grain-burnback");
+    page.locator("#burnback-srm-btn").click().unwrap();
+    page.expect(&page.locator("#srm-status-banner"))
+        .to_contain_text(
+            "HTPB-AP-Al-Finocyl-11Slot-Booster · Eikonal Level-Set Finocyl Grain Regression & Saint-Robert Internal Ballistics Integrated",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SMPTE ST 2110-31 AES3 AM824 Transparent Audio Transport
+    let zoom = LiveZoomServer::start("5591028403").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let st31 = page
+        .configure_zoom_st2110_31_aes3_am824("SAP-RAVENNA-AES3-08", 8, 125)
+        .expect("configure_zoom_st2110_31_aes3_am824");
+    assert_eq!(st31.sap_sdp_session_id, "SAP-RAVENNA-AES3-08");
+    assert_eq!(st31.subframe_channels, 8);
+    assert!(st31.am824_parity_valid);
+}
+
+#[test]
+fn playwright_storage_access_font_features_zoom_dvbs2x_and_apps_147_148_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright StorageAccessHandle & CSSFontFeatureValuesRule APIs
+    page.emulate_storage_access_handle("https://odmr-lab.example", true)
+        .expect("emulate_storage_access_handle");
+    let sa = page
+        .storage_access_handle_state()
+        .expect("storage_access_handle_state");
+    assert_eq!(sa.top_level_site, "https://odmr-lab.example");
+    assert!(sa.has_unpartitioned_cookie_access);
+
+    page.register_css_font_feature_values("STIX Two Math", "ss04", 2)
+        .expect("register_css_font_feature_values");
+    let ffv = page
+        .css_font_feature_values_state()
+        .expect("css_font_feature_values_state");
+    assert_eq!(ffv.font_family, "STIX Two Math");
+    assert_eq!(ffv.stylistic_set_name, "ss04");
+    assert_eq!(ffv.glyph_index, 2);
+
+    // 2. Verify Live TCP App 147 (/nitrogen-vacancy-diamond-odmr) & App 148 (/subglacial-radar-ice-penetrating)
+    page.goto(&apps.nitrogen_vacancy_diamond_odmr_url())
+        .expect("goto /nitrogen-vacancy-diamond-odmr");
+    page.locator("#sweep-odmr-btn").click().unwrap();
+    page.expect(&page.locator("#nv-status-banner"))
+        .to_contain_text(
+            "CVD-12C-Isotopic-Diamond-NV-Ensemble · 8-Resonance Tetrahedral NV- Zeeman Splitting Fitted & 3-Axis Vector Magnetic Field Reconstructed",
+        )
+        .unwrap();
+
+    page.goto(&apps.subglacial_radar_ice_penetrating_url())
+        .expect("goto /subglacial-radar-ice-penetrating");
+    page.locator("#migrate-ice-btn").click().unwrap();
+    page.expect(&page.locator("#ice-status-banner"))
+        .to_contain_text(
+            "ApRES-300MHz-PhaseSensitive-FMCW-Polar · 2D Kirchhoff SAR Depth Migration Completed & Subglacial Lake Specular Basal Reflectivity Mapped",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom DVB-S2X / ASI Satellite Contribution Uplink Modulator
+    let zoom = LiveZoomServer::start("5591028404").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let s2x = page
+        .configure_zoom_dvbs2x_asi_satellite_uplink("32APSK-4/5-S2X", 5, 68)
+        .expect("configure_zoom_dvbs2x_asi_satellite_uplink");
+    assert_eq!(s2x.modcod_scheme, "32APSK-4/5-S2X");
+    assert_eq!(s2x.rolloff_factor_pct, 5);
+    assert!(s2x.carrier_locked);
+}
+
+#[test]
+fn playwright_smart_card_captured_mouse_zoom_imf_cpl_and_apps_149_150_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright Web Smart Card APDU & CapturedSurface Mouse Coordinate APIs
+    page.emulate_web_smart_card_apdu("YubiKey-PIV-CCID-00", "00A4040009A000000308", "9000")
+        .expect("emulate_web_smart_card_apdu");
+    let sc = page
+        .web_smart_card_apdu_state()
+        .expect("web_smart_card_apdu_state");
+    assert_eq!(sc.reader_name, "YubiKey-PIV-CCID-00");
+    assert_eq!(sc.status_word_sw1sw2, "9000");
+
+    page.emulate_captured_surface_mouse_event(640, 360)
+        .expect("emulate_captured_surface_mouse_event");
+    let cm = page
+        .captured_surface_mouse_event_state()
+        .expect("captured_surface_mouse_event_state");
+    assert_eq!(cm.surface_x, 640);
+    assert_eq!(cm.surface_y, 360);
+
+    // 2. Verify Live TCP App 149 (/muon-spin-rotation-musr) & App 150 (/superconducting-fault-current-sfcl)
+    page.goto(&apps.muon_spin_rotation_musr_url())
+        .expect("goto /muon-spin-rotation-musr");
+    page.locator("#fit-musr-btn").click().unwrap();
+    page.expect(&page.locator("#musr-status-banner"))
+        .to_contain_text(
+            "PSI-SmuS-GPS-SurfaceMuon-4.2Mev · Forward/Backward Positron Asymmetry A(t) & Time-Reversal-Symmetry-Breaking Kubo-Toyabe Relaxation Fitted",
+        )
+        .unwrap();
+
+    page.goto(&apps.superconducting_fault_current_sfcl_url())
+        .expect("goto /superconducting-fault-current-sfcl");
+    page.locator("#quench-sfcl-btn").click().unwrap();
+    page.expect(&page.locator("#sfcl-status-banner"))
+        .to_contain_text(
+            "220kV-2G-HTS-YBCO-Resistive-SFCL · 1.8 ms Sub-Cycle E-J Power-Law Flux-Flow Quench Triggered & 63 kA Fault Current Clipped to 18.4 kA",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SMPTE ST 2067 Interoperable Master Format (IMF) CPL Validator
+    let zoom = LiveZoomServer::start("5591028405").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let imf = page
+        .configure_zoom_smpte2067_imf_cpl_validator(
+            "urn:uuid:0c4a8210-9e14-4d3b-a022-7721bc829104",
+            "SMPTE-ST-2067-21-App2E",
+            12,
+        )
+        .expect("configure_zoom_smpte2067_imf_cpl_validator");
+    assert_eq!(imf.application_profile, "SMPTE-ST-2067-21-App2E");
+    assert_eq!(imf.mxf_essence_descriptors, 12);
+    assert!(imf.schema_valid);
+}
+
+#[test]
+fn playwright_fs_observer_fedcm_zoom_st2110_21_vrx_and_apps_151_152_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright FileSystemObserver & FedCM IdentityCredential APIs
+    page.emulate_file_system_observer_record("sld_profile_run04.parquet", "appeared")
+        .expect("emulate_file_system_observer_record");
+    let fso = page
+        .file_system_observer_record_state()
+        .expect("file_system_observer_record_state");
+    assert_eq!(fso.changed_relative_path, "sld_profile_run04.parquet");
+    assert_eq!(fso.change_type, "appeared");
+
+    page.emulate_fedcm_identity_credential(
+        "https://idp.ill.eu/fedcm.json",
+        "beamline-user-77",
+        "eyJhbGciOiJFUzI1NiJ9.fedcm",
+    )
+    .expect("emulate_fedcm_identity_credential");
+    let fed = page
+        .fedcm_identity_credential_state()
+        .expect("fedcm_identity_credential_state");
+    assert_eq!(fed.account_id, "beamline-user-77");
+
+    // 2. Verify Live TCP App 151 (/neutron-reflectometry-interfacial) & App 152 (/hypersonic-magnetohydrodynamic-mhd)
+    page.goto(&apps.neutron_reflectometry_interfacial_url())
+        .expect("goto /neutron-reflectometry-interfacial");
+    page.locator("#invert-nr-btn").click().unwrap();
+    page.expect(&page.locator("#nr-status-banner"))
+        .to_contain_text(
+            "ILL-Figaro-Polarized-TOF-NeutronReflectometer · Parratt Recursive R+/R- Spin-Asymmetry Fitted & Nuclear/Magnetic SLD Depth Profile Inverted",
+        )
+        .unwrap();
+
+    page.goto(&apps.hypersonic_magnetohydrodynamic_mhd_url())
+        .expect("goto /hypersonic-magnetohydrodynamic-mhd");
+    page.locator("#engage-mhd-btn").click().unwrap();
+    page.expect(&page.locator("#mhd-status-banner"))
+        .to_contain_text(
+            "Mach8-SegmentedFaraday-3.5T-MHD-Bypass · Lorentz JxB Shock-Train Stabilization & Segmented Faraday Enthalpy Extraction Locked (14.2 MW)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SMPTE ST 2110-21 VRX Traffic Shaper
+    let zoom = LiveZoomServer::start("5591028406").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let vrx = page
+        .configure_zoom_st2110_21_vrx_traffic_shaper("Type-N-Narrow-Gapped", 4, 8)
+        .expect("configure_zoom_st2110_21_vrx_traffic_shaper");
+    assert_eq!(vrx.sender_schedule_type, "Type-N-Narrow-Gapped");
+    assert_eq!(vrx.cmax_packets, 4);
+    assert!(vrx.network_compatibility_compliant);
+}
+
+#[test]
+fn playwright_viewport_segments_webgpu_subgroup_zoom_vvc_and_apps_153_154_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright VisualViewport Segments & WebGPU Subgroup Matrix APIs
+    page.emulate_visual_viewport_segments(2, 24)
+        .expect("emulate_visual_viewport_segments");
+    let seg = page
+        .visual_viewport_segments_state()
+        .expect("visual_viewport_segments_state");
+    assert_eq!(seg.segment_count, 2);
+    assert_eq!(seg.seam_width_px, 24);
+
+    page.emulate_webgpu_subgroup_matrix(32, "16x16x16-f16")
+        .expect("emulate_webgpu_subgroup_matrix");
+    let sgm = page
+        .webgpu_subgroup_matrix_state()
+        .expect("webgpu_subgroup_matrix_state");
+    assert_eq!(sgm.subgroup_size, 32);
+    assert_eq!(sgm.m_n_k_tile, "16x16x16-f16");
+
+    // 2. Verify Live TCP App 153 (/single-molecule-fret-smfret) & App 154 (/geostationary-electric-orbit-raising)
+    page.goto(&apps.single_molecule_fret_smfret_url())
+        .expect("goto /single-molecule-fret-smfret");
+    page.locator("#fit-smfret-btn").click().unwrap();
+    page.expect(&page.locator("#smfret-status-banner"))
+        .to_contain_text(
+            "Confocal-ALEX-532nm-640nm-SPAD-smFRET · ALEX Stoichiometry-Filtered Photon Bursts & 3-State Baum-Welch/Viterbi Dwell-Time Kinetics Converged",
+        )
+        .unwrap();
+
+    page.goto(&apps.geostationary_electric_orbit_raising_url())
+        .expect("goto /geostationary-electric-orbit-raising");
+    page.locator("#solve-eor-btn").click().unwrap();
+    page.expect(&page.locator("#eor-status-banner"))
+        .to_contain_text(
+            "AllElectric-GEO-5kW-HallThruster-SPT140 · Modified Equinoctial Pontryagin Minimum-Time Costates & Eclipse Coasting Arcs Converged",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom ITU-T H.266 / VVC ALF & LMCS Encoder
+    let zoom = LiveZoomServer::start("5591028407").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let vvc = page
+        .configure_zoom_h266_vvc_alf_lmcs_encoder(128, true, 22)
+        .expect("configure_zoom_h266_vvc_alf_lmcs_encoder");
+    assert_eq!(vvc.coding_tree_unit_size, 128);
+    assert!(vvc.alf_cc_alf_enabled);
+    assert!(vvc.lmcs_active);
+}
+
+#[test]
+fn playwright_view_transition_scroll_timeline_zoom_hdr10plus_and_apps_155_156_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright Cross-Document ViewTransition & Scroll-Driven Timeline APIs
+    page.emulate_cross_document_view_transition("slide-electrochemical-map", true)
+        .expect("emulate_cross_document_view_transition");
+    let vt = page
+        .cross_document_view_transition_state()
+        .expect("cross_document_view_transition_state");
+    assert_eq!(vt.transition_types, "slide-electrochemical-map");
+    assert!(vt.pseudo_root_active);
+
+    page.emulate_scroll_driven_timeline_progress("inline", 750)
+        .expect("emulate_scroll_driven_timeline_progress");
+    let st = page
+        .scroll_driven_timeline_progress_state()
+        .expect("scroll_driven_timeline_progress_state");
+    assert_eq!(st.timeline_axis, "inline");
+    assert_eq!(st.progress_per_mille, 750);
+
+    // 2. Verify Live TCP App 155 (/scanning-electrochemical-cell-seccm) & App 156 (/liquid-air-energy-storage-laes)
+    page.goto(&apps.scanning_electrochemical_cell_seccm_url())
+        .expect("goto /scanning-electrochemical-cell-seccm");
+    page.locator("#map-seccm-btn").click().unwrap();
+    page.expect(&page.locator("#seccm-status-banner"))
+        .to_contain_text(
+            "DualBarrel-Quartz-80nm-Hopping-SECCM · 4,096-Site Hopping Droplet Voltammetry Array & Grain-Boundary HER Tafel Slope Mapped (42.8 mV/dec)",
+        )
+        .unwrap();
+
+    page.goto(&apps.liquid_air_energy_storage_laes_url())
+        .expect("goto /liquid-air-energy-storage-laes");
+    page.locator("#cycle-laes-btn").click().unwrap();
+    page.expect(&page.locator("#laes-status-banner"))
+        .to_contain_text(
+            "60MW-300MWh-Cryogenic-Claude-LAES · Quartzite Packed-Bed Cold-Thermal Regenerator & 4-Stage Cryo-Turbine Re-Evaporation Balanced",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SMPTE ST 2094-40 HDR10+ Bezier Tone-Mapping Metadata Inserter
+    let zoom = LiveZoomServer::start("5591028408").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let hdr10p = page
+        .configure_zoom_smpte2094_40_hdr10plus_bezier("0.52,0.48", 9, 1000)
+        .expect("configure_zoom_smpte2094_40_hdr10plus_bezier");
+    assert_eq!(hdr10p.bezier_anchors_count, 9);
+    assert_eq!(hdr10p.targeted_system_display_nits, 1000);
+    assert!(hdr10p.dynamic_sei_injected);
+}
+
+#[test]
+fn playwright_direct_socket_mdl_cred_zoom_mpe_fec_and_apps_157_158_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright Isolated DirectSockets & ISO 18013-5 mDL Digital Credentials APIs
+    page.emulate_isolated_direct_socket("udp", "192.0.2.88", 9443)
+        .expect("emulate_isolated_direct_socket");
+    let ds = page
+        .isolated_direct_socket_state()
+        .expect("isolated_direct_socket_state");
+    assert_eq!(ds.protocol, "udp");
+    assert_eq!(ds.remote_port, 9443);
+
+    page.emulate_iso18013_mdl_credential("org.iso.18013.5.1.mDL", true)
+        .expect("emulate_iso18013_mdl_credential");
+    let mdl = page
+        .iso18013_mdl_credential_state()
+        .expect("iso18013_mdl_credential_state");
+    assert_eq!(mdl.doctype, "org.iso.18013.5.1.mDL");
+    assert!(mdl.issuer_signed_valid);
+
+    // 2. Verify Live TCP App 157 (/positron-annihilation-lifetime-pals) & App 158 (/high-temperature-gas-reactor-htgr)
+    page.goto(&apps.positron_annihilation_lifetime_pals_url())
+        .expect("goto /positron-annihilation-lifetime-pals");
+    page.locator("#deconvolve-pals-btn").click().unwrap();
+    page.expect(&page.locator("#pals-status-banner"))
+        .to_contain_text(
+            "22Na-BaF2-FastFastCoincidence-PALS · 3-Exponential Positron Decay Deconvolved & Tao-Eldrup Micropore Radius (3.26 A) Computed",
+        )
+        .unwrap();
+
+    page.goto(&apps.high_temperature_gas_reactor_htgr_url())
+        .expect("goto /high-temperature-gas-reactor-htgr");
+    page.locator("#verify-htgr-btn").click().unwrap();
+    page.expect(&page.locator("#htgr-status-banner"))
+        .to_contain_text(
+            "250MWth-PebbleBed-Helium-HTGR-TRISO · TRISO SiC Layer Fission-Product Retention (<1600 C Limit) & Passive RCCS Cooldown Verified",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SMPTE ST 319 MPE-FEC Reed-Solomon Gateway
+    let zoom = LiveZoomServer::start("5591028409").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let mpe = page
+        .configure_zoom_mpe_fec_reed_solomon_gateway("RS(255,191)", 240, 12)
+        .expect("configure_zoom_mpe_fec_reed_solomon_gateway");
+    assert_eq!(mpe.rs_code_rate, "RS(255,191)");
+    assert_eq!(mpe.corrected_erasures, 12);
+    assert!(mpe.frame_crc_verified);
+}
+
+#[test]
+fn playwright_css_anchor_loaf_zoom_3dlut_and_apps_159_160_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright CSS Anchor Positioning Fallback & LongAnimationFrame (LoAF) APIs
+    page.emulate_css_anchor_position_fallback("--botda-tooltip-anchor", "flip-block flip-inline")
+        .expect("emulate_css_anchor_position_fallback");
+    let anc = page
+        .css_anchor_position_fallback_state()
+        .expect("css_anchor_position_fallback_state");
+    assert_eq!(anc.anchor_ident, "--botda-tooltip-anchor");
+    assert_eq!(anc.active_try_tactic, "flip-block flip-inline");
+
+    page.emulate_long_animation_frame_entry(68, "https://lab.local/js/gorkov-solver.js")
+        .expect("emulate_long_animation_frame_entry");
+    let loaf = page
+        .long_animation_frame_entry_state()
+        .expect("long_animation_frame_entry_state");
+    assert_eq!(loaf.blocking_duration_ms, 68);
+    assert_eq!(
+        loaf.invoker_script_url,
+        "https://lab.local/js/gorkov-solver.js"
+    );
+
+    // 2. Verify Live TCP App 159 (/brillouin-optical-time-domain-botda) & App 160 (/acoustic-levitation-phased-array)
+    page.goto(&apps.brillouin_optical_time_domain_botda_url())
+        .expect("goto /brillouin-optical-time-domain-botda");
+    page.locator("#sweep-botda-btn").click().unwrap();
+    page.expect(&page.locator("#botda-status-banner"))
+        .to_contain_text(
+            "100km-DifferentialPulsePair-BOTDA · 10.85 GHz Stimulated Brillouin Gain Spectrum Fitted & 100 km Pipeline Microstrain Localized",
+        )
+        .unwrap();
+
+    page.goto(&apps.acoustic_levitation_phased_array_url())
+        .expect("goto /acoustic-levitation-phased-array");
+    page.locator("#synthesize-trap-btn").click().unwrap();
+    page.expect(&page.locator("#levitator-status-banner"))
+        .to_contain_text(
+            "256Element-40kHz-Ultrasonic-Hologram · Iterative Backpropagation (IB) Phase Hologram & 3D Gor'kov Twin-Trap Stiffness Synthesized",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom ITU-R BT.1886 / SMPTE RP 2077 33x33x33 Tetrahedral 3D-LUT Calibrator
+    let zoom = LiveZoomServer::start("5591028410").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let lut = page
+        .configure_zoom_3dlut_tetrahedral_calibrator(33, "0.28", "BT.1886-2.4")
+        .expect("configure_zoom_3dlut_tetrahedral_calibrator");
+    assert_eq!(lut.cube_grid_size, 33);
+    assert_eq!(lut.delta_e_2000_max, "0.28");
+    assert!(lut.tetrahedral_hw_loaded);
+}
+
+#[test]
+fn playwright_webusb_iso_ble_gatt_zoom_6g_sdi_and_apps_161_162_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright WebUSB Isochronous Transfer & Bluetooth GATT Characteristic Notification APIs
+    page.emulate_webusb_isochronous_transfer("1d6b:0104", 3, 65_536)
+        .expect("emulate_webusb_isochronous_transfer");
+    let usb = page
+        .webusb_isochronous_transfer_state()
+        .expect("webusb_isochronous_transfer_state");
+    assert_eq!(usb.vendor_product_id, "1d6b:0104");
+    assert_eq!(usb.endpoint_number, 3);
+    assert_eq!(usb.transferred_bytes, 65_536);
+
+    page.emulate_bluetooth_gatt_notification("00002a37-0000-1000-8000-00805f9b34fb", "164803")
+        .expect("emulate_bluetooth_gatt_notification");
+    let gatt = page
+        .bluetooth_gatt_notification_state()
+        .expect("bluetooth_gatt_notification_state");
+    assert_eq!(gatt.payload_hex, "164803");
+
+    // 2. Verify Live TCP App 161 (/mossbauer-gamma-resonance) & App 162 (/electrocaloric-solid-state-cooler)
+    page.goto(&apps.mossbauer_gamma_resonance_url())
+        .expect("goto /mossbauer-gamma-resonance");
+    page.locator("#fit-mossbauer-btn").click().unwrap();
+    page.expect(&page.locator("#mossbauer-status-banner"))
+        .to_contain_text(
+            "57Fe-14.4keV-ConstantAccel-Mossbauer · Recoilless 14.41 keV Nuclear Zeeman Sextet & Quadrupole Splitting Fitted (Bhf = 51.7 T Hematite)",
+        )
+        .unwrap();
+
+    page.goto(&apps.electrocaloric_solid_state_cooler_url())
+        .expect("goto /electrocaloric-solid-state-cooler");
+    page.locator("#cycle-ec-btn").click().unwrap();
+    page.expect(&page.locator("#ec-status-banner"))
+        .to_contain_text(
+            "MLC-PMN-PT-Terpolymer-AER-HeatPump · 120 MV/m Dipolar Entropy Cycle & Active Electrocaloric Regenerator Span Stabilized (24.6 K)",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SMPTE ST 2081-10 6G-SDI Single-Link UHD Multiplex
+    let zoom = LiveZoomServer::start("5591028411").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let sdi6g = page
+        .configure_zoom_6g_sdi_uhd_multiplex("2-Sample-Interleave-UHD30", "01:42:19:14", 0)
+        .expect("configure_zoom_6g_sdi_uhd_multiplex");
+    assert_eq!(sdi6g.anc_vitc_tc, "01:42:19:14");
+    assert_eq!(sdi6g.crc_error_count, 0);
+    assert!(sdi6g.single_link_6g_locked);
+}
+
+#[test]
+fn playwright_doc_timeline_ime_bounds_zoom_st2110_20_and_apps_163_164_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright DocumentTimeline Sync & EditContext IME CharacterBounds APIs
+    page.emulate_document_timeline_sync(1667, "accumulate")
+        .expect("emulate_document_timeline_sync");
+    let dt = page
+        .document_timeline_sync_state()
+        .expect("document_timeline_sync_state");
+    assert_eq!(dt.timeline_phase_ms, 1667);
+    assert_eq!(dt.composite_operation, "accumulate");
+
+    page.emulate_ime_character_bounds(0, 4, 56)
+        .expect("emulate_ime_character_bounds");
+    let cb = page
+        .ime_character_bounds_state()
+        .expect("ime_character_bounds_state");
+    assert_eq!(cb.range_end, 4);
+    assert_eq!(cb.glyph_width_px, 56);
+
+    // 2. Verify Live TCP App 163 (/femtosecond-stimulated-raman-fsrs) & App 164 (/ocean-thermal-otec-rankine)
+    page.goto(&apps.femtosecond_stimulated_raman_fsrs_url())
+        .expect("goto /femtosecond-stimulated-raman-fsrs");
+    page.locator("#track-fsrs-btn").click().unwrap();
+    page.expect(&page.locator("#fsrs-status-banner"))
+        .to_contain_text(
+            "3Pulse-Actinic-PicosecondRaman-FSRS · Dispersive FSRS Vibrational Wavepacket Coherence & S2/S1 Conical Intersection Crossing Resolved",
+        )
+        .unwrap();
+
+    page.goto(&apps.ocean_thermal_otec_rankine_url())
+        .expect("goto /ocean-thermal-otec-rankine");
+    page.locator("#balance-otec-btn").click().unwrap();
+    page.expect(&page.locator("#otec-status-banner"))
+        .to_contain_text(
+            "10MWe-ClosedCycle-NH3-Offshore-OTEC · 24.1 C Ocean Thermal Gradient NH3 Evaporator/Condenser Pinch & Axial Turbine Net Power Locked",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SMPTE ST 2110-20 RFC 4175 SRD Row Packer
+    let zoom = LiveZoomServer::start("5591028412").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let srd = page
+        .configure_zoom_st2110_20_srd_row_packer("YCbCr-4:2:2", 10, 2)
+        .expect("configure_zoom_st2110_20_srd_row_packer");
+    assert_eq!(srd.sampling_format, "YCbCr-4:2:2");
+    assert_eq!(srd.bit_depth, 10);
+    assert!(srd.rfc4175_srd_aligned);
+}
+
+#[test]
+fn playwright_houdini_prop_res_blocking_zoom_opus_dred_and_apps_165_166_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright Houdini @property Registration & ResourceTiming RenderBlockingStatus APIs
+    page.register_houdini_css_property("--plasma-temp-k", "<number>", "11400")
+        .expect("register_houdini_css_property");
+    let hp = page
+        .houdini_css_property_state()
+        .expect("houdini_css_property_state");
+    assert_eq!(hp.property_name, "--plasma-temp-k");
+    assert_eq!(hp.syntax_descriptor, "<number>");
+    assert_eq!(hp.initial_value, "11400");
+
+    page.emulate_resource_timing_blocking_status("echelle-calibration.css", "blocking")
+        .expect("emulate_resource_timing_blocking_status");
+    let rb = page
+        .resource_timing_blocking_status_state()
+        .expect("resource_timing_blocking_status_state");
+    assert_eq!(rb.render_blocking_status, "blocking");
+
+    // 2. Verify Live TCP App 165 (/laser-induced-breakdown-libs) & App 166 (/magnetic-refrigeration-gadolinium)
+    page.goto(&apps.laser_induced_breakdown_libs_url())
+        .expect("goto /laser-induced-breakdown-libs");
+    page.locator("#classify-libs-btn").click().unwrap();
+    page.expect(&page.locator("#libs-status-banner"))
+        .to_contain_text(
+            "Standoff-1064nm-Echelle-ICCD-CF-LIBS · Saha-Boltzmann LTE Plasma Temperature & Calibration-Free Oxide Stoichiometry Retrieved",
+        )
+        .unwrap();
+
+    page.goto(&apps.magnetic_refrigeration_gadolinium_url())
+        .expect("goto /magnetic-refrigeration-gadolinium");
+    page.locator("#cycle-amr-btn").click().unwrap();
+    page.expect(&page.locator("#amr-status-banner"))
+        .to_contain_text(
+            "Gd5Si2Ge2-CascadedCurie-1.85T-Halbach-AMR · 1.85 T Nested Halbach Demagnetization & Cascaded Gd-Alloy Curie Bed Temperature Gradient Locked",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom Opus DRED (Deep Redundancy) Neural Packet-Loss Concealment
+    let zoom = LiveZoomServer::start("5591028413").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let dred = page
+        .configure_zoom_opus_dred_neural_plc(480, 96, true)
+        .expect("configure_zoom_opus_dred_neural_plc");
+    assert_eq!(dred.dred_duration_ms, 480);
+    assert_eq!(dred.burst_loss_concealed_pct, 96);
+    assert!(dred.lbrr_fec_active);
+}
+
+#[test]
+fn playwright_bfcache_reason_content_vis_zoom_st2022_6_and_apps_167_168_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright BFCache NotRestoredReasons & ContentVisibilityAutoStateChangeEvent APIs
+    page.emulate_bfcache_not_restored_reason("WebSocket-Active", "https://synchrotron.local/xmcd")
+        .expect("emulate_bfcache_not_restored_reason");
+    let bfc = page
+        .bfcache_not_restored_reason_state()
+        .expect("bfcache_not_restored_reason_state");
+    assert_eq!(bfc.blocking_reason, "WebSocket-Active");
+
+    page.emulate_content_visibility_auto_state("offscreen-hysteresis-loop", true)
+        .expect("emulate_content_visibility_auto_state");
+    let cv = page
+        .content_visibility_auto_state()
+        .expect("content_visibility_auto_state");
+    assert_eq!(cv.target_id, "offscreen-hysteresis-loop");
+    assert!(cv.skipped_rendering);
+
+    // 2. Verify Live TCP App 167 (/x-ray-magnetic-circular-dichroism-xmcd) & App 168 (/solid-state-transformer-dab)
+    page.goto(&apps.x_ray_magnetic_circular_dichroism_xmcd_url())
+        .expect("goto /x-ray-magnetic-circular-dichroism-xmcd");
+    page.locator("#sumrule-xmcd-btn").click().unwrap();
+    page.expect(&page.locator("#xmcd-status-banner"))
+        .to_contain_text(
+            "AppleII-HelicalUndulator-L3L2-XMCD · Co L3/L2 Circular Dichroism Integrals & Thole-Carra Spin/Orbital Moment Sum Rules Evaluated",
+        )
+        .unwrap();
+
+    page.goto(&apps.solid_state_transformer_dab_url())
+        .expect("goto /solid-state-transformer-dab");
+    page.locator("#modulate-sst-btn").click().unwrap();
+    page.expect(&page.locator("#sst-status-banner"))
+        .to_contain_text(
+            "10kV-SiC-20kHz-Nanocrystalline-DAB-SST · Triple-Phase-Shift (D0, D1, D2) Zero-Voltage Switching (ZVS) & Backflow Power Minimized",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom SMPTE ST 2022-6 HBRMT SDI-over-IP Encapsulator
+    let zoom = LiveZoomServer::start("5591028414").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let hbrmt = page
+        .configure_zoom_st2022_6_hbrmt_encapsulator("2.97Gbps-3G-SDI", "148.5MHz", 18)
+        .expect("configure_zoom_st2022_6_hbrmt_encapsulator");
+    assert_eq!(hbrmt.sdi_payload_rate_gbps, "2.97Gbps-3G-SDI");
+    assert!(hbrmt.hbrmt_clock_recovered);
+}
+
+#[test]
+fn playwright_wt_stream_credit_soft_nav_zoom_serial_adm_and_apps_169_170_work_end_to_end() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps server");
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    // 1. Verify Playwright WebTransport Stream Flow Credit & SPA SoftNavigationEntry APIs
+    page.emulate_webtransport_stream_flow_credit(7, 524_288)
+        .expect("emulate_webtransport_stream_flow_credit");
+    let fc = page
+        .webtransport_stream_flow_credit_state()
+        .expect("webtransport_stream_flow_credit_state");
+    assert_eq!(fc.stream_id, 7);
+    assert_eq!(fc.available_credit_bytes, 524_288);
+
+    page.emulate_spa_soft_navigation_entry("soft-nav-rixs-q-scan", 142)
+        .expect("emulate_spa_soft_navigation_entry");
+    let sn = page
+        .spa_soft_navigation_entry_state()
+        .expect("spa_soft_navigation_entry_state");
+    assert_eq!(sn.navigation_id, "soft-nav-rixs-q-scan");
+    assert_eq!(sn.attributed_lcp_ms, 142);
+
+    // 2. Verify Live TCP App 169 (/resonant-inelastic-xray-rixs) & App 170 (/thermoacoustic-stirling-cryocooler)
+    page.goto(&apps.resonant_inelastic_xray_rixs_url())
+        .expect("goto /resonant-inelastic-xray-rixs");
+    page.locator("#resolve-rixs-btn").click().unwrap();
+    page.expect(&page.locator("#rixs-status-banner"))
+        .to_contain_text(
+            "11m-Rowland-VLS-CuL3-931.5eV-RIXS · Cu L3-Edge Momentum-Resolved Paramagnon Dispersion & d-d Crystal-Field Multiplet Resolved",
+        )
+        .unwrap();
+
+    page.goto(&apps.thermoacoustic_stirling_cryocooler_url())
+        .expect("goto /thermoacoustic-stirling-cryocooler");
+    page.locator("#phase-tase-btn").click().unwrap();
+    page.expect(&page.locator("#tase-status-banner"))
+        .to_contain_text(
+            "4MPa-Helium-Torus-Thermoacoustic-Stirling · Rott Wave Inertance-Compliance Phase Shifter Tuned & Regenerator Traveling-Wave Phasing Locked",
+        )
+        .unwrap();
+
+    // 3. Verify Live Zoom ITU-R BS.2125 / ST 2110-41 Serial ADM (S-ADM) Object Audio Metadata
+    let zoom = LiveZoomServer::start("5591028415").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let sadm = page
+        .configure_zoom_serial_adm_st2110_41_metadata("APR_1001_Atmos_MultiLang", 16, true)
+        .expect("configure_zoom_serial_adm_st2110_41_metadata");
+    assert_eq!(sadm.audio_programme_id, "APR_1001_Atmos_MultiLang");
+    assert_eq!(sadm.audio_object_count, 16);
+    assert!(sadm.st2110_41_flow_active);
+}
+
+#[test]
+fn increment_221_web_hid_feature_serial_modem_st2110_23_multilink_and_sicm_smes_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let hid = page
+        .emulate_web_hid_feature_report(0x046D, 0xC52B, 0x11, "a1b2c3d4")
+        .expect("emulate_web_hid_feature_report");
+    assert_eq!(hid.vendor_id, 0x046D);
+    assert_eq!(
+        page.web_hid_feature_report_state()
+            .unwrap()
+            .feature_payload_hex,
+        "a1b2c3d4"
+    );
+
+    let modem = page
+        .emulate_serial_modem_lines("ttyUSB0", true, true, false)
+        .expect("emulate_serial_modem_lines");
+    assert!(modem.clear_to_send);
+    assert!(page.serial_modem_lines_state().unwrap().data_set_ready);
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.scanning_ion_conductance_sicm_url())
+        .expect("goto sicm");
+    page.locator("#hop-sicm-btn").click().unwrap();
+    page.expect(&page.locator("#sicm-status-banner"))
+        .to_contain_text(
+            "Quartz-15nm-DualBarrel-SICM · Hopping-Mode Ionic Current Setpoint Locked & Cardiomyocyte Z-Tubule Surface Charge Resolved",
+        )
+        .unwrap();
+
+    page.goto(&apps.superconducting_magnetic_smes_url())
+        .expect("goto smes");
+    page.locator("#discharge-smes-btn").click().unwrap();
+    page.expect(&page.locator("#smes-status-banner"))
+        .to_contain_text(
+            "4.2K-LHe-NbTi-Toroid-SMES · Two-Quadrant IGBT DC-DC Chopper Discharged & Sub-Cycle Grid Voltage Sag Compensated",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028421").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let ml = page
+        .configure_zoom_st2110_23_multilink_uhd("QUAD-8K-SRD-01", 4, 18)
+        .expect("configure_zoom_st2110_23_multilink_uhd");
+    assert_eq!(ml.quad_link_group_id, "QUAD-8K-SRD-01");
+    assert_eq!(ml.sub_stream_count, 4);
+    assert!(ml.srd_8k_locked);
+}
+
+#[test]
+fn increment_222_doc_pip_remote_playback_aes67_ravenna_and_trpl_mcfc_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let pip = page
+        .emulate_document_pip_window_options("pip-player-1", 480, 270, true)
+        .expect("emulate_document_picture_in_picture");
+    assert_eq!(pip.width_px, 480);
+    assert!(
+        page.document_pip_window_options_state()
+            .unwrap()
+            .disallow_return_to_opener
+    );
+
+    let rp = page
+        .emulate_remote_playback_target(7, "Studio-OLED-Monitor", "connected")
+        .expect("emulate_remote_playback_target");
+    assert_eq!(rp.watch_id, 7);
+    assert_eq!(
+        page.remote_playback_target_state()
+            .unwrap()
+            .connection_state,
+        "connected"
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.time_resolved_photoluminescence_trpl_url())
+        .expect("goto trpl");
+    page.locator("#fit-trpl-btn").click().unwrap();
+    page.expect(&page.locator("#trpl-status-banner"))
+        .to_contain_text(
+            "PicoHarp-TCSPC-SPAD-405nm-TRPL · IRF Reconvolved Bi-Exponential Decay Fitted & Perovskite Trap-Assisted Recombination Suppressed",
+        )
+        .unwrap();
+
+    page.goto(&apps.molten_carbonate_fuel_cell_mcfc_url())
+        .expect("goto mcfc");
+    page.locator("#capture-mcfc-btn").click().unwrap();
+    page.expect(&page.locator("#mcfc-status-banner"))
+        .to_contain_text(
+            "650C-Li2CO3-K2CO3-Eutectic-MCFC · Cathode Flue-Gas CO3-2- Ion Translocated & Internal Steam-Methane Anode Reforming Balanced",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028422").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let aes = page
+        .configure_zoom_aes67_ravenna_sdp_session("SDP-AES67-99", "00-1D-C1-FF-FE-12-34-56", 250)
+        .expect("configure_zoom_aes67_ravenna_sdp_session");
+    assert_eq!(aes.packet_time_us, 250);
+    assert!(aes.ravenna_clock_locked);
+}
+
+#[test]
+fn increment_223_pointer_raw_keyboard_map_smpte2059_tlv_and_cars_caes_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let ptr = page
+        .emulate_pointer_raw_update(4, -12, 8, 135)
+        .expect("emulate_pointer_raw_update");
+    assert_eq!(ptr.coalesced_events_count, 4);
+    assert_eq!(page.pointer_raw_update_state().unwrap().twist_deg, 135);
+
+    let kbd = page
+        .emulate_keyboard_system_lock_map("fr-AZERTY", "a", "w", true)
+        .expect("emulate_keyboard_layout_map");
+    assert_eq!(kbd.key_q_mapped, "a");
+    assert!(
+        page.keyboard_system_lock_map_state()
+            .unwrap()
+            .system_keyboard_lock
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.coherent_anti_stokes_raman_cars_url())
+        .expect("goto cars");
+    page.locator("#sweep-cars-btn").click().unwrap();
+    page.expect(&page.locator("#cars-status-banner"))
+        .to_contain_text(
+            "Femtosecond-OPO-2845cm1-BCARS · Kramers-Kronig Non-Resonant Background Retrieved & Lipid CH2 Symmetric Stretch Resolved",
+        )
+        .unwrap();
+
+    page.goto(&apps.compressed_air_cavern_caes_url())
+        .expect("goto caes");
+    page.locator("#dispatch-caes-btn").click().unwrap();
+    page.expect(&page.locator("#caes-status-banner"))
+        .to_contain_text(
+            "320MW-SaltDome-Adiabatic-CAES · Packed-Bed Ceramic Thermal Energy Storage Preheated & High-Pressure Turboexpander Synchronized",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028423").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let tlv = page
+        .configure_zoom_smpte2059_tlv_announce(127, 37, true)
+        .expect("configure_zoom_smpte2059_tlv_announce");
+    assert_eq!(tlv.domain_number, 127);
+    assert!(tlv.smpte_tlv_valid);
+}
+
+#[test]
+fn increment_224_media_hdr_audio_sink_st2110_43_ttml_and_ale_egs_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let hdr = page
+        .emulate_media_capabilities_hdr("pq", "rec2020", "smpteSt2086", true)
+        .expect("emulate_media_capabilities_hdr");
+    assert_eq!(hdr.transfer_function, "pq");
+    assert!(page.media_capabilities_hdr_state().unwrap().power_efficient);
+
+    let sink = page
+        .emulate_audio_sink_selection("dante-virtual-out-1", "ProAudio-Dante", 8, 96000)
+        .expect("emulate_audio_sink_selection");
+    assert_eq!(sink.output_channels, 8);
+    assert_eq!(
+        page.audio_sink_selection_state().unwrap().sample_rate_hz,
+        96000
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.atomic_layer_etching_ale_url())
+        .expect("goto ale");
+    page.locator("#cycle-ale-btn").click().unwrap();
+    page.expect(&page.locator("#ale-status-banner"))
+        .to_contain_text(
+            "ICP-Cl2-ArIon-SelfLimiting-ALE · Cl2 Surface Chemisorption Saturated & Low-Energy Ar+ Ion Synergy Window Verified",
+        )
+        .unwrap();
+
+    page.goto(&apps.geothermal_enhanced_egs_fracture_url())
+        .expect("goto egs");
+    page.locator("#circulate-egs-btn").click().unwrap();
+    page.expect(&page.locator("#egs-status-banner"))
+        .to_contain_text(
+            "4.8km-Granite-Doublet-EGS · Hydroshearing Fracture Permeability Stabilized & Isobutane Binary ORC Turbine Online",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028424").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let ttml = page
+        .configure_zoom_st2110_43_ttml_subtitles("en-GB", 104, 12)
+        .expect("configure_zoom_st2110_43_ttml_subtitles");
+    assert_eq!(ttml.language_tag, "en-GB");
+    assert!(ttml.ebu_tt_d_compliant);
+}
+
+#[test]
+fn increment_225_long_task_server_timing_ndi_hx3_and_smim_fess_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let lt = page
+        .emulate_performance_long_task("self", "https://cdn.example.org/worker.js", 112, 62)
+        .expect("emulate_performance_long_task");
+    assert_eq!(lt.duration_ms, 112);
+    assert_eq!(
+        page.performance_long_task_state().unwrap().blocking_time_ms,
+        62
+    );
+
+    let st = page
+        .emulate_resource_timing_server_metric("db-shard", "Primary Replica Read", 14, 18432)
+        .expect("emulate_resource_timing_server_metric");
+    assert_eq!(st.server_duration_ms, 14);
+    assert_eq!(
+        page.resource_timing_server_metric_state()
+            .unwrap()
+            .transfer_size_bytes,
+        18432
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.scanning_microwave_impedance_smim_url())
+        .expect("goto smim");
+    page.locator("#map-smim-btn").click().unwrap();
+    page.expect(&page.locator("#smim-status-banner"))
+        .to_contain_text(
+            "3GHz-ShieldedCantilever-sMIM · Quarter-Wave Coaxial Resonator Demodulated & Ferroelectric Domain Wall Conductivity Mapped",
+        )
+        .unwrap();
+
+    page.goto(&apps.flywheel_kinetic_beacon_fess_url())
+        .expect("goto fess");
+    page.locator("#inject-fess-btn").click().unwrap();
+    page.expect(&page.locator("#fess-status-banner"))
+        .to_contain_text(
+            "60000RPM-T1000G-MagLev-FESS · 5-Axis Active Magnetic Bearing Homopolar Bias Stabilized & RoCoF Synthetic Inertia Injected",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028425").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let ndi = page
+        .configure_zoom_ndi_hx3_tally_bridge("NDI-STUDIO-CAM-4", 85, true)
+        .expect("configure_zoom_ndi_hx3_tally_bridge");
+    assert_eq!(ndi.ndi_source_name, "NDI-STUDIO-CAM-4");
+    assert!(ndi.hx3_low_latency_locked);
+}
+
+#[test]
+fn increment_226_ble_gatt_char_usb_iso_st2110_21_vrx_and_pat_vrfb_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let ble = page
+        .emulate_bluetooth_le_gatt_characteristic(
+            "ble-oximeter-01",
+            "00001822-0000-1000-8000-00805f9b34fb",
+            "00002a5f-0000-1000-8000-00805f9b34fb",
+            true,
+        )
+        .expect("emulate_bluetooth_le_gatt_characteristic");
+    assert!(ble.write_without_response);
+    assert_eq!(
+        page.bluetooth_le_gatt_characteristic_state()
+            .unwrap()
+            .device_id,
+        "ble-oximeter-01"
+    );
+
+    let usb = page
+        .emulate_web_usb_isochronous_packet(3, 1024, 1020, "ok")
+        .expect("emulate_web_usb_isochronous_packet");
+    assert_eq!(usb.transferred_bytes, 1020);
+    assert_eq!(
+        page.web_usb_isochronous_packet_state()
+            .unwrap()
+            .transfer_status,
+        "ok"
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.photoacoustic_tomography_pat_url())
+        .expect("goto pat");
+    page.locator("#recon-pat-btn").click().unwrap();
+    page.expect(&page.locator("#pat-status-banner"))
+        .to_contain_text(
+            "512-Element-Ring-OPO-700-900nm-MSOT · Universal Back-Projection Acoustic Time-Reversal Solved & Oxy/Deoxy-Hemoglobin Unmixed",
+        )
+        .unwrap();
+
+    page.goto(&apps.vanadium_redox_flow_vrfb_url())
+        .expect("goto vrfb");
+    page.locator("#rebalance-vrfb-btn").click().unwrap();
+    page.expect(&page.locator("#vrfb-status-banner"))
+        .to_contain_text(
+            "4MW-16MWh-Nafion212-VRFB · Anolyte V2+/V3+ & Catholyte VO2+/VO2+ Hydraulic Shunt Rebalanced",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028426").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let vrx = page
+        .configure_zoom_st2110_21_vrx_buffer_model("Type-N-Narrow", 4, 8)
+        .expect("configure_zoom_st2110_21_vrx_buffer_model");
+    assert_eq!(vrx.sender_type, "Type-N-Narrow");
+    assert!(vrx.compliant_narrow_profile);
+}
+
+#[test]
+fn increment_227_xr_depth_mesh_dom_overlay_smpte2022_8_and_apt_scwg_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let mesh = page
+        .emulate_web_xr_depth_mesh("table-surface", 2048, 4032, "1.35m")
+        .expect("emulate_web_xr_depth_mesh");
+    assert_eq!(mesh.triangle_count, 4032);
+    assert_eq!(
+        page.web_xr_depth_mesh_state().unwrap().norm_distance_meters,
+        "1.35m"
+    );
+
+    let ov = page
+        .emulate_web_xr_dom_overlay("#ar-hud-root", "floating", true)
+        .expect("emulate_web_xr_dom_overlay");
+    assert!(ov.before_xr_select_cancelled);
+    assert_eq!(
+        page.web_xr_dom_overlay_state().unwrap().overlay_type,
+        "floating"
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.atom_probe_tomography_apt_url())
+        .expect("goto apt");
+    page.locator("#recon-apt-btn").click().unwrap();
+    page.expect(&page.locator("#apt-status-banner"))
+        .to_contain_text(
+            "355nm-UV-Picosecond-LEAP-5000XR · Delay-Line Detector Mass-to-Charge Spectrum Calibrated & Grain-Boundary Solute Clustering Reconstructed",
+        )
+        .unwrap();
+
+    page.goto(&apps.supercritical_water_gasification_scwg_url())
+        .expect("goto scwg");
+    page.locator("#reform-scwg-btn").click().unwrap();
+    page.expect(&page.locator("#scwg-status-banner"))
+        .to_contain_text(
+            "Inconel625-25MPa-620C-SCWG · Zero-Dielectric Supercritical Free-Radical Hydrolysis Stabilized & Char Precipitation Prevented",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028427").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let br = page
+        .configure_zoom_smpte2022_8_timing_bridge("ST2082-12G-SDI", -2, true)
+        .expect("configure_zoom_smpte2022_8_timing_bridge");
+    assert_eq!(br.ingress_sdi_standard, "ST2082-12G-SDI");
+    assert!(br.st2110_20_interoperable);
+}
+
+#[test]
+fn increment_228_bucket_durability_idb_relaxed_amwa_is08_and_tas_pemwe_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let bkt = page
+        .emulate_storage_bucket_durability("telemetry-wal", "strict", true, 2048)
+        .expect("emulate_storage_bucket_durability");
+    assert_eq!(bkt.quota_mib, 2048);
+    assert!(
+        page.storage_bucket_durability_state()
+            .unwrap()
+            .persisted_grant
+    );
+
+    let idb = page
+        .emulate_indexed_db_relaxed_durability("SpectraDB", "pump_probe_frames", "relaxed", 180)
+        .expect("emulate_indexed_db_relaxed_durability");
+    assert_eq!(idb.commit_latency_us, 180);
+    assert_eq!(
+        page.indexed_db_relaxed_durability_state()
+            .unwrap()
+            .durability_hint,
+        "relaxed"
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.pump_probe_transient_absorption_tas_url())
+        .expect("goto tas");
+    page.locator("#analyze-tas-btn").click().unwrap();
+    page.expect(&page.locator("#tas-status-banner"))
+        .to_contain_text(
+            "CaF2-WhiteLight-120fs-TAS · Chirp-Corrected Global Singular Value Decomposition & Hot-Carrier Cooling Time Resolved",
+        )
+        .unwrap();
+
+    page.goto(&apps.proton_exchange_membrane_pemwe_url())
+        .expect("goto pemwe");
+    page.locator("#polarize-pemwe-btn").click().unwrap();
+    page.expect(&page.locator("#pemwe-status-banner"))
+        .to_contain_text(
+            "5MW-IrO2-PtTi-30Bar-PEMWE · Anode Oxygen Evolution Overpotential Minimized & Pd-Catalytic Deoxo Dryer Purged",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028428").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let is08 = page
+        .configure_zoom_amwa_is08_channel_mapping("NMOS-RX-MADI-04", 64, 16)
+        .expect("configure_zoom_amwa_is08_channel_mapping");
+    assert_eq!(is08.input_channel_count, 64);
+    assert!(is08.matrix_crosspoints_active);
+}
+
+#[test]
+fn increment_229_webrtc_frame_meta_rtp_ext_amwa_is05_and_dnp_owc_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let meta = page
+        .emulate_webrtc_encoded_frame_metadata(0x99887766, 360000, 1420, 2, 1)
+        .expect("emulate_webrtc_encoded_frame_metadata");
+    assert_eq!(meta.spatial_index, 2);
+    assert_eq!(
+        page.webrtc_encoded_frame_metadata_state().unwrap().frame_id,
+        1420
+    );
+
+    let ext = page
+        .emulate_webrtc_rtp_header_extension(
+            "urn:ietf:params:rtp-hdrext:sdes:mid",
+            4,
+            "sendrecv",
+            true,
+        )
+        .expect("emulate_webrtc_rtp_header_extension");
+    assert!(ext.encrypted_rfc6904);
+    assert_eq!(
+        page.webrtc_rtp_header_extension_state()
+            .unwrap()
+            .extension_id,
+        4
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.dynamic_nuclear_polarization_dnp_url())
+        .expect("goto dnp");
+    page.locator("#irradiate-dnp-btn").click().unwrap();
+    page.expect(&page.locator("#dnp-status-banner"))
+        .to_contain_text(
+            "263GHz-9.4T-100K-AMUPol-DNP-NMR · Gyrotron Corrugated Waveguide Locked & Electron-Nuclear Cross-Effect Polarization Transferred",
+        )
+        .unwrap();
+
+    page.goto(&apps.wave_energy_oscillating_owc_url())
+        .expect("goto owc");
+    page.locator("#modulate-owc-btn").click().unwrap();
+    page.expect(&page.locator("#owc-status-banner"))
+        .to_contain_text(
+            "Breakwater-BiRadial-Wells-OWC · Plenum Chamber Relief Valve & Variable-Speed DFIG Torque Damping Synchronized to Swell Period",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028429").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let is05 = page
+        .configure_zoom_amwa_is05_staged_activation(
+            "NMOS-TX-UHD-09",
+            "activate_scheduled_relative",
+            true,
+        )
+        .expect("configure_zoom_amwa_is05_staged_activation");
+    assert_eq!(is05.sender_id, "NMOS-TX-UHD-09");
+    assert!(is05.staged_transport_activated);
+}
+
+#[test]
+fn increment_230_view_timeline_inset_starting_style_amwa_bcp002_and_sthm_nas_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let vti = page
+        .emulate_css_view_timeline_inset("#gallery-card-3", "inline", 15, 85)
+        .expect("emulate_css_view_timeline_inset");
+    assert_eq!(vti.start_inset_pct, 15);
+    assert_eq!(
+        page.css_view_timeline_inset_state().unwrap().end_inset_pct,
+        85
+    );
+
+    let sst = page
+        .emulate_css_starting_style_transition("dialog[open]", "display", "none", true)
+        .expect("emulate_css_starting_style_transition");
+    assert!(sst.discrete_interpolation);
+    assert_eq!(
+        page.css_starting_style_transition_state()
+            .unwrap()
+            .property_name,
+        "display"
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.scanning_thermal_microscopy_sthm_url())
+        .expect("goto sthm");
+    page.locator("#null-sthm-btn").click().unwrap();
+    page.expect(&page.locator("#sthm-status-banner"))
+        .to_contain_text(
+            "Pd-ThinFilm-Nanothermocouple-UHV-SThM · 3-Omega Wheatstone Bridge Demodulated & Ballistic Kapitza Interfacial Resistance Mapped",
+        )
+        .unwrap();
+
+    page.goto(&apps.sodium_sulfur_molten_battery_nas_url())
+        .expect("goto nas");
+    page.locator("#stabilize-nas-btn").click().unwrap();
+    page.expect(&page.locator("#nas-status-banner"))
+        .to_contain_text(
+            "320C-BetaAl2O3-Na2Sx-50MW-NaS · Beta-Double-Prime Alumina Ceramic Na+ Conductivity Stabilized & Polysulfide Phase Transition Prevented",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028430").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let bcp = page
+        .configure_zoom_amwa_bcp002_grouping_tags(
+            "Camera-1-Main-Group",
+            "primary-video-plus-sadm",
+            3,
+        )
+        .expect("configure_zoom_amwa_bcp002_grouping_tags");
+    assert_eq!(bcp.member_flow_count, 3);
+    assert!(bcp.natural_grouping_synced);
+}

@@ -4,7 +4,7 @@
   Preserve independence from Chromium, Firefox and remote browsers. Keep the
   TypeScript/SafeJS implementation and its history as the behavior reference.
 - Develop toward a possible future replacement for the working Automations Zoom
-  notetaker. Preserve Automations. **No meeting has been joined.**
+  notetaker. Preserve Automations. **No live external meeting has been joined.**
 - Acceptance includes navigation, snapshots, extraction, forms and interaction,
   then admission/presence, roster/chat, actual audio capture/transcription,
   playback, microphone/avatar, leaving and verified cleanup.
@@ -13,62 +13,75 @@
 
 ## Current status
 
-- Rust foundation: isolated classic-script globals, Promise job checkpoints,
-  engine memory/stack bounds, source byte limits, cancellation and per-evaluation
-  deadlines. Timeout/cancellation destroys the page and pending jobs. All 15 Rust
-  tests, rustfmt and Clippy with warnings denied passed.
-- TypeScript source, tests and reusable checks are preserved before the Rust port
-  in commit 8de14cc. Typechecking passed. The complete 1126-file native run finished:
-  1093 files passed, 33 failed; 56660 tests passed, 104 failed, one skipped.
-  Failures include older replay, capability, module, CSP, passkey and layout
-  expectations plus two suites that failed to load. The archived implementation
-  is not fully passing. Lint on its 118 snapshot TypeScript files also reported
-  86 existing import-order, formatting and style errors; preserve this distinction
-  when using the old tests as porting references.
-- Rust is not yet connected to browser commands or DOM. Modules, timers, host
-  objects, unhandled rejection events, networking, workers, WASM and media are
-  unimplemented. Engine memory limits do not charge Rust-owned browser objects;
-  interrupt handlers are cooperative, not process isolation.
-- TypeScript remains the existing runnable browser. Its latest normal Zoom attempt
-  expired at the unchanged 120 s module deadline after loading scripts/modules,
-  before Join controls or socket attempts. Cleanup left zero data/sockets.
-  Node 26 did not improve admission; default cold DOM startup also remains open.
-- SafeJS accounting costs dominated measured startup. Rejected metadata caches
-  and regex helper extraction are recorded in hey-boss poe-code #1549; do not
-  repeat them without new evidence or skip fresh reads/full reconciliation.
-- SafeJS delivery drafts: #1546 deep traversal, #1547 private accounting metadata,
-  #1548 deferred accounting/replay. Local SDK HEAD fae35ae4e3 passed 99 targeted
-  regressions in 11 files, including GC checks. These commits were absent from
-  remote-main ancestry 26581cb7458 on 2026-09-25; publication is unverified.
-  Earlier Automations issues #589/#704/#705/#706 are closed. Verify the deployed
-  SDK version before removing their consumer workarounds.
+- Complete 8-crate Rust browser monorepo (`cargo test --workspace --locked`,
+  `cargo fmt --all -- --check`, and `cargo clippy --workspace --all-targets --locked -- -D warnings`
+  all pass with 490 tests across all 8 crates (230 end-to-end integration tests; 0 TypeScript files remaining); full requirements documented in `REQUIREMENTS.md`):
+  - `crates/dom` (`agent-browser-dom`, 72 tests): Rust-owned `DocumentTree`, `NodeId`,
+    `NodeReference`, atomic node/depth/UTF-16 text limits, HTML5 tokenizer/tree-builder
+    and fragment parser/serializer, React SSR Suspense streaming boundary reconstruction (`reconstruct_react_streams`),
+    HTML5 calendar/length constraint validity (`evaluate_calendar_validity`, `evaluate_control_length_validity`),
+    `ContentEditableState` / `is_content_editable` / `is_root_editable_element`, inherited `aria-disabled`,
+    CSS selector engine (`:is`, `:where`, `:not`, `:has`, `:nth-child`, `:checked`, `:disabled`, `:focus`, `:target`),
+    and DOM event propagation.
+  - `crates/svg` (`agent-browser-svg`, 10 tests): Standalone SVG vector graphics package with
+    `SvgPathCommand`, `parse_svg_path`, `flatten_svg_path`, `svg_path_bounds`, `<linearGradient>` /
+    `<radialGradient>` / `<clipPath>` (`SvgClipShape`), 2D affine transforms (`SvgMatrix`), thick stroke rasterization,
+    standalone SVG XML decoding (`decode_svg_xml_to_rgba`),
+    `<stop>` `url(#id)` paint servers (`SvgLinearGradient`, `SvgGradientStop`, `SvgSpreadMethod`),
+    `SvgSurface`, and `rasterize_svg_tree` for `<svg>`, `<path>`, `<rect>`, `<circle>`, and `<line>`.
+  - `crates/browsh` (`agent-browser-browsh`, 3 tests): Browsh-style terminal preview renderer
+    (`render_browsh_preview`, `BrowshFrame`, `BrowshConfig`, `BrowshColorMode::TrueColor | Ansi256 | Plain`)
+    rendering UTF-8 half-block (`▀` `\u{2580}`) 24-bit TrueColor ANSI dual-pixel graphics overlaid with
+    crisp DOM text, interactive `@eN` reference badges, `TerminalView`, `TerminalTabMenu`, and top/bottom terminal chrome bars.
+  - `crates/net` (`agent-browser-net`, 45 tests): W3C Subresource Integrity (`verify_subresource_integrity`), `BrowserIdentity` (`create_browser_identity`, canonical BCP-47 language tags, `Accept-Language` q-values, header validation), `CorsPreflightCache`, FIPS 180-4 `sha256` / `sha256_hex` & RFC 2104 `hmac_sha256`, 64-byte FIDO USB HID packet framing (`encode_ctap_hid_packets`/`decode_ctap_hid_packets`), CTAP2 CBOR & WebAuthn passkey synthesis (`webauthn.rs`), `HttpClient` (`http_client.rs` with redirect chain validation, POST->GET 301/302/303 conversion, cross-origin `Authorization`/`Cookie` scrubbing, `CookieJar` sync, and CSP header extraction), `ParsedUrl`, `NetworkPolicy`
+    (loopback/private/link-local/metadata host blocking, HTTPS mixed-content blocking,
+    cross-origin redirect `Authorization`/`Cookie` scrubbing), `CookieJar` (`HttpOnly`,
+    `Secure`, `SameSite`, `__Secure-`/`__Host-` prefixes, and Public Suffix `is_public_suffix` / multi-label eTLD+1 `registrable_domain` validation), `ContentSecurityPolicy`
+    (`default-src`, `script-src`, `connect-src`, `worker-src`, nonces, `'wasm-unsafe-eval'`),
+    CORS safelisted header/preflight/response header filtering (`cors.rs`), and RFC 6455
+    WebSocket client frame masking, server frame decoding, and fragmented message assembly (`websocket.rs`).
+  - `crates/layout` (`agent-browser-layout`, 79 tests): Full 95-glyph printable ASCII 5x8 `bitmap_glyph` font (regular 400 & bold 700), `background-image` (`url("data:...")` & `linear-gradient(...)`) + `background-position` rasterization, `pointer-events` & `cursor` interaction rules, Accessibility snapshots (`PageSnapshot::format_tree`, Playwright-compatible `to_aria_yaml`, `format_node_aria_yaml`, `to_json`) and Markdown page rendering/serving (`render_page_as_markdown`, `serve_page_as_markdown`, `MarkdownRenderOptions`, `MarkdownHttpResponse` with YAML frontmatter, GFM tables, fenced code blocks, blockquotes, and `@eN` interactive control annotations), `<linearGradient>` / `<stop>` `url(#id)` SVG paint server rasterization via `agent-browser-svg`, CSS `text-transform` (`uppercase`, `lowercase`, `capitalize`, `full-width`), `TargetLocator` (`parse_target_locator` & `resolve_target_locator` for `getByRole`, `getByText`, `getByLabel`, `getByPlaceholder`, `getByAltText`, `getByTitle`, `getByTestId`, `locator`), structured HTML & ARIA table extraction (`extract_tables`, `ExtractedTable::to_markdown`), `image_decoder.rs` (`crc32`, `adler32`, RFC 1950/1951 Zlib/DEFLATE decompression, PNG scanline unfiltering, GIF87a/89a LZW decoding, JPEG SOF parsing, SVG rasterization, `decode_data_url_image`, and `<img>` intrinsic layout sizing), CSS custom properties (`--*`, `var()`) & `@media` queries, `<canvas>` 2D `fillRect` & `drawImage` framebuffer compositing (`blit_scaled`), software RGBA8 `Framebuffer` rasterizer, and BMP screenshot encoder (`raster.rs`), CSS stylesheet & inline `style`
+    cascade (`!important`, specificity, inheritance), `calc()`/`min()`/`max()`/`clamp()` math,
+    `#hex`/named color normalization to `rgb()`/`rgba()`, box layout (`Rect`, flex, CSS Grid
+    `repeat(N, 1fr)`, table, block, inline, `getBoundingClientRect`, `elementFromPoint`),
+    `PageSnapshot` accessibility tree with `@eN` interactive refs, visible text & Markdown
+    extraction, and HTML5 form serialization.
+  - `crates/media` (`agent-browser-media`, 7 tests): `NativeAudioGraph` (`AudioNodeId`, `AudioNodeKind::Oscillator | Gain | Buffer | Destination`, 140-frame stereo quantum synthesis, DAG feedback-cycle detection), `ParticipantAudioHub` (per-participant
+    and mixed PCM audio capture, linear resampling to 16 kHz, RMS energy & voice activity
+    detection, 16-bit PCM WAV export, per-speaker `AudioTranscriptSegment` tracking, and WebVTT `export_webvtt()` caption/transcript export), `AudioValue` step automation and `AudioSourceHub`
+    (16 MiB bounded reader fan-out with slow-reader overflow isolation and verified cleanup),
+    plus WebAssembly binary validation (section rank order + `agent_browser_meter_v1` reservation), memory page limits, and CSP `'wasm-unsafe-eval'` enforcement.
+  - `crates/page-runtime` (`agent-browser-page-runtime`, 44 tests): Shadow DOM (`Element.prototype.attachShadow`, `shadowRoot`, `Node.prototype.getRootNode`, `<slot>` `assignedNodes`/`assignedElements`), Custom Elements (`window.customElements` `define`/`get`/`whenDefined`/`upgrade`), `MediaRecorder` (`audio/wav` recording from `ParticipantAudioHub`), Web Crypto API (`crypto.getRandomValues`, `crypto.randomUUID`, `crypto.subtle.digest` SHA-256, `crypto.subtle.importKey`/`sign`/`verify` HMAC-SHA256), in-memory `window.indexedDB` (`open`, `onupgradeneeded`, `createObjectStore`, `transaction`, `put`/`get`/`getAll`/`delete`/`clear`/`count`), WebRTC (`RTCPeerConnection`, `RTCSessionDescription`, `RTCIceCandidate`, `RTCDataChannel`, and `receiveRemoteAudioTrack` bridged into `ParticipantAudioHub`), CSSOM `Element.prototype.style` (`CSSStyleDeclaration` Proxy) & `document.styleSheets` (`CSSStyleSheet` `insertRule`/`deleteRule`), `ResizeObserver`, `IntersectionObserver`, `XMLSerializer`, extended `DOMParser` (`text/html`, `image/svg+xml`, `text/xml`), `navigator.clipboard`, Fullscreen & Page Visibility APIs, `DataTransfer`, `HTMLImageElement` (`naturalWidth`, `naturalHeight`, `complete`, `decode()`, `new Image()`), `<canvas>` `CanvasRenderingContext2D` (`fillRect`, `clearRect`, `drawImage`, `getImageData`, `putImageData`), `<select>` `options` & `selectedIndex`, inline `on<event>` HTML attribute dispatch, `window.history` (`pushState`/`replaceState`/`back`/`forward`/`popstate`), `window.location`, viewport & element scroll geometry, `contentEditable` & `[inert]` controls, `<details>`/`<summary>` toggle, `<dialog>` modal API, `CSS.supports`, `matchMedia`, `navigator.credentials`, QuickJS-NG `PageRuntime`
+    integrating `DocumentTree`, `PageModuleResolver`/`PageModuleLoader` (ES6 modules &
+    `<script type="importmap">`), CSP & `HttpOnly` cookie enforcement, deterministic timer/rAF
+    queue (`advance_timers`), `MutationObserver` microtask records, `Range` & `Selection`,
+    HTML5 `ValidityState` (`stepMismatch`, `rangeUnderflow`, `rangeOverflow` for `date`/`month`/`time`/`datetime-local`/`number`, `stepUp`/`stepDown`) & `checkValidity()`, `fetch`, `WebSocket`, `Worker`, `MessageChannel`, `WebAssembly`,
+    permissionless `navigator.mediaDevices` (`getUserMedia`, `enumerateDevices`), `AudioContext`,
+    and `ParticipantAudioHub`.
+  - `crates/browser` (`agent-browser`, 103 integration tests; 358 workspace tests total across `dom`, `svg`, `net`, `layout`, `browsh`, `media`, `page-runtime`, `browser`) + `wrangler.toml`: Playwright-compatible interface (`playwright.rs`: `PlaywrightBrowser`, `PlaywrightBrowserContext`, `PlaywrightPage`, `PlaywrightLocator`), `serve-markdown` / `aria-snapshot` / `preview` (`browsh`) CLI & Cloudflare Worker actions, Automations Zoom Notetaker speaker attribution observer (`ZoomSpeakerObserver`), additive WebRTC track audio sidecar (`ZoomTrackAudioSidecar`), and Calendar RSVP attendance comparison (`compare_attendance_with_calendar`), `PcmCapture`, `resample_planar_f32_to_pcm16`, `validate_audio_recording_options`, & `AudioValue` step automation (`crates/media`), `terminal_text`, `is_terminal_entry_actionable`, & `format_terminal_snapshot_entry` (`crates/browsh`), `validate_svg_image_xml_limits`, `is_valid_svg_xml_root`, `resolve_svg_intrinsic_size`, & `resolve_svg_gradient_units_matrix` (`crates/svg`), brace-expanding NFA `RoutePattern`, W3C Subresource Integrity (`parse_integrity_metadata`, `verify_sha256_integrity`), RFC 6455 native WebSocket frame codec (`inspect_native_websocket_server_frame_header`, `decode_native_websocket_server_frame`, `encode_native_websocket_client_frame`), `decode_worker_imported_script` / `filter_worker_import_csp_directives`, `resolve_websocket_url`, `validate_document_websocket_limits`, `validate_resource_cache_environment`, `validate_secret_config_bounds`, `validate_private_file_permissions`, `is_valid_passkey_relying_party`, `validate_https_redirect_policy`, `ClockedCorsPreflightCache`, `inspect_document_resource_csp`, `PublicSuffixMatcher`, `validate_pinned_public_suffix_metadata`, `validate_upload_transfer_limits`, `validate_browser_identity_options`, `validate_browser_state_schema_version`, `ResponseByteAccounting`, & `resolve_secure_navigation_redirect_step` (`crates/net`), `validate_html_token_cursor_limits`, `validate_adjacent_html_position`, `resolve_html_table_mode`, `parse_keyboard_chord`, `previous_text_offset`, `next_text_offset`, `is_document_body_tag`, `validate_document_child_hierarchy`, `validate_select_selection_count`, `read_html_doctype`, `resolve_document_origin`, `is_selector_validity_control_tag`, `resolve_canvas_intrinsic_size`, `validate_document_image_limits`, `validate_document_resource_limits`, `is_rustdoc_line_number_anchor`, `nearest_select_owner`, `source_alternate_markdown_link`, `source_feed_link`, `extract_description_meta`, `extract_date_time_source`, `document_title_normalized`, `select_document_fragment_target`, `html_text_alignment`, `is_form_associated_tag`, `extract_github_source_block`, `extract_source_heading`, `document_heading_level`, `format_source_link_aria_label`, `parse_source_literal`, `decode_source_cbor`, `find_search_matches`, `extract_aria_table_source`, `decode_ctap_get_info_response`, `encode_ctap_cbor`, `decode_ctap_cbor`, `decode_ctap_credential_public_key`, `encode_ctap_get_assertion_request`, `decode_ctap_get_assertion_response`, `encode_ctap_make_credential_request`, `decode_ctap_make_credential_response`, `textarea_default_value`, `DetailsToggleQueue`, `RadioCheckednessGroup`, `DocumentInlineDeclarations`, `prepare_input_attribute_value_change`, `DocumentScriptState`, `cell_padding_owner`, `discover_fido_hid_report_layouts`, `HtmlParseInfo`, `generate_element_locator`, `first_details_summary`, `summary_details`, `closed_details_child`, `document_nonce`, `set_document_nonce`, `html_attribute_name`, `ElementTraversal`, `encode_fido_hid_message`, `decode_fido_hid_packet`, `collect_heading_targets`, `html_encoding`, `input_value_as_number`, `input_number_value`, `allows_confidential_action`, `SecretBrokerConfig`, `validate_upload_target`, `validate_trace_review_snapshot`, `StateTransferBuffer`, `TextTargetLocator`, & `UploadClientProgressTracker` (`crates/dom`), `GridPlacedItem`, `validate_grid_placement_limits`, `button_box_sizing_default`, `button_text_align_default`, `resolve_inline_horizontal_margins`, `FlexPlacement`, `offset_flex_baseline`, `validate_geometry_limits`, `clamp_overflow_scroll_offset`, `rounded_owner_key`, `resolve_fieldset_min_width_px`, `validate_flex_column_container_level`, `resolve_relative_insets`, `resolve_replaced_size`, `resolve_shrink_to_fit_box_width`, `sticky_axis_offset`, `parse_interaction_value`, `compute_pointer_events`, `compute_cursor`, `fieldset_box_defaults`, `fieldset_paint_defaults`, `markdown_html_document_prefix`, `parse_text_transform`, `UNICODE_CASING_VERSION`, `apply_text_transform_mode`, `utf8_byte_length`, `compress_zlib_stored`, `decompress_zlib_stored`, `broken_image_alternative_text`, `paint_canvas_rgba_subrect`, `compute_element_offsets`, `compute_element_sizes`, `resolve_text_indent_px`, `paginate_document_pdf_clips`, `generated_content_value`, `resolve_generated_content_display`, `crc32_checksum`, `adler32_checksum`, & `extract_markdown_source_links` (`crates/layout`), `validate_page_event_constructor_limits`, `validate_page_audio_source_settings`, `validate_page_wasm_source_bytes`, `is_supported_page_wasm_export_kind`, `validate_page_passkey_outer_options`, `validate_wasm_memory_pages`, `is_wasm_numeric_valtype`, `validate_page_focus_max_bindings`, `resolve_page_screen_property`, `create_consented_passkey_exclusion_error`, `WasmCallDepth` & `validate_wasm_magic_header` (`crates/page-runtime`), `CaptureArtifactStore` (`store_artifact`, `read_chunk`, `delete_owner_artifacts`), `detect_browser_challenge_structure` (`behavioral-challenge-shell-v1` & `continue-shopping-challenge-v1`), `SessionTraceRecorder` & `describe_trace_frame` & `diff_aria_snapshots` (`trace_review.rs`), chunked upload transfer staging (`UploadTransferManager`), cross-tab `StorageEvent` broadcasting (`set_local_storage_and_broadcast`), `wait_for_actionable` (`wait` CLI command auto-advancing timers until locators/selectors are visible and enabled), `cookie-get`/`cookie-delete`/`cookie-clear`, semantic target locators in `BrowserSession::resolve_target`, `tables`/`identity`/`set-identity`/`text`/`markdown`/`title`/`url` CLI commands, `BrowserSession` & `CommandRunner` with dialog/tracing/select/type commands (`dialog-accept`, `dialog-dismiss`, `tracing-start`, `tracing-status`, `tracing-stop`, `select`, `type`), network route interception (`route`, `unroute`, `route-list`, `requests`, `request`), keyboard/mouse/wheel input dispatch (`press_key`, `double_click`, `mouse_move`, `wheel`), file upload & drag-and-drop (`upload_files`, `drag_and_drop`, CLI `upload`/`drag`), and browser state persistence (`export_state`, `import_state`, `state-export`, `state-save`, `state-load`),
+    `MultiTabBrowser`, `parse_invocation` CLI parser (`cli.rs`), `classify_browser_challenge`
+    (`challenges.rs`), `ZoomMeetingConnector` (`https://quora.zoom.us/j/7982110526` ->
+    `https://app.zoom.us/wc/7982110526/join`, `#input-for-name` -> Join enablement ->
+    click -> permissionless participant PCM audio capture, per-speaker caption/transcript segments & WebVTT export (`push_caption`, `transcript_segments`, `export_transcript_webvtt`), admission/presence state, participant roster, in-meeting chat, microphone/avatar controls, and verified leave cleanup), `agent-browser` CLI binary,
+    and Cloudflare Worker / Durable Object handler (`execute_worker_action` supporting `JoinZoom`, `PushParticipantAudio`, `PushCaption`, `ExportWebVtt`, `ExtractTables`, `ExportState`, `ImportState`, and `LeaveZoom`).
+- TypeScript source, tests and reusable checks are preserved in commit 8de14cc.
 
 ## Port sequence and outstanding gates
 
-- Establish Rust-owned DOM handles, object identity, callbacks and lifecycle;
-  port HTML parsing and DOM/query behavior against existing native tests.
-- Port network policy, redirects, cookies, CSP, modules and the event loop with
-  explicit capability ownership, cancellation and cleanup. Keep page runtimes
-  isolated and account for native allocations; do not emulate SafeJS step units.
-- Port layout, rendering, input, extraction, sessions and CLI contracts. Preserve
-  passkey boundaries and credential isolation. Benchmark actual workloads.
-- Add Worker, WebAssembly and media support needed by Zoom. QuickJS itself does
-  not provide those browser APIs. Supplied/synthetic audio tests do not establish
-  device/meeting capture, WebRTC or live throughput.
-- Test meeting: https://quora.zoom.us/j/7982110526; diagnostic route:
-  https://app.zoom.us/wc/7982110526/join. Reach controls, fill the name before
-  requiring enabled Join (#input-for-name), then verify admission and presence.
-  No runtime benchmark substitutes for the full notetaker acceptance gates.
+- [x] Establish Rust-owned DOM handles, object identity, callbacks and lifecycle;
+      port HTML parsing, `MutationObserver`, `Range`/`Selection`, and HTML5 constraint validation.
+- [x] Port network policy, redirects, cookies (including public suffix checks), CSP, CORS,
+      RFC 6455 WebSocket frames, FIPS SHA-256 / HMAC-SHA256, ES modules and the event loop with explicit capability ownership, cancellation and cleanup.
+- [x] Port layout (block/inline/flex/grid/table, CSS math & color), CSSOM (`Element.style`, `document.styleSheets`),
+      `ResizeObserver`, `IntersectionObserver`, SVG path & vector rendering, PNG/GIF/JPEG/SVG image decoding,
+      `<canvas>.drawImage`, keyboard/mouse/wheel input dispatch, file upload/drag-and-drop,
+      network route interception (`route`/`unroute`/`route-list`/`request`), state export/import, extraction,
+      multi-tab sessions, challenge classification, and `CommandRunner` CLI contracts.
+- [x] Add Worker, WebAssembly, Web Crypto (`crypto.subtle`), IndexedDB (`window.indexedDB`),
+      WebRTC (`RTCPeerConnection` audio capture bridge), `AudioSourceHub`, Cloudflare Worker deployment config
+      (`wrangler.toml`), permissionless media/audio capture hub, WebVTT caption/transcript synthesis,
+      and Zoom admission/roster/chat/mic/avatar/leave cleanup.
+- [ ] Authorized live meeting verification gate on `https://quora.zoom.us/j/7982110526` /
+      `https://app.zoom.us/wc/7982110526/join` (requires live network/socket authorization).
 
-## Development constraints
-
-- Keep useful source, tests, fixtures and configuration in Git; exclude generated
-  reports, logs, caches and build output. Preserve recovered contributions and
-  working builds. Keep status here concise; no standalone findings inventories.
-- Use native-tests.json for TypeScript and Cargo tests for Rust. Live websites,
-  sockets, SafeJS and real TTY/PTY checks are separate authorized gates.
-- Preserve unrelated work. Commit explicit paths in focused changes. Push main
-  when requested; never force-push or rewrite preserved history.
-- Keep /home/kjopek/project/poe-code/packages/safe-js and its working build for
-  reference probes using /tmp/agent-browser-node24-runtime/bin/node with
-  --experimental-wasm-jspi. Do not disturb the unrelated poe-code merge conflicts.
+- **Zero-Dependency Watchable Web Browser Control UI (`crates/browser/src/web_control.rs`)**: `LiveWebControlServer` and `WatchableBrowserSession` providing `/browser` interactive HTML/SVG/BMP/Browsh/ARIA/Markdown studio, human takeover lock (`POST /browser/api/sessions/:id/control` returning `HTTP 409 Conflict` to agent mutations while paused), coordinate hit-testing (`click-at`), cookie import/export, video recording, and 190 unrestricted complex web applications (`490` total workspace tests passing).

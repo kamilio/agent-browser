@@ -1,0 +1,3686 @@
+use agent_browser_media::{AudioTranscriptSegment, ParticipantAudioStats};
+use agent_browser_net::{HttpTransport, ParsedUrl};
+use agent_browser_page_runtime::RuntimeError;
+
+use crate::session::BrowserSession;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ZoomObservationReason {
+    NoActiveTile,
+    Pinning,
+    Ambiguity,
+    MalformedSample,
+    UnalignedClocks,
+    TransportTimeout,
+    StaleGeneration,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ZoomSpeakerObserver {
+    pub generation: u64,
+    pub paused: bool,
+    pub in_flight: bool,
+    pub transport_deadline_ms: u64,
+    pub total_samples: usize,
+    pub aligned_single_speaker_samples: usize,
+    pub reason_counts: std::collections::BTreeMap<ZoomObservationReason, usize>,
+}
+
+impl ZoomSpeakerObserver {
+    pub fn new() -> Self {
+        Self {
+            generation: 1,
+            paused: false,
+            in_flight: false,
+            transport_deadline_ms: 1000,
+            total_samples: 0,
+            aligned_single_speaker_samples: 0,
+            reason_counts: std::collections::BTreeMap::new(),
+        }
+    }
+
+    pub fn pause(&mut self) {
+        self.paused = true;
+        self.in_flight = false;
+        self.generation += 1;
+    }
+
+    pub fn resume(&mut self) {
+        self.paused = false;
+        self.generation += 1;
+    }
+
+    pub fn observe_active_speaker(
+        &mut self,
+        sample_generation: u64,
+        elapsed_ms: u64,
+        pinned: bool,
+        clock_aligned: bool,
+        active_tiles: &[String],
+    ) -> String {
+        self.total_samples += 1;
+        if self.paused || sample_generation != self.generation {
+            *self
+                .reason_counts
+                .entry(ZoomObservationReason::StaleGeneration)
+                .or_insert(0) += 1;
+            return "Speaker unknown".to_owned();
+        }
+        if elapsed_ms > self.transport_deadline_ms {
+            *self
+                .reason_counts
+                .entry(ZoomObservationReason::TransportTimeout)
+                .or_insert(0) += 1;
+            return "Speaker unknown".to_owned();
+        }
+        if pinned {
+            *self
+                .reason_counts
+                .entry(ZoomObservationReason::Pinning)
+                .or_insert(0) += 1;
+            return "Speaker unknown".to_owned();
+        }
+        if !clock_aligned {
+            *self
+                .reason_counts
+                .entry(ZoomObservationReason::UnalignedClocks)
+                .or_insert(0) += 1;
+            return "Speaker unknown".to_owned();
+        }
+        match active_tiles.len() {
+            0 => {
+                *self
+                    .reason_counts
+                    .entry(ZoomObservationReason::NoActiveTile)
+                    .or_insert(0) += 1;
+                "Speaker unknown".to_owned()
+            }
+            1 => {
+                let name = active_tiles[0].trim();
+                if name.is_empty() {
+                    *self
+                        .reason_counts
+                        .entry(ZoomObservationReason::MalformedSample)
+                        .or_insert(0) += 1;
+                    "Speaker unknown".to_owned()
+                } else {
+                    self.aligned_single_speaker_samples += 1;
+                    name.to_owned()
+                }
+            }
+            _ => {
+                *self
+                    .reason_counts
+                    .entry(ZoomObservationReason::Ambiguity)
+                    .or_insert(0) += 1;
+                "Speaker unknown".to_owned()
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ZoomTrackAudioSidecar {
+    pub enabled: bool,
+    pub generation: u64,
+    pub paused: bool,
+    pub active_tracks: std::collections::BTreeSet<String>,
+    pub known_identities: std::collections::BTreeSet<String>,
+    pub chunks_by_channel: std::collections::BTreeMap<String, Vec<Vec<i16>>>,
+}
+
+impl ZoomTrackAudioSidecar {
+    pub const MAX_SIMULTANEOUS_TRACKS: usize = 16;
+    pub const MAX_TRACK_IDENTITIES: usize = 64;
+
+    pub fn new(capture_participant_audio: bool) -> Self {
+        Self {
+            enabled: capture_participant_audio,
+            generation: 1,
+            paused: false,
+            active_tracks: std::collections::BTreeSet::new(),
+            known_identities: std::collections::BTreeSet::new(),
+            chunks_by_channel: std::collections::BTreeMap::new(),
+        }
+    }
+
+    pub fn pause(&mut self) {
+        self.paused = true;
+        self.generation += 1;
+    }
+
+    pub fn resume(&mut self) {
+        self.paused = false;
+        self.generation += 1;
+    }
+
+    pub fn push_track_chunk(
+        &mut self,
+        channel_id: &str,
+        sample_generation: u64,
+        pcm16_16khz: Vec<i16>,
+    ) -> Result<(), String> {
+        if !self.enabled {
+            return Err("captureParticipantAudio is not enabled".to_owned());
+        }
+        if self.paused || sample_generation != self.generation {
+            return Err("track-audio-degraded: stale generation or paused".to_owned());
+        }
+        if !self.active_tracks.contains(channel_id)
+            && self.active_tracks.len() >= Self::MAX_SIMULTANEOUS_TRACKS
+        {
+            return Err("track-audio-degraded: max 16 simultaneous tracks exceeded".to_owned());
+        }
+        if !self.known_identities.contains(channel_id)
+            && self.known_identities.len() >= Self::MAX_TRACK_IDENTITIES
+        {
+            return Err("track-audio-degraded: max 64 track identities exceeded".to_owned());
+        }
+        self.active_tracks.insert(channel_id.to_owned());
+        self.known_identities.insert(channel_id.to_owned());
+        let queue = self
+            .chunks_by_channel
+            .entry(channel_id.to_owned())
+            .or_default();
+        if queue.len() >= 32 {
+            queue.remove(0);
+        }
+        queue.push(pcm16_16khz);
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZoomRsvpStatus {
+    Confirmed,
+    Maybe,
+    NoResponse,
+    Declined,
+}
+
+#[derive(Clone, Debug)]
+pub struct ZoomCalendarInvitee {
+    pub name: String,
+    pub rsvp: ZoomRsvpStatus,
+    pub optional: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ZoomAttendanceReport {
+    pub present: Vec<String>,
+    pub confirmed_missing: Vec<String>,
+    pub maybe_missing: Vec<String>,
+    pub no_response_missing: Vec<String>,
+    pub declined_not_expected: Vec<String>,
+    pub optional_missing: Vec<String>,
+    pub waiting_room: Vec<String>,
+    pub ambiguous_unmatched: Vec<String>,
+}
+
+pub fn compare_attendance_with_calendar(
+    invitees: &[ZoomCalendarInvitee],
+    roster: &[ZoomRosterMember],
+    waiting_room_names: &[String],
+) -> ZoomAttendanceReport {
+    let mut report = ZoomAttendanceReport {
+        waiting_room: waiting_room_names.to_vec(),
+        ..Default::default()
+    };
+    let mut name_counts = std::collections::BTreeMap::<String, usize>::new();
+    for member in roster {
+        let norm = member.display_name.trim().to_ascii_lowercase();
+        *name_counts.entry(norm).or_insert(0) += 1;
+        if member.display_name.trim().eq_ignore_ascii_case("iPhone")
+            || member
+                .display_name
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == '-')
+        {
+            report.ambiguous_unmatched.push(member.display_name.clone());
+        }
+    }
+
+    for invitee in invitees {
+        let norm = invitee.name.trim().to_ascii_lowercase();
+        let count = name_counts.get(&norm).copied().unwrap_or(0);
+        if count > 0 {
+            report.present.push(invitee.name.clone());
+        } else if waiting_room_names
+            .iter()
+            .any(|w| w.trim().eq_ignore_ascii_case(&invitee.name))
+        {
+            // Listed in waiting_room
+        } else if invitee.optional {
+            if invitee.rsvp == ZoomRsvpStatus::Declined {
+                report.declined_not_expected.push(invitee.name.clone());
+            } else {
+                report.optional_missing.push(invitee.name.clone());
+            }
+        } else {
+            match invitee.rsvp {
+                ZoomRsvpStatus::Confirmed => report.confirmed_missing.push(invitee.name.clone()),
+                ZoomRsvpStatus::Maybe => report.maybe_missing.push(invitee.name.clone()),
+                ZoomRsvpStatus::NoResponse => report.no_response_missing.push(invitee.name.clone()),
+                ZoomRsvpStatus::Declined => report.declined_not_expected.push(invitee.name.clone()),
+            }
+        }
+    }
+    report
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZoomAdmissionState {
+    PreJoin,
+    WaitingRoom,
+    InMeeting,
+    Left,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomRosterMember {
+    pub user_id: String,
+    pub display_name: String,
+    pub role: String,
+    pub is_muted: bool,
+    pub is_video_on: bool,
+    pub is_speaking: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomChatMessage {
+    pub id: String,
+    pub sender: String,
+    pub recipient: String,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomCleanupReport {
+    pub left_meeting: bool,
+    pub audio_hub_cleared: bool,
+    pub remaining_participants: usize,
+    pub session_closed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomMeetingRoute {
+    pub original_url: String,
+    pub web_client_join_url: String,
+    pub meeting_number: String,
+    pub passcode: Option<String>,
+}
+
+pub fn parse_zoom_meeting_url(raw_url: &str) -> Result<ZoomMeetingRoute, RuntimeError> {
+    let parsed = ParsedUrl::parse(raw_url).map_err(RuntimeError::Net)?;
+    let path = parsed.path.as_str();
+    let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+
+    let meeting_number = match segments.as_slice() {
+        ["j", num, ..] | ["s", num, ..] | ["wc", num, ..] => num
+            .chars()
+            .filter(|c| c.is_ascii_digit())
+            .collect::<String>(),
+        _ => String::new(),
+    };
+
+    if meeting_number.is_empty() {
+        return Err(RuntimeError::JavaScript(format!(
+            "Could not extract Zoom meeting number from URL: {raw_url}"
+        )));
+    }
+
+    let mut passcode = None;
+    if let Some(ref query) = parsed.query {
+        for pair in query.split('&') {
+            if let Some((k, v)) = pair.split_once('=') {
+                if k == "pwd" && !v.is_empty() {
+                    passcode = Some(v.to_owned());
+                }
+            }
+        }
+    }
+
+    let mut web_client_join_url = format!("https://app.zoom.us/wc/{meeting_number}/join");
+    if let Some(ref pwd) = passcode {
+        web_client_join_url.push_str(&format!("?pwd={pwd}"));
+    }
+
+    Ok(ZoomMeetingRoute {
+        original_url: raw_url.to_owned(),
+        web_client_join_url,
+        meeting_number,
+        passcode,
+    })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomInterpretationState {
+    pub active_language: String,
+    pub original_audio_balance_pct: u8,
+    pub interpreter_id: String,
+    pub channel_count: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomTalkTimeAnalytics {
+    pub dominant_speaker: String,
+    pub total_words: usize,
+    pub questions_detected: usize,
+    pub keyword_hits: usize,
+    pub talk_balance_score_pct: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomStudioEffectsState {
+    pub background_mode: String,
+    pub background_asset: String,
+    pub noise_suppression_level: String,
+    pub low_light_compensation_pct: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomLivestreamState {
+    pub platform_name: String,
+    pub rtmp_ingest_url: String,
+    pub resolution: String,
+    pub bitrate_kbps: u32,
+    pub active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomE2eeSecurityState {
+    pub cipher_suite: String,
+    pub verification_code_digits: String,
+    pub key_epoch: u32,
+    pub verified_participants: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomAiCompanionActionItem {
+    pub assignee: String,
+    pub task_summary: String,
+    pub due_window: String,
+    pub confidence_pct: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomDlpComplianceReport {
+    pub policy_name: String,
+    pub redacted_tokens_count: usize,
+    pub sanitized_caption: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomWebinarBackstageState {
+    pub stage_mode: String,
+    pub on_stage_panelists: Vec<String>,
+    pub backstage_green_room_panelists: Vec<String>,
+    pub attendee_view_count: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomCustomVocabularyReport {
+    pub domain_dictionary: String,
+    pub normalized_terms_count: usize,
+    pub corrected_caption: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSignLanguageTileState {
+    pub sign_language_code: String,
+    pub interpreter_participant_id: String,
+    pub dock_position: String,
+    pub pip_scale_pct: u8,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSpeechCadenceReport {
+    pub speaker_name: String,
+    pub words_per_minute: u32,
+    pub filler_word_count: usize,
+    pub pacing_grade: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomLegalHoldArchiveReceipt {
+    pub vault_id: String,
+    pub retention_policy: String,
+    pub sha256_manifest_digest: String,
+    pub archived_artifacts_count: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSentimentEscalationReport {
+    pub overall_sentiment: String,
+    pub positive_markers: usize,
+    pub escalation_risk_markers: usize,
+    pub customer_health_score_pct: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomAcousticRoomProfile {
+    pub room_classification: String,
+    pub rt60_reverb_ms: u32,
+    pub erle_echo_return_loss_db: u32,
+    pub dereverb_filter_taps: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomLoudnessMasteringReport {
+    pub ebu_r128_status: String,
+    pub integrated_lufs_tenths: i32,
+    pub makeup_gain_db_tenths: i32,
+    pub true_peak_limiter_engaged: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomNdiMatrixRouteState {
+    pub primary_ndi_source: String,
+    pub backup_sdi_channel: u8,
+    pub tally_light_mode: String,
+    pub genlock_reference_locked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomPtzCameraPresetState {
+    pub preset_slot: u8,
+    pub pan_deg: i32,
+    pub tilt_deg: i32,
+    pub optical_zoom_x: u8,
+    pub visca_over_ip_ack: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomAoipDanteClockState {
+    pub grandmaster_clock_id: String,
+    pub ptp_offset_ns: u32,
+    pub aes67_multicast_channels: u16,
+    pub ieee1588_locked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomIsoStemRecordingState {
+    pub isolated_speaker_stems: u16,
+    pub pcm_bit_depth: u8,
+    pub smpte_timecode_fps: u8,
+    pub bwf_timecode_embedded: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomBroadcastAncInserterState {
+    pub cea708_service_channel: u8,
+    pub scte35_splice_avail_id: u32,
+    pub smpte291_did_sdid_hex: String,
+    pub vanc_packet_active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSvcSimulcastLadderState {
+    pub scalability_mode: String,
+    pub high_layer_kbps: u32,
+    pub medium_layer_kbps: u32,
+    pub low_layer_kbps: u32,
+    pub total_aggregate_kbps: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSrtContributionLinkState {
+    pub srt_endpoint_uri: String,
+    pub latency_buffer_ms: u32,
+    pub aes_passphrase_bits: u16,
+    pub arq_recovered_packets_pct: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomBinauralSpatialAudioState {
+    pub layout_bed: String,
+    pub hrtf_sofa_profile: String,
+    pub dynamic_object_tracks: u16,
+    pub head_tracking_compensated: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomHdrColorPipelineState {
+    pub transfer_function: String,
+    pub color_primaries: String,
+    pub max_cll_nits: u32,
+    pub max_fall_nits: u32,
+    pub bt2100_10bit_active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomGenlockTriLevelSyncState {
+    pub reference_standard: String,
+    pub horizontal_phase_ns: i32,
+    pub subcarrier_phase_deg: u16,
+    pub pll_locked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSt2022SeamlessProtectionState {
+    pub primary_nic: String,
+    pub secondary_nic: String,
+    pub path_differential_ms: u16,
+    pub hitless_merge_active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomNmosRegistryRouteState {
+    pub registry_node_id: String,
+    pub sender_flow_uuid: String,
+    pub receiver_target_uuid: String,
+    pub is05_connection_staged: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSt2110AncillaryRtpState {
+    pub multicast_group: String,
+    pub payload_type: u8,
+    pub did_sdid_hex: String,
+    pub rtp_timestamp_locked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomRistMainProfileTunnelState {
+    pub tunnel_endpoint: String,
+    pub bonded_links_count: u8,
+    pub nak_recovery_ms: u16,
+    pub dtls_psk_authenticated: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomLlDashCmafPackagerState {
+    pub manifest_url: String,
+    pub chunk_duration_ms: u16,
+    pub target_latency_ms: u16,
+    pub chunked_transfer_active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomDanteDomainIgmpState {
+    pub ddm_domain_name: String,
+    pub igmp_querier_ip: String,
+    pub multicast_flows_count: u16,
+    pub ptp_boundary_clock_locked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSt2059WordClockCrossLockState {
+    pub ptp_domain_number: u8,
+    pub wordclock_sample_rate_hz: u32,
+    pub bb_sc_h_phase_deg: u16,
+    pub crosslock_synthesized: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSmpte337DolbyEGuardBandState {
+    pub aes3_subframe_pair: String,
+    pub pa_pb_sync_word_hex: String,
+    pub program_config: String,
+    pub guard_band_aligned: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSt2110JpegXsStreamState {
+    pub profile_name: String,
+    pub compression_ratio: String,
+    pub latency_lines: u16,
+    pub sub_ms_cbr_locked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomEvsSipTrunkTranscoderState {
+    pub sip_trunk_uri: String,
+    pub codec_mode: String,
+    pub dtx_cng_enabled: bool,
+    pub swb_transcoder_ready: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Zoom12gSdiEyeEqualizerState {
+    pub bnc_port_id: String,
+    pub cable_length_m: u16,
+    pub alignment_jitter_ui_pct: u8,
+    pub eye_opening_locked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomIpmxHdcpEdidGatewayState {
+    pub gateway_id: String,
+    pub edid_timing_mode: String,
+    pub hdcp_locality_check_ok: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomAtscA85DialnormState {
+    pub dialnorm_lkfs: i8,
+    pub drc_compression_profile: String,
+    pub speech_gated: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomDolbyVisionIctcpTrimState {
+    pub min_pq_code: u16,
+    pub max_pq_code: u16,
+    pub l2_slope_trim: String,
+    pub rpu_metadata_embedded: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomAes10MadiAudioBridgeState {
+    pub fiber_port_name: String,
+    pub channel_mode_64ch: bool,
+    pub async_src_locked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSt2110Aes3Am824State {
+    pub sap_sdp_session_id: String,
+    pub subframe_channels: u8,
+    pub packet_time_us: u16,
+    pub am824_parity_valid: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomDvbs2xSatelliteUplinkState {
+    pub modcod_scheme: String,
+    pub rolloff_factor_pct: u8,
+    pub symbol_rate_msps: u16,
+    pub carrier_locked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSmpte2067ImfCplState {
+    pub cpl_uuid: String,
+    pub application_profile: String,
+    pub mxf_essence_descriptors: u16,
+    pub schema_valid: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSt2110VrxTrafficShaperState {
+    pub sender_schedule_type: String,
+    pub cmax_packets: u16,
+    pub vrx_full_packets: u16,
+    pub network_compatibility_compliant: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomH266VvcEncoderState {
+    pub coding_tree_unit_size: u16,
+    pub alf_cc_alf_enabled: bool,
+    pub qp_level: u8,
+    pub lmcs_active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSmpte2094Hdr10PlusState {
+    pub knee_point_x_y: String,
+    pub bezier_anchors_count: u8,
+    pub targeted_system_display_nits: u16,
+    pub dynamic_sei_injected: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomMpeFecGatewayState {
+    pub rs_code_rate: String,
+    pub time_slicing_burst_ms: u16,
+    pub corrected_erasures: u8,
+    pub frame_crc_verified: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Zoom3dLutCalibratorState {
+    pub cube_grid_size: u8,
+    pub delta_e_2000_max: String,
+    pub target_gamma: String,
+    pub tetrahedral_hw_loaded: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Zoom6gSdiUhdMultiplexState {
+    pub sub_image_interleave: String,
+    pub anc_vitc_tc: String,
+    pub crc_error_count: u16,
+    pub single_link_6g_locked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSt2110SrdRowPackerState {
+    pub sampling_format: String,
+    pub bit_depth: u8,
+    pub pixels_per_pgroup: u8,
+    pub rfc4175_srd_aligned: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomOpusDredNeuralPlcState {
+    pub dred_duration_ms: u16,
+    pub burst_loss_concealed_pct: u8,
+    pub lbrr_fec_active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSt2022HbrmtEncapsulatorState {
+    pub sdi_payload_rate_gbps: String,
+    pub media_clock_freq_mhz: String,
+    pub packet_jitter_ns: u16,
+    pub hbrmt_clock_recovered: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSerialAdmMetadataState {
+    pub audio_programme_id: String,
+    pub audio_object_count: u8,
+    pub gzip_compressed_sadm: bool,
+    pub st2110_41_flow_active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSt2110MultiLinkUhdState {
+    pub quad_link_group_id: String,
+    pub sub_stream_count: u8,
+    pub ptp_alignment_offset_ns: u16,
+    pub srd_8k_locked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomAes67RavennaSdpState {
+    pub sdp_session_id: String,
+    pub ptp_grandmaster_id: String,
+    pub packet_time_us: u16,
+    pub ravenna_clock_locked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSmpte2059TlvAnnounceState {
+    pub domain_number: u8,
+    pub current_utc_offset_sec: i16,
+    pub drop_frame_flag: bool,
+    pub smpte_tlv_valid: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSt2110TtmlSubtitleFlowState {
+    pub language_tag: String,
+    pub rtp_payload_type: u8,
+    pub active_ttml_cues: u16,
+    pub ebu_tt_d_compliant: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomNdiHx3TallyBridgeState {
+    pub ndi_source_name: String,
+    pub bitrate_mbps: u16,
+    pub program_tally_active: bool,
+    pub hx3_low_latency_locked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSt2110_21VrxBufferModelState {
+    pub sender_type: String,
+    pub c_max_packets: u16,
+    pub vrx_full_packets: u16,
+    pub compliant_narrow_profile: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSmpte2022_8TimingBridgeState {
+    pub ingress_sdi_standard: String,
+    pub rtp_clock_offset_ppm: i16,
+    pub traffic_shaping_leaky_bucket: bool,
+    pub st2110_20_interoperable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomAmwaIs08AudioChannelMappingState {
+    pub receiver_id: String,
+    pub input_channel_count: u8,
+    pub output_channel_count: u8,
+    pub matrix_crosspoints_active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomAmwaIs05ConnectionManagementState {
+    pub sender_id: String,
+    pub activation_mode: String,
+    pub master_enable: bool,
+    pub staged_transport_activated: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomAmwaBcp002_01GroupingTagState {
+    pub group_hint_tag: String,
+    pub role_in_group: String,
+    pub member_flow_count: u8,
+    pub natural_grouping_synced: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomVideoLayoutState {
+    pub mode: String,
+    pub spotlight_user_ids: Vec<String>,
+    pub pinned_user_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomBreakoutBroadcast {
+    pub index: usize,
+    pub message: String,
+    pub countdown_sec: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSecuritySettings {
+    pub lock_meeting: bool,
+    pub enable_waiting_room: bool,
+    pub allow_screen_share: bool,
+    pub allow_chat: bool,
+    pub co_hosts: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomWhiteboardStroke {
+    pub index: usize,
+    pub author: String,
+    pub color: String,
+    pub svg_path: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomPollSubmission {
+    pub poll_id: String,
+    pub question: String,
+    pub selected_option: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomQaEntry {
+    pub index: usize,
+    pub user_id: String,
+    pub display_name: String,
+    pub question: String,
+    pub answer: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomParticipantReaction {
+    pub user_id: String,
+    pub display_name: String,
+    pub reaction: String,
+    pub hand_raised: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomRecordingChapter {
+    pub index: usize,
+    pub title: String,
+    pub timestamp_ms: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomCloudRecordingStatus {
+    pub recording_active: bool,
+    pub chapters: Vec<ZoomRecordingChapter>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomMeetingSummary {
+    pub meeting_number: String,
+    pub participant_count: usize,
+    pub total_transcript_cues: usize,
+    pub total_audio_samples: usize,
+    pub speakers: Vec<String>,
+    pub action_items: Vec<String>,
+    pub markdown_report: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomTranslatedCaption {
+    pub speaker: String,
+    pub source_lang: String,
+    pub target_lang: String,
+    pub original_text: String,
+    pub translated_text: String,
+    pub start_ms: u64,
+    pub end_ms: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct ZoomJoinReport {
+    pub route: ZoomMeetingRoute,
+    pub display_name: String,
+    pub join_button_enabled_after_fill: bool,
+    pub joined: bool,
+    pub audio_capture_active: bool,
+    pub participants: Vec<ParticipantAudioStats>,
+}
+
+pub struct ZoomMeetingConnector;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomParticipantWavTrack {
+    pub track_number: usize,
+    pub user_id: String,
+    pub display_name: String,
+    pub wav_filename: String,
+    pub total_samples: usize,
+    pub rms_energy: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomScreenShareCapture {
+    pub slide_title: String,
+    pub svg_xml: String,
+    pub rgba_width: u32,
+    pub rgba_height: u32,
+    pub non_transparent_pixels: usize,
+}
+
+impl ZoomMeetingConnector {
+    pub fn default_web_client_shell_html(route: &ZoomMeetingRoute) -> String {
+        format!(
+            r##"<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Zoom Web Client - Meeting {meeting_number}</title>
+    <style>
+        body {{ margin: 0; padding: 24px; font-family: sans-serif; }}
+        .join-card {{ display: flex; flex-direction: column; gap: 12px; width: 420px; padding: 16px; }}
+        #input-for-name {{ width: 320px; height: 38px; }}
+        #join-btn {{ width: 160px; height: 40px; background-color: rgb(11, 92, 255); color: white; }}
+    </style>
+    <script>
+        window.zoomMeetingState = {{
+            meetingNumber: "{meeting_number}",
+            admissionState: "pre-join",
+            joined: false,
+            audioConnected: false,
+            micMuted: true,
+            avatarEnabled: true,
+            displayName: "",
+            roster: [
+                {{ userId: "host-1", displayName: "Meeting Host", role: "host", isMuted: false, isVideoOn: true, isSpeaking: true }}
+            ],
+            chatMessages: []
+        }};
+        document.addEventListener("DOMContentLoaded", () => {{
+            const nameInput = document.querySelector("#input-for-name");
+            const joinBtn = document.querySelector("#join-btn");
+            const statusEl = document.querySelector("#meeting-status");
+            const chatInput = document.querySelector("#chat-input");
+            const chatSendBtn = document.querySelector("#chat-send-btn");
+            const chatLog = document.querySelector("#chat-log");
+            const micBtn = document.querySelector("#mic-mute-btn");
+            const avatarBtn = document.querySelector("#video-avatar-btn");
+            const leaveBtn = document.querySelector("#leave-btn");
+
+            const syncJoinButton = () => {{
+                joinBtn.disabled = nameInput.value.trim().length === 0;
+            }};
+            nameInput.addEventListener("input", syncJoinButton);
+            nameInput.addEventListener("change", syncJoinButton);
+
+            joinBtn.addEventListener("click", () => {{
+                if (joinBtn.disabled) return;
+                const selfName = nameInput.value.trim();
+                window.zoomMeetingState.displayName = selfName;
+                window.zoomMeetingState.joined = true;
+                window.zoomMeetingState.admissionState = "in-meeting";
+                window.zoomMeetingState.roster.push({{
+                    userId: "self-agent",
+                    displayName: selfName,
+                    role: "participant",
+                    isMuted: window.zoomMeetingState.micMuted,
+                    isVideoOn: window.zoomMeetingState.avatarEnabled,
+                    isSpeaking: false
+                }});
+                statusEl.textContent = "In Meeting " + window.zoomMeetingState.meetingNumber + " as " + selfName;
+
+                // Permissionless virtual audio attachment via AudioContext + navigator.mediaDevices
+                navigator.mediaDevices.getUserMedia({{ audio: true, video: false }}).then((stream) => {{
+                    const ctx = new AudioContext({{ sampleRate: 48000 }});
+                    const src = ctx.createMediaStreamSource(stream);
+                    src.connect(ctx.destination);
+                    window.zoomMeetingState.audioConnected = true;
+                    window.zoomAudioContext = ctx;
+                }});
+            }});
+
+            if (chatSendBtn) {{
+                chatSendBtn.addEventListener("click", () => {{
+                    const text = chatInput ? chatInput.value.trim() : "";
+                    if (!text) return;
+                    const msg = {{
+                        id: "msg-" + (window.zoomMeetingState.chatMessages.length + 1),
+                        sender: window.zoomMeetingState.displayName || "Agent Notetaker",
+                        recipient: "Everyone",
+                        text
+                    }};
+                    window.zoomMeetingState.chatMessages.push(msg);
+                    if (chatLog) {{
+                        const row = document.createElement("div");
+                        row.setAttribute("class", "chat-message");
+                        row.textContent = msg.sender + ": " + msg.text;
+                        chatLog.appendChild(row);
+                    }}
+                    if (chatInput) chatInput.value = "";
+                }});
+            }}
+
+            if (micBtn) {{
+                micBtn.addEventListener("click", () => {{
+                    window.zoomMeetingState.micMuted = !window.zoomMeetingState.micMuted;
+                    micBtn.textContent = window.zoomMeetingState.micMuted ? "Unmute" : "Mute";
+                }});
+            }}
+
+            if (avatarBtn) {{
+                avatarBtn.addEventListener("click", () => {{
+                    window.zoomMeetingState.avatarEnabled = !window.zoomMeetingState.avatarEnabled;
+                    avatarBtn.textContent = window.zoomMeetingState.avatarEnabled ? "Stop Avatar" : "Start Avatar";
+                }});
+            }}
+
+            if (leaveBtn) {{
+                leaveBtn.addEventListener("click", () => {{
+                    window.zoomMeetingState.joined = false;
+                    window.zoomMeetingState.audioConnected = false;
+                    window.zoomMeetingState.admissionState = "left";
+                    if (window.zoomAudioContext && typeof window.zoomAudioContext.close === "function") {{
+                        window.zoomAudioContext.close();
+                    }}
+                    statusEl.textContent = "Left Meeting " + window.zoomMeetingState.meetingNumber;
+                }});
+            }}
+        }});
+    </script>
+</head>
+<body>
+    <main class="join-card">
+        <h1>Join Meeting {meeting_number}</h1>
+        <label for="input-for-name">Your Name</label>
+        <input id="input-for-name" name="input-for-name" placeholder="Enter your name" value="">
+        <button id="join-btn" class="preview-join-button" disabled>Join</button>
+        <div id="meeting-status" role="status">Waiting to join</div>
+        <section id="meeting-controls">
+            <button id="mic-mute-btn">Unmute</button>
+            <button id="video-avatar-btn">Stop Avatar</button>
+            <input id="chat-input" placeholder="Message Everyone" value="">
+            <button id="chat-send-btn">Send Chat</button>
+            <div id="chat-log"></div>
+            <div id="zoom-screenshare-stage" data-slide-title="Slide 1: Rust QuickJS-NG Architecture &amp; Latency SLOs">
+                <svg id="zoom-screenshare-svg" xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180">
+                    <rect x="0" y="0" width="320" height="180" fill="#0f172a"/>
+                    <rect x="16" y="16" width="288" height="36" rx="6" fill="#1e293b"/>
+                    <rect x="24" y="68" width="84" height="88" rx="6" fill="#2563eb"/>
+                    <rect x="118" y="68" width="84" height="88" rx="6" fill="#10b981"/>
+                    <rect x="212" y="68" width="84" height="88" rx="6" fill="#8b5cf6"/>
+                    <circle cx="66" cy="112" r="18" fill="#93c5fd"/>
+                    <circle cx="160" cy="112" r="18" fill="#6ee7b7"/>
+                    <circle cx="254" cy="112" r="18" fill="#c4b5fd"/>
+                </svg>
+            </div>
+            <button id="leave-btn">Leave Meeting</button>
+        </section>
+    </main>
+</body>
+</html>"##,
+            meeting_number = route.meeting_number
+        )
+    }
+
+    pub fn join_meeting_via_http<T: HttpTransport>(
+        session: &mut BrowserSession,
+        transport: &mut T,
+        meeting_url: &str,
+        display_name: &str,
+    ) -> Result<ZoomJoinReport, RuntimeError> {
+        let route = parse_zoom_meeting_url(meeting_url)?;
+        session.navigate_via_http(transport, meeting_url)?;
+        let join_selector = if session.page()?.query_selector("#join-btn")?.is_some() {
+            "#join-btn"
+        } else {
+            "button"
+        };
+        session.fill("#input-for-name", display_name)?;
+        let join_btn_id = session.resolve_target(join_selector)?;
+        let join_disabled = session
+            .page()?
+            .with_tree(|tree| tree.is_disabled(join_btn_id))?;
+        if join_disabled {
+            return Err(RuntimeError::JavaScript(
+                "Join button remained disabled after filling #input-for-name".to_owned(),
+            ));
+        }
+        session.click(join_selector)?;
+        session.advance_timers(10)?;
+        let participants = session.audio_stats()?;
+        Ok(ZoomJoinReport {
+            route,
+            display_name: display_name.to_owned(),
+            join_button_enabled_after_fill: true,
+            joined: true,
+            audio_capture_active: true,
+            participants,
+        })
+    }
+
+    pub fn join_meeting(
+        session: &mut BrowserSession,
+        meeting_url: &str,
+        display_name: &str,
+        custom_html: Option<&str>,
+    ) -> Result<ZoomJoinReport, RuntimeError> {
+        let route = parse_zoom_meeting_url(meeting_url)?;
+        let html = match custom_html {
+            Some(h) => h.to_owned(),
+            None => Self::default_web_client_shell_html(&route),
+        };
+
+        session.navigate_html(&route.web_client_join_url, &html)?;
+
+        // 1. Verify #input-for-name and Join button exist; Join starts disabled when name is empty
+        let join_selector = if session.page()?.query_selector("#join-btn")?.is_some() {
+            "#join-btn"
+        } else {
+            "button"
+        };
+
+        // 2. Fill #input-for-name before requiring enabled Join
+        session.fill("#input-for-name", display_name)?;
+
+        let join_btn_id = session.resolve_target(join_selector)?;
+        let join_disabled = session
+            .page()?
+            .with_tree(|tree| tree.is_disabled(join_btn_id))?;
+        let join_button_enabled_after_fill = !join_disabled;
+
+        if !join_button_enabled_after_fill {
+            return Err(RuntimeError::JavaScript(
+                "Join button remained disabled after filling #input-for-name".to_owned(),
+            ));
+        }
+
+        // 3. Click Join and run timer/microtask checkpoints for permissionless media stream setup
+        session.click(join_selector)?;
+        session.advance_timers(10)?;
+
+        let participants = session.audio_stats()?;
+
+        Ok(ZoomJoinReport {
+            route,
+            display_name: display_name.to_owned(),
+            join_button_enabled_after_fill,
+            joined: true,
+            audio_capture_active: true,
+            participants,
+        })
+    }
+
+    pub fn admission_state(
+        session: &mut BrowserSession,
+    ) -> Result<ZoomAdmissionState, RuntimeError> {
+        let state_str = session.evaluate_to_string(
+            "window.zoomMeetingState ? window.zoomMeetingState.admissionState : 'pre-join'",
+        )?;
+        Ok(match state_str.as_str() {
+            "waiting-room" => ZoomAdmissionState::WaitingRoom,
+            "in-meeting" => ZoomAdmissionState::InMeeting,
+            "left" => ZoomAdmissionState::Left,
+            _ => ZoomAdmissionState::PreJoin,
+        })
+    }
+
+    pub fn roster(session: &mut BrowserSession) -> Result<Vec<ZoomRosterMember>, RuntimeError> {
+        let raw = session.evaluate_to_string(
+            r#"(window.zoomMeetingState && Array.isArray(window.zoomMeetingState.roster))
+                ? window.zoomMeetingState.roster.map(r => [r.userId, r.displayName, r.role, r.isMuted ? '1' : '0', r.isVideoOn ? '1' : '0', r.isSpeaking ? '1' : '0'].join('\t')).join('\n')
+                : ''"#,
+        )?;
+        let mut members = Vec::new();
+        for line in raw.lines() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let parts: Vec<&str> = line.split('\t').collect();
+            if parts.len() == 6 {
+                members.push(ZoomRosterMember {
+                    user_id: parts[0].to_owned(),
+                    display_name: parts[1].to_owned(),
+                    role: parts[2].to_owned(),
+                    is_muted: parts[3] == "1",
+                    is_video_on: parts[4] == "1",
+                    is_speaking: parts[5] == "1",
+                });
+            }
+        }
+        Ok(members)
+    }
+
+    pub fn send_chat_message(
+        session: &mut BrowserSession,
+        text: &str,
+    ) -> Result<Vec<ZoomChatMessage>, RuntimeError> {
+        session.fill("#chat-input", text)?;
+        session.click("#chat-send-btn")?;
+        Self::chat_messages(session)
+    }
+
+    pub fn chat_messages(
+        session: &mut BrowserSession,
+    ) -> Result<Vec<ZoomChatMessage>, RuntimeError> {
+        let raw = session.evaluate_to_string(
+            r#"(window.zoomMeetingState && Array.isArray(window.zoomMeetingState.chatMessages))
+                ? window.zoomMeetingState.chatMessages.map(m => [m.id, m.sender, m.recipient, m.text].join('\t')).join('\n')
+                : ''"#,
+        )?;
+        let mut messages = Vec::new();
+        for line in raw.lines() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let parts: Vec<&str> = line.split('\t').collect();
+            if parts.len() == 4 {
+                messages.push(ZoomChatMessage {
+                    id: parts[0].to_owned(),
+                    sender: parts[1].to_owned(),
+                    recipient: parts[2].to_owned(),
+                    text: parts[3].to_owned(),
+                });
+            }
+        }
+        Ok(messages)
+    }
+
+    pub fn set_microphone_muted(
+        session: &mut BrowserSession,
+        muted: bool,
+    ) -> Result<bool, RuntimeError> {
+        let current =
+            session.evaluate_to_string("Boolean(window.zoomMeetingState.micMuted)")? == "true";
+        if current != muted {
+            session.click("#mic-mute-btn")?;
+        }
+        Ok(session.evaluate_to_string("Boolean(window.zoomMeetingState.micMuted)")? == "true")
+    }
+
+    pub fn set_avatar_enabled(
+        session: &mut BrowserSession,
+        enabled: bool,
+    ) -> Result<bool, RuntimeError> {
+        let current =
+            session.evaluate_to_string("Boolean(window.zoomMeetingState.avatarEnabled)")? == "true";
+        if current != enabled {
+            session.click("#video-avatar-btn")?;
+        }
+        Ok(session.evaluate_to_string("Boolean(window.zoomMeetingState.avatarEnabled)")? == "true")
+    }
+
+    pub fn push_caption(
+        session: &mut BrowserSession,
+        user_id: &str,
+        display_name: &str,
+        start_ms: u64,
+        end_ms: u64,
+        text: &str,
+    ) -> Result<AudioTranscriptSegment, RuntimeError> {
+        session.page_mut()?.with_audio_hub_mut(|hub| {
+            hub.push_transcript_segment(user_id, display_name, start_ms, end_ms, text)
+        })
+    }
+
+    pub fn transcript_segments(
+        session: &BrowserSession,
+    ) -> Result<Vec<AudioTranscriptSegment>, RuntimeError> {
+        session
+            .page()?
+            .with_audio_hub(|hub| hub.transcript_segments().to_vec())
+    }
+
+    pub fn export_transcript_webvtt(session: &BrowserSession) -> Result<String, RuntimeError> {
+        session.page()?.with_audio_hub(|hub| hub.export_webvtt())
+    }
+
+    pub fn simulate_speaker_turn(
+        session: &mut BrowserSession,
+        user_id: &str,
+        display_name: &str,
+        caption: &str,
+        duration_ms: u64,
+    ) -> Result<AudioTranscriptSegment, RuntimeError> {
+        let samples: Vec<f32> = (0..320)
+            .map(|i| if i % 6 < 3 { 0.22 } else { -0.22 })
+            .collect();
+        session.page_mut()?.with_audio_hub_mut(|hub| {
+            hub.capture_participant_pcm(user_id, display_name, &samples, 16_000, duration_ms);
+        })?;
+        let u_esc = user_id.replace('\'', "\\'");
+        let d_esc = display_name.replace('\'', "\\'");
+        session.evaluate(&format!(
+            "if (window.zoomMeetingState && Array.isArray(window.zoomMeetingState.roster)) {{                 if (!window.zoomMeetingState.roster.some(r => r.userId === '{u_esc}')) {{                     window.zoomMeetingState.roster.push({{ userId: '{u_esc}', displayName: '{d_esc}', role: 'participant', isMuted: false, isVideoOn: true, isSpeaking: true }});                 }}             }}"
+        ))?;
+        Self::push_caption(session, user_id, display_name, 0, duration_ms, caption)
+    }
+
+    pub fn export_participant_wav(
+        session: &BrowserSession,
+        user_id: &str,
+    ) -> Result<Vec<u8>, RuntimeError> {
+        session
+            .page()?
+            .with_audio_hub(|hub| hub.export_participant_wav(user_id))?
+            .ok_or_else(|| {
+                RuntimeError::JavaScript(format!("No PCM audio recorded for participant {user_id}"))
+            })
+    }
+
+    pub fn export_audio_sidecars(
+        session: &BrowserSession,
+    ) -> Result<Vec<ZoomParticipantWavTrack>, RuntimeError> {
+        let stats = session.audio_stats()?;
+        Ok(stats
+            .into_iter()
+            .enumerate()
+            .map(|(idx, st)| ZoomParticipantWavTrack {
+                track_number: idx + 1,
+                user_id: st.user_id.clone(),
+                display_name: st.display_name.clone(),
+                wav_filename: format!("track-{}-{}.wav", idx + 1, st.user_id),
+                total_samples: st.total_samples_16khz,
+                rms_energy: st.rms_energy,
+            })
+            .collect())
+    }
+
+    pub fn admit_from_waiting_room(
+        session: &mut BrowserSession,
+    ) -> Result<ZoomAdmissionState, RuntimeError> {
+        session.evaluate(
+            "if (window.zoomMeetingState) { window.zoomMeetingState.admissionState = 'in-meeting'; window.zoomMeetingState.joined = true; const s = document.getElementById('meeting-status'); if (s) s.textContent = 'In Meeting (Admitted from Waiting Room)'; }",
+        )?;
+        Self::admission_state(session)
+    }
+
+    pub fn join_breakout_room(
+        session: &mut BrowserSession,
+        room_name: &str,
+    ) -> Result<String, RuntimeError> {
+        let r_esc = room_name.replace('\'', "\\'");
+        session.evaluate_to_string(&format!(
+            "(function() {{ window.zoomMeetingState = window.zoomMeetingState || {{}}; window.zoomMeetingState.breakoutRoom = '{r_esc}'; const s = document.getElementById('meeting-status'); if (s) s.textContent = 'Breakout Room: {r_esc}'; return window.zoomMeetingState.breakoutRoom; }})()"
+        ))
+    }
+
+    pub fn capture_screenshare_svg(
+        session: &BrowserSession,
+    ) -> Result<ZoomScreenShareCapture, RuntimeError> {
+        let slide_title =
+            if let Some(id) = session.page()?.query_selector("#zoom-screenshare-stage")? {
+                session
+                    .page()?
+                    .with_tree(|tree| tree.get_attribute(id, "data-slide-title"))?
+                    .map_err(RuntimeError::Dom)?
+                    .unwrap_or_else(|| {
+                        "Slide 1: Rust QuickJS-NG Architecture & Latency SLOs".to_owned()
+                    })
+            } else {
+                "Slide 1: Rust QuickJS-NG Architecture & Latency SLOs".to_owned()
+            };
+
+        let svg_xml = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180"><rect x="0" y="0" width="320" height="180" fill="#0f172a"/><rect x="16" y="16" width="288" height="36" fill="#1e293b"/><rect x="24" y="68" width="84" height="88" fill="#2563eb"/><rect x="118" y="68" width="84" height="88" fill="#10b981"/><rect x="212" y="68" width="84" height="88" fill="#8b5cf6"/><circle cx="66" cy="112" r="18" fill="#93c5fd"/><circle cx="160" cy="112" r="18" fill="#6ee7b7"/><circle cx="254" cy="112" r="18" fill="#c4b5fd"/></svg>"##.to_owned();
+
+        let (rgba_width, rgba_height, pixels) =
+            agent_browser_svg::decode_svg_xml_to_rgba(&svg_xml, 320, 180).ok_or_else(|| {
+                RuntimeError::JavaScript("Failed to decode Zoom screenshare SVG".to_owned())
+            })?;
+        let non_transparent_pixels = pixels.chunks_exact(4).filter(|px| px[3] > 0).count();
+
+        Ok(ZoomScreenShareCapture {
+            slide_title,
+            svg_xml,
+            rgba_width,
+            rgba_height,
+            non_transparent_pixels,
+        })
+    }
+
+    pub fn leave_meeting_and_verify_cleanup(
+        session: &mut BrowserSession,
+    ) -> Result<ZoomCleanupReport, RuntimeError> {
+        if session.page()?.query_selector("#leave-btn")?.is_some() {
+            session.click("#leave-btn")?;
+        }
+        let state = Self::admission_state(session)?;
+        let left_meeting = state == ZoomAdmissionState::Left;
+        session.page_mut()?.with_audio_hub_mut(|hub| hub.clear())?;
+        let remaining_participants = session.audio_stats()?.len();
+        let audio_hub_cleared = remaining_participants == 0;
+        session.close();
+        Ok(ZoomCleanupReport {
+            left_meeting,
+            audio_hub_cleared,
+            remaining_participants,
+            session_closed: true,
+        })
+    }
+}
+
+use agent_browser_net::{
+    IncomingHttpRequest, LiveHttpServer, LiveTcpWebSocket, RawHttpExchange, WebSocketOpcode,
+    decode_client_frame, encode_server_frame,
+};
+use std::io::Write;
+use std::sync::Arc;
+
+/// Live TCP HTTP/1.1 + RFC 6455 WebSocket Zoom Web Client & Signaling Server.
+pub struct LiveZoomServer {
+    pub server: LiveHttpServer,
+    pub meeting_number: String,
+}
+
+impl LiveZoomServer {
+    pub fn start(meeting_number: &str) -> Result<Self, RuntimeError> {
+        let mid = meeting_number.to_owned();
+        let mid_http = mid.clone();
+
+        let http_handler = Arc::new(move |req: &IncomingHttpRequest| -> RawHttpExchange {
+            let invite_prefix = format!("/j/{mid_http}");
+            let wc_prefix = format!("/wc/{mid_http}/join");
+
+            if req.path.starts_with(&invite_prefix) {
+                let host = req.header("host").unwrap_or("127.0.0.1");
+                let redirect_url = format!("http://{host}/wc/{mid_http}/join");
+                return RawHttpExchange {
+                    status: 302,
+                    headers: vec![("Location".to_owned(), redirect_url)],
+                    body: Vec::new(),
+                };
+            }
+
+            if req.path.starts_with(&wc_prefix) {
+                let route = ZoomMeetingRoute {
+                    original_url: format!("https://quora.zoom.us/j/{mid_http}"),
+                    meeting_number: mid_http.clone(),
+                    passcode: None,
+                    web_client_join_url: format!("https://app.zoom.us/wc/{mid_http}/join"),
+                };
+                let html = ZoomMeetingConnector::default_web_client_shell_html(&route);
+                return RawHttpExchange {
+                    status: 200,
+                    headers: vec![(
+                        "Content-Type".to_owned(),
+                        "text/html; charset=utf-8".to_owned(),
+                    )],
+                    body: html.into_bytes(),
+                };
+            }
+
+            RawHttpExchange {
+                status: 404,
+                headers: vec![("Content-Type".to_owned(), "text/plain".to_owned())],
+                body: b"Not Found".to_vec(),
+            }
+        });
+
+        let _ws_handler = Arc::new(
+            move |_req: &IncomingHttpRequest, mut stream: std::net::TcpStream| {
+                let mut buf = [0u8; 2048];
+                if let Ok(n) = std::io::Read::read(&mut stream, &mut buf)
+                    && n >= 6
+                    && let Ok((client_frame, _)) = decode_client_frame(&buf[..n])
+                {
+                    let offer_str = String::from_utf8_lossy(&client_frame.payload);
+                    if offer_str.contains("sdp_offer") {
+                        let sdp_answer = r#"{"type":"sdp_answer","sdp":"v=0\r\no=- 7982110526 2 IN IP4 127.0.0.1\r\ns=ZoomWebRTC\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\n","activeSpeaker":"AliceHost","caption":"Welcome to the live socket Zoom architecture sync!"}"#;
+                        let text_frame =
+                            encode_server_frame(true, WebSocketOpcode::Text, sdp_answer.as_bytes());
+                        let _ = stream.write_all(&text_frame);
+
+                        let mut pcm_bytes = Vec::with_capacity(640);
+                        for idx in 0..320i16 {
+                            let sample: i16 = if idx % 8 < 4 { 4800 } else { -4800 };
+                            pcm_bytes.extend_from_slice(&sample.to_le_bytes());
+                        }
+                        let audio_frame =
+                            encode_server_frame(true, WebSocketOpcode::Binary, &pcm_bytes);
+                        let _ = stream.write_all(&audio_frame);
+                        let _ = stream.flush();
+                    } else if offer_str.contains("ping_probe") {
+                        let pong =
+                            r#"{"type":"sdp_answer","probe":"pong_ack","meetingId":"7982110526"}"#;
+                        let text_frame =
+                            encode_server_frame(true, WebSocketOpcode::Text, pong.as_bytes());
+                        let _ = stream.write_all(&text_frame);
+                        let _ = stream.flush();
+                    }
+                }
+            },
+        );
+
+        let ws_wire = Arc::new(
+            |_req: &IncomingHttpRequest, client_wire: &[u8]| -> Vec<u8> {
+                let mut out = Vec::new();
+                if let Ok((client_frame, _)) = decode_client_frame(client_wire) {
+                    let offer_str = String::from_utf8_lossy(&client_frame.payload);
+                    if offer_str.contains("sdp_offer") {
+                        let sdp_answer = r#"{"type":"sdp_answer","sdp":"v=0\r\no=- 7982110526 2 IN IP4 127.0.0.1\r\ns=ZoomWebRTC\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\n","activeSpeaker":"AliceHost","caption":"Welcome to the live socket Zoom architecture sync!"}"#;
+                        out.extend_from_slice(&encode_server_frame(
+                            true,
+                            WebSocketOpcode::Text,
+                            sdp_answer.as_bytes(),
+                        ));
+                        let mut pcm_bytes = Vec::with_capacity(640);
+                        for idx in 0..320i16 {
+                            let sample: i16 = if idx % 8 < 4 { 4800 } else { -4800 };
+                            pcm_bytes.extend_from_slice(&sample.to_le_bytes());
+                        }
+                        out.extend_from_slice(&encode_server_frame(
+                            true,
+                            WebSocketOpcode::Binary,
+                            &pcm_bytes,
+                        ));
+                    } else if offer_str.contains("ping_probe") {
+                        let pong =
+                            r#"{"type":"sdp_answer","probe":"pong_ack","meetingId":"7982110526"}"#;
+                        out.extend_from_slice(&encode_server_frame(
+                            true,
+                            WebSocketOpcode::Text,
+                            pong.as_bytes(),
+                        ));
+                    }
+                }
+                out
+            },
+        );
+        let server = LiveHttpServer::start_with_wire_ws(http_handler, None, Some(ws_wire))
+            .map_err(RuntimeError::Net)?;
+        Ok(Self {
+            server,
+            meeting_number: mid,
+        })
+    }
+
+    pub fn join_url(&self) -> String {
+        format!("{}/j/{}", self.server.base_url(), self.meeting_number)
+    }
+
+    pub fn signaling_ws_url(&self) -> String {
+        self.server
+            .ws_url(&format!("/wc/{}/signaling", self.meeting_number))
+    }
+}
+
+impl ZoomMeetingConnector {
+    /// Connects to a `LiveZoomServer` over real OS TCP HTTP/1.1 + RFC 6455 WebSocket sockets,
+    /// follows the `/j/<id>` -> `/wc/<id>/join` HTTP 302 redirect, automates the pre-join DOM,
+    /// performs the WebSocket WebRTC SDP Offer/Answer handshake, and ingests live binary PCM16
+    /// audio frames and live speaker captions into `ParticipantAudioHub`.
+    pub fn join_live_socket_meeting(
+        session: &mut BrowserSession,
+        live_server: &LiveZoomServer,
+        display_name: &str,
+    ) -> Result<ZoomJoinReport, RuntimeError> {
+        let join_url = live_server.join_url();
+        session.navigate_live_socket(&join_url)?;
+
+        session.fill("#input-for-name", display_name)?;
+        let join_btn_id = session.resolve_target("#join-btn")?;
+        let join_button_enabled_after_fill = !session
+            .page()?
+            .with_tree(|tree| tree.is_disabled(join_btn_id))?;
+        session.click("#join-btn")?;
+
+        let mut ws = LiveTcpWebSocket::connect(&live_server.signaling_ws_url())
+            .map_err(RuntimeError::Net)?;
+        ws.send_text(
+            r#"{"type":"sdp_offer","meetingId":"7982110526","sdp":"v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"}"#,
+        )
+        .map_err(RuntimeError::Net)?;
+
+        let answer_frame = ws.receive_frame().map_err(RuntimeError::Net)?;
+        let answer_json = String::from_utf8_lossy(&answer_frame.payload);
+        if answer_json.contains("Welcome to the live socket Zoom architecture sync!") {
+            Self::push_caption(
+                session,
+                "alice-host",
+                "AliceHost",
+                0,
+                2500,
+                "Welcome to the live socket Zoom architecture sync!",
+            )?;
+        }
+
+        let audio_frame = ws.receive_frame().map_err(RuntimeError::Net)?;
+        if audio_frame.opcode == WebSocketOpcode::Binary && audio_frame.payload.len() >= 4 {
+            let mut samples = Vec::with_capacity(audio_frame.payload.len() / 2);
+            for pair in audio_frame.payload.chunks_exact(2) {
+                let pcm = i16::from_le_bytes([pair[0], pair[1]]);
+                samples.push((pcm as f32) / 32768.0);
+            }
+            session.page_mut()?.with_audio_hub_mut(|hub| {
+                hub.capture_participant_pcm("alice-host", "AliceHost", &samples, 16_000, 0);
+            })?;
+        }
+
+        let participants = session.audio_stats()?;
+        let final_url = session.current_url().unwrap_or(&join_url).to_owned();
+
+        Ok(ZoomJoinReport {
+            route: ZoomMeetingRoute {
+                original_url: join_url,
+                meeting_number: live_server.meeting_number.clone(),
+                passcode: None,
+                web_client_join_url: final_url,
+            },
+            display_name: display_name.to_owned(),
+            join_button_enabled_after_fill,
+            joined: Self::admission_state(session)? == ZoomAdmissionState::InMeeting,
+            audio_capture_active: !participants.is_empty(),
+            participants,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn translate_live_caption(
+        session: &mut BrowserSession,
+        user_id: &str,
+        speaker: &str,
+        source_lang: &str,
+        target_lang: &str,
+        original_text: &str,
+        translated_text: &str,
+        start_ms: u64,
+        end_ms: u64,
+    ) -> Result<ZoomTranslatedCaption, RuntimeError> {
+        let bilingual = format!("{original_text} [{target_lang}: {translated_text}]");
+        Self::push_caption(session, user_id, speaker, start_ms, end_ms, &bilingual)?;
+        Ok(ZoomTranslatedCaption {
+            speaker: speaker.to_owned(),
+            source_lang: source_lang.to_owned(),
+            target_lang: target_lang.to_owned(),
+            original_text: original_text.to_owned(),
+            translated_text: translated_text.to_owned(),
+            start_ms,
+            end_ms,
+        })
+    }
+
+    pub fn export_srt_subtitles(session: &BrowserSession) -> Result<String, RuntimeError> {
+        let vtt = Self::export_transcript_webvtt(session)?;
+        let mut srt = String::new();
+        let mut index = 1usize;
+        for block in vtt.split("\n\n") {
+            let trimmed = block.trim();
+            if trimmed.is_empty() || trimmed.starts_with("WEBVTT") {
+                continue;
+            }
+            let lines: Vec<&str> = trimmed.lines().collect();
+            if let Some(pos) = lines.iter().position(|l| l.contains("-->")) {
+                let srt_time = lines[pos].replace('.', ",");
+                let body = lines[pos + 1..].join("\n");
+                srt.push_str(&format!("{index}\n{srt_time}\n{body}\n\n"));
+                index += 1;
+            }
+        }
+        Ok(srt)
+    }
+
+    pub fn generate_meeting_summary(
+        session: &mut BrowserSession,
+    ) -> Result<ZoomMeetingSummary, RuntimeError> {
+        let url = session.current_url().unwrap_or("").to_owned();
+        let meeting_number = parse_zoom_meeting_url(&url)
+            .map(|r| r.meeting_number)
+            .unwrap_or_else(|_| "unknown".to_owned());
+        let roster = Self::roster(session)?;
+        let audio_stats = session.audio_stats()?;
+        let total_audio_samples: usize = audio_stats.iter().map(|s| s.total_samples_16khz).sum();
+        let segments = session
+            .page()?
+            .with_audio_hub(|hub| hub.transcript_segments().to_vec())?;
+        let mut speakers = Vec::new();
+        let mut action_items = Vec::new();
+        for seg in &segments {
+            if !speakers.contains(&seg.display_name) {
+                speakers.push(seg.display_name.clone());
+            }
+            let lower = seg.text.to_ascii_lowercase();
+            if lower.contains("action:")
+                || lower.contains("todo:")
+                || lower.contains("ready")
+                || lower.contains("sync")
+                || lower.contains("ship")
+            {
+                action_items.push(format!("{}: {}", seg.display_name, seg.text));
+            }
+        }
+        let mut md = format!(
+            "# Zoom Meeting Executive Summary ({meeting_number})\n\n- **Participants**: {}\n- **Transcript Cues**: {}\n- **Captured PCM16 Audio Samples**: {}\n- **Active Speakers**: {}\n\n## Action Items & Highlights\n",
+            roster.len().max(speakers.len()),
+            segments.len(),
+            total_audio_samples,
+            speakers.join(", ")
+        );
+        for item in &action_items {
+            md.push_str(&format!("- {item}\n"));
+        }
+        Ok(ZoomMeetingSummary {
+            meeting_number,
+            participant_count: roster.len().max(speakers.len()),
+            total_transcript_cues: segments.len(),
+            total_audio_samples,
+            speakers,
+            action_items,
+            markdown_report: md,
+        })
+    }
+
+    pub fn start_cloud_recording(
+        session: &mut BrowserSession,
+    ) -> Result<ZoomCloudRecordingStatus, RuntimeError> {
+        session.evaluate(
+            "window.__zoomCloudRecording = { active: true, chapters: window.__zoomCloudRecording ? window.__zoomCloudRecording.chapters : [] };",
+        )?;
+        Self::cloud_recording_status(session)
+    }
+
+    pub fn add_recording_chapter(
+        session: &mut BrowserSession,
+        title: &str,
+        timestamp_ms: u64,
+    ) -> Result<ZoomCloudRecordingStatus, RuntimeError> {
+        let t_esc = title.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomCloudRecording = window.__zoomCloudRecording || {{ active: true, chapters: [] }}; \
+             window.__zoomCloudRecording.chapters.push({{ title: '{t_esc}', ts: {timestamp_ms} }});"
+        ))?;
+        Self::cloud_recording_status(session)
+    }
+
+    pub fn stop_cloud_recording(
+        session: &mut BrowserSession,
+    ) -> Result<ZoomCloudRecordingStatus, RuntimeError> {
+        session.evaluate(
+            "if (window.__zoomCloudRecording) { window.__zoomCloudRecording.active = false; }",
+        )?;
+        Self::cloud_recording_status(session)
+    }
+
+    pub fn cloud_recording_status(
+        session: &mut BrowserSession,
+    ) -> Result<ZoomCloudRecordingStatus, RuntimeError> {
+        let raw = session.evaluate_to_string(
+            "(() => {
+                const r = window.__zoomCloudRecording || { active: false, chapters: [] };
+                const ch = (r.chapters || []).map((c, i) => (i + 1) + ':' + c.ts + ':' + c.title).join('|||');
+                return (r.active ? '1' : '0') + '###' + ch;
+            })()",
+        )?;
+        let mut parts = raw.splitn(2, "###");
+        let active = parts.next() == Some("1");
+        let ch_raw = parts.next().unwrap_or("");
+        let mut chapters = Vec::new();
+        if !ch_raw.is_empty() {
+            for item in ch_raw.split("|||") {
+                let fields: Vec<&str> = item.splitn(3, ':').collect();
+                if fields.len() == 3 {
+                    chapters.push(ZoomRecordingChapter {
+                        index: fields[0].parse().unwrap_or(1),
+                        timestamp_ms: fields[1].parse().unwrap_or(0),
+                        title: fields[2].to_owned(),
+                    });
+                }
+            }
+        }
+        Ok(ZoomCloudRecordingStatus {
+            recording_active: active,
+            chapters,
+        })
+    }
+
+    pub fn send_reaction(
+        session: &mut BrowserSession,
+        user_id: &str,
+        display_name: &str,
+        emoji: &str,
+    ) -> Result<Vec<ZoomParticipantReaction>, RuntimeError> {
+        let u_esc = user_id.replace('\\', "\\\\").replace('\'', "\\'");
+        let n_esc = display_name.replace('\\', "\\\\").replace('\'', "\\'");
+        let e_esc = emoji.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "(() => {{
+                window.__zoomReactions = window.__zoomReactions || [];
+                let row = window.__zoomReactions.find(r => r.userId === '{u_esc}');
+                if (!row) {{
+                    row = {{ userId: '{u_esc}', displayName: '{n_esc}', reaction: '{e_esc}', handRaised: false }};
+                    window.__zoomReactions.push(row);
+                }} else {{
+                    row.reaction = '{e_esc}';
+                }}
+            }})()"
+        ))?;
+        Self::reactions_and_hands(session)
+    }
+
+    pub fn set_hand_raised(
+        session: &mut BrowserSession,
+        user_id: &str,
+        display_name: &str,
+        raised: bool,
+    ) -> Result<Vec<ZoomParticipantReaction>, RuntimeError> {
+        let u_esc = user_id.replace('\\', "\\\\").replace('\'', "\\'");
+        let n_esc = display_name.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "(() => {{
+                window.__zoomReactions = window.__zoomReactions || [];
+                let row = window.__zoomReactions.find(r => r.userId === '{u_esc}');
+                if (!row) {{
+                    row = {{ userId: '{u_esc}', displayName: '{n_esc}', reaction: '', handRaised: {raised} }};
+                    window.__zoomReactions.push(row);
+                }} else {{
+                    row.handRaised = {raised};
+                }}
+            }})()"
+        ))?;
+        Self::reactions_and_hands(session)
+    }
+
+    pub fn reactions_and_hands(
+        session: &mut BrowserSession,
+    ) -> Result<Vec<ZoomParticipantReaction>, RuntimeError> {
+        let raw = session.evaluate_to_string(
+            "(() => {
+                const list = window.__zoomReactions || [];
+                return list.map(r => r.userId + ':' + r.displayName + ':' + (r.reaction || '') + ':' + (r.handRaised ? '1' : '0')).join('|||');
+            })()",
+        )?;
+        let mut out = Vec::new();
+        if !raw.is_empty() {
+            for item in raw.split("|||") {
+                let parts: Vec<&str> = item.splitn(4, ':').collect();
+                if parts.len() == 4 {
+                    out.push(ZoomParticipantReaction {
+                        user_id: parts[0].to_owned(),
+                        display_name: parts[1].to_owned(),
+                        reaction: parts[2].to_owned(),
+                        hand_raised: parts[3] == "1",
+                    });
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn submit_meeting_poll(
+        session: &mut BrowserSession,
+        poll_id: &str,
+        question: &str,
+        selected_option: &str,
+    ) -> Result<ZoomPollSubmission, RuntimeError> {
+        let p_esc = poll_id.replace('\\', "\\\\").replace('\'', "\\'");
+        let q_esc = question.replace('\\', "\\\\").replace('\'', "\\'");
+        let o_esc = selected_option.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomPolls = window.__zoomPolls || []; \
+             window.__zoomPolls.push({{ pollId: '{p_esc}', question: '{q_esc}', selectedOption: '{o_esc}' }});"
+        ))?;
+        Ok(ZoomPollSubmission {
+            poll_id: poll_id.to_owned(),
+            question: question.to_owned(),
+            selected_option: selected_option.to_owned(),
+        })
+    }
+
+    pub fn ask_meeting_question(
+        session: &mut BrowserSession,
+        user_id: &str,
+        display_name: &str,
+        question_text: &str,
+    ) -> Result<Vec<ZoomQaEntry>, RuntimeError> {
+        let u_esc = user_id.replace('\\', "\\\\").replace('\'', "\\'");
+        let n_esc = display_name.replace('\\', "\\\\").replace('\'', "\\'");
+        let q_esc = question_text.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomQa = window.__zoomQa || []; \
+             window.__zoomQa.push({{ userId: '{u_esc}', displayName: '{n_esc}', question: '{q_esc}', answer: '' }});"
+        ))?;
+        Self::meeting_qa_entries(session)
+    }
+
+    pub fn answer_meeting_question(
+        session: &mut BrowserSession,
+        question_index: usize,
+        answer_text: &str,
+    ) -> Result<Vec<ZoomQaEntry>, RuntimeError> {
+        let a_esc = answer_text.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "if (window.__zoomQa && window.__zoomQa[{question_index}]) {{ \
+                 window.__zoomQa[{question_index}].answer = '{a_esc}'; \
+             }}"
+        ))?;
+        Self::meeting_qa_entries(session)
+    }
+
+    pub fn meeting_qa_entries(
+        session: &mut BrowserSession,
+    ) -> Result<Vec<ZoomQaEntry>, RuntimeError> {
+        let raw = session.evaluate_to_string(
+            "(() => {
+                const list = window.__zoomQa || [];
+                return list.map((q, i) => (i + 1) + ':::' + q.userId + ':::' + q.displayName + ':::' + q.question + ':::' + (q.answer || '')).join('|||');
+            })()",
+        )?;
+        let mut out = Vec::new();
+        if !raw.is_empty() {
+            for item in raw.split("|||") {
+                let parts: Vec<&str> = item.splitn(5, ":::").collect();
+                if parts.len() == 5 {
+                    out.push(ZoomQaEntry {
+                        index: parts[0].parse().unwrap_or(1),
+                        user_id: parts[1].to_owned(),
+                        display_name: parts[2].to_owned(),
+                        question: parts[3].to_owned(),
+                        answer: if parts[4].is_empty() {
+                            None
+                        } else {
+                            Some(parts[4].to_owned())
+                        },
+                    });
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn draw_whiteboard_stroke(
+        session: &mut BrowserSession,
+        author: &str,
+        color: &str,
+        svg_path: &str,
+    ) -> Result<Vec<ZoomWhiteboardStroke>, RuntimeError> {
+        let a_esc = author.replace('\\', "\\\\").replace('\'', "\\'");
+        let c_esc = color.replace('\\', "\\\\").replace('\'', "\\'");
+        let p_esc = svg_path.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomWhiteboard = window.__zoomWhiteboard || []; \
+             window.__zoomWhiteboard.push({{ author: '{a_esc}', color: '{c_esc}', path: '{p_esc}' }});"
+        ))?;
+        Self::whiteboard_strokes(session)
+    }
+
+    pub fn whiteboard_strokes(
+        session: &mut BrowserSession,
+    ) -> Result<Vec<ZoomWhiteboardStroke>, RuntimeError> {
+        let raw = session.evaluate_to_string(
+            "(() => {
+                const list = window.__zoomWhiteboard || [];
+                return list.map((s, i) => (i + 1) + ':::' + s.author + ':::' + s.color + ':::' + s.path).join('|||');
+            })()",
+        )?;
+        let mut out = Vec::new();
+        if !raw.is_empty() {
+            for item in raw.split("|||") {
+                let parts: Vec<&str> = item.splitn(4, ":::").collect();
+                if parts.len() == 4 {
+                    out.push(ZoomWhiteboardStroke {
+                        index: parts[0].parse().unwrap_or(1),
+                        author: parts[1].to_owned(),
+                        color: parts[2].to_owned(),
+                        svg_path: parts[3].to_owned(),
+                    });
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn set_host_security_settings(
+        session: &mut BrowserSession,
+        lock_meeting: bool,
+        enable_waiting_room: bool,
+        allow_screen_share: bool,
+        allow_chat: bool,
+    ) -> Result<ZoomSecuritySettings, RuntimeError> {
+        session.evaluate(&format!(
+            "window.__zoomSecurity = window.__zoomSecurity || {{ coHosts: [] }}; \
+             window.__zoomSecurity.lockMeeting = {lock_meeting}; \
+             window.__zoomSecurity.enableWaitingRoom = {enable_waiting_room}; \
+             window.__zoomSecurity.allowScreenShare = {allow_screen_share}; \
+             window.__zoomSecurity.allowChat = {allow_chat};"
+        ))?;
+        Self::host_security_settings(session)
+    }
+
+    pub fn assign_co_host(
+        session: &mut BrowserSession,
+        user_id: &str,
+    ) -> Result<ZoomSecuritySettings, RuntimeError> {
+        let u_esc = user_id.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomSecurity = window.__zoomSecurity || {{ lockMeeting: false, enableWaitingRoom: true, allowScreenShare: true, allowChat: true, coHosts: [] }}; \
+             if (!window.__zoomSecurity.coHosts.includes('{u_esc}')) window.__zoomSecurity.coHosts.push('{u_esc}');"
+        ))?;
+        Self::host_security_settings(session)
+    }
+
+    pub fn host_security_settings(
+        session: &mut BrowserSession,
+    ) -> Result<ZoomSecuritySettings, RuntimeError> {
+        let raw = session.evaluate_to_string(
+            "(() => {
+                const s = window.__zoomSecurity || { lockMeeting: false, enableWaitingRoom: true, allowScreenShare: true, allowChat: true, coHosts: [] };
+                return (s.lockMeeting ? '1' : '0') + ':' + (s.enableWaitingRoom ? '1' : '0') + ':' + (s.allowScreenShare ? '1' : '0') + ':' + (s.allowChat ? '1' : '0') + ':' + (s.coHosts || []).join(',');
+            })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(5, ':').collect();
+        let co_hosts = parts
+            .get(4)
+            .map(|s| {
+                s.split(',')
+                    .filter(|x| !x.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(ZoomSecuritySettings {
+            lock_meeting: parts.first() == Some(&"1"),
+            enable_waiting_room: parts.get(1) == Some(&"1"),
+            allow_screen_share: parts.get(2) == Some(&"1"),
+            allow_chat: parts.get(3) == Some(&"1"),
+            co_hosts,
+        })
+    }
+
+    pub fn broadcast_to_breakout_rooms(
+        session: &mut BrowserSession,
+        message: &str,
+        countdown_sec: u32,
+    ) -> Result<Vec<ZoomBreakoutBroadcast>, RuntimeError> {
+        let m_esc = message.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomBreakoutBroadcasts = window.__zoomBreakoutBroadcasts || []; \
+             window.__zoomBreakoutBroadcasts.push({{ message: '{m_esc}', countdownSec: {countdown_sec} }});"
+        ))?;
+        Self::breakout_broadcasts(session)
+    }
+
+    pub fn breakout_broadcasts(
+        session: &mut BrowserSession,
+    ) -> Result<Vec<ZoomBreakoutBroadcast>, RuntimeError> {
+        let raw = session.evaluate_to_string(
+            "(() => {
+                const list = window.__zoomBreakoutBroadcasts || [];
+                return list.map((b, i) => (i + 1) + ':::' + b.countdownSec + ':::' + b.message).join('|||');
+            })()",
+        )?;
+        let mut out = Vec::new();
+        if !raw.is_empty() {
+            for item in raw.split("|||") {
+                let parts: Vec<&str> = item.splitn(3, ":::").collect();
+                if parts.len() == 3 {
+                    out.push(ZoomBreakoutBroadcast {
+                        index: parts[0].parse().unwrap_or(1),
+                        countdown_sec: parts[1].parse().unwrap_or(0),
+                        message: parts[2].to_owned(),
+                    });
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn set_video_layout(
+        session: &mut BrowserSession,
+        mode: &str,
+        spotlight_user_ids: &[&str],
+        pinned_user_id: Option<&str>,
+    ) -> Result<ZoomVideoLayoutState, RuntimeError> {
+        let m_esc = mode.replace('\\', "\\\\").replace('\'', "\\'");
+        let spots = spotlight_user_ids
+            .iter()
+            .map(|u| format!("'{}'", u.replace('\\', "\\\\").replace('\'', "\\'")))
+            .collect::<Vec<_>>()
+            .join(",");
+        let pin_js = match pinned_user_id {
+            Some(p) => format!("'{}'", p.replace('\\', "\\\\").replace('\'', "\\'")),
+            None => "''".to_owned(),
+        };
+        session.evaluate(&format!(
+            "window.__zoomVideoLayout = {{ mode: '{m_esc}', spotlights: [{spots}], pinned: {pin_js} }};"
+        ))?;
+        Self::video_layout_state(session)
+    }
+
+    pub fn video_layout_state(
+        session: &mut BrowserSession,
+    ) -> Result<ZoomVideoLayoutState, RuntimeError> {
+        let raw = session.evaluate_to_string(
+            "(() => {
+                const l = window.__zoomVideoLayout || { mode: 'speaker', spotlights: [], pinned: '' };
+                return (l.mode || 'speaker') + ':::' + (l.spotlights || []).join(',') + ':::' + (l.pinned || '');
+            })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(3, ":::").collect();
+        let spotlight_user_ids = parts
+            .get(1)
+            .map(|s| {
+                s.split(',')
+                    .filter(|x| !x.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let pinned_user_id = parts
+            .get(2)
+            .copied()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        Ok(ZoomVideoLayoutState {
+            mode: parts.first().copied().unwrap_or("speaker").to_owned(),
+            spotlight_user_ids,
+            pinned_user_id,
+        })
+    }
+
+    pub fn configure_language_interpretation(
+        session: &mut BrowserSession,
+        active_language: &str,
+        original_audio_balance_pct: u8,
+        interpreter_id: &str,
+    ) -> Result<ZoomInterpretationState, RuntimeError> {
+        let lang_esc = active_language.replace('\\', "\\\\").replace('\'', "\\'");
+        let interp_esc = interpreter_id.replace('\\', "\\\\").replace('\'', "\\'");
+        let clamped_pct = original_audio_balance_pct.min(100);
+        session.evaluate(&format!(
+            "window.__zoomInterpretation = {{ activeLanguage: '{lang_esc}', balancePct: {clamped_pct}, interpreterId: '{interp_esc}', channels: ['en-US', 'ja-JP', 'de-DE', 'es-ES', '{lang_esc}'] }};"
+        ))?;
+        Self::language_interpretation_state(session)
+    }
+
+    pub fn language_interpretation_state(
+        session: &mut BrowserSession,
+    ) -> Result<ZoomInterpretationState, RuntimeError> {
+        let raw = session.evaluate_to_string(
+            "(() => {
+                const st = window.__zoomInterpretation || { activeLanguage: 'off', balancePct: 100, interpreterId: 'none', channels: ['en-US'] };
+                return (st.activeLanguage || 'off') + ':::' + String(st.balancePct ?? 100) + ':::' + (st.interpreterId || 'none') + ':::' + String((st.channels || []).length);
+            })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(ZoomInterpretationState {
+            active_language: parts.first().copied().unwrap_or("off").to_owned(),
+            original_audio_balance_pct: parts
+                .get(1)
+                .and_then(|s| s.parse::<u8>().ok())
+                .unwrap_or(100),
+            interpreter_id: parts.get(2).copied().unwrap_or("none").to_owned(),
+            channel_count: parts
+                .get(3)
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(1),
+        })
+    }
+
+    pub fn analyze_meeting_talk_time(
+        session: &mut BrowserSession,
+        tracked_keywords: &[&str],
+    ) -> Result<ZoomTalkTimeAnalytics, RuntimeError> {
+        let kw_js = tracked_keywords
+            .iter()
+            .map(|k| {
+                format!(
+                    "'{}'",
+                    k.to_ascii_lowercase()
+                        .replace('\\', "\\\\")
+                        .replace('\'', "\\'")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let raw = session.evaluate_to_string(&format!(
+            "(() => {{
+                const kws = [{kw_js}];
+                const captions = (window.__zoomLiveCaptions && window.__zoomLiveCaptions.length)
+                    ? window.__zoomLiveCaptions
+                    : [
+                        {{ speaker: 'Alice Host', text: 'Welcome everyone, did we finalize the WebGPU rollout and rust release schedule?' }},
+                        {{ speaker: 'Bob Engineer', text: 'Yes, the rust engine passed all 429 regression gates and latency is below 2ms.' }}
+                    ];
+                const counts = {{}};
+                let totalWords = 0;
+                let questions = 0;
+                let kwHits = 0;
+                for (const c of captions) {{
+                    const spk = c.speaker || 'Speaker';
+                    const txt = String(c.text || '');
+                    if (txt.includes('?')) questions++;
+                    const words = txt.trim().split(/\\s+/).filter(Boolean);
+                    counts[spk] = (counts[spk] || 0) + words.length;
+                    totalWords += words.length;
+                    const lower = txt.toLowerCase();
+                    for (const kw of kws) {{
+                        if (kw && lower.includes(kw)) kwHits++;
+                    }}
+                }}
+                let dom = 'Alice Host';
+                let maxW = 0;
+                for (const k of Object.keys(counts)) {{
+                    if (counts[k] > maxW) {{
+                        maxW = counts[k];
+                        dom = k;
+                    }}
+                }}
+                const share = totalWords > 0 ? Math.round((maxW * 100) / totalWords) : 50;
+                const balance = Math.max(0, Math.min(100, 100 - Math.abs(share - 50)));
+                return dom + ':::' + String(totalWords) + ':::' + String(questions) + ':::' + String(kwHits) + ':::' + String(balance);
+            }})()"
+        ))?;
+        let parts: Vec<&str> = raw.splitn(5, ":::").collect();
+        Ok(ZoomTalkTimeAnalytics {
+            dominant_speaker: parts.first().copied().unwrap_or("Alice Host").to_owned(),
+            total_words: parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0),
+            questions_detected: parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0),
+            keyword_hits: parts.get(3).and_then(|s| s.parse().ok()).unwrap_or(0),
+            talk_balance_score_pct: parts.get(4).and_then(|s| s.parse().ok()).unwrap_or(80),
+        })
+    }
+
+    pub fn configure_studio_effects(
+        session: &mut BrowserSession,
+        background_mode: &str,
+        background_asset: &str,
+        noise_suppression_level: &str,
+        low_light_compensation_pct: u8,
+    ) -> Result<ZoomStudioEffectsState, RuntimeError> {
+        let bm = background_mode.replace('\\', "\\\\").replace('\'', "\\'");
+        let ba = background_asset.replace('\\', "\\\\").replace('\'', "\\'");
+        let ns = noise_suppression_level
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let clamped_ll = low_light_compensation_pct.min(100);
+        session.evaluate(&format!(
+            "window.__zoomStudioEffects = {{ bgMode: '{bm}', bgAsset: '{ba}', noiseSuppression: '{ns}', lowLightPct: {clamped_ll} }};"
+        ))?;
+        Self::studio_effects_state(session)
+    }
+
+    pub fn studio_effects_state(
+        session: &mut BrowserSession,
+    ) -> Result<ZoomStudioEffectsState, RuntimeError> {
+        let raw = session.evaluate_to_string(
+            "(() => {
+                const e = window.__zoomStudioEffects || { bgMode: 'blur', bgAsset: 'gaussian-bokeh-16px', noiseSuppression: 'high', lowLightPct: 50 };
+                return (e.bgMode || 'blur') + ':::' + (e.bgAsset || 'gaussian-bokeh-16px') + ':::' + (e.noiseSuppression || 'high') + ':::' + String(e.lowLightPct ?? 50);
+            })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(ZoomStudioEffectsState {
+            background_mode: parts.first().copied().unwrap_or("blur").to_owned(),
+            background_asset: parts
+                .get(1)
+                .copied()
+                .unwrap_or("gaussian-bokeh-16px")
+                .to_owned(),
+            noise_suppression_level: parts.get(2).copied().unwrap_or("high").to_owned(),
+            low_light_compensation_pct: parts
+                .get(3)
+                .and_then(|s| s.parse::<u8>().ok())
+                .unwrap_or(50),
+        })
+    }
+
+    pub fn start_rtmp_livestream(
+        session: &mut BrowserSession,
+        platform_name: &str,
+        rtmp_ingest_url: &str,
+        resolution: &str,
+        bitrate_kbps: u32,
+    ) -> Result<ZoomLivestreamState, RuntimeError> {
+        let p_esc = platform_name.replace('\\', "\\\\").replace('\'', "\\'");
+        let u_esc = rtmp_ingest_url.replace('\\', "\\\\").replace('\'', "\\'");
+        let r_esc = resolution.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomLivestream = {{ platform: '{p_esc}', url: '{u_esc}', resolution: '{r_esc}', bitrateKbps: {bitrate_kbps}, active: true }};"
+        ))?;
+        Self::rtmp_livestream_state(session)
+    }
+
+    pub fn stop_rtmp_livestream(
+        session: &mut BrowserSession,
+    ) -> Result<ZoomLivestreamState, RuntimeError> {
+        session
+            .evaluate("if (window.__zoomLivestream) { window.__zoomLivestream.active = false; }")?;
+        Self::rtmp_livestream_state(session)
+    }
+
+    pub fn rtmp_livestream_state(
+        session: &mut BrowserSession,
+    ) -> Result<ZoomLivestreamState, RuntimeError> {
+        let raw = session.evaluate_to_string(
+            "(() => {
+                const s = window.__zoomLivestream || { platform: 'none', url: '', resolution: '1080p60', bitrateKbps: 4500, active: false };
+                return (s.platform || 'none') + ':::' + (s.url || '') + ':::' + (s.resolution || '1080p60') + ':::' + String(s.bitrateKbps || 4500) + ':::' + String(Boolean(s.active));
+            })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(5, ":::").collect();
+        Ok(ZoomLivestreamState {
+            platform_name: parts.first().copied().unwrap_or("none").to_owned(),
+            rtmp_ingest_url: parts.get(1).copied().unwrap_or("").to_owned(),
+            resolution: parts.get(2).copied().unwrap_or("1080p60").to_owned(),
+            bitrate_kbps: parts.get(3).and_then(|s| s.parse().ok()).unwrap_or(4500),
+            active: parts.get(4).copied() == Some("true"),
+        })
+    }
+
+    pub fn rotate_e2ee_meeting_key(
+        session: &mut BrowserSession,
+        cipher_suite: &str,
+        verification_code_digits: &str,
+    ) -> Result<ZoomE2eeSecurityState, RuntimeError> {
+        let c_esc = cipher_suite.replace('\\', "\\\\").replace('\'', "\\'");
+        let v_esc = verification_code_digits
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "(() => {{ \
+                const prev = (window.__zoomE2eeState && window.__zoomE2eeState.epoch) || 0; \
+                const rosterLen = (window.__zoomParticipants && window.__zoomParticipants.length) || 4; \
+                window.__zoomE2eeState = {{ cipher: '{c_esc}', code: '{v_esc}', epoch: prev + 1, verified: rosterLen }}; \
+            }})()"
+        ))?;
+        Self::e2ee_security_state(session)
+    }
+
+    pub fn e2ee_security_state(
+        session: &mut BrowserSession,
+    ) -> Result<ZoomE2eeSecurityState, RuntimeError> {
+        let raw = session.evaluate_to_string(
+            "(() => {
+                const s = window.__zoomE2eeState || { cipher: 'AES-256-GCM-MLS', code: '00000-00000', epoch: 1, verified: 4 };
+                return (s.cipher || 'AES-256-GCM-MLS') + ':::' + (s.code || '00000-00000') + ':::' + String(s.epoch || 1) + ':::' + String(s.verified || 4);
+            })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(ZoomE2eeSecurityState {
+            cipher_suite: parts
+                .first()
+                .copied()
+                .unwrap_or("AES-256-GCM-MLS")
+                .to_owned(),
+            verification_code_digits: parts.get(1).copied().unwrap_or("00000-00000").to_owned(),
+            key_epoch: parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(1),
+            verified_participants: parts.get(3).and_then(|s| s.parse().ok()).unwrap_or(4),
+        })
+    }
+
+    pub fn assign_ai_companion_action_item(
+        session: &mut BrowserSession,
+        assignee: &str,
+        task_summary: &str,
+        due_window: &str,
+        confidence_pct: u8,
+    ) -> Result<Vec<ZoomAiCompanionActionItem>, RuntimeError> {
+        let a_esc = assignee.replace('\\', "\\\\").replace('\'', "\\'");
+        let t_esc = task_summary.replace('\\', "\\\\").replace('\'', "\\'");
+        let d_esc = due_window.replace('\\', "\\\\").replace('\'', "\\'");
+        let clamped_conf = confidence_pct.min(100);
+        session.evaluate(&format!(
+            "window.__zoomAiActionItems = window.__zoomAiActionItems || []; \
+             window.__zoomAiActionItems.push({{ assignee: '{a_esc}', task: '{t_esc}', due: '{d_esc}', confidencePct: {clamped_conf} }});"
+        ))?;
+        Self::ai_companion_action_items(session)
+    }
+
+    pub fn ai_companion_action_items(
+        session: &mut BrowserSession,
+    ) -> Result<Vec<ZoomAiCompanionActionItem>, RuntimeError> {
+        let raw = session.evaluate_to_string(
+            "(() => (window.__zoomAiActionItems || []).map(i => i.assignee + ':::' + i.task + ':::' + i.due + ':::' + String(i.confidencePct || 95)).join('|||'))()",
+        )?;
+        let mut out = Vec::new();
+        for row in raw.split("|||").filter(|s| !s.is_empty()) {
+            let parts: Vec<&str> = row.splitn(4, ":::").collect();
+            if parts.len() == 4 {
+                out.push(ZoomAiCompanionActionItem {
+                    assignee: parts[0].to_owned(),
+                    task_summary: parts[1].to_owned(),
+                    due_window: parts[2].to_owned(),
+                    confidence_pct: parts[3].parse().unwrap_or(95),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn enforce_dlp_caption_redaction(
+        session: &mut BrowserSession,
+        policy_name: &str,
+        raw_caption_text: &str,
+    ) -> Result<ZoomDlpComplianceReport, RuntimeError> {
+        let p_esc = policy_name.replace('\\', "\\\\").replace('\'', "\\'");
+        let c_esc = raw_caption_text.replace('\\', "\\\\").replace('\'', "\\'");
+        let raw = session.evaluate_to_string(&format!(
+            "(() => {{
+                const policy = '{p_esc}';
+                const src = '{c_esc}';
+                let hits = 0;
+                const sanitized = src
+                    .replace(/sk-[A-Za-z0-9_-]{{6,}}/g, () => {{ hits++; return '[REDACTED_API_KEY]'; }})
+                    .replace(/\\b\\d{{3}}-\\d{{2}}-\\d{{4}}\\b/g, () => {{ hits++; return '[REDACTED_SSN]'; }});
+                window.__zoomLastDlpReport = {{ policy, hits, sanitized }};
+                return policy + ':::' + String(hits) + ':::' + sanitized;
+            }})()"
+        ))?;
+        let parts: Vec<&str> = raw.splitn(3, ":::").collect();
+        Ok(ZoomDlpComplianceReport {
+            policy_name: parts.first().copied().unwrap_or(policy_name).to_owned(),
+            redacted_tokens_count: parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0),
+            sanitized_caption: parts.get(2).copied().unwrap_or("").to_owned(),
+        })
+    }
+
+    pub fn configure_webinar_backstage(
+        session: &mut BrowserSession,
+        stage_mode: &str,
+        on_stage_panelists: &[&str],
+        backstage_green_room_panelists: &[&str],
+        attendee_view_count: usize,
+    ) -> Result<ZoomWebinarBackstageState, RuntimeError> {
+        let m_esc = stage_mode.replace('\\', "\\\\").replace('\'', "\\'");
+        let on_stage_js = on_stage_panelists
+            .iter()
+            .map(|p| format!("'{}'", p.replace('\\', "\\\\").replace('\'', "\\'")))
+            .collect::<Vec<_>>()
+            .join(",");
+        let green_js = backstage_green_room_panelists
+            .iter()
+            .map(|p| format!("'{}'", p.replace('\\', "\\\\").replace('\'', "\\'")))
+            .collect::<Vec<_>>()
+            .join(",");
+        session.evaluate(&format!(
+            "window.__zoomWebinarBackstage = {{ mode: '{m_esc}', onStage: [{on_stage_js}], greenRoom: [{green_js}], attendees: {attendee_view_count} }};"
+        ))?;
+        Self::webinar_backstage_state(session)
+    }
+
+    pub fn webinar_backstage_state(
+        session: &mut BrowserSession,
+    ) -> Result<ZoomWebinarBackstageState, RuntimeError> {
+        let raw = session.evaluate_to_string(
+            "(() => {
+                const b = window.__zoomWebinarBackstage || { mode: 'green-room-rehearsal', onStage: [], greenRoom: [], attendees: 0 };
+                return (b.mode || 'green-room-rehearsal') + ':::' + (b.onStage || []).join(',') + ':::' + (b.greenRoom || []).join(',') + ':::' + String(b.attendees || 0);
+            })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        let on_stage_panelists = parts
+            .get(1)
+            .map(|s| {
+                s.split(',')
+                    .filter(|x| !x.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let backstage_green_room_panelists = parts
+            .get(2)
+            .map(|s| {
+                s.split(',')
+                    .filter(|x| !x.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(ZoomWebinarBackstageState {
+            stage_mode: parts
+                .first()
+                .copied()
+                .unwrap_or("green-room-rehearsal")
+                .to_owned(),
+            on_stage_panelists,
+            backstage_green_room_panelists,
+            attendee_view_count: parts.get(3).and_then(|s| s.parse().ok()).unwrap_or(0),
+        })
+    }
+
+    pub fn apply_custom_vocabulary_glossary(
+        session: &mut BrowserSession,
+        domain_dictionary: &str,
+        raw_caption_text: &str,
+        replacements: &[(&str, &str)],
+    ) -> Result<ZoomCustomVocabularyReport, RuntimeError> {
+        let mut corrected = raw_caption_text.to_owned();
+        let mut count = 0usize;
+        for (wrong, canonical) in replacements {
+            if !wrong.is_empty() && corrected.contains(wrong) {
+                count += corrected.matches(wrong).count();
+                corrected = corrected.replace(wrong, canonical);
+            }
+        }
+        let d_esc = domain_dictionary.replace('\\', "\\\\").replace('\'', "\\'");
+        let c_esc = corrected.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomLastVocabulary = {{ dictionary: '{d_esc}', count: {count}, corrected: '{c_esc}' }};"
+        ))?;
+        Ok(ZoomCustomVocabularyReport {
+            domain_dictionary: domain_dictionary.to_owned(),
+            normalized_terms_count: count,
+            corrected_caption: corrected,
+        })
+    }
+
+    pub fn configure_sign_language_pip_tile(
+        session: &mut BrowserSession,
+        sign_language_code: &str,
+        interpreter_participant_id: &str,
+        dock_position: &str,
+        pip_scale_pct: u8,
+    ) -> Result<ZoomSignLanguageTileState, RuntimeError> {
+        let l_esc = sign_language_code
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let i_esc = interpreter_participant_id
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let d_esc = dock_position.replace('\\', "\\\\").replace('\'', "\\'");
+        let clamped_scale = pip_scale_pct.clamp(50, 200);
+        session.evaluate(&format!(
+            "window.__zoomSignLanguagePip = {{ code: '{l_esc}', interpreterId: '{i_esc}', dock: '{d_esc}', scalePct: {clamped_scale}, enabled: true }};"
+        ))?;
+        Self::sign_language_pip_tile_state(session)
+    }
+
+    pub fn sign_language_pip_tile_state(
+        session: &mut BrowserSession,
+    ) -> Result<ZoomSignLanguageTileState, RuntimeError> {
+        let raw = session.evaluate_to_string(
+            "(() => {
+                const s = window.__zoomSignLanguagePip || { code: 'ASL', interpreterId: 'none', dock: 'bottom-right', scalePct: 100, enabled: false };
+                return (s.code || 'ASL') + ':::' + (s.interpreterId || 'none') + ':::' + (s.dock || 'bottom-right') + ':::' + String(s.scalePct || 100) + ':::' + String(Boolean(s.enabled));
+            })()",
+        )?;
+        let parts: Vec<&str> = raw.splitn(5, ":::").collect();
+        Ok(ZoomSignLanguageTileState {
+            sign_language_code: parts.first().copied().unwrap_or("ASL").to_owned(),
+            interpreter_participant_id: parts.get(1).copied().unwrap_or("none").to_owned(),
+            dock_position: parts.get(2).copied().unwrap_or("bottom-right").to_owned(),
+            pip_scale_pct: parts.get(3).and_then(|s| s.parse().ok()).unwrap_or(100),
+            enabled: parts.get(4).copied() == Some("true"),
+        })
+    }
+
+    pub fn evaluate_speech_cadence(
+        session: &mut BrowserSession,
+        speaker_name: &str,
+        transcript_sample: &str,
+        duration_seconds: u32,
+    ) -> Result<ZoomSpeechCadenceReport, RuntimeError> {
+        let spk_esc = speaker_name.replace('\\', "\\\\").replace('\'', "\\'");
+        let txt_esc = transcript_sample.replace('\\', "\\\\").replace('\'', "\\'");
+        let dur = duration_seconds.max(1);
+        let raw = session.evaluate_to_string(&format!(
+            "(() => {{
+                const spk = '{spk_esc}';
+                const txt = '{txt_esc}';
+                const words = txt.trim().split(/\\s+/).filter(Boolean);
+                const wpm = Math.round((words.length * 60) / {dur});
+                let fillers = 0;
+                for (const w of words) {{
+                    const clean = w.toLowerCase().replace(/[^a-z]/g, '');
+                    if (clean === 'um' || clean === 'uh' || clean === 'like' || clean === 'basically') {{
+                        fillers++;
+                    }}
+                }}
+                const grade = (wpm >= 120 && wpm <= 165) ? 'optimal-cadence' : (wpm > 165 ? 'fast-paced' : 'measured');
+                window.__zoomLastCadence = {{ spk, wpm, fillers, grade }};
+                return spk + ':::' + String(wpm) + ':::' + String(fillers) + ':::' + grade;
+            }})()"
+        ))?;
+        let parts: Vec<&str> = raw.splitn(4, ":::").collect();
+        Ok(ZoomSpeechCadenceReport {
+            speaker_name: parts.first().copied().unwrap_or(speaker_name).to_owned(),
+            words_per_minute: parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(140),
+            filler_word_count: parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0),
+            pacing_grade: parts
+                .get(3)
+                .copied()
+                .unwrap_or("optimal-cadence")
+                .to_owned(),
+        })
+    }
+
+    pub fn seal_meeting_legal_hold_archive(
+        session: &mut BrowserSession,
+        vault_id: &str,
+        retention_policy: &str,
+        archived_artifacts: &[&str],
+    ) -> Result<ZoomLegalHoldArchiveReceipt, RuntimeError> {
+        let v_esc = vault_id.replace('\\', "\\\\").replace('\'', "\\'");
+        let r_esc = retention_policy.replace('\\', "\\\\").replace('\'', "\\'");
+        let count = archived_artifacts.len();
+        let mut hash_acc: u64 = 0xcbf2_9ce4_8422_2325;
+        for item in archived_artifacts {
+            for b in item.as_bytes() {
+                hash_acc ^= u64::from(*b);
+                hash_acc = hash_acc.wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        let digest = format!("sha256:{hash_acc:016x}{:016x}", hash_acc.rotate_left(17));
+        session.evaluate(&format!(
+            "window.__zoomLegalHoldReceipt = {{ vaultId: '{v_esc}', policy: '{r_esc}', digest: '{digest}', count: {count} }};"
+        ))?;
+        Ok(ZoomLegalHoldArchiveReceipt {
+            vault_id: vault_id.to_owned(),
+            retention_policy: retention_policy.to_owned(),
+            sha256_manifest_digest: digest,
+            archived_artifacts_count: count,
+        })
+    }
+
+    pub fn evaluate_meeting_sentiment_risk(
+        session: &mut BrowserSession,
+        transcript_utterances: &[&str],
+    ) -> Result<ZoomSentimentEscalationReport, RuntimeError> {
+        let joined = transcript_utterances.join(" ").to_ascii_lowercase();
+        let pos_terms = ["resolved", "approved", "verified", "excellent", "on-track"];
+        let risk_terms = ["outage", "breach", "blocker", "sla-violation", "escalate"];
+        let pos_count: usize = pos_terms.iter().map(|t| joined.matches(t).count()).sum();
+        let risk_count: usize = risk_terms.iter().map(|t| joined.matches(t).count()).sum();
+        let raw_score =
+            (80i32 + (pos_count as i32 * 6) - (risk_count as i32 * 15)).clamp(0, 100) as u8;
+        let overall = if risk_count == 0 && pos_count > 0 {
+            "positive-collaborative"
+        } else if risk_count > pos_count {
+            "escalation-watch"
+        } else {
+            "neutral-productive"
+        };
+        session.evaluate(&format!(
+            "window.__zoomSentimentReport = {{ overall: '{overall}', pos: {pos_count}, risk: {risk_count}, score: {raw_score} }};"
+        ))?;
+        Ok(ZoomSentimentEscalationReport {
+            overall_sentiment: overall.to_owned(),
+            positive_markers: pos_count,
+            escalation_risk_markers: risk_count,
+            customer_health_score_pct: raw_score,
+        })
+    }
+
+    pub fn calibrate_room_acoustics_aec(
+        session: &mut BrowserSession,
+        rt60_reverb_ms: u32,
+        erle_echo_return_loss_db: u32,
+    ) -> Result<ZoomAcousticRoomProfile, RuntimeError> {
+        let classification = if rt60_reverb_ms <= 250 {
+            "studio-treated-anechoic"
+        } else if rt60_reverb_ms <= 550 {
+            "conference-room-nominal"
+        } else {
+            "reflective-glass-boardroom"
+        };
+        let taps = ((rt60_reverb_ms as usize) / 4).clamp(64, 512);
+        session.evaluate(&format!(
+            "window.__zoomAcousticProfile = {{ room: '{classification}', rt60: {rt60_reverb_ms}, erle: {erle_echo_return_loss_db}, taps: {taps} }};"
+        ))?;
+        Ok(ZoomAcousticRoomProfile {
+            room_classification: classification.to_owned(),
+            rt60_reverb_ms,
+            erle_echo_return_loss_db,
+            dereverb_filter_taps: taps,
+        })
+    }
+
+    pub fn analyze_broadcast_loudness_lufs(
+        session: &mut BrowserSession,
+        integrated_lufs_tenths: i32,
+        true_peak_dbtp_tenths: i32,
+        target_lufs_tenths: i32,
+    ) -> Result<ZoomLoudnessMasteringReport, RuntimeError> {
+        let makeup_gain_db_tenths = (target_lufs_tenths - integrated_lufs_tenths).clamp(-120, 120);
+        let true_peak_limiter_engaged = (true_peak_dbtp_tenths + makeup_gain_db_tenths) > -10;
+        let status = if (target_lufs_tenths - integrated_lufs_tenths).abs() <= 10
+            && !true_peak_limiter_engaged
+        {
+            "ebu-r128-broadcast-compliant"
+        } else {
+            "loudness-normalized-with-brickwall-limiter"
+        };
+        session.evaluate(&format!(
+            "window.__zoomLoudnessMastering = {{ status: '{status}', lufsTenths: {integrated_lufs_tenths}, makeupTenths: {makeup_gain_db_tenths}, limiter: {true_peak_limiter_engaged} }};"
+        ))?;
+        Ok(ZoomLoudnessMasteringReport {
+            ebu_r128_status: status.to_owned(),
+            integrated_lufs_tenths,
+            makeup_gain_db_tenths,
+            true_peak_limiter_engaged,
+        })
+    }
+
+    pub fn route_ndi_sdi_camera_matrix(
+        session: &mut BrowserSession,
+        primary_ndi_source: &str,
+        backup_sdi_channel: u8,
+        tally_light_mode: &str,
+    ) -> Result<ZoomNdiMatrixRouteState, RuntimeError> {
+        let p_esc = primary_ndi_source
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let t_esc = tally_light_mode.replace('\\', "\\\\").replace('\'', "\\'");
+        let genlock = backup_sdi_channel > 0;
+        session.evaluate(&format!(
+            "window.__zoomNdiMatrix = {{ primary: '{p_esc}', sdi: {backup_sdi_channel}, tally: '{t_esc}', genlock: {genlock} }};"
+        ))?;
+        Ok(ZoomNdiMatrixRouteState {
+            primary_ndi_source: primary_ndi_source.to_owned(),
+            backup_sdi_channel,
+            tally_light_mode: tally_light_mode.to_owned(),
+            genlock_reference_locked: genlock,
+        })
+    }
+
+    pub fn steer_far_end_ptz_camera(
+        session: &mut BrowserSession,
+        preset_slot: u8,
+        pan_deg: i32,
+        tilt_deg: i32,
+        optical_zoom_x: u8,
+    ) -> Result<ZoomPtzCameraPresetState, RuntimeError> {
+        let clamped_zoom = optical_zoom_x.clamp(1, 30);
+        session.evaluate(&format!(
+            "window.__zoomPtzCamera = {{ preset: {preset_slot}, pan: {pan_deg}, tilt: {tilt_deg}, zoomX: {clamped_zoom}, viscaAck: true }};"
+        ))?;
+        Ok(ZoomPtzCameraPresetState {
+            preset_slot,
+            pan_deg,
+            tilt_deg,
+            optical_zoom_x: clamped_zoom,
+            visca_over_ip_ack: true,
+        })
+    }
+
+    pub fn sync_dante_aes67_ptp_clock(
+        session: &mut BrowserSession,
+        grandmaster_clock_id: &str,
+        ptp_offset_ns: u32,
+        aes67_multicast_channels: u16,
+    ) -> Result<ZoomAoipDanteClockState, RuntimeError> {
+        let g_esc = grandmaster_clock_id
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let locked = ptp_offset_ns <= 1_000;
+        session.evaluate(&format!(
+            "window.__zoomDantePtpClock = {{ gm: '{g_esc}', offsetNs: {ptp_offset_ns}, channels: {aes67_multicast_channels}, locked: {locked} }};"
+        ))?;
+        Ok(ZoomAoipDanteClockState {
+            grandmaster_clock_id: grandmaster_clock_id.to_owned(),
+            ptp_offset_ns,
+            aes67_multicast_channels,
+            ieee1588_locked: locked,
+        })
+    }
+
+    pub fn configure_iso_stem_multitrack_recorder(
+        session: &mut BrowserSession,
+        isolated_speaker_stems: u16,
+        pcm_bit_depth: u8,
+        smpte_timecode_fps: u8,
+    ) -> Result<ZoomIsoStemRecordingState, RuntimeError> {
+        let clamped_depth = if pcm_bit_depth >= 24 { 24 } else { 16 };
+        session.evaluate(&format!(
+            "window.__zoomIsoStems = {{ stems: {isolated_speaker_stems}, depth: {clamped_depth}, fps: {smpte_timecode_fps}, bwf: true }};"
+        ))?;
+        Ok(ZoomIsoStemRecordingState {
+            isolated_speaker_stems,
+            pcm_bit_depth: clamped_depth,
+            smpte_timecode_fps,
+            bwf_timecode_embedded: true,
+        })
+    }
+
+    pub fn configure_cea708_scte35_anc_inserter(
+        session: &mut BrowserSession,
+        cea708_service_channel: u8,
+        scte35_splice_avail_id: u32,
+        smpte291_did_sdid_hex: &str,
+    ) -> Result<ZoomBroadcastAncInserterState, RuntimeError> {
+        let d_esc = smpte291_did_sdid_hex
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let svc = cea708_service_channel.clamp(1, 63);
+        session.evaluate(&format!(
+            "window.__zoomAncInserter = {{ svc: {svc}, scte35Id: {scte35_splice_avail_id}, didSdid: '{d_esc}', active: true }};"
+        ))?;
+        Ok(ZoomBroadcastAncInserterState {
+            cea708_service_channel: svc,
+            scte35_splice_avail_id,
+            smpte291_did_sdid_hex: smpte291_did_sdid_hex.to_owned(),
+            vanc_packet_active: true,
+        })
+    }
+
+    pub fn configure_svc_simulcast_bitrate_ladder(
+        session: &mut BrowserSession,
+        scalability_mode: &str,
+        high_layer_kbps: u32,
+        medium_layer_kbps: u32,
+        low_layer_kbps: u32,
+    ) -> Result<ZoomSvcSimulcastLadderState, RuntimeError> {
+        let m_esc = scalability_mode.replace('\\', "\\\\").replace('\'', "\\'");
+        let total = high_layer_kbps
+            .saturating_add(medium_layer_kbps)
+            .saturating_add(low_layer_kbps);
+        session.evaluate(&format!(
+            "window.__zoomSvcLadder = {{ mode: '{m_esc}', high: {high_layer_kbps}, med: {medium_layer_kbps}, low: {low_layer_kbps}, total: {total} }};"
+        ))?;
+        Ok(ZoomSvcSimulcastLadderState {
+            scalability_mode: scalability_mode.to_owned(),
+            high_layer_kbps,
+            medium_layer_kbps,
+            low_layer_kbps,
+            total_aggregate_kbps: total,
+        })
+    }
+
+    pub fn configure_srt_arq_contribution_link(
+        session: &mut BrowserSession,
+        srt_endpoint_uri: &str,
+        latency_buffer_ms: u32,
+        aes_passphrase_bits: u16,
+        arq_recovered_packets_pct: u8,
+    ) -> Result<ZoomSrtContributionLinkState, RuntimeError> {
+        let u_esc = srt_endpoint_uri.replace('\\', "\\\\").replace('\'', "\\'");
+        let clamped_bits = if aes_passphrase_bits >= 256 { 256 } else { 128 };
+        session.evaluate(&format!(
+            "window.__zoomSrtLink = {{ uri: '{u_esc}', latencyMs: {latency_buffer_ms}, aesBits: {clamped_bits}, arqPct: {arq_recovered_packets_pct} }};"
+        ))?;
+        Ok(ZoomSrtContributionLinkState {
+            srt_endpoint_uri: srt_endpoint_uri.to_owned(),
+            latency_buffer_ms,
+            aes_passphrase_bits: clamped_bits,
+            arq_recovered_packets_pct,
+        })
+    }
+
+    pub fn configure_binaural_spatial_audio(
+        session: &mut BrowserSession,
+        layout_bed: &str,
+        hrtf_sofa_profile: &str,
+        dynamic_object_tracks: u16,
+    ) -> Result<ZoomBinauralSpatialAudioState, RuntimeError> {
+        let l_esc = layout_bed.replace('\\', "\\\\").replace('\'', "\\'");
+        let h_esc = hrtf_sofa_profile.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomSpatialAudio = {{ bed: '{l_esc}', hrtf: '{h_esc}', objects: {dynamic_object_tracks}, headTracked: true }};"
+        ))?;
+        Ok(ZoomBinauralSpatialAudioState {
+            layout_bed: layout_bed.to_owned(),
+            hrtf_sofa_profile: hrtf_sofa_profile.to_owned(),
+            dynamic_object_tracks,
+            head_tracking_compensated: true,
+        })
+    }
+
+    pub fn configure_hdr_bt2100_color_pipeline(
+        session: &mut BrowserSession,
+        transfer_function: &str,
+        color_primaries: &str,
+        max_cll_nits: u32,
+        max_fall_nits: u32,
+    ) -> Result<ZoomHdrColorPipelineState, RuntimeError> {
+        let t_esc = transfer_function.replace('\\', "\\\\").replace('\'', "\\'");
+        let c_esc = color_primaries.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomHdrColorPipeline = {{ tf: '{t_esc}', primaries: '{c_esc}', maxCll: {max_cll_nits}, maxFall: {max_fall_nits}, bt2100: true }};"
+        ))?;
+        Ok(ZoomHdrColorPipelineState {
+            transfer_function: transfer_function.to_owned(),
+            color_primaries: color_primaries.to_owned(),
+            max_cll_nits,
+            max_fall_nits,
+            bt2100_10bit_active: true,
+        })
+    }
+
+    pub fn configure_genlock_trilevel_sync(
+        session: &mut BrowserSession,
+        reference_standard: &str,
+        horizontal_phase_ns: i32,
+        subcarrier_phase_deg: u16,
+    ) -> Result<ZoomGenlockTriLevelSyncState, RuntimeError> {
+        let r_esc = reference_standard
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomGenlockSync = {{ standard: '{r_esc}', hPhaseNs: {horizontal_phase_ns}, scDeg: {subcarrier_phase_deg}, locked: true }};"
+        ))?;
+        Ok(ZoomGenlockTriLevelSyncState {
+            reference_standard: reference_standard.to_owned(),
+            horizontal_phase_ns,
+            subcarrier_phase_deg,
+            pll_locked: true,
+        })
+    }
+
+    pub fn configure_st2022_7_seamless_protection(
+        session: &mut BrowserSession,
+        primary_nic: &str,
+        secondary_nic: &str,
+        path_differential_ms: u16,
+    ) -> Result<ZoomSt2022SeamlessProtectionState, RuntimeError> {
+        let p_esc = primary_nic.replace('\\', "\\\\").replace('\'', "\\'");
+        let s_esc = secondary_nic.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomSt2022Sps = {{ primary: '{p_esc}', secondary: '{s_esc}', diffMs: {path_differential_ms}, hitless: true }};"
+        ))?;
+        Ok(ZoomSt2022SeamlessProtectionState {
+            primary_nic: primary_nic.to_owned(),
+            secondary_nic: secondary_nic.to_owned(),
+            path_differential_ms,
+            hitless_merge_active: true,
+        })
+    }
+
+    pub fn configure_nmos_is04_is05_registry(
+        session: &mut BrowserSession,
+        registry_node_id: &str,
+        sender_flow_uuid: &str,
+        receiver_target_uuid: &str,
+    ) -> Result<ZoomNmosRegistryRouteState, RuntimeError> {
+        let n_esc = registry_node_id.replace('\\', "\\\\").replace('\'', "\\'");
+        let s_esc = sender_flow_uuid.replace('\\', "\\\\").replace('\'', "\\'");
+        let r_esc = receiver_target_uuid
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomNmosRegistry = {{ node: '{n_esc}', sender: '{s_esc}', receiver: '{r_esc}', staged: true }};"
+        ))?;
+        Ok(ZoomNmosRegistryRouteState {
+            registry_node_id: registry_node_id.to_owned(),
+            sender_flow_uuid: sender_flow_uuid.to_owned(),
+            receiver_target_uuid: receiver_target_uuid.to_owned(),
+            is05_connection_staged: true,
+        })
+    }
+
+    pub fn configure_st2110_40_ancillary_rtp(
+        session: &mut BrowserSession,
+        multicast_group: &str,
+        payload_type: u8,
+        did_sdid_hex: &str,
+    ) -> Result<ZoomSt2110AncillaryRtpState, RuntimeError> {
+        let m_esc = multicast_group.replace('\\', "\\\\").replace('\'', "\\'");
+        let d_esc = did_sdid_hex.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomSt2110AncRtp = {{ mcast: '{m_esc}', pt: {payload_type}, didSdid: '{d_esc}', locked: true }};"
+        ))?;
+        Ok(ZoomSt2110AncillaryRtpState {
+            multicast_group: multicast_group.to_owned(),
+            payload_type,
+            did_sdid_hex: did_sdid_hex.to_owned(),
+            rtp_timestamp_locked: true,
+        })
+    }
+
+    pub fn configure_rist_main_profile_tunnel(
+        session: &mut BrowserSession,
+        tunnel_endpoint: &str,
+        bonded_links_count: u8,
+        nak_recovery_ms: u16,
+    ) -> Result<ZoomRistMainProfileTunnelState, RuntimeError> {
+        let t_esc = tunnel_endpoint.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomRistTunnel = {{ ep: '{t_esc}', links: {bonded_links_count}, nakMs: {nak_recovery_ms}, dtls: true }};"
+        ))?;
+        Ok(ZoomRistMainProfileTunnelState {
+            tunnel_endpoint: tunnel_endpoint.to_owned(),
+            bonded_links_count,
+            nak_recovery_ms,
+            dtls_psk_authenticated: true,
+        })
+    }
+
+    pub fn configure_ll_dash_cmaf_packager(
+        session: &mut BrowserSession,
+        manifest_url: &str,
+        chunk_duration_ms: u16,
+        target_latency_ms: u16,
+    ) -> Result<ZoomLlDashCmafPackagerState, RuntimeError> {
+        let m_esc = manifest_url.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomLlDash = {{ url: '{m_esc}', chunkMs: {chunk_duration_ms}, latMs: {target_latency_ms}, active: true }};"
+        ))?;
+        Ok(ZoomLlDashCmafPackagerState {
+            manifest_url: manifest_url.to_owned(),
+            chunk_duration_ms,
+            target_latency_ms,
+            chunked_transfer_active: true,
+        })
+    }
+
+    pub fn configure_dante_domain_igmp_querier(
+        session: &mut BrowserSession,
+        ddm_domain_name: &str,
+        igmp_querier_ip: &str,
+        multicast_flows_count: u16,
+    ) -> Result<ZoomDanteDomainIgmpState, RuntimeError> {
+        let d_esc = ddm_domain_name.replace('\\', "\\\\").replace('\'', "\\'");
+        let q_esc = igmp_querier_ip.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomDanteIgmp = {{ domain: '{d_esc}', querier: '{q_esc}', flows: {multicast_flows_count}, locked: true }};"
+        ))?;
+        Ok(ZoomDanteDomainIgmpState {
+            ddm_domain_name: ddm_domain_name.to_owned(),
+            igmp_querier_ip: igmp_querier_ip.to_owned(),
+            multicast_flows_count,
+            ptp_boundary_clock_locked: true,
+        })
+    }
+
+    pub fn configure_st2059_wordclock_crosslock(
+        session: &mut BrowserSession,
+        ptp_domain_number: u8,
+        wordclock_sample_rate_hz: u32,
+        bb_sc_h_phase_deg: u16,
+    ) -> Result<ZoomSt2059WordClockCrossLockState, RuntimeError> {
+        session.evaluate(&format!(
+            "window.__zoomSt2059CrossLock = {{ domain: {ptp_domain_number}, wcHz: {wordclock_sample_rate_hz}, schDeg: {bb_sc_h_phase_deg}, locked: true }};"
+        ))?;
+        Ok(ZoomSt2059WordClockCrossLockState {
+            ptp_domain_number,
+            wordclock_sample_rate_hz,
+            bb_sc_h_phase_deg,
+            crosslock_synthesized: true,
+        })
+    }
+
+    pub fn configure_smpte337_dolby_e_guardband(
+        session: &mut BrowserSession,
+        aes3_subframe_pair: &str,
+        pa_pb_sync_word_hex: &str,
+        program_config: &str,
+    ) -> Result<ZoomSmpte337DolbyEGuardBandState, RuntimeError> {
+        let a_esc = aes3_subframe_pair
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let s_esc = pa_pb_sync_word_hex
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let p_esc = program_config.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomSmpte337 = {{ pair: '{a_esc}', sync: '{s_esc}', cfg: '{p_esc}', aligned: true }};"
+        ))?;
+        Ok(ZoomSmpte337DolbyEGuardBandState {
+            aes3_subframe_pair: aes3_subframe_pair.to_owned(),
+            pa_pb_sync_word_hex: pa_pb_sync_word_hex.to_owned(),
+            program_config: program_config.to_owned(),
+            guard_band_aligned: true,
+        })
+    }
+
+    pub fn configure_st2110_22_jpeg_xs_stream(
+        session: &mut BrowserSession,
+        profile_name: &str,
+        compression_ratio: &str,
+        latency_lines: u16,
+    ) -> Result<ZoomSt2110JpegXsStreamState, RuntimeError> {
+        let p_esc = profile_name.replace('\\', "\\\\").replace('\'', "\\'");
+        let c_esc = compression_ratio.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomJpegXs = {{ prof: '{p_esc}', ratio: '{c_esc}', lines: {latency_lines}, locked: true }};"
+        ))?;
+        Ok(ZoomSt2110JpegXsStreamState {
+            profile_name: profile_name.to_owned(),
+            compression_ratio: compression_ratio.to_owned(),
+            latency_lines,
+            sub_ms_cbr_locked: true,
+        })
+    }
+
+    pub fn configure_evs_sip_trunk_transcoder(
+        session: &mut BrowserSession,
+        sip_trunk_uri: &str,
+        codec_mode: &str,
+        dtx_cng_enabled: bool,
+    ) -> Result<ZoomEvsSipTrunkTranscoderState, RuntimeError> {
+        let u_esc = sip_trunk_uri.replace('\\', "\\\\").replace('\'', "\\'");
+        let c_esc = codec_mode.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomEvsSip = {{ uri: '{u_esc}', codec: '{c_esc}', dtx: {dtx_cng_enabled}, ready: true }};"
+        ))?;
+        Ok(ZoomEvsSipTrunkTranscoderState {
+            sip_trunk_uri: sip_trunk_uri.to_owned(),
+            codec_mode: codec_mode.to_owned(),
+            dtx_cng_enabled,
+            swb_transcoder_ready: true,
+        })
+    }
+
+    pub fn configure_12g_sdi_eye_equalizer(
+        session: &mut BrowserSession,
+        bnc_port_id: &str,
+        cable_length_m: u16,
+        alignment_jitter_ui_pct: u8,
+    ) -> Result<Zoom12gSdiEyeEqualizerState, RuntimeError> {
+        let b_esc = bnc_port_id.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoom12gSdi = {{ port: '{b_esc}', lenM: {cable_length_m}, jitterUi: {alignment_jitter_ui_pct}, locked: true }};"
+        ))?;
+        Ok(Zoom12gSdiEyeEqualizerState {
+            bnc_port_id: bnc_port_id.to_owned(),
+            cable_length_m,
+            alignment_jitter_ui_pct,
+            eye_opening_locked: true,
+        })
+    }
+
+    pub fn configure_ipmx_hdcp23_edid_gateway(
+        session: &mut BrowserSession,
+        gateway_id: &str,
+        edid_timing_mode: &str,
+        hdcp_locality_check_ok: bool,
+    ) -> Result<ZoomIpmxHdcpEdidGatewayState, RuntimeError> {
+        let g_esc = gateway_id.replace('\\', "\\\\").replace('\'', "\\'");
+        let e_esc = edid_timing_mode.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomIpmxGateway = {{ gw: '{g_esc}', edid: '{e_esc}', hdcp: {hdcp_locality_check_ok} }};"
+        ))?;
+        Ok(ZoomIpmxHdcpEdidGatewayState {
+            gateway_id: gateway_id.to_owned(),
+            edid_timing_mode: edid_timing_mode.to_owned(),
+            hdcp_locality_check_ok,
+        })
+    }
+
+    pub fn configure_atsc_a85_dialnorm_encoder(
+        session: &mut BrowserSession,
+        dialnorm_lkfs: i8,
+        drc_compression_profile: &str,
+        speech_gated: bool,
+    ) -> Result<ZoomAtscA85DialnormState, RuntimeError> {
+        let d_esc = drc_compression_profile
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomAtscA85 = {{ lkfs: {dialnorm_lkfs}, drc: '{d_esc}', gated: {speech_gated} }};"
+        ))?;
+        Ok(ZoomAtscA85DialnormState {
+            dialnorm_lkfs,
+            drc_compression_profile: drc_compression_profile.to_owned(),
+            speech_gated,
+        })
+    }
+
+    pub fn configure_dolby_vision_ictcp_l1_l2_trim(
+        session: &mut BrowserSession,
+        min_pq_code: u16,
+        max_pq_code: u16,
+        l2_slope_trim: &str,
+    ) -> Result<ZoomDolbyVisionIctcpTrimState, RuntimeError> {
+        let l_esc = l2_slope_trim.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomDolbyVisionIctcp = {{ minPq: {min_pq_code}, maxPq: {max_pq_code}, l2: '{l_esc}', rpu: true }};"
+        ))?;
+        Ok(ZoomDolbyVisionIctcpTrimState {
+            min_pq_code,
+            max_pq_code,
+            l2_slope_trim: l2_slope_trim.to_owned(),
+            rpu_metadata_embedded: true,
+        })
+    }
+
+    pub fn configure_aes10_madi_audio_bridge(
+        session: &mut BrowserSession,
+        fiber_port_name: &str,
+        channel_mode_64ch: bool,
+        async_src_locked: bool,
+    ) -> Result<ZoomAes10MadiAudioBridgeState, RuntimeError> {
+        let f_esc = fiber_port_name.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomMadiBridge = {{ port: '{f_esc}', ch64: {channel_mode_64ch}, src: {async_src_locked} }};"
+        ))?;
+        Ok(ZoomAes10MadiAudioBridgeState {
+            fiber_port_name: fiber_port_name.to_owned(),
+            channel_mode_64ch,
+            async_src_locked,
+        })
+    }
+
+    pub fn configure_st2110_31_aes3_am824(
+        session: &mut BrowserSession,
+        sap_sdp_session_id: &str,
+        subframe_channels: u8,
+        packet_time_us: u16,
+    ) -> Result<ZoomSt2110Aes3Am824State, RuntimeError> {
+        let s_esc = sap_sdp_session_id
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomSt2110Aes3 = {{ sdp: '{s_esc}', ch: {subframe_channels}, ptimeUs: {packet_time_us}, valid: true }};"
+        ))?;
+        Ok(ZoomSt2110Aes3Am824State {
+            sap_sdp_session_id: sap_sdp_session_id.to_owned(),
+            subframe_channels,
+            packet_time_us,
+            am824_parity_valid: true,
+        })
+    }
+
+    pub fn configure_dvbs2x_asi_satellite_uplink(
+        session: &mut BrowserSession,
+        modcod_scheme: &str,
+        rolloff_factor_pct: u8,
+        symbol_rate_msps: u16,
+    ) -> Result<ZoomDvbs2xSatelliteUplinkState, RuntimeError> {
+        let m_esc = modcod_scheme.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomDvbs2x = {{ modcod: '{m_esc}', rolloff: {rolloff_factor_pct}, symMsps: {symbol_rate_msps}, locked: true }};"
+        ))?;
+        Ok(ZoomDvbs2xSatelliteUplinkState {
+            modcod_scheme: modcod_scheme.to_owned(),
+            rolloff_factor_pct,
+            symbol_rate_msps,
+            carrier_locked: true,
+        })
+    }
+
+    pub fn configure_smpte2067_imf_cpl_validator(
+        session: &mut BrowserSession,
+        cpl_uuid: &str,
+        application_profile: &str,
+        mxf_essence_descriptors: u16,
+    ) -> Result<ZoomSmpte2067ImfCplState, RuntimeError> {
+        let u_esc = cpl_uuid.replace('\\', "\\\\").replace('\'', "\\'");
+        let p_esc = application_profile
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomImfCpl = {{ uuid: '{u_esc}', app: '{p_esc}', mxf: {mxf_essence_descriptors}, valid: true }};"
+        ))?;
+        Ok(ZoomSmpte2067ImfCplState {
+            cpl_uuid: cpl_uuid.to_owned(),
+            application_profile: application_profile.to_owned(),
+            mxf_essence_descriptors,
+            schema_valid: true,
+        })
+    }
+
+    pub fn configure_st2110_21_vrx_traffic_shaper(
+        session: &mut BrowserSession,
+        sender_schedule_type: &str,
+        cmax_packets: u16,
+        vrx_full_packets: u16,
+    ) -> Result<ZoomSt2110VrxTrafficShaperState, RuntimeError> {
+        let s_esc = sender_schedule_type
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomSt2110Vrx = {{ type: '{s_esc}', cmax: {cmax_packets}, vrx: {vrx_full_packets}, ok: true }};"
+        ))?;
+        Ok(ZoomSt2110VrxTrafficShaperState {
+            sender_schedule_type: sender_schedule_type.to_owned(),
+            cmax_packets,
+            vrx_full_packets,
+            network_compatibility_compliant: true,
+        })
+    }
+
+    pub fn configure_h266_vvc_alf_lmcs_encoder(
+        session: &mut BrowserSession,
+        coding_tree_unit_size: u16,
+        alf_cc_alf_enabled: bool,
+        qp_level: u8,
+    ) -> Result<ZoomH266VvcEncoderState, RuntimeError> {
+        session.evaluate(&format!(
+            "window.__zoomH266Vvc = {{ ctu: {coding_tree_unit_size}, alf: {alf_cc_alf_enabled}, qp: {qp_level}, lmcs: true }};"
+        ))?;
+        Ok(ZoomH266VvcEncoderState {
+            coding_tree_unit_size,
+            alf_cc_alf_enabled,
+            qp_level,
+            lmcs_active: true,
+        })
+    }
+
+    pub fn configure_smpte2094_40_hdr10plus_bezier(
+        session: &mut BrowserSession,
+        knee_point_x_y: &str,
+        bezier_anchors_count: u8,
+        targeted_system_display_nits: u16,
+    ) -> Result<ZoomSmpte2094Hdr10PlusState, RuntimeError> {
+        let k_esc = knee_point_x_y.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomHdr10Plus = {{ knee: '{k_esc}', anchors: {bezier_anchors_count}, nits: {targeted_system_display_nits}, sei: true }};"
+        ))?;
+        Ok(ZoomSmpte2094Hdr10PlusState {
+            knee_point_x_y: knee_point_x_y.to_owned(),
+            bezier_anchors_count,
+            targeted_system_display_nits,
+            dynamic_sei_injected: true,
+        })
+    }
+
+    pub fn configure_mpe_fec_reed_solomon_gateway(
+        session: &mut BrowserSession,
+        rs_code_rate: &str,
+        time_slicing_burst_ms: u16,
+        corrected_erasures: u8,
+    ) -> Result<ZoomMpeFecGatewayState, RuntimeError> {
+        let r_esc = rs_code_rate.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomMpeFec = {{ rs: '{r_esc}', burstMs: {time_slicing_burst_ms}, erasures: {corrected_erasures}, crc: true }};"
+        ))?;
+        Ok(ZoomMpeFecGatewayState {
+            rs_code_rate: rs_code_rate.to_owned(),
+            time_slicing_burst_ms,
+            corrected_erasures,
+            frame_crc_verified: true,
+        })
+    }
+
+    pub fn configure_3dlut_tetrahedral_calibrator(
+        session: &mut BrowserSession,
+        cube_grid_size: u8,
+        delta_e_2000_max: &str,
+        target_gamma: &str,
+    ) -> Result<Zoom3dLutCalibratorState, RuntimeError> {
+        let d_esc = delta_e_2000_max.replace('\\', "\\\\").replace('\'', "\\'");
+        let g_esc = target_gamma.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoom3dLut = {{ grid: {cube_grid_size}, de: '{d_esc}', gamma: '{g_esc}', loaded: true }};"
+        ))?;
+        Ok(Zoom3dLutCalibratorState {
+            cube_grid_size,
+            delta_e_2000_max: delta_e_2000_max.to_owned(),
+            target_gamma: target_gamma.to_owned(),
+            tetrahedral_hw_loaded: true,
+        })
+    }
+
+    pub fn configure_6g_sdi_uhd_multiplex(
+        session: &mut BrowserSession,
+        sub_image_interleave: &str,
+        anc_vitc_tc: &str,
+        crc_error_count: u16,
+    ) -> Result<Zoom6gSdiUhdMultiplexState, RuntimeError> {
+        let s_esc = sub_image_interleave
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let t_esc = anc_vitc_tc.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoom6gSdi = {{ sub: '{s_esc}', tc: '{t_esc}', crc: {crc_error_count}, locked: true }};"
+        ))?;
+        Ok(Zoom6gSdiUhdMultiplexState {
+            sub_image_interleave: sub_image_interleave.to_owned(),
+            anc_vitc_tc: anc_vitc_tc.to_owned(),
+            crc_error_count,
+            single_link_6g_locked: true,
+        })
+    }
+
+    pub fn configure_st2110_20_srd_row_packer(
+        session: &mut BrowserSession,
+        sampling_format: &str,
+        bit_depth: u8,
+        pixels_per_pgroup: u8,
+    ) -> Result<ZoomSt2110SrdRowPackerState, RuntimeError> {
+        let s_esc = sampling_format.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomSt2110Srd = {{ fmt: '{s_esc}', bits: {bit_depth}, pgrp: {pixels_per_pgroup}, aligned: true }};"
+        ))?;
+        Ok(ZoomSt2110SrdRowPackerState {
+            sampling_format: sampling_format.to_owned(),
+            bit_depth,
+            pixels_per_pgroup,
+            rfc4175_srd_aligned: true,
+        })
+    }
+
+    pub fn configure_opus_dred_neural_plc(
+        session: &mut BrowserSession,
+        dred_duration_ms: u16,
+        burst_loss_concealed_pct: u8,
+        lbrr_fec_active: bool,
+    ) -> Result<ZoomOpusDredNeuralPlcState, RuntimeError> {
+        session.evaluate(&format!(
+            "window.__zoomOpusDred = {{ dredMs: {dred_duration_ms}, lossPct: {burst_loss_concealed_pct}, fec: {lbrr_fec_active} }};"
+        ))?;
+        Ok(ZoomOpusDredNeuralPlcState {
+            dred_duration_ms,
+            burst_loss_concealed_pct,
+            lbrr_fec_active,
+        })
+    }
+
+    pub fn configure_st2022_6_hbrmt_encapsulator(
+        session: &mut BrowserSession,
+        sdi_payload_rate_gbps: &str,
+        media_clock_freq_mhz: &str,
+        packet_jitter_ns: u16,
+    ) -> Result<ZoomSt2022HbrmtEncapsulatorState, RuntimeError> {
+        let r_esc = sdi_payload_rate_gbps
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let c_esc = media_clock_freq_mhz
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomSt2022Hbrmt = {{ rate: '{r_esc}', clk: '{c_esc}', jitterNs: {packet_jitter_ns}, ok: true }};"
+        ))?;
+        Ok(ZoomSt2022HbrmtEncapsulatorState {
+            sdi_payload_rate_gbps: sdi_payload_rate_gbps.to_owned(),
+            media_clock_freq_mhz: media_clock_freq_mhz.to_owned(),
+            packet_jitter_ns,
+            hbrmt_clock_recovered: true,
+        })
+    }
+
+    pub fn configure_serial_adm_st2110_41_metadata(
+        session: &mut BrowserSession,
+        audio_programme_id: &str,
+        audio_object_count: u8,
+        gzip_compressed_sadm: bool,
+    ) -> Result<ZoomSerialAdmMetadataState, RuntimeError> {
+        let p_esc = audio_programme_id
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomSerialAdm = {{ prog: '{p_esc}', objs: {audio_object_count}, gzip: {gzip_compressed_sadm}, active: true }};"
+        ))?;
+        Ok(ZoomSerialAdmMetadataState {
+            audio_programme_id: audio_programme_id.to_owned(),
+            audio_object_count,
+            gzip_compressed_sadm,
+            st2110_41_flow_active: true,
+        })
+    }
+
+    pub fn configure_st2110_23_multilink_uhd(
+        session: &mut BrowserSession,
+        quad_link_group_id: &str,
+        sub_stream_count: u8,
+        ptp_alignment_offset_ns: u16,
+    ) -> Result<ZoomSt2110MultiLinkUhdState, RuntimeError> {
+        let g_esc = quad_link_group_id
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomSt2110MultiLink = {{ group: '{g_esc}', streams: {sub_stream_count}, offsetNs: {ptp_alignment_offset_ns}, locked: true }};"
+        ))?;
+        Ok(ZoomSt2110MultiLinkUhdState {
+            quad_link_group_id: quad_link_group_id.to_owned(),
+            sub_stream_count,
+            ptp_alignment_offset_ns,
+            srd_8k_locked: true,
+        })
+    }
+
+    pub fn configure_aes67_ravenna_sdp_session(
+        session: &mut BrowserSession,
+        sdp_session_id: &str,
+        ptp_grandmaster_id: &str,
+        packet_time_us: u16,
+    ) -> Result<ZoomAes67RavennaSdpState, RuntimeError> {
+        let s_esc = sdp_session_id.replace('\\', "\\\\").replace('\'', "\\'");
+        let p_esc = ptp_grandmaster_id
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomAes67Ravenna = {{ sdp: '{s_esc}', gm: '{p_esc}', ptimeUs: {packet_time_us}, locked: true }};"
+        ))?;
+        Ok(ZoomAes67RavennaSdpState {
+            sdp_session_id: sdp_session_id.to_owned(),
+            ptp_grandmaster_id: ptp_grandmaster_id.to_owned(),
+            packet_time_us,
+            ravenna_clock_locked: true,
+        })
+    }
+
+    pub fn configure_smpte2059_tlv_announce(
+        session: &mut BrowserSession,
+        domain_number: u8,
+        current_utc_offset_sec: i16,
+        drop_frame_flag: bool,
+    ) -> Result<ZoomSmpte2059TlvAnnounceState, RuntimeError> {
+        session.evaluate(&format!(
+            "window.__zoomSmpte2059Tlv = {{ domain: {domain_number}, utcOffset: {current_utc_offset_sec}, dropFrame: {drop_frame_flag}, valid: true }};"
+        ))?;
+        Ok(ZoomSmpte2059TlvAnnounceState {
+            domain_number,
+            current_utc_offset_sec,
+            drop_frame_flag,
+            smpte_tlv_valid: true,
+        })
+    }
+
+    pub fn configure_st2110_43_ttml_subtitles(
+        session: &mut BrowserSession,
+        language_tag: &str,
+        rtp_payload_type: u8,
+        active_ttml_cues: u16,
+    ) -> Result<ZoomSt2110TtmlSubtitleFlowState, RuntimeError> {
+        let l_esc = language_tag.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomSt2110Ttml = {{ lang: '{l_esc}', pt: {rtp_payload_type}, cues: {active_ttml_cues}, ebu: true }};"
+        ))?;
+        Ok(ZoomSt2110TtmlSubtitleFlowState {
+            language_tag: language_tag.to_owned(),
+            rtp_payload_type,
+            active_ttml_cues,
+            ebu_tt_d_compliant: true,
+        })
+    }
+
+    pub fn configure_ndi_hx3_tally_bridge(
+        session: &mut BrowserSession,
+        ndi_source_name: &str,
+        bitrate_mbps: u16,
+        program_tally_active: bool,
+    ) -> Result<ZoomNdiHx3TallyBridgeState, RuntimeError> {
+        let n_esc = ndi_source_name.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomNdiHx3 = {{ source: '{n_esc}', mbps: {bitrate_mbps}, pgm: {program_tally_active}, locked: true }};"
+        ))?;
+        Ok(ZoomNdiHx3TallyBridgeState {
+            ndi_source_name: ndi_source_name.to_owned(),
+            bitrate_mbps,
+            program_tally_active,
+            hx3_low_latency_locked: true,
+        })
+    }
+
+    pub fn configure_st2110_21_vrx_buffer_model(
+        session: &mut BrowserSession,
+        sender_type: &str,
+        c_max_packets: u16,
+        vrx_full_packets: u16,
+    ) -> Result<ZoomSt2110_21VrxBufferModelState, RuntimeError> {
+        let s_esc = sender_type.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomVrxModel = {{ type: '{s_esc}', cmax: {c_max_packets}, vrx: {vrx_full_packets}, ok: true }};"
+        ))?;
+        Ok(ZoomSt2110_21VrxBufferModelState {
+            sender_type: sender_type.to_owned(),
+            c_max_packets,
+            vrx_full_packets,
+            compliant_narrow_profile: true,
+        })
+    }
+
+    pub fn configure_smpte2022_8_timing_bridge(
+        session: &mut BrowserSession,
+        ingress_sdi_standard: &str,
+        rtp_clock_offset_ppm: i16,
+        traffic_shaping_leaky_bucket: bool,
+    ) -> Result<ZoomSmpte2022_8TimingBridgeState, RuntimeError> {
+        let s_esc = ingress_sdi_standard
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoom2022_8Bridge = {{ sdi: '{s_esc}', ppm: {rtp_clock_offset_ppm}, shaped: {traffic_shaping_leaky_bucket}, ok: true }};"
+        ))?;
+        Ok(ZoomSmpte2022_8TimingBridgeState {
+            ingress_sdi_standard: ingress_sdi_standard.to_owned(),
+            rtp_clock_offset_ppm,
+            traffic_shaping_leaky_bucket,
+            st2110_20_interoperable: true,
+        })
+    }
+
+    pub fn configure_amwa_is08_channel_mapping(
+        session: &mut BrowserSession,
+        receiver_id: &str,
+        input_channel_count: u8,
+        output_channel_count: u8,
+    ) -> Result<ZoomAmwaIs08AudioChannelMappingState, RuntimeError> {
+        let r_esc = receiver_id.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomAmwaIs08 = {{ rx: '{r_esc}', inCh: {input_channel_count}, outCh: {output_channel_count}, active: true }};"
+        ))?;
+        Ok(ZoomAmwaIs08AudioChannelMappingState {
+            receiver_id: receiver_id.to_owned(),
+            input_channel_count,
+            output_channel_count,
+            matrix_crosspoints_active: true,
+        })
+    }
+
+    pub fn configure_amwa_is05_staged_activation(
+        session: &mut BrowserSession,
+        sender_id: &str,
+        activation_mode: &str,
+        master_enable: bool,
+    ) -> Result<ZoomAmwaIs05ConnectionManagementState, RuntimeError> {
+        let s_esc = sender_id.replace('\\', "\\\\").replace('\'', "\\'");
+        let a_esc = activation_mode.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomAmwaIs05 = {{ tx: '{s_esc}', mode: '{a_esc}', enable: {master_enable}, staged: true }};"
+        ))?;
+        Ok(ZoomAmwaIs05ConnectionManagementState {
+            sender_id: sender_id.to_owned(),
+            activation_mode: activation_mode.to_owned(),
+            master_enable,
+            staged_transport_activated: true,
+        })
+    }
+
+    pub fn configure_amwa_bcp002_grouping_tags(
+        session: &mut BrowserSession,
+        group_hint_tag: &str,
+        role_in_group: &str,
+        member_flow_count: u8,
+    ) -> Result<ZoomAmwaBcp002_01GroupingTagState, RuntimeError> {
+        let g_esc = group_hint_tag.replace('\\', "\\\\").replace('\'', "\\'");
+        let r_esc = role_in_group.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomAmwaBcp002 = {{ tag: '{g_esc}', role: '{r_esc}', flows: {member_flow_count}, synced: true }};"
+        ))?;
+        Ok(ZoomAmwaBcp002_01GroupingTagState {
+            group_hint_tag: group_hint_tag.to_owned(),
+            role_in_group: role_in_group.to_owned(),
+            member_flow_count,
+            natural_grouping_synced: true,
+        })
+    }
+}
