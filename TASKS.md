@@ -15,7 +15,7 @@
 
 - Complete 8-crate Rust browser monorepo (`cargo test --workspace --locked`,
   `cargo fmt --all -- --check`, and `cargo clippy --workspace --all-targets --locked -- -D warnings`
-  all pass with 490 tests across all 8 crates (230 end-to-end integration tests; 0 TypeScript files remaining); full requirements documented in `REQUIREMENTS.md`):
+  all pass with 500 tests across all 8 crates (240 end-to-end integration tests; 0 TypeScript files remaining); full requirements documented in `REQUIREMENTS.md`):
   - `crates/dom` (`agent-browser-dom`, 72 tests): Rust-owned `DocumentTree`, `NodeId`,
     `NodeReference`, atomic node/depth/UTF-16 text limits, HTML5 tokenizer/tree-builder
     and fragment parser/serializer, React SSR Suspense streaming boundary reconstruction (`reconstruct_react_streams`),
@@ -84,4 +84,4 @@
 - [ ] Authorized live meeting verification gate on `https://quora.zoom.us/j/7982110526` /
       `https://app.zoom.us/wc/7982110526/join` (requires live network/socket authorization).
 
-- **Zero-Dependency Watchable Web Browser Control UI (`crates/browser/src/web_control.rs`)**: `LiveWebControlServer` and `WatchableBrowserSession` providing `/browser` interactive HTML/SVG/BMP/Browsh/ARIA/Markdown studio, human takeover lock (`POST /browser/api/sessions/:id/control` returning `HTTP 409 Conflict` to agent mutations while paused), coordinate hit-testing (`click-at`), cookie import/export, video recording, and 190 unrestricted complex web applications (`490` total workspace tests passing).
+- **Zero-Dependency Watchable Web Browser Control UI (`crates/browser/src/web_control.rs`)**: `LiveWebControlServer` and `WatchableBrowserSession` providing `/browser` interactive HTML/SVG/BMP/Browsh/ARIA/Markdown studio, human takeover lock (`POST /browser/api/sessions/:id/control` returning `HTTP 409 Conflict` to agent mutations while paused), coordinate hit-testing (`click-at`), cookie import/export, video recording, and 210 unrestricted complex web applications (`500` total workspace tests passing).

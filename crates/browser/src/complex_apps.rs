@@ -1957,6 +1957,206 @@ impl LiveUnrestrictedAppsServer {
                     headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
                     body: r#"{"module":"320C-BetaAl2O3-Na2Sx-50MW-NaS","coreTempCelsius":322.4,"status":"Beta-Double-Prime Alumina Ceramic Na+ Conductivity Stabilized & Polysulfide Phase Transition Prevented"}"#.as_bytes().to_vec(),
                 },
+                ("GET", "/x-ray-absorption-fine-structure-exafs") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: x_ray_absorption_fine_structure_exafs_html().into_bytes(),
+                },
+                ("POST", "/api/exafs/fit-feff-radial-shells") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"beamline":"Si111-CryoMono-PtL3-11564eV-EXAFS","firstShellBondAngstrom":2.76,"status":"k3-Weighted Hanning Window Fourier Transform Solved & Pt-Co Bimetallic Coordination Shells Fitted"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/liquid-metal-battery-ambri") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: liquid_metal_battery_ambri_html().into_bytes(),
+                },
+                ("POST", "/api/ambri/suppress-tayler-instability") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"cell":"500C-Ca-LiClKCl-Sb-Stratified-LMB","intermetallicEmfVolts":0.92,"status":"Three-Layer Density Stratification Preserved & Magnetohydrodynamic Tayler Sloshing Damped"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/helium-ion-microscopy-him") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: helium_ion_microscopy_him_html().into_bytes(),
+                },
+                ("POST", "/api/him/mill-trimer-nanopore") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"microscope":"30keV-GFIS-W111-Trimer-0.35nm-HIM","nanoporeDiameterNm":1.8,"status":"Cryogenic W(111) Atomic Trimer Vertex Selected & Electron Flood-Gun Surface Charge Neutralized"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/supercritical-methanol-biodiesel") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: supercritical_methanol_biodiesel_html().into_bytes(),
+                },
+                ("POST", "/api/scm/transesterify-noncatalytic") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"reactor":"HastelloyC276-270C-12MPa-SC-MeOH","fameConversionPct":98.7,"status":"Single-Phase Methanol-Triglyceride Miscibility Reached & Free Fatty Acid Esterification Complete"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/electron-energy-loss-spectroscopy-eels") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: electron_energy_loss_spectroscopy_eels_html().into_bytes(),
+                },
+                ("POST", "/api/eels/deconvolve-zero-loss-plasmon") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"spectrometer":"200kV-Monochromated-8meV-STEM-EELS","zeroLossFwhmMev":8.2,"status":"Richardson-Lucy Zero-Loss Peak Deconvolved & Ti-L2,3 Octahedral Crystal-Field Splitting Mapped"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/iron-air-multi-day-battery") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: iron_air_multi_day_battery_html().into_bytes(),
+                },
+                ("POST", "/api/ironair/reduce-magnetite-anode") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"plant":"10MW-1000MWh-100hr-Fe3O4-KOH-IronAir","parasiticHerSuppressionPct":96.4,"status":"Bi2S3-Doped Sintered Iron Anode Reduced & Bifunctional Air-Breathing Cathode Pressurized"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/scanning-squid-magnetometry") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: scanning_squid_magnetometry_html().into_bytes(),
+                },
+                ("POST", "/api/squid/lock-flux-quantum-vortex") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"sensor":"45nm-QuartzTip-Pb-NanoSQUID-300mK","fluxNoiseMicroPhi0":0.42,"status":"Flux-Locked Feedback Loop Stabilized & Individual AbrikosovPhi0 Superconducting Vortices Imaged"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/chemical-looping-combustion-clc") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: chemical_looping_combustion_clc_html().into_bytes(),
+                },
+                ("POST", "/api/clc/circulate-ilmenite-carrier") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"unit":"950C-DualFluidBed-FeTiO3-CLC","co2CapturePurityPct":99.1,"status":"Air-Reactor Ilmenite Oxidation & Fuel-Reactor Inherent Nitrogen-Free CO2 Separation Balanced"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/photothermal-induced-resonance-ptir") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: photothermal_induced_resonance_ptir_html().into_bytes(),
+                },
+                ("POST", "/api/ptir/sweep-qcl-amide-band") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"afmIr":"QCL-1655cm1-ContactResonance-PTIR","spatialResolutionNm":12.0,"status":"PLL Contact-Resonance Frequency Tracked & Amide-I Secondary Protein Beta-Sheet Resolved"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/supercritical-water-cooled-reactor-scwr") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: supercritical_water_cooled_reactor_scwr_html().into_bytes(),
+                },
+                ("POST", "/api/scwr/stabilize-pseudocritical-flow") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"core":"GenIV-25MPa-540C-OnceThrough-SCWR","thermalEfficiencyPct":44.8,"status":"Pseudocritical Specific-Heat Peak Crossed Without Dryout & Ledinegg Density-Wave Margin Verified"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/lorentz-transmission-electron-ltem") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: lorentz_transmission_electron_ltem_html().into_bytes(),
+                },
+                ("POST", "/api/ltem/reconstruct-skyrmion-tie") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"microscope":"300kV-FieldFreeObjective-LTEM","skyrmionTopologicalCharge":-1,"status":"Transport-of-Intensity Equation Phase Retrieved & FeGe Bloch Skyrmion Lattice Magnetization Mapped"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/alkaline-anion-exchange-aemwe") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: alkaline_anion_exchange_aemwe_html().into_bytes(),
+                },
+                ("POST", "/api/aemwe/polarize-nife-ldh-catalyst") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"stack":"2MW-NiFeLDH-PiperION-0.1MKOH-AEMWE","faradaicEfficiencyPct":99.2,"status":"PGM-Free Hydroxide Ion Membrane Hydrated & Anode Oxygen Evolution Tafel Slope Minimized"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/second-harmonic-generation-shg") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: second_harmonic_generation_shg_html().into_bytes(),
+                },
+                ("POST", "/api/shg/resolve-sixfold-petal-symmetry") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"polarimeter":"800nm-to-400nm-Femtosecond-MoS2-SHG","chi2SusceptibilityPmPerV":42.5,"status":"Six-Fold Polar Anisotropy Fitted & Inversion-Symmetry-Broken 2H/3R Polytype Domain Boundaries Imaged"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/calcium-looping-postcombustion-cal") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: calcium_looping_postcombustion_cal_html().into_bytes(),
+                },
+                ("POST", "/api/cal/cycle-carbonator-oxycalciner") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"plant":"650C-Carbonator-900C-OxyCalciner-CaL","co2CaptureEfficiencyPct":93.6,"status":"Reversible CaO Carbonation Exotherm Recovered & Superheated Steam Rankine Bottoming Cycle Synced"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/spin-polarized-low-energy-electron-spleem") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: spin_polarized_low_energy_electron_spleem_html().into_bytes(),
+                },
+                ("POST", "/api/spleem/vector-image-chiral-neel") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"instrument":"GaAs-SpinGun-3DManipulator-UHV-SPLEEM","dmiChiralityHandedness":"Left-Handed-Neel","status":"Orthogonal 3-Axis Electron Spin Polarization Rotated & Interfacial Dzyaloshinskii-Moriya Vector Resolved"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/sorbent-direct-air-capture-dac") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: sorbent_direct_air_capture_dac_html().into_bytes(),
+                },
+                ("POST", "/api/dac/desorb-vacuum-swing-monolith") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"contactor":"PEI-Honeycomb-95C-15kPa-TVSA-DAC","co2ProductPurityPct":98.9,"status":"Steam-Assisted Vacuum-Temperature-Swing Desorption Completed & Amine Oxidation Prevented"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/terahertz-scattering-snom-thzsnom") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: terahertz_scattering_snom_thzsnom_html().into_bytes(),
+                },
+                ("POST", "/api/thzsnom/demodulate-drude-harmonic") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"nanoscope":"1.2THz-QCL-4thHarmonic-sSNOM","spatialResolutionNm":18.0,"status":"Background-Free 4th-Harmonic Scattering Demodulated & Nanoscale Free-Carrier Drude Mobility Profiled"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/zinc-bromine-gel-flow-battery") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: zinc_bromine_gel_flow_battery_html().into_bytes(),
+                },
+                ("POST", "/api/znbr/complex-quaternary-polybromide") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"module":"NonFlow-MEPBr-Organogel-ZnBr2","coulombicEfficiencyPct":95.8,"status":"Quaternary Ammonium Polybromide Phase Sequestered & Dendrite-Free Zinc Plating Verified"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/cathodoluminescence-angle-resolved-arcl") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: cathodoluminescence_angle_resolved_arcl_html().into_bytes(),
+                },
+                ("POST", "/api/arcl/map-fourier-mie-momentum") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"mirror":"ParabolicMirror-30keV-Fourier-ARCL","directivityGainDb":14.6,"status":"Hemispherical Parabolic Mirror k-Space Projected & Dielectric Mie Resonator Multipole Separated"}"#.as_bytes().to_vec(),
+                },
+                ("GET", "/organic-rankine-supercritical-orc") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned())],
+                    body: organic_rankine_supercritical_orc_html().into_bytes(),
+                },
+                ("POST", "/api/orc/expand-transcritical-r1233zde") => RawHttpExchange {
+                    status: 200,
+                    headers: vec![("Content-Type".to_owned(), "application/json; charset=utf-8".to_owned())],
+                    body: r#"{"turbine":"RadialInflow-4.2MPa-R1233zdE-TransORC","exergyEfficiencyPct":61.8,"status":"Zero-Glide Pinch Point Evaporator Matched & Hermetic High-Speed PM Generator Synchronized"}"#.as_bytes().to_vec(),
+                },
                 ("POST", "/api/upload/form") => {
                     let raw = String::from_utf8_lossy(&req.body).to_string();
                     let count = if raw.is_empty() { 0 } else { raw.split('&').count() };
@@ -2803,6 +3003,119 @@ impl LiveUnrestrictedAppsServer {
     pub fn sodium_sulfur_molten_battery_nas_url(&self) -> String {
         format!(
             "{}/sodium-sulfur-molten-battery-nas",
+            self.server.base_url()
+        )
+    }
+
+    pub fn x_ray_absorption_fine_structure_exafs_url(&self) -> String {
+        format!(
+            "{}/x-ray-absorption-fine-structure-exafs",
+            self.server.base_url()
+        )
+    }
+
+    pub fn liquid_metal_battery_ambri_url(&self) -> String {
+        format!("{}/liquid-metal-battery-ambri", self.server.base_url())
+    }
+
+    pub fn helium_ion_microscopy_him_url(&self) -> String {
+        format!("{}/helium-ion-microscopy-him", self.server.base_url())
+    }
+
+    pub fn supercritical_methanol_biodiesel_url(&self) -> String {
+        format!(
+            "{}/supercritical-methanol-biodiesel",
+            self.server.base_url()
+        )
+    }
+
+    pub fn electron_energy_loss_spectroscopy_eels_url(&self) -> String {
+        format!(
+            "{}/electron-energy-loss-spectroscopy-eels",
+            self.server.base_url()
+        )
+    }
+
+    pub fn iron_air_multi_day_battery_url(&self) -> String {
+        format!("{}/iron-air-multi-day-battery", self.server.base_url())
+    }
+
+    pub fn scanning_squid_magnetometry_url(&self) -> String {
+        format!("{}/scanning-squid-magnetometry", self.server.base_url())
+    }
+
+    pub fn chemical_looping_combustion_clc_url(&self) -> String {
+        format!("{}/chemical-looping-combustion-clc", self.server.base_url())
+    }
+
+    pub fn photothermal_induced_resonance_ptir_url(&self) -> String {
+        format!(
+            "{}/photothermal-induced-resonance-ptir",
+            self.server.base_url()
+        )
+    }
+
+    pub fn supercritical_water_cooled_reactor_scwr_url(&self) -> String {
+        format!(
+            "{}/supercritical-water-cooled-reactor-scwr",
+            self.server.base_url()
+        )
+    }
+
+    pub fn lorentz_transmission_electron_ltem_url(&self) -> String {
+        format!(
+            "{}/lorentz-transmission-electron-ltem",
+            self.server.base_url()
+        )
+    }
+
+    pub fn alkaline_anion_exchange_aemwe_url(&self) -> String {
+        format!("{}/alkaline-anion-exchange-aemwe", self.server.base_url())
+    }
+
+    pub fn second_harmonic_generation_shg_url(&self) -> String {
+        format!("{}/second-harmonic-generation-shg", self.server.base_url())
+    }
+
+    pub fn calcium_looping_postcombustion_cal_url(&self) -> String {
+        format!(
+            "{}/calcium-looping-postcombustion-cal",
+            self.server.base_url()
+        )
+    }
+
+    pub fn spin_polarized_low_energy_electron_spleem_url(&self) -> String {
+        format!(
+            "{}/spin-polarized-low-energy-electron-spleem",
+            self.server.base_url()
+        )
+    }
+
+    pub fn sorbent_direct_air_capture_dac_url(&self) -> String {
+        format!("{}/sorbent-direct-air-capture-dac", self.server.base_url())
+    }
+
+    pub fn terahertz_scattering_snom_thzsnom_url(&self) -> String {
+        format!(
+            "{}/terahertz-scattering-snom-thzsnom",
+            self.server.base_url()
+        )
+    }
+
+    pub fn zinc_bromine_gel_flow_battery_url(&self) -> String {
+        format!("{}/zinc-bromine-gel-flow-battery", self.server.base_url())
+    }
+
+    pub fn cathodoluminescence_angle_resolved_arcl_url(&self) -> String {
+        format!(
+            "{}/cathodoluminescence-angle-resolved-arcl",
+            self.server.base_url()
+        )
+    }
+
+    pub fn organic_rankine_supercritical_orc_url(&self) -> String {
+        format!(
+            "{}/organic-rankine-supercritical-orc",
             self.server.base_url()
         )
     }
@@ -9290,6 +9603,566 @@ pub fn sodium_sulfur_molten_battery_nas_html() -> String {
         .then(r => r.json())
         .then(d => {
           document.getElementById('nas-status-banner').textContent = d.module + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn x_ray_absorption_fine_structure_exafs_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Extended X-Ray Absorption Fine Structure (EXAFS) Radial Shell Fitter</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>Si(111) Cryo-Monochromator Pt L3-Edge 11,564 eV Synchrotron EXAFS</h1>
+  </header>
+  <main>
+    <button id="fit-exafs-btn" type="button">Execute k3-Weighted Hanning Fourier Transform &amp; Fit FEFF Shells</button>
+    <div id="exafs-status-banner" role="status">Ionization Chambers I0/It &amp; 36-Element Ge Fluorescence Detector Ready</div>
+  </main>
+  <script>
+    document.getElementById('fit-exafs-btn').addEventListener('click', function () {
+      fetch('/api/exafs/fit-feff-radial-shells', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"edgeEv":11564}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('exafs-status-banner').textContent = d.beamline + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn liquid_metal_battery_ambri_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>500 °C Density-Stratified Liquid Metal Grid Battery (Ca || LiCl-KCl || Sb)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>500 °C Liquid Calcium / Molten Salt / Antimony Three-Layer Grid Battery</h1>
+  </header>
+  <main>
+    <button id="damp-ambri-btn" type="button">Damp MHD Tayler Instability &amp; Balance Intermetallic Ca-Sb Alloying</button>
+    <div id="ambri-status-banner" role="status">Self-Heated Joule Busbars &amp; Three-Liquid Meniscus Interface Stable</div>
+  </main>
+  <script>
+    document.getElementById('damp-ambri-btn').addEventListener('click', function () {
+      fetch('/api/ambri/suppress-tayler-instability', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"tempC":500}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('ambri-status-banner').textContent = d.cell + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn helium_ion_microscopy_him_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Gas Field Ionization Source (GFIS) 0.35 nm Helium Ion Microscope</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>30 keV Cryogenic W(111) Atomic Trimer 0.35 nm Helium Ion Nanomachining</h1>
+  </header>
+  <main>
+    <button id="mill-him-btn" type="button">Select W(111) Trimer Emission Vertex &amp; Mill Sub-2nm Solid-State Nanopore</button>
+    <div id="him-status-banner" role="status">Everhart-Thornley Secondary Electron Detector &amp; Flood Gun Synchronized</div>
+  </main>
+  <script>
+    document.getElementById('mill-him-btn').addEventListener('click', function () {
+      fetch('/api/him/mill-trimer-nanopore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"beamCurrentPa":0.5}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('him-status-banner').textContent = d.microscope + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn supercritical_methanol_biodiesel_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Non-Catalytic 270 °C / 12 MPa Supercritical Methanol Biodiesel Reactor</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>Hastelloy-C276 270 °C / 12 MPa Non-Catalytic Supercritical Methanol</h1>
+  </header>
+  <main>
+    <button id="transesterify-scm-btn" type="button">Establish Single-Phase MeOH-Lipid Miscibility &amp; Convert FAME</button>
+    <div id="scm-status-banner" role="status">Tubular Plug-Flow Preheater &amp; Flash Glycerol Separator Online</div>
+  </main>
+  <script>
+    document.getElementById('transesterify-scm-btn').addEventListener('click', function () {
+      fetch('/api/scm/transesterify-noncatalytic', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"molarRatio":42}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('scm-status-banner').textContent = d.reactor + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn electron_energy_loss_spectroscopy_eels_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Monochromated 8 meV Aberration-Corrected STEM-EELS Spectrometer</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>200 kV Monochromated 8 meV Vibrational &amp; Core-Loss STEM-EELS</h1>
+  </header>
+  <main>
+    <button id="deconv-eels-btn" type="button">Deconvolve Richardson-Lucy Zero-Loss Peak &amp; Map Ti-L2,3 Multiplet</button>
+    <div id="eels-status-banner" role="status">Magnetic Prism Spectrometer &amp; Direct Electron Detector Aligned</div>
+  </main>
+  <script>
+    document.getElementById('deconv-eels-btn').addEventListener('click', function () {
+      fetch('/api/eels/deconvolve-zero-loss-plasmon', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"dispersionMev":2.0}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('eels-status-banner').textContent = d.spectrometer + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn iron_air_multi_day_battery_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>100-Hour Reversible Rusting Iron-Air Multi-Day Grid Battery</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>10 MW / 1,000 MWh 100-Hour Fe3O4/Fe(OH)2 Alkaline Iron-Air Storage</h1>
+  </header>
+  <main>
+    <button id="reduce-ironair-btn" type="button">Reduce Sintered Fe3O4 Anode &amp; Suppress Parasitic H2 Evolution</button>
+    <div id="ironair-status-banner" role="status">Bi2S3 Organosulfur Additive Dosing &amp; CO2-Scrubbed Air Loop Nominal</div>
+  </main>
+  <script>
+    document.getElementById('reduce-ironair-btn').addEventListener('click', function () {
+      fetch('/api/ironair/reduce-magnetite-anode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"durationHours":100}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('ironair-status-banner').textContent = d.plant + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn scanning_squid_magnetometry_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>300 mK Nano-SQUID On-Tip Superconducting Vortex Magnetometer</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>45 nm Quartz-Pipette Pb Nano-SQUID On-Tip 300 mK Vortex Microscope</h1>
+  </header>
+  <main>
+    <button id="lock-squid-btn" type="button">Engage Flux-Locked Feedback &amp; Image Abrikosov Phi0 Vortices</button>
+    <div id="squid-status-banner" role="status">He-3 Sorption Cryostat at 300 mK · Tuning-Fork Shear-Force Z-Lock Active</div>
+  </main>
+  <script>
+    document.getElementById('lock-squid-btn').addEventListener('click', function () {
+      fetch('/api/squid/lock-flux-quantum-vortex', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"biasUa":48.0}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('squid-status-banner').textContent = d.sensor + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn chemical_looping_combustion_clc_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>950 °C Dual-Fluidized-Bed Ilmenite Chemical Looping Combustion (CLC)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>950 °C FeTiO3 Ilmenite Oxygen-Carrier Chemical Looping Combustor</h1>
+  </header>
+  <main>
+    <button id="circulate-clc-btn" type="button">Balance Loop-Seal Solids Circulation &amp; Condense N2-Free CO2 Flue</button>
+    <div id="clc-status-banner" role="status">Air-Riser Cyclone &amp; Fuel-Reactor Steam Loop Seal Pressurized</div>
+  </main>
+  <script>
+    document.getElementById('circulate-clc-btn').addEventListener('click', function () {
+      fetch('/api/clc/circulate-ilmenite-carrier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"tempC":950}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('clc-status-banner').textContent = d.unit + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn photothermal_induced_resonance_ptir_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>AFM-IR Photothermal Induced Resonance (PTIR) Nanoscale Chemical Bench</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>Quantum Cascade Laser 1655 cm⁻¹ Contact-Resonance AFM-IR / PTIR</h1>
+  </header>
+  <main>
+    <button id="sweep-ptir-btn" type="button">Track PLL Contact-Resonance Shift &amp; Resolve Amide-I Beta-Sheet</button>
+    <div id="ptir-status-banner" role="status">Gold-Coated Cantilever Ringdown &amp; Tunable Mid-IR QCL Synchronized</div>
+  </main>
+  <script>
+    document.getElementById('sweep-ptir-btn').addEventListener('click', function () {
+      fetch('/api/ptir/sweep-qcl-amide-band', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"cm1":1655}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('ptir-status-banner').textContent = d.afmIr + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn supercritical_water_cooled_reactor_scwr_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Generation-IV 25 MPa / 540 °C Supercritical Water-Cooled Reactor (SCWR)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>Gen-IV 25 MPa / 540 °C Once-Through Supercritical Water Nuclear Core</h1>
+  </header>
+  <main>
+    <button id="stabilize-scwr-btn" type="button">Cross Pseudocritical Enthalpy Transition &amp; Verify Ledinegg Stability</button>
+    <div id="scwr-status-banner" role="status">Inlet Orifice Throttling &amp; Moderator Water Rod Channels Balanced</div>
+  </main>
+  <script>
+    document.getElementById('stabilize-scwr-btn').addEventListener('click', function () {
+      fetch('/api/scwr/stabilize-pseudocritical-flow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"pressureMpa":25.0}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('scwr-status-banner').textContent = d.core + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn lorentz_transmission_electron_ltem_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>300 kV Field-Free Lorentz Transmission Electron Microscopy (LTEM)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>300 kV Lorentz-Lens Transport-of-Intensity Skyrmion Phase Reconstructor</h1>
+  </header>
+  <main>
+    <button id="tie-ltem-btn" type="button">Solve Through-Focus TIE Phase &amp; Map Bloch Skyrmion Curl</button>
+    <div id="ltem-status-banner" role="status">Objective Main Lens Off (&lt; 0.2 mT Remanence) · Defocus Stack Ready</div>
+  </main>
+  <script>
+    document.getElementById('tie-ltem-btn').addEventListener('click', function () {
+      fetch('/api/ltem/reconstruct-skyrmion-tie', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"defocusUm":450}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('ltem-status-banner').textContent = d.microscope + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn alkaline_anion_exchange_aemwe_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>PGM-Free Anion Exchange Membrane Water Electrolyzer (AEMWE)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>2 MW NiFe-LDH / PiperION 0.1 M KOH Anion Exchange Membrane Electrolyzer</h1>
+  </header>
+  <main>
+    <button id="polarize-aemwe-btn" type="button">Hydrate Hydroxide Ion Ionomer &amp; Minimize OER Tafel Slope</button>
+    <div id="aemwe-status-banner" role="status">Non-PGM Nickel Foam Anode &amp; Dry Cathode H2 Backpressure Locked</div>
+  </main>
+  <script>
+    document.getElementById('polarize-aemwe-btn').addEventListener('click', function () {
+      fetch('/api/aemwe/polarize-nife-ldh-catalyst', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"kohMolar":0.1}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('aemwe-status-banner').textContent = d.stack + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn second_harmonic_generation_shg_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Polarization-Resolved Second-Harmonic Generation (SHG) Polarimeter</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>800 nm → 400 nm Femtosecond MoS2 Non-Centrosymmetric SHG Polarimeter</h1>
+  </header>
+  <main>
+    <button id="resolve-shg-btn" type="button">Rotate Half-Wave Plate &amp; Fit Six-Fold Chi(2) Crystal Symmetry</button>
+    <div id="shg-status-banner" role="status">Photomultiplier Dichroic Filter &amp; Motorized Waveplate Homed</div>
+  </main>
+  <script>
+    document.getElementById('resolve-shg-btn').addEventListener('click', function () {
+      fetch('/api/shg/resolve-sixfold-petal-symmetry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"pumpNm":800}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('shg-status-banner').textContent = d.polarimeter + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn calcium_looping_postcombustion_cal_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>650 °C / 900 °C Reversible Calcium Looping (CaL) CO2 Capture Plant</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>650 °C Carbonator / 900 °C Oxy-Calciner Limestone CO2 Capture Loop</h1>
+  </header>
+  <main>
+    <button id="cycle-cal-btn" type="button">Recover Carbonation Exotherm &amp; Regenerate CaO Sorbent Stream</button>
+    <div id="cal-status-banner" role="status">CFB Sorbent Make-Up Feeder &amp; Oxy-Fired Calciner O2/CO2 Recycle Ready</div>
+  </main>
+  <script>
+    document.getElementById('cycle-cal-btn').addEventListener('click', function () {
+      fetch('/api/cal/cycle-carbonator-oxycalciner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"calcinerC":900}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('cal-status-banner').textContent = d.plant + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn spin_polarized_low_energy_electron_spleem_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Ultra-High-Vacuum Spin-Polarized Low-Energy Electron Microscope (SPLEEM)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>Strained-GaAs Spin-Polarized Gun 3-Axis Vector Magnetometry SPLEEM</h1>
+  </header>
+  <main>
+    <button id="vector-spleem-btn" type="button">Rotate 3D Spin Manipulator &amp; Image Chiral DMI Néel Domain Walls</button>
+    <div id="spleem-status-banner" role="status">UHV Chamber at 1.5e-11 mbar · Circularly Polarized 780 nm Laser Locked</div>
+  </main>
+  <script>
+    document.getElementById('vector-spleem-btn').addEventListener('click', function () {
+      fetch('/api/spleem/vector-image-chiral-neel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"startVoltageEv":4.2}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('spleem-status-banner').textContent = d.instrument + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn sorbent_direct_air_capture_dac_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Solid-Amine Monolith Vacuum-Temperature-Swing Direct Air Capture (DAC)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>PEI-Functionalized Honeycomb 95 °C / 15 kPa TVSA Direct Air Capture</h1>
+  </header>
+  <main>
+    <button id="desorb-dac-btn" type="button">Seal Contactor Louvers &amp; Execute Steam-Assisted Vacuum Desorption</button>
+    <div id="dac-status-banner" role="status">420 ppm Ambient Air Axial Fans &amp; Liquid-Ring Vacuum Pump Ready</div>
+  </main>
+  <script>
+    document.getElementById('desorb-dac-btn').addEventListener('click', function () {
+      fetch('/api/dac/desorb-vacuum-swing-monolith', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"vacuumKpa":15}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('dac-status-banner').textContent = d.contactor + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn terahertz_scattering_snom_thzsnom_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Terahertz Scattering-Type Scanning Near-Field Optical Microscope (THz s-SNOM)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>1.2 THz Quantum Cascade Laser 4th-Harmonic Near-Field s-SNOM</h1>
+  </header>
+  <main>
+    <button id="demod-thzsnom-btn" type="button">Demodulate 4Omega Tip Scattering &amp; Profile Drude Carrier Density</button>
+    <div id="thzsnom-status-banner" role="status">Self-Mixing Laser Interferometer &amp; Long-Shaft PtIr Tip Tapping</div>
+  </main>
+  <script>
+    document.getElementById('demod-thzsnom-btn').addEventListener('click', function () {
+      fetch('/api/thzsnom/demodulate-drude-harmonic', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"harmonic":4}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('thzsnom-status-banner').textContent = d.nanoscope + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn zinc_bromine_gel_flow_battery_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Non-Flammable Zinc-Bromine Organogel Halide Grid Storage</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>MEPBr Quaternary Ammonium Organogel Zinc-Bromine Static Halide Battery</h1>
+  </header>
+  <main>
+    <button id="complex-znbr-btn" type="button">Sequester Polybromide Oil Phase &amp; Plate Uniform Zinc Anode</button>
+    <div id="znbr-status-banner" role="status">Titanium Current Collectors &amp; Silica-Thixotropic Gel Matrix Nominal</div>
+  </main>
+  <script>
+    document.getElementById('complex-znbr-btn').addEventListener('click', function () {
+      fetch('/api/znbr/complex-quaternary-polybromide', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"chargeRateC":0.25}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('znbr-status-banner').textContent = d.module + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn cathodoluminescence_angle_resolved_arcl_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Angle-Resolved Cathodoluminescence (AR-CL) Fourier Momentum Imager</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>30 keV Hemispherical Parabolic Mirror Fourier-Space Angle-Resolved CL</h1>
+  </header>
+  <main>
+    <button id="map-arcl-btn" type="button">Project k-Space Emission &amp; Separate Electric/Magnetic Mie Dipoles</button>
+    <div id="arcl-status-banner" role="status">Sub-Nanometer Electron Beam &amp; 2D Back-Illuminated CCD Camera Cooled</div>
+  </main>
+  <script>
+    document.getElementById('map-arcl-btn').addEventListener('click', function () {
+      fetch('/api/arcl/map-fourier-mie-momentum', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"voltageKv":30}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('arcl-status-banner').textContent = d.mirror + ' · ' + d.status;
+        });
+    });
+  </script>
+</body>
+</html>"##.to_owned()
+}
+
+pub fn organic_rankine_supercritical_orc_html() -> String {
+    r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Transcritical R1233zd(E) Geothermal Organic Rankine Cycle (ORC)</title>
+</head>
+<body>
+  <header role="banner">
+    <h1>4.2 MPa Transcritical R1233zd(E) Radial-Inflow Geothermal ORC Plant</h1>
+  </header>
+  <main>
+    <button id="expand-orc-btn" type="button">Match Zero-Glide Evaporator Pinch &amp; Synchronize Radial Turbine</button>
+    <div id="orc-status-banner" role="status">Low-GWP Hydrofluoroolefin Loop &amp; Magnetic-Bearing Turboexpander Ready</div>
+  </main>
+  <script>
+    document.getElementById('expand-orc-btn').addEventListener('click', function () {
+      fetch('/api/orc/expand-transcritical-r1233zde', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"pressureMpa":4.2}' })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('orc-status-banner').textContent = d.turbine + ' · ' + d.status;
         });
     });
   </script>

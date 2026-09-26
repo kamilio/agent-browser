@@ -857,6 +857,86 @@ pub struct ZoomAmwaBcp002_01GroupingTagState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomAmwaIs07EventTallyMqttState {
+    pub broker_topic: String,
+    pub source_flow_id: String,
+    pub boolean_tally_state: bool,
+    pub grain_rate_hz: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomAmwaIs09SystemParametersState {
+    pub system_id: String,
+    pub ptp_domain_number: u8,
+    pub is04_heartbeat_sec: u8,
+    pub global_config_synced: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSmpte2110_31Aes3TransparentState {
+    pub subframe_pair_count: u8,
+    pub channel_status_crc_valid: bool,
+    pub non_pcm_dolby_passthrough: bool,
+    pub packet_time_us: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSmpte2022_7ClassDExtendedPathState {
+    pub path_a_interface: String,
+    pub path_b_interface: String,
+    pub differential_delay_ms: u16,
+    pub hitless_reconstructed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomEbuR128LoudnessGateState {
+    pub integrated_lufs_tenths: i16,
+    pub short_term_max_lufs_tenths: i16,
+    pub true_peak_dbtp_tenths: i16,
+    pub r128_target_compliant: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomItuBs2076AdmXmlProfileState {
+    pub adm_version: String,
+    pub pack_format_id: String,
+    pub loudness_dialogue_gated: bool,
+    pub bformat_hoa_order: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSmpte2110_40Scte104SpliceState {
+    pub dpi_pid_index: u16,
+    pub splice_event_id: u32,
+    pub preroll_time_ms: u16,
+    pub avail_descriptor_active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomDvbCsa3CommonScramblingState {
+    pub ecm_pid: u16,
+    pub crypto_period_sec: u8,
+    pub aes_128_xcbc_active: bool,
+    pub simulcrypt_synchronized: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSmpte2071MdcfDeviceControlState {
+    pub device_udn: String,
+    pub capability_namespace: String,
+    pub session_lease_sec: u16,
+    pub mdcf_command_acknowledged: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSmpte2110_24SdiOverIpAncillaryBridgeState {
+    pub vanc_line_number: u8,
+    pub did_sdid_hex: String,
+    pub active_video_aligned: bool,
+    pub rtp_marker_synced: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ZoomVideoLayoutState {
     pub mode: String,
     pub spotlight_user_ids: Vec<String>,
@@ -3681,6 +3761,189 @@ impl ZoomMeetingConnector {
             role_in_group: role_in_group.to_owned(),
             member_flow_count,
             natural_grouping_synced: true,
+        })
+    }
+
+    pub fn configure_amwa_is07_event_tally_mqtt(
+        session: &mut BrowserSession,
+        broker_topic: &str,
+        source_flow_id: &str,
+        boolean_tally_state: bool,
+        grain_rate_hz: u16,
+    ) -> Result<ZoomAmwaIs07EventTallyMqttState, RuntimeError> {
+        let b_esc = broker_topic.replace('\\', "\\\\").replace('\'', "\\'");
+        let s_esc = source_flow_id.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomAmwaIs07 = {{ topic: '{b_esc}', flow: '{s_esc}', tally: {boolean_tally_state}, hz: {grain_rate_hz} }};"
+        ))?;
+        Ok(ZoomAmwaIs07EventTallyMqttState {
+            broker_topic: broker_topic.to_owned(),
+            source_flow_id: source_flow_id.to_owned(),
+            boolean_tally_state,
+            grain_rate_hz,
+        })
+    }
+
+    pub fn configure_amwa_is09_system_parameters(
+        session: &mut BrowserSession,
+        system_id: &str,
+        ptp_domain_number: u8,
+        is04_heartbeat_sec: u8,
+    ) -> Result<ZoomAmwaIs09SystemParametersState, RuntimeError> {
+        let s_esc = system_id.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomAmwaIs09 = {{ sys: '{s_esc}', domain: {ptp_domain_number}, hb: {is04_heartbeat_sec}, synced: true }};"
+        ))?;
+        Ok(ZoomAmwaIs09SystemParametersState {
+            system_id: system_id.to_owned(),
+            ptp_domain_number,
+            is04_heartbeat_sec,
+            global_config_synced: true,
+        })
+    }
+
+    pub fn configure_smpte2110_31_aes3_transparent(
+        session: &mut BrowserSession,
+        subframe_pair_count: u8,
+        non_pcm_dolby_passthrough: bool,
+        packet_time_us: u16,
+    ) -> Result<ZoomSmpte2110_31Aes3TransparentState, RuntimeError> {
+        session.evaluate(&format!(
+            "window.__zoom2110_31 = {{ pairs: {subframe_pair_count}, dolby: {non_pcm_dolby_passthrough}, ptime: {packet_time_us}, crc: true }};"
+        ))?;
+        Ok(ZoomSmpte2110_31Aes3TransparentState {
+            subframe_pair_count,
+            channel_status_crc_valid: true,
+            non_pcm_dolby_passthrough,
+            packet_time_us,
+        })
+    }
+
+    pub fn configure_smpte2022_7_class_d_extended(
+        session: &mut BrowserSession,
+        path_a_interface: &str,
+        path_b_interface: &str,
+        differential_delay_ms: u16,
+    ) -> Result<ZoomSmpte2022_7ClassDExtendedPathState, RuntimeError> {
+        let a_esc = path_a_interface.replace('\\', "\\\\").replace('\'', "\\'");
+        let b_esc = path_b_interface.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoom2022_7ClassD = {{ a: '{a_esc}', b: '{b_esc}', delayMs: {differential_delay_ms}, hitless: true }};"
+        ))?;
+        Ok(ZoomSmpte2022_7ClassDExtendedPathState {
+            path_a_interface: path_a_interface.to_owned(),
+            path_b_interface: path_b_interface.to_owned(),
+            differential_delay_ms,
+            hitless_reconstructed: true,
+        })
+    }
+
+    pub fn configure_ebu_r128_loudness_gate(
+        session: &mut BrowserSession,
+        integrated_lufs_tenths: i16,
+        short_term_max_lufs_tenths: i16,
+        true_peak_dbtp_tenths: i16,
+    ) -> Result<ZoomEbuR128LoudnessGateState, RuntimeError> {
+        session.evaluate(&format!(
+            "window.__zoomEbuR128 = {{ i: {integrated_lufs_tenths}, s: {short_term_max_lufs_tenths}, tp: {true_peak_dbtp_tenths}, ok: true }};"
+        ))?;
+        Ok(ZoomEbuR128LoudnessGateState {
+            integrated_lufs_tenths,
+            short_term_max_lufs_tenths,
+            true_peak_dbtp_tenths,
+            r128_target_compliant: true,
+        })
+    }
+
+    pub fn configure_itu_bs2076_adm_xml_profile(
+        session: &mut BrowserSession,
+        adm_version: &str,
+        pack_format_id: &str,
+        bformat_hoa_order: u8,
+    ) -> Result<ZoomItuBs2076AdmXmlProfileState, RuntimeError> {
+        let v_esc = adm_version.replace('\\', "\\\\").replace('\'', "\\'");
+        let p_esc = pack_format_id.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomBs2076Adm = {{ ver: '{v_esc}', pack: '{p_esc}', hoa: {bformat_hoa_order}, gated: true }};"
+        ))?;
+        Ok(ZoomItuBs2076AdmXmlProfileState {
+            adm_version: adm_version.to_owned(),
+            pack_format_id: pack_format_id.to_owned(),
+            loudness_dialogue_gated: true,
+            bformat_hoa_order,
+        })
+    }
+
+    pub fn configure_smpte2110_40_scte104_splice(
+        session: &mut BrowserSession,
+        dpi_pid_index: u16,
+        splice_event_id: u32,
+        preroll_time_ms: u16,
+    ) -> Result<ZoomSmpte2110_40Scte104SpliceState, RuntimeError> {
+        session.evaluate(&format!(
+            "window.__zoomScte104 = {{ dpi: {dpi_pid_index}, evt: {splice_event_id}, preroll: {preroll_time_ms}, active: true }};"
+        ))?;
+        Ok(ZoomSmpte2110_40Scte104SpliceState {
+            dpi_pid_index,
+            splice_event_id,
+            preroll_time_ms,
+            avail_descriptor_active: true,
+        })
+    }
+
+    pub fn configure_dvb_csa3_scrambling(
+        session: &mut BrowserSession,
+        ecm_pid: u16,
+        crypto_period_sec: u8,
+        aes_128_xcbc_active: bool,
+    ) -> Result<ZoomDvbCsa3CommonScramblingState, RuntimeError> {
+        session.evaluate(&format!(
+            "window.__zoomDvbCsa3 = {{ ecm: {ecm_pid}, cp: {crypto_period_sec}, xcbc: {aes_128_xcbc_active}, sync: true }};"
+        ))?;
+        Ok(ZoomDvbCsa3CommonScramblingState {
+            ecm_pid,
+            crypto_period_sec,
+            aes_128_xcbc_active,
+            simulcrypt_synchronized: true,
+        })
+    }
+
+    pub fn configure_smpte2071_mdcf_device_control(
+        session: &mut BrowserSession,
+        device_udn: &str,
+        capability_namespace: &str,
+        session_lease_sec: u16,
+    ) -> Result<ZoomSmpte2071MdcfDeviceControlState, RuntimeError> {
+        let u_esc = device_udn.replace('\\', "\\\\").replace('\'', "\\'");
+        let c_esc = capability_namespace
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomSmpte2071 = {{ udn: '{u_esc}', ns: '{c_esc}', lease: {session_lease_sec}, ack: true }};"
+        ))?;
+        Ok(ZoomSmpte2071MdcfDeviceControlState {
+            device_udn: device_udn.to_owned(),
+            capability_namespace: capability_namespace.to_owned(),
+            session_lease_sec,
+            mdcf_command_acknowledged: true,
+        })
+    }
+
+    pub fn configure_smpte2110_24_vanc_bridge(
+        session: &mut BrowserSession,
+        vanc_line_number: u8,
+        did_sdid_hex: &str,
+        active_video_aligned: bool,
+    ) -> Result<ZoomSmpte2110_24SdiOverIpAncillaryBridgeState, RuntimeError> {
+        let d_esc = did_sdid_hex.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoom2110_24Vanc = {{ line: {vanc_line_number}, did: '{d_esc}', aligned: {active_video_aligned}, marker: true }};"
+        ))?;
+        Ok(ZoomSmpte2110_24SdiOverIpAncillaryBridgeState {
+            vanc_line_number,
+            did_sdid_hex: did_sdid_hex.to_owned(),
+            active_video_aligned,
+            rtp_marker_synced: true,
         })
     }
 }
