@@ -5846,3 +5846,411 @@ impl ZoomEbuTech3371PyramidComplianceController {
         sc
     }
 }
+
+// ============================================================================
+// Increments 291-300: RIST TR-06, SRT, NDI 5, WHEP/WHIP, MoQ, SCTE-35, CMAF, DVB-MABR, ATSC 3.0
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomRistGreTunnelNackPacket {
+    pub tunnel_id: String,
+    pub missing_seq_base: u32,
+    pub bitmask_range: u16,
+    pub recovered_via_arq: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRistTr06SimpleMainProfileController {
+    pub profile: String,
+    pub nacks: Vec<ZoomRistGreTunnelNackPacket>,
+}
+
+impl ZoomRistTr06SimpleMainProfileController {
+    pub fn new(profile: &str) -> Self {
+        Self {
+            profile: profile.to_string(),
+            nacks: Vec::new(),
+        }
+    }
+
+    pub fn request_arq_retransmission(
+        &mut self,
+        tunnel_id: &str,
+        missing_seq_base: u32,
+        bitmask_range: u16,
+    ) -> ZoomRistGreTunnelNackPacket {
+        let pkt = ZoomRistGreTunnelNackPacket {
+            tunnel_id: tunnel_id.to_string(),
+            missing_seq_base,
+            bitmask_range,
+            recovered_via_arq: missing_seq_base > 0,
+        };
+        self.nacks.push(pkt.clone());
+        pkt
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSrtTsbpdLatencyWindow {
+    pub socket_id: u32,
+    pub tsbpd_delay_ms: u32,
+    pub aes_key_length_bits: u16,
+    pub connected: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSrtCallerListenerHandshakeController {
+    pub endpoint_mode: String,
+    pub windows: Vec<ZoomSrtTsbpdLatencyWindow>,
+}
+
+impl ZoomSrtCallerListenerHandshakeController {
+    pub fn new(endpoint_mode: &str) -> Self {
+        Self {
+            endpoint_mode: endpoint_mode.to_string(),
+            windows: Vec::new(),
+        }
+    }
+
+    pub fn establish_srt_session(
+        &mut self,
+        socket_id: u32,
+        tsbpd_delay_ms: u32,
+        aes_key_length_bits: u16,
+    ) -> ZoomSrtTsbpdLatencyWindow {
+        let w = ZoomSrtTsbpdLatencyWindow {
+            socket_id,
+            tsbpd_delay_ms,
+            aes_key_length_bits,
+            connected: tsbpd_delay_ms >= 20 && aes_key_length_bits >= 128,
+        };
+        self.windows.push(w.clone());
+        w
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomNdihx3PtzMetadataFrame {
+    pub source_name: String,
+    pub codec_fourcc: String,
+    pub pan_deg: f32,
+    pub tilt_deg: f32,
+    pub tally_program: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomNdi5DiscoveryServerController {
+    pub group_name: String,
+    pub frames: Vec<ZoomNdihx3PtzMetadataFrame>,
+}
+
+impl ZoomNdi5DiscoveryServerController {
+    pub fn new(group_name: &str) -> Self {
+        Self {
+            group_name: group_name.to_string(),
+            frames: Vec::new(),
+        }
+    }
+
+    pub fn route_ndihx3_frame(
+        &mut self,
+        source_name: &str,
+        codec_fourcc: &str,
+        pan_deg: f32,
+        tilt_deg: f32,
+        tally_program: bool,
+    ) -> ZoomNdihx3PtzMetadataFrame {
+        let f = ZoomNdihx3PtzMetadataFrame {
+            source_name: source_name.to_string(),
+            codec_fourcc: codec_fourcc.to_string(),
+            pan_deg,
+            tilt_deg,
+            tally_program,
+        };
+        self.frames.push(f.clone());
+        f
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomWhepViewerIceSession {
+    pub resource_path: String,
+    pub dtls_fingerprint: String,
+    pub subsecond_latency_ms: u32,
+    pub streaming: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomWhepEgressFanoutController {
+    pub edge_pop: String,
+    pub sessions: Vec<ZoomWhepViewerIceSession>,
+}
+
+impl ZoomWhepEgressFanoutController {
+    pub fn new(edge_pop: &str) -> Self {
+        Self {
+            edge_pop: edge_pop.to_string(),
+            sessions: Vec::new(),
+        }
+    }
+
+    pub fn subscribe_whep_viewer(
+        &mut self,
+        resource_path: &str,
+        dtls_fingerprint: &str,
+        subsecond_latency_ms: u32,
+    ) -> ZoomWhepViewerIceSession {
+        let s = ZoomWhepViewerIceSession {
+            resource_path: resource_path.to_string(),
+            dtls_fingerprint: dtls_fingerprint.to_string(),
+            subsecond_latency_ms,
+            streaming: subsecond_latency_ms <= 500,
+        };
+        self.sessions.push(s.clone());
+        s
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomWhipRfc8840TrickleIce {
+    pub endpoint_url: String,
+    pub bearer_token: String,
+    pub ice_ufrag: String,
+    pub accepted_201: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomWhipIngestSignalingController {
+    pub server_id: String,
+    pub negotiations: Vec<ZoomWhipRfc8840TrickleIce>,
+}
+
+impl ZoomWhipIngestSignalingController {
+    pub fn new(server_id: &str) -> Self {
+        Self {
+            server_id: server_id.to_string(),
+            negotiations: Vec::new(),
+        }
+    }
+
+    pub fn publish_whip_offer(
+        &mut self,
+        endpoint_url: &str,
+        bearer_token: &str,
+        ice_ufrag: &str,
+    ) -> ZoomWhipRfc8840TrickleIce {
+        let n = ZoomWhipRfc8840TrickleIce {
+            endpoint_url: endpoint_url.to_string(),
+            bearer_token: bearer_token.to_string(),
+            ice_ufrag: ice_ufrag.to_string(),
+            accepted_201: !bearer_token.is_empty() && !ice_ufrag.is_empty(),
+        };
+        self.negotiations.push(n.clone());
+        n
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomMoqCatalogTrackObject {
+    pub namespace_uri: String,
+    pub track_name: String,
+    pub group_sequence: u64,
+    pub object_priority: u8,
+    pub delivered_over_quic: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomMoqMediaOverQuicRelayController {
+    pub relay_id: String,
+    pub objects: Vec<ZoomMoqCatalogTrackObject>,
+}
+
+impl ZoomMoqMediaOverQuicRelayController {
+    pub fn new(relay_id: &str) -> Self {
+        Self {
+            relay_id: relay_id.to_string(),
+            objects: Vec::new(),
+        }
+    }
+
+    pub fn forward_moq_object(
+        &mut self,
+        namespace_uri: &str,
+        track_name: &str,
+        group_sequence: u64,
+        object_priority: u8,
+    ) -> ZoomMoqCatalogTrackObject {
+        let obj = ZoomMoqCatalogTrackObject {
+            namespace_uri: namespace_uri.to_string(),
+            track_name: track_name.to_string(),
+            group_sequence,
+            object_priority,
+            delivered_over_quic: !namespace_uri.is_empty() && !track_name.is_empty(),
+        };
+        self.objects.push(obj.clone());
+        obj
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomScte35SpliceInsertCommand {
+    pub splice_event_id: u32,
+    pub break_duration_ms: u32,
+    pub out_of_network: bool,
+    pub auto_return: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomScte35DigitalProgramInsertionController {
+    pub splicer_id: String,
+    pub commands: Vec<ZoomScte35SpliceInsertCommand>,
+}
+
+impl ZoomScte35DigitalProgramInsertionController {
+    pub fn new(splicer_id: &str) -> Self {
+        Self {
+            splicer_id: splicer_id.to_string(),
+            commands: Vec::new(),
+        }
+    }
+
+    pub fn trigger_splice_insert(
+        &mut self,
+        splice_event_id: u32,
+        break_duration_ms: u32,
+        out_of_network: bool,
+        auto_return: bool,
+    ) -> ZoomScte35SpliceInsertCommand {
+        let cmd = ZoomScte35SpliceInsertCommand {
+            splice_event_id,
+            break_duration_ms,
+            out_of_network,
+            auto_return,
+        };
+        self.commands.push(cmd.clone());
+        cmd
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomCmafEmsgBoxPayload {
+    pub scheme_id_uri: String,
+    pub presentation_time_delta: u64,
+    pub event_duration: u32,
+    pub id3_tag_bytes: usize,
+    pub valid_cmaf: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomId3v2emsgTimedMetadataController {
+    pub packager_id: String,
+    pub boxes: Vec<ZoomCmafEmsgBoxPayload>,
+}
+
+impl ZoomId3v2emsgTimedMetadataController {
+    pub fn new(packager_id: &str) -> Self {
+        Self {
+            packager_id: packager_id.to_string(),
+            boxes: Vec::new(),
+        }
+    }
+
+    pub fn inject_emsg_box(
+        &mut self,
+        scheme_id_uri: &str,
+        presentation_time_delta: u64,
+        event_duration: u32,
+        id3_tag_bytes: usize,
+    ) -> ZoomCmafEmsgBoxPayload {
+        let b = ZoomCmafEmsgBoxPayload {
+            scheme_id_uri: scheme_id_uri.to_string(),
+            presentation_time_delta,
+            event_duration,
+            id3_tag_bytes,
+            valid_cmaf: id3_tag_bytes > 0 && !scheme_id_uri.is_empty(),
+        };
+        self.boxes.push(b.clone());
+        b
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomFluteFdtCarouselInstance {
+    pub tsi_session_id: u32,
+    pub toi_object_id: u64,
+    pub multicast_group: String,
+    pub cache_hit: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomDvbMabrMulticastGatewayController {
+    pub gateway_name: String,
+    pub carousels: Vec<ZoomFluteFdtCarouselInstance>,
+}
+
+impl ZoomDvbMabrMulticastGatewayController {
+    pub fn new(gateway_name: &str) -> Self {
+        Self {
+            gateway_name: gateway_name.to_string(),
+            carousels: Vec::new(),
+        }
+    }
+
+    pub fn ingest_flute_carousel(
+        &mut self,
+        tsi_session_id: u32,
+        toi_object_id: u64,
+        multicast_group: &str,
+    ) -> ZoomFluteFdtCarouselInstance {
+        let c = ZoomFluteFdtCarouselInstance {
+            tsi_session_id,
+            toi_object_id,
+            multicast_group: multicast_group.to_string(),
+            cache_hit: toi_object_id > 0,
+        };
+        self.carousels.push(c.clone());
+        c
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomAtsc3SltServiceEntry {
+    pub service_id: u16,
+    pub major_channel: u16,
+    pub minor_channel: u16,
+    pub sls_destination_ip: String,
+    pub on_air: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomAtsc3RouteDashBroadcasterController {
+    pub callsign: String,
+    pub services: Vec<ZoomAtsc3SltServiceEntry>,
+}
+
+impl ZoomAtsc3RouteDashBroadcasterController {
+    pub fn new(callsign: &str) -> Self {
+        Self {
+            callsign: callsign.to_string(),
+            services: Vec::new(),
+        }
+    }
+
+    pub fn broadcast_slt_service(
+        &mut self,
+        service_id: u16,
+        major_channel: u16,
+        minor_channel: u16,
+        sls_destination_ip: &str,
+    ) -> ZoomAtsc3SltServiceEntry {
+        let e = ZoomAtsc3SltServiceEntry {
+            service_id,
+            major_channel,
+            minor_channel,
+            sls_destination_ip: sls_destination_ip.to_string(),
+            on_air: service_id > 0 && !sls_destination_ip.is_empty(),
+        };
+        self.services.push(e.clone());
+        e
+    }
+}

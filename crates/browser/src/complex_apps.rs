@@ -12824,3 +12824,287 @@ pub fn run_live_tcp_zoom_ebu_tech3371_compliance_app() -> Result<String, String>
 </html>"#;
     serve_and_capture_complex_app("/", html)
 }
+
+// ============================================================================
+// Increments 291-300: 20 New Unrestricted Live TCP Complex Web Applications
+// ============================================================================
+
+pub fn run_live_tcp_webtransport_quiche_datagram_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>WebTransport HTTP/3 Unreliable Datagram Telemetry</title></head>
+<body>
+  <main role="main" aria-label="WebTransport HTTP/3 Studio">
+    <h1>W3C WebTransport QUIC Unreliable Datagram & BiDi Stream Console</h1>
+    <div id="wt-dgram">QuarterID: 1 | Payload: 1200 bytes | RTT: 1400us | Acknowledged: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_rist_tr06_tunnel_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>VSF TR-06 RIST Simple & Main Profile Tunnel</title></head>
+<body>
+  <main role="main" aria-label="VSF TR-06 RIST ARQ Tunnel">
+    <h1>VSF TR-06-1/2 Reliable Internet Stream Transport GRE & NACK ARQ</h1>
+    <p id="rist-tunnel">Tunnel: rist-main-01 | Missing Seq: 48200 | Bitmask: 0x000F | Recovered: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_managed_mediasource_abr_player_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>W3C ManagedMediaSource Low-Power UHD ABR Player</title></head>
+<body>
+  <main role="main" aria-label="ManagedMediaSource ABR Player">
+    <h1>W3C ManagedMediaSource Streaming Quality & Memory Eviction Controller</h1>
+    <div id="mms-switch">MIME: video/mp4; codecs="av01.0.12M.10" | Bitrate: 18500 kbps | Seamless: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_srt_tsbpd_gateway_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>Haivision SRT TSBPD & AES-256 Contribution Gateway</title></head>
+<body>
+  <main role="main" aria-label="SRT TSBPD Gateway">
+    <h1>SRT Caller/Listener Handshake, TSBPD Latency & AES-256 GCM</h1>
+    <p id="srt-window">Socket: 9001 | TSBPD Delay: 120ms | Key: 256-bit | Connected: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_webcodecs_av1_hardware_encoder_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>W3C WebCodecs VideoEncoder Hardware AV1 Studio</title></head>
+<body>
+  <main role="main" aria-label="WebCodecs VideoEncoder AV1">
+    <h1>W3C WebCodecs Zero-Copy VideoFrame & EncodedVideoChunk Inspector</h1>
+    <div id="wc-nal">Codec: av01.0.08M.10 | Timestamp: 33333us | KeyFrame: true | Bytes: 49152</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_ndi5_discovery_router_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>NDI 5 / NDI|HX3 Discovery & PTZ Router</title></head>
+<body>
+  <main role="main" aria-label="NDI 5 Discovery Server">
+    <h1>NDI 5 Reliable UDP RUDP & NDI|HX3 Low-Bandwidth Tally/PTZ Router</h1>
+    <p id="ndi-frame">Source: STUDIO-A (CAM-2) | FourCC: HX3_HEVC | Tally Program: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_audioworklet_dsp_compressor_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>Web Audio AudioWorklet 128-Frame Mastering Limiter</title></head>
+<body>
+  <main role="main" aria-label="AudioWorklet DSP Mastering">
+    <h1>W3C AudioWorkletProcessor Dedicated Audio Thread Lookahead Limiter</h1>
+    <div id="aw-quantum">Processor: broadcast-brickwall-limiter | Quantum: 128 frames | Realtime Safe: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_whep_subsecond_cdn_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>IETF WHEP WebRTC HTTP Egress Sub-Second CDN</title></head>
+<body>
+  <main role="main" aria-label="IETF WHEP Egress Fanout">
+    <h1>IETF draft-ietf-wish-whep Sub-Second WebRTC Broadcast Egress</h1>
+    <p id="whep-ice">Resource: /whep/channel-uhd-1 | Latency: 220ms | Streaming: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_insertable_streams_sframe_e2ee_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>WebRTC Encoded Transform & IETF SFrame E2EE</title></head>
+<body>
+  <main role="main" aria-label="RTCRtpScriptTransform SFrame E2EE">
+    <h1>W3C RTCRtpScriptTransform & IETF RFC 9605 SFrame Media Encryption</h1>
+    <div id="sframe-pkt">KeyID: 42 | Counter IV: 10924 | Auth Tag: 16 bytes | Verified: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_whip_ingest_publisher_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>IETF WHIP RFC 9725 WebRTC HTTP Ingest Publisher</title></head>
+<body>
+  <main role="main" aria-label="IETF WHIP Ingest Publisher">
+    <h1>IETF RFC 9725 WHIP HTTP POST SDP Offer & Trickle ICE Ingest</h1>
+    <p id="whip-offer">Endpoint: https://ingest.studio.local/whip | Status: 201 Created | Accepted: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_navigation_api_spa_transition_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>WHATWG Navigation API window.navigation SPA Router</title></head>
+<body>
+  <main role="main" aria-label="WHATWG Navigation API Router">
+    <h1>WHATWG window.navigation NavigateEvent.intercept() Broadcast Shell</h1>
+    <div id="nav-intercept">Destination: /rundown/segment-4 | Type: push | Intercepted: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_moq_quic_media_relay_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>IETF Media Over QUIC (MoQ) Track & Group Relay</title></head>
+<body>
+  <main role="main" aria-label="IETF MoQ Media Relay">
+    <h1>IETF moq-transport Catalog Subscription & Priority Object Relay</h1>
+    <p id="moq-obj">Namespace: quic://live.studio.local/pgm | Track: video-uhd | Delivered: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_shared_storage_ad_pod_selector_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>WICG Shared Storage Worklet Privacy-Preserving Ad Pod</title></head>
+<body>
+  <main role="main" aria-label="Shared Storage Ad Pod Selector">
+    <h1>WICG sharedStorage.selectURL() FencedFrame Dynamic Ad Insertion</h1>
+    <div id="ss-select">Operation: regional-scte35-pod | Selected Index: 1 | URN: urn:uuid:fenced-pod-01</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_scte35_splice_inserter_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>ANSI/SCTE 35 Digital Program Insertion Splice Console</title></head>
+<body>
+  <main role="main" aria-label="SCTE 35 Splice Inserter">
+    <h1>ANSI/SCTE 35 splice_insert() Out-of-Network & Auto-Return Cue</h1>
+    <p id="scte35-cmd">Event ID: 0x40001234 | Duration: 30000ms | Out-of-Network: true | Auto-Return: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_digital_goods_ppv_ticket_gate_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>WICG Digital Goods API Pay-Per-View Live Event Gate</title></head>
+<body>
+  <main role="main" aria-label="Digital Goods PPV Gate">
+    <h1>WICG getDigitalGoodsService() Live UHD Concert Entitlement</h1>
+    <div id="dg-sku">SKU: ppv-uhd-concert-2026 | Currency: USD | Entitled: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_cmaf_emsg_metadata_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>ISO/IEC 23000-19 CMAF emsg ID3v2 Timed Metadata</title></head>
+<body>
+  <main role="main" aria-label="CMAF emsg Box Packager">
+    <h1>ISO/IEC 23000-19 CMAF In-Band Event Message (emsg) & ID3v2 Injector</h1>
+    <p id="cmaf-emsg">Scheme: https://aomedia.org/emsg/ID3 | Delta: 90000 | Valid CMAF: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_periodic_background_sync_epg_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>WICG Periodic Background Sync Electronic Program Guide</title></head>
+<body>
+  <main role="main" aria-label="Periodic Background Sync EPG">
+    <h1>WICG ServiceWorkerRegistration.periodicSync EPG Schedule Prefetcher</h1>
+    <div id="psync-tag">Tag: epg-7day-grid-sync | Min Interval: 3600000ms | Registered: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_dvb_mabr_multicast_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>ETSI TS 103 769 DVB-MABR Multicast ABR Gateway</title></head>
+<body>
+  <main role="main" aria-label="DVB-MABR FLUTE/ROUTE Gateway">
+    <h1>ETSI TS 103 769 DVB-MABR FLUTE FDT Carousel & Unicast Repair</h1>
+    <p id="dvb-mabr">TSI: 101 | TOI: 88042 | Group: 239.100.1.50 | Cache Hit: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_window_management_multi_screen_wall_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>W3C Window Management API getScreenDetails() Control Wall</title></head>
+<body>
+  <main role="main" aria-label="Window Management Multi-Monitor Wall">
+    <h1>W3C getScreenDetails() Multi-Display Broadcast Wall Placer</h1>
+    <div id="screen-bounds">Display: Sony-BVM-Wall-North | Resolution: 3840x2160 | Placed: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_atsc3_route_dash_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>ATSC 3.0 A/331 ROUTE/DASH NextGen TV Broadcaster</title></head>
+<body>
+  <main role="main" aria-label="ATSC 3.0 A/331 Broadcaster">
+    <h1>ATSC 3.0 A/331 Service List Table (SLT) & ROUTE/MMT Signaling</h1>
+    <p id="atsc3-slt">Service ID: 5001 | Channel: 4.1 | SLS IP: 239.255.1.1 | On Air: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}

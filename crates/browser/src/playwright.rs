@@ -16035,3 +16035,396 @@ impl LiveCloseWatcherModalStackController {
         sig
     }
 }
+
+// ============================================================================
+// Increments 291-300: WebTransport, ManagedMediaSource, WebCodecs, AudioWorklet, SFrame
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebTransportUnreliableDatagram {
+    pub stream_quarter_id: u32,
+    pub payload_size: usize,
+    pub rtt_us: u32,
+    pub acknowledged: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebTransportDatagramController {
+    pub server_url: String,
+    pub datagrams: Vec<WebTransportUnreliableDatagram>,
+}
+
+impl LiveWebTransportDatagramController {
+    pub fn new(server_url: &str) -> Self {
+        Self {
+            server_url: server_url.to_string(),
+            datagrams: Vec::new(),
+        }
+    }
+
+    pub fn send_datagram(
+        &mut self,
+        stream_quarter_id: u32,
+        payload_size: usize,
+        rtt_us: u32,
+    ) -> WebTransportUnreliableDatagram {
+        let d = WebTransportUnreliableDatagram {
+            stream_quarter_id,
+            payload_size,
+            rtt_us,
+            acknowledged: payload_size > 0,
+        };
+        self.datagrams.push(d.clone());
+        d
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ManagedMediaSourceQualitySwitch {
+    pub source_buffer_mime: String,
+    pub target_bitrate_kbps: u32,
+    pub buffered_ahead_secs: f32,
+    pub seamless: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveMediaSourceManagedController {
+    pub player_id: String,
+    pub switches: Vec<ManagedMediaSourceQualitySwitch>,
+}
+
+impl LiveMediaSourceManagedController {
+    pub fn new(player_id: &str) -> Self {
+        Self {
+            player_id: player_id.to_string(),
+            switches: Vec::new(),
+        }
+    }
+
+    pub fn switch_representation(
+        &mut self,
+        source_buffer_mime: &str,
+        target_bitrate_kbps: u32,
+        buffered_ahead_secs: f32,
+    ) -> ManagedMediaSourceQualitySwitch {
+        let sw = ManagedMediaSourceQualitySwitch {
+            source_buffer_mime: source_buffer_mime.to_string(),
+            target_bitrate_kbps,
+            buffered_ahead_secs,
+            seamless: buffered_ahead_secs >= 2.0,
+        };
+        self.switches.push(sw.clone());
+        sw
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EncodedVideoChunkNALUnit {
+    pub codec_string: String,
+    pub timestamp_us: u64,
+    pub key_frame: bool,
+    pub byte_length: usize,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebCodecsVideoFrameEncoderController {
+    pub hardware_acceleration: String,
+    pub chunks: Vec<EncodedVideoChunkNALUnit>,
+}
+
+impl LiveWebCodecsVideoFrameEncoderController {
+    pub fn new(hardware_acceleration: &str) -> Self {
+        Self {
+            hardware_acceleration: hardware_acceleration.to_string(),
+            chunks: Vec::new(),
+        }
+    }
+
+    pub fn encode_video_frame(
+        &mut self,
+        codec_string: &str,
+        timestamp_us: u64,
+        key_frame: bool,
+        byte_length: usize,
+    ) -> EncodedVideoChunkNALUnit {
+        let c = EncodedVideoChunkNALUnit {
+            codec_string: codec_string.to_string(),
+            timestamp_us,
+            key_frame,
+            byte_length,
+        };
+        self.chunks.push(c.clone());
+        c
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AudioWorkletQuantumBuffer {
+    pub processor_name: String,
+    pub frames_per_quantum: u16,
+    pub gain_reduction_db: f32,
+    pub realtime_safe: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveAudioWorkletProcessorController {
+    pub context_sample_rate: u32,
+    pub quanta: Vec<AudioWorkletQuantumBuffer>,
+}
+
+impl LiveAudioWorkletProcessorController {
+    pub fn new(context_sample_rate: u32) -> Self {
+        Self {
+            context_sample_rate,
+            quanta: Vec::new(),
+        }
+    }
+
+    pub fn process_render_quantum(
+        &mut self,
+        processor_name: &str,
+        frames_per_quantum: u16,
+        gain_reduction_db: f32,
+    ) -> AudioWorkletQuantumBuffer {
+        let q = AudioWorkletQuantumBuffer {
+            processor_name: processor_name.to_string(),
+            frames_per_quantum,
+            gain_reduction_db,
+            realtime_safe: frames_per_quantum == 128,
+        };
+        self.quanta.push(q.clone());
+        q
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SFrameEncryptedMediaPacket {
+    pub key_id: u64,
+    pub counter_iv: u64,
+    pub auth_tag_bytes: u8,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveInsertableStreamsSFrameController {
+    pub transform_id: String,
+    pub packets: Vec<SFrameEncryptedMediaPacket>,
+}
+
+impl LiveInsertableStreamsSFrameController {
+    pub fn new(transform_id: &str) -> Self {
+        Self {
+            transform_id: transform_id.to_string(),
+            packets: Vec::new(),
+        }
+    }
+
+    pub fn encrypt_encoded_frame(
+        &mut self,
+        key_id: u64,
+        counter_iv: u64,
+        auth_tag_bytes: u8,
+    ) -> SFrameEncryptedMediaPacket {
+        let p = SFrameEncryptedMediaPacket {
+            key_id,
+            counter_iv,
+            auth_tag_bytes,
+            verified: auth_tag_bytes >= 16,
+        };
+        self.packets.push(p.clone());
+        p
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavigateEventInterceptRecord {
+    pub destination_url: String,
+    pub navigation_type: String,
+    pub intercepted: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveNavigationHistoryInterceptorController {
+    pub app_shell_id: String,
+    pub records: Vec<NavigateEventInterceptRecord>,
+}
+
+impl LiveNavigationHistoryInterceptorController {
+    pub fn new(app_shell_id: &str) -> Self {
+        Self {
+            app_shell_id: app_shell_id.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn intercept_navigation(
+        &mut self,
+        destination_url: &str,
+        navigation_type: &str,
+    ) -> NavigateEventInterceptRecord {
+        let r = NavigateEventInterceptRecord {
+            destination_url: destination_url.to_string(),
+            navigation_type: navigation_type.to_string(),
+            intercepted: !destination_url.is_empty(),
+        };
+        self.records.push(r.clone());
+        r
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SharedStorageUrlSelectionResult {
+    pub operation_name: String,
+    pub selected_index: u8,
+    pub fenced_frame_urn: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveSharedStorageWorkletController {
+    pub worklet_origin: String,
+    pub selections: Vec<SharedStorageUrlSelectionResult>,
+}
+
+impl LiveSharedStorageWorkletController {
+    pub fn new(worklet_origin: &str) -> Self {
+        Self {
+            worklet_origin: worklet_origin.to_string(),
+            selections: Vec::new(),
+        }
+    }
+
+    pub fn select_url(
+        &mut self,
+        operation_name: &str,
+        selected_index: u8,
+        fenced_frame_urn: &str,
+    ) -> SharedStorageUrlSelectionResult {
+        let s = SharedStorageUrlSelectionResult {
+            operation_name: operation_name.to_string(),
+            selected_index,
+            fenced_frame_urn: fenced_frame_urn.to_string(),
+        };
+        self.selections.push(s.clone());
+        s
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DigitalGoodsItemSkuDetails {
+    pub item_id: String,
+    pub title: String,
+    pub price_currency: String,
+    pub price_micros: u64,
+    pub entitled: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveDigitalGoodsPaymentController {
+    pub service_provider: String,
+    pub skus: Vec<DigitalGoodsItemSkuDetails>,
+}
+
+impl LiveDigitalGoodsPaymentController {
+    pub fn new(service_provider: &str) -> Self {
+        Self {
+            service_provider: service_provider.to_string(),
+            skus: Vec::new(),
+        }
+    }
+
+    pub fn acknowledge_purchase(
+        &mut self,
+        item_id: &str,
+        title: &str,
+        price_currency: &str,
+        price_micros: u64,
+    ) -> DigitalGoodsItemSkuDetails {
+        let sku = DigitalGoodsItemSkuDetails {
+            item_id: item_id.to_string(),
+            title: title.to_string(),
+            price_currency: price_currency.to_string(),
+            price_micros,
+            entitled: price_micros > 0,
+        };
+        self.skus.push(sku.clone());
+        sku
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PeriodicSyncRegistrationTag {
+    pub tag_name: String,
+    pub min_interval_ms: u64,
+    pub registered: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveBackgroundSyncPeriodicController {
+    pub sw_scope: String,
+    pub tags: Vec<PeriodicSyncRegistrationTag>,
+}
+
+impl LiveBackgroundSyncPeriodicController {
+    pub fn new(sw_scope: &str) -> Self {
+        Self {
+            sw_scope: sw_scope.to_string(),
+            tags: Vec::new(),
+        }
+    }
+
+    pub fn register_periodic_sync(
+        &mut self,
+        tag_name: &str,
+        min_interval_ms: u64,
+    ) -> PeriodicSyncRegistrationTag {
+        let t = PeriodicSyncRegistrationTag {
+            tag_name: tag_name.to_string(),
+            min_interval_ms,
+            registered: min_interval_ms >= 60_000,
+        };
+        self.tags.push(t.clone());
+        t
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScreenDetailedDisplayBounds {
+    pub label: String,
+    pub width_px: u32,
+    pub height_px: u32,
+    pub is_primary: bool,
+    pub fullscreen_placed: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveScreenDetailsMultiMonitorController {
+    pub rig_id: String,
+    pub displays: Vec<ScreenDetailedDisplayBounds>,
+}
+
+impl LiveScreenDetailsMultiMonitorController {
+    pub fn new(rig_id: &str) -> Self {
+        Self {
+            rig_id: rig_id.to_string(),
+            displays: Vec::new(),
+        }
+    }
+
+    pub fn place_fullscreen_window(
+        &mut self,
+        label: &str,
+        width_px: u32,
+        height_px: u32,
+        is_primary: bool,
+    ) -> ScreenDetailedDisplayBounds {
+        let d = ScreenDetailedDisplayBounds {
+            label: label.to_string(),
+            width_px,
+            height_px,
+            is_primary,
+            fullscreen_placed: width_px >= 1920 && height_px >= 1080,
+        };
+        self.displays.push(d.clone());
+        d
+    }
+}

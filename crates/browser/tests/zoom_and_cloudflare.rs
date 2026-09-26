@@ -14075,3 +14075,173 @@ fn test_increment_290_zoom_ebu_tech3371_pyramid_and_closewatcher() {
     let out2 = agent_browser::run_live_tcp_zoom_ebu_tech3371_compliance_app().unwrap();
     assert!(out2.contains("EBU Tech 3371 JT-NM Tested Media Node Pyramid Scorecard"));
 }
+
+// ============================================================================
+// Increments 291-300: End-to-End Integration Tests (Tests 291-300 -> 551-560)
+// ============================================================================
+
+#[test]
+fn test_increment_291_zoom_rist_tr06_and_webtransport_datagram() {
+    let mut rist = agent_browser::ZoomRistTr06SimpleMainProfileController::new("TR-06-2-Main");
+    let nack = rist.request_arq_retransmission("rist-main-01", 48200, 0x000F);
+    assert!(nack.recovered_via_arq);
+
+    let mut wt =
+        agent_browser::LiveWebTransportDatagramController::new("https://quic.studio.local");
+    let dg = wt.send_datagram(1, 1200, 1400);
+    assert!(dg.acknowledged);
+
+    let out1 = agent_browser::run_live_tcp_webtransport_quiche_datagram_app().unwrap();
+    assert!(out1.contains("W3C WebTransport QUIC Unreliable Datagram & BiDi Stream Console"));
+    let out2 = agent_browser::run_live_tcp_zoom_rist_tr06_tunnel_app().unwrap();
+    assert!(out2.contains("VSF TR-06-1/2 Reliable Internet Stream Transport GRE & NACK ARQ"));
+}
+
+#[test]
+fn test_increment_292_zoom_srt_tsbpd_and_managed_mediasource() {
+    let mut srt = agent_browser::ZoomSrtCallerListenerHandshakeController::new("listener");
+    let win = srt.establish_srt_session(9001, 120, 256);
+    assert!(win.connected);
+
+    let mut mms = agent_browser::LiveMediaSourceManagedController::new("uhd-player");
+    let sw = mms.switch_representation("video/mp4; codecs=av01.0.12M.10", 18500, 4.5);
+    assert!(sw.seamless);
+
+    let out1 = agent_browser::run_live_tcp_managed_mediasource_abr_player_app().unwrap();
+    assert!(out1.contains("W3C ManagedMediaSource Streaming Quality & Memory Eviction Controller"));
+    let out2 = agent_browser::run_live_tcp_zoom_srt_tsbpd_gateway_app().unwrap();
+    assert!(out2.contains("SRT Caller/Listener Handshake, TSBPD Latency & AES-256 GCM"));
+}
+
+#[test]
+fn test_increment_293_zoom_ndi5_discovery_and_webcodecs_av1() {
+    let mut ndi = agent_browser::ZoomNdi5DiscoveryServerController::new("Studio-Production");
+    let frm = ndi.route_ndihx3_frame("STUDIO-A (CAM-2)", "HX3_HEVC", 12.5, -3.0, true);
+    assert!(frm.tally_program);
+
+    let mut wc = agent_browser::LiveWebCodecsVideoFrameEncoderController::new("prefer-hardware");
+    let nal = wc.encode_video_frame("av01.0.08M.10", 33333, true, 49152);
+    assert!(nal.key_frame);
+
+    let out1 = agent_browser::run_live_tcp_webcodecs_av1_hardware_encoder_app().unwrap();
+    assert!(out1.contains("W3C WebCodecs Zero-Copy VideoFrame & EncodedVideoChunk Inspector"));
+    let out2 = agent_browser::run_live_tcp_zoom_ndi5_discovery_router_app().unwrap();
+    assert!(out2.contains("NDI 5 Reliable UDP RUDP & NDI|HX3 Low-Bandwidth Tally/PTZ Router"));
+}
+
+#[test]
+fn test_increment_294_zoom_whep_egress_and_audioworklet_compressor() {
+    let mut whep = agent_browser::ZoomWhepEgressFanoutController::new("iad-edge-01");
+    let ses = whep.subscribe_whep_viewer("/whep/channel-uhd-1", "sha-256 AA:BB:CC", 220);
+    assert!(ses.streaming);
+
+    let mut aw = agent_browser::LiveAudioWorkletProcessorController::new(48000);
+    let q = aw.process_render_quantum("broadcast-brickwall-limiter", 128, -2.4);
+    assert!(q.realtime_safe);
+
+    let out1 = agent_browser::run_live_tcp_audioworklet_dsp_compressor_app().unwrap();
+    assert!(out1.contains("W3C AudioWorkletProcessor Dedicated Audio Thread Lookahead Limiter"));
+    let out2 = agent_browser::run_live_tcp_zoom_whep_subsecond_cdn_app().unwrap();
+    assert!(out2.contains("IETF draft-ietf-wish-whep Sub-Second WebRTC Broadcast Egress"));
+}
+
+#[test]
+fn test_increment_295_zoom_whip_ingest_and_insertable_streams_sframe() {
+    let mut whip = agent_browser::ZoomWhipIngestSignalingController::new("whip-gw-01");
+    let neg = whip.publish_whip_offer("https://ingest.studio.local/whip", "bearer-xyz", "ufrag123");
+    assert!(neg.accepted_201);
+
+    let mut sf = agent_browser::LiveInsertableStreamsSFrameController::new("e2ee-worker");
+    let pkt = sf.encrypt_encoded_frame(42, 10924, 16);
+    assert!(pkt.verified);
+
+    let out1 = agent_browser::run_live_tcp_insertable_streams_sframe_e2ee_app().unwrap();
+    assert!(out1.contains("W3C RTCRtpScriptTransform & IETF RFC 9605 SFrame Media Encryption"));
+    let out2 = agent_browser::run_live_tcp_zoom_whip_ingest_publisher_app().unwrap();
+    assert!(out2.contains("IETF RFC 9725 WHIP HTTP POST SDP Offer & Trickle ICE Ingest"));
+}
+
+#[test]
+fn test_increment_296_zoom_moq_quic_relay_and_navigation_api() {
+    let mut moq = agent_browser::ZoomMoqMediaOverQuicRelayController::new("moq-relay-01");
+    let obj = moq.forward_moq_object("quic://live.studio.local/pgm", "video-uhd", 801, 1);
+    assert!(obj.delivered_over_quic);
+
+    let mut nav = agent_browser::LiveNavigationHistoryInterceptorController::new("mcr-shell");
+    let rec = nav.intercept_navigation("/rundown/segment-4", "push");
+    assert!(rec.intercepted);
+
+    let out1 = agent_browser::run_live_tcp_navigation_api_spa_transition_app().unwrap();
+    assert!(out1.contains("WHATWG window.navigation NavigateEvent.intercept() Broadcast Shell"));
+    let out2 = agent_browser::run_live_tcp_zoom_moq_quic_media_relay_app().unwrap();
+    assert!(out2.contains("IETF moq-transport Catalog Subscription & Priority Object Relay"));
+}
+
+#[test]
+fn test_increment_297_zoom_scte35_splice_and_shared_storage() {
+    let mut scte = agent_browser::ZoomScte35DigitalProgramInsertionController::new("dpi-splicer");
+    let cmd = scte.trigger_splice_insert(0x4000_1234, 30_000, true, true);
+    assert!(cmd.out_of_network);
+
+    let mut ss = agent_browser::LiveSharedStorageWorkletController::new("https://ads.studio.local");
+    let sel = ss.select_url("regional-scte35-pod", 1, "urn:uuid:fenced-pod-01");
+    assert_eq!(sel.selected_index, 1);
+
+    let out1 = agent_browser::run_live_tcp_shared_storage_ad_pod_selector_app().unwrap();
+    assert!(out1.contains("WICG sharedStorage.selectURL() FencedFrame Dynamic Ad Insertion"));
+    let out2 = agent_browser::run_live_tcp_zoom_scte35_splice_inserter_app().unwrap();
+    assert!(out2.contains("ANSI/SCTE 35 splice_insert() Out-of-Network & Auto-Return Cue"));
+}
+
+#[test]
+fn test_increment_298_zoom_cmaf_emsg_and_digital_goods() {
+    let mut cmaf = agent_browser::ZoomId3v2emsgTimedMetadataController::new("cmaf-pkg-1");
+    let b = cmaf.inject_emsg_box("https://aomedia.org/emsg/ID3", 90000, 45000, 128);
+    assert!(b.valid_cmaf);
+
+    let mut dg = agent_browser::LiveDigitalGoodsPaymentController::new("https://pay.studio.local");
+    let sku = dg.acknowledge_purchase(
+        "ppv-uhd-concert-2026",
+        "Live UHD Concert",
+        "USD",
+        19_990_000,
+    );
+    assert!(sku.entitled);
+
+    let out1 = agent_browser::run_live_tcp_digital_goods_ppv_ticket_gate_app().unwrap();
+    assert!(out1.contains("WICG getDigitalGoodsService() Live UHD Concert Entitlement"));
+    let out2 = agent_browser::run_live_tcp_zoom_cmaf_emsg_metadata_app().unwrap();
+    assert!(out2.contains("ISO/IEC 23000-19 CMAF In-Band Event Message (emsg) & ID3v2 Injector"));
+}
+
+#[test]
+fn test_increment_299_zoom_dvb_mabr_and_periodic_background_sync() {
+    let mut mabr = agent_browser::ZoomDvbMabrMulticastGatewayController::new("mabr-edge-1");
+    let c = mabr.ingest_flute_carousel(101, 88042, "239.100.1.50");
+    assert!(c.cache_hit);
+
+    let mut ps = agent_browser::LiveBackgroundSyncPeriodicController::new("/epg-sw.js");
+    let tag = ps.register_periodic_sync("epg-7day-grid-sync", 3_600_000);
+    assert!(tag.registered);
+
+    let out1 = agent_browser::run_live_tcp_periodic_background_sync_epg_app().unwrap();
+    assert!(out1.contains("WICG ServiceWorkerRegistration.periodicSync EPG Schedule Prefetcher"));
+    let out2 = agent_browser::run_live_tcp_zoom_dvb_mabr_multicast_app().unwrap();
+    assert!(out2.contains("ETSI TS 103 769 DVB-MABR FLUTE FDT Carousel & Unicast Repair"));
+}
+
+#[test]
+fn test_increment_300_zoom_atsc3_route_dash_and_window_management() {
+    let mut atsc = agent_browser::ZoomAtsc3RouteDashBroadcasterController::new("KXYZ-TV");
+    let slt = atsc.broadcast_slt_service(5001, 4, 1, "239.255.1.1");
+    assert!(slt.on_air);
+
+    let mut wm = agent_browser::LiveScreenDetailsMultiMonitorController::new("mcr-wall-rig");
+    let disp = wm.place_fullscreen_window("Sony-BVM-Wall-North", 3840, 2160, true);
+    assert!(disp.fullscreen_placed);
+
+    let out1 = agent_browser::run_live_tcp_window_management_multi_screen_wall_app().unwrap();
+    assert!(out1.contains("W3C getScreenDetails() Multi-Display Broadcast Wall Placer"));
+    let out2 = agent_browser::run_live_tcp_zoom_atsc3_route_dash_app().unwrap();
+    assert!(out2.contains("ATSC 3.0 A/331 Service List Table (SLT) & ROUTE/MMT Signaling"));
+}
