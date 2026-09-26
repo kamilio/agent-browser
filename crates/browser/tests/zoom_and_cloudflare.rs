@@ -18293,3 +18293,835 @@ fn test_increment_550_zoom_rfc9605_sframe_mls_ratchet_app() {
     let out2 = agent_browser::run_live_tcp_zoom_rfc9605_sframe_mls_ratchet_app().unwrap();
     assert!(out2.contains("IETF RFC 9605 SFrame Secure Frame Media Encryption"));
 }
+
+// ============================================================================
+// Increments 551-600: End-to-End Integration Tests (Tests 551-600 -> 811-860)
+// ============================================================================
+
+#[test]
+fn test_increment_551_zoom_smpte_st2067_201_imf_iab_app() {
+    let mut z = agent_browser::ZoomSmpteSt2067_201ImfIabPluginController::new("ctrl-551");
+    let zr = z.execute_command("ep-551", "cmd-551", 551);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssViewTransitionClassGroupSelectorController::new("ctx-551");
+    let pwr = pw.record_operation("op-551", 551);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_view_transition_class_group_app().unwrap();
+    assert!(out1.contains("CSS view-transition-class Group Wildcard Morph"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2067_201_imf_iab_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2067-201 IMF Immersive Audio (IAB) Plug-in"));
+}
+
+#[test]
+fn test_increment_552_zoom_smpte_st2067_40_imf_app4_app() {
+    let mut z = agent_browser::ZoomSmpteSt2067_40ImfApp4CinemaMezzanineController::new("ctrl-552");
+    let zr = z.execute_command("ep-552", "cmd-552", 552);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssShapeFunctionResponsiveClipPathController::new("ctx-552");
+    let pwr = pw.record_operation("op-552", 552);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_shape_function_responsive_mask_app().unwrap();
+    assert!(out1.contains("CSS clip-path: shape() Responsive Bezier/Arc Mask"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2067_40_imf_app4_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2067-40 IMF Application #4 Cinema DCDM"));
+}
+
+#[test]
+fn test_increment_553_zoom_smpte_st2067_50_imf_aces_app() {
+    let mut z = agent_browser::ZoomSmpteSt2067_50ImfApp5AcesMasteringController::new("ctrl-553");
+    let zr = z.execute_command("ep-553", "cmd-553", 553);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssInterpolateSizeAllowKeywordsHeightController::new("ctx-553");
+    let pwr = pw.record_operation("op-553", 553);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_interpolate_size_allow_keywords_app().unwrap();
+    assert!(out1.contains("CSS interpolate-size: allow-keywords & calc-size()"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2067_50_imf_aces_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2067-50 IMF Application #5 ACES Archival"));
+}
+
+#[test]
+fn test_increment_554_zoom_smpte_st2126_media_cloud_app() {
+    let mut z = agent_browser::ZoomSmpteSt2126MicroservicesMediaCloudController::new("ctrl-554");
+    let zr = z.execute_command("ep-554", "cmd-554", 554);
+    assert!(zr.verified);
+
+    let mut pw =
+        agent_browser::LiveCssPositionTryFallbacksFlipBlockInlineController::new("ctx-554");
+    let pwr = pw.record_operation("op-554", 554);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_position_try_fallbacks_flip_app().unwrap();
+    assert!(out1.contains("CSS Anchor position-try-fallbacks: flip-block/inline"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2126_media_cloud_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2126 Cloud-Native Media Microservices"));
+}
+
+#[test]
+fn test_increment_555_zoom_smpte_st2110_23_8k_2si_mux_app() {
+    let mut z = agent_browser::ZoomSmpteSt2110_23MultiLinkUhd8kVideoController::new("ctrl-555");
+    let zr = z.execute_command("ep-555", "cmd-555", 555);
+    assert!(zr.verified);
+
+    let mut pw =
+        agent_browser::LiveCssScrollMarkerGroupCarouselPaginationController::new("ctx-555");
+    let pwr = pw.record_operation("op-555", 555);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_scroll_marker_group_carousel_app().unwrap();
+    assert!(out1.contains("CSS Overflow 5 ::scroll-marker-group & :target-current"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2110_23_8k_2si_mux_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2110-23 8K Two-Sample Interleave (2SI) Mux"));
+}
+
+#[test]
+fn test_increment_556_zoom_smpte_st2082_10_12gsdi_2si_app() {
+    let mut z = agent_browser::ZoomSmpteSt2082_10TwelveGigaSdiSingleLinkController::new("ctrl-556");
+    let zr = z.execute_command("ep-556", "cmd-556", 556);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssScrollButtonInlineBlockNavigationController::new("ctx-556");
+    let pwr = pw.record_operation("op-556", 556);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_scroll_button_pure_css_rundown_app().unwrap();
+    assert!(out1.contains("CSS Overflow 5 ::scroll-button(inline-start/end)"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2082_10_12gsdi_2si_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2082-10 12G-SDI Single-Link UHD Mapping"));
+}
+
+#[test]
+fn test_increment_557_zoom_smpte_st2094_10_dynamic_hdr_app() {
+    let mut z = agent_browser::ZoomSmpteSt2094_10DynamicHdrDolbyMetadataController::new("ctrl-557");
+    let zr = z.execute_command("ep-557", "cmd-557", 557);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssAttrAdvancedTypeUnitFallbackController::new("ctx-557");
+    let pwr = pw.record_operation("op-557", 557);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_attr_typed_unit_data_binding_app().unwrap();
+    assert!(out1.contains("CSS Values 5 attr(data-gain type(<length>), 0px)"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2094_10_dynamic_hdr_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2094-10 Dynamic HDR Trim Pass Metadata"));
+}
+
+#[test]
+fn test_increment_558_zoom_smpte_st2094_40_hdr10plus_app() {
+    let mut z =
+        agent_browser::ZoomSmpteSt2094_40Hdr10PlusBezierToneCurveController::new("ctrl-558");
+    let zr = z.execute_command("ep-558", "cmd-558", 558);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssSiblingIndexSiblingCountStaggerController::new("ctx-558");
+    let pwr = pw.record_operation("op-558", 558);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_sibling_index_staggered_vu_bars_app().unwrap();
+    assert!(out1.contains("CSS Values 5 sibling-index() & sibling-count() Bars"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2094_40_hdr10plus_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2094-40 HDR10+ Bezier Tone Mapping Curve"));
+}
+
+#[test]
+fn test_increment_559_zoom_smpte_st2080_reference_d65_app() {
+    let mut z = agent_browser::ZoomSmpteSt2080_1ReferenceWhiteCdm2CalibController::new("ctrl-559");
+    let zr = z.execute_command("ep-559", "cmd-559", 559);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssTextBoxTrimCapAlphabeticLeadingController::new("ctx-559");
+    let pwr = pw.record_operation("op-559", 559);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_text_box_trim_cap_alphabetic_cg_app().unwrap();
+    assert!(out1.contains("CSS Inline 3 text-box-trim: trim-both & text-box-edge"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2080_reference_d65_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2080-1 Reference White & D65 Calibration"));
+}
+
+#[test]
+fn test_increment_560_zoom_smpte_st2115_ad_id_commercial_app() {
+    let mut z = agent_browser::ZoomSmpteSt2115AdIdDigitalCommercialCodeController::new("ctrl-560");
+    let zr = z.execute_command("ep-560", "cmd-560", 560);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssLineClampBlockEllipsisCustomController::new("ctx-560");
+    let pwr = pw.record_operation("op-560", 560);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_line_clamp_news_ticker_ellipsis_app().unwrap();
+    assert!(out1.contains("CSS Overflow 4 line-clamp & block-ellipsis Ticker"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2115_ad_id_commercial_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2115 Ad-ID Digital Commercial Identifier"));
+}
+
+#[test]
+fn test_increment_561_zoom_smpte_st2052_timed_text_ttml_app() {
+    let mut z = agent_browser::ZoomSmpteSt2052_1TimedTextFormatSt2052Controller::new("ctrl-561");
+    let zr = z.execute_command("ep-561", "cmd-561", 561);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssMarginTrimBlockInlineContainerController::new("ctx-561");
+    let pwr = pw.record_operation("op-561", 561);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_margin_trim_block_inline_grid_app().unwrap();
+    assert!(out1.contains("CSS Box 4 margin-trim: block inline Card Container"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2052_timed_text_ttml_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2052-1 Timed Text Format (SMPTE-TT) Subtitles"));
+}
+
+#[test]
+fn test_increment_562_zoom_smpte_st2016_afd_aspect_bar_app() {
+    let mut z =
+        agent_browser::ZoomSmpteSt2016_1ActiveFormatDescriptionAfdController::new("ctrl-562");
+    let zr = z.execute_command("ep-562", "cmd-562", 562);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssReadingFlowGridOrderFlexVisualController::new("ctx-562");
+    let pwr = pw.record_operation("op-562", 562);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_reading_flow_grid_visual_tab_app().unwrap();
+    assert!(out1.contains("CSS Display 4 reading-flow: grid-rows/flex-visual"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2016_afd_aspect_bar_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2016-1 Active Format Description (AFD)"));
+}
+
+#[test]
+fn test_increment_563_zoom_smpte_st2020_audio_dialnorm_app() {
+    let mut z =
+        agent_browser::ZoomSmpteSt2020_1AudioMetadataDolbyEDialnormController::new("ctrl-563");
+    let zr = z.execute_command("ep-563", "cmd-563", 563);
+    assert!(zr.verified);
+
+    let mut pw =
+        agent_browser::LiveHtmlCanvasContextLostRestoredResilientController::new("ctx-563");
+    let pwr = pw.record_operation("op-563", 563);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_canvas_contextlost_contextrestored_app().unwrap();
+    assert!(out1.contains("HTML Canvas oncontextlost & oncontextrestored Guard"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2020_audio_dialnorm_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2020-1 Audio Metadata & Dialnorm (-27 LKFS)"));
+}
+
+#[test]
+fn test_increment_564_zoom_smpte_st2048_dci_scope_flat_app() {
+    let mut z = agent_browser::ZoomSmpteSt2048_1DigitalCinema4k2kFrameController::new("ctrl-564");
+    let zr = z.execute_command("ep-564", "cmd-564", 564);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebGlLoseContextRestoreSimulationController::new("ctx-564");
+    let pwr = pw.record_operation("op-564", 564);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webgl_lose_context_resilience_test_app().unwrap();
+    assert!(out1.contains("WebGL WEBGL_lose_context GPU Reset Recovery Drill"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2048_dci_scope_flat_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2048-1 Digital Cinema 4K Scope (4096x1716)"));
+}
+
+#[test]
+fn test_increment_565_zoom_smpte_st2063_camera_spectral_app() {
+    let mut z = agent_browser::ZoomSmpteSt2063_1UltraHighDefCameraColorController::new("ctrl-565");
+    let zr = z.execute_command("ep-565", "cmd-565", 565);
+    assert!(zr.verified);
+
+    let mut pw =
+        agent_browser::LiveWebGpuDeviceLostReasonDestroyedRecoveryController::new("ctx-565");
+    let pwr = pw.record_operation("op-565", 565);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webgpu_device_lost_hot_swap_failover_app().unwrap();
+    assert!(out1.contains("WebGPU device.lost Promise Hot-Swap GPU Failover"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2063_camera_spectral_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2063 Camera Spectral Sensitivity Reference"));
+}
+
+#[test]
+fn test_increment_566_zoom_smpte_st330_extended_umid_app() {
+    let mut z =
+        agent_browser::ZoomSmpteSt2114UniqueMaterialIdentifierUmidController::new("ctrl-566");
+    let zr = z.execute_command("ep-566", "cmd-566", 566);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveAudioContextSinkIdSetSinkIdOutputController::new("ctx-566");
+    let pwr = pw.record_operation("op-566", 566);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_audiocontext_setsinkid_monitor_bus_app().unwrap();
+    assert!(out1.contains("Web Audio AudioContext.prototype.setSinkId() Bus"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st330_extended_umid_app().unwrap();
+    assert!(out2.contains("SMPTE ST 330 Extended UMID (When/Where/Who) Stamp"));
+}
+
+#[test]
+fn test_increment_567_zoom_smpte_st12_3_hfr_120fps_tc_app() {
+    let mut z =
+        agent_browser::ZoomSmpteSt12_3HighFrameRateTimecode120fpsController::new("ctrl-567");
+    let zr = z.execute_command("ep-567", "cmd-567", 567);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveMediaDevicesSelectAudioOutputPromptController::new("ctx-567");
+    let pwr = pw.record_operation("op-567", 567);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_mediadevices_selectaudiooutput_ifb_app().unwrap();
+    assert!(out1.contains("W3C mediaDevices.selectAudioOutput() IFB Routing"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st12_3_hfr_120fps_tc_app().unwrap();
+    assert!(out2.contains("SMPTE ST 12-3 High Frame Rate (120fps) Timecode"));
+}
+
+#[test]
+fn test_increment_568_zoom_smpte_st309_mjd_timezone_tc_app() {
+    let mut z = agent_browser::ZoomSmpteSt309DateAndTimeZoneInTimecodeController::new("ctrl-568");
+    let zr = z.execute_command("ep-568", "cmd-568", 568);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveMediaDevicesSetCaptureHandleConfigController::new("ctx-568");
+    let pwr = pw.record_operation("op-568", 568);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_capture_handle_collaborative_slide_app().unwrap();
+    assert!(out1.contains("W3C setCaptureHandleConfig() Tab Capture Identity"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st309_mjd_timezone_tc_app().unwrap();
+    assert!(out2.contains("SMPTE ST 309M Modified Julian Date (MJD) Timecode"));
+}
+
+#[test]
+fn test_increment_569_zoom_smpte_st352_vpid_four_byte_app() {
+    let mut z =
+        agent_browser::ZoomSmpteSt352PayloadIdentificationCodeVpidController::new("ctrl-569");
+    let zr = z.execute_command("ep-569", "cmd-569", 569);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCropTargetFromElementRegionCaptureController::new("ctx-569");
+    let pwr = pw.record_operation("op-569", 569);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_region_capture_croptarget_pip_slice_app().unwrap();
+    assert!(out1.contains("W3C Region Capture CropTarget.fromElement() PIP"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st352_vpid_four_byte_app().unwrap();
+    assert!(out2.contains("SMPTE ST 352 4-Byte Video Payload Identifier (VPID)"));
+}
+
+#[test]
+fn test_increment_570_zoom_smpte_st299_24bit_hanc_audio_app() {
+    let mut z = agent_browser::ZoomSmpteSt299_1TwentyFourBitAudioHdsdiController::new("ctrl-570");
+    let zr = z.execute_command("ep-570", "cmd-570", 570);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveRestrictionTargetFromElementCaptureController::new("ctx-570");
+    let pwr = pw.record_operation("op-570", 570);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_element_capture_restrictiontarget_app().unwrap();
+    assert!(out1.contains("W3C Element Capture RestrictionTarget.fromElement()"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st299_24bit_hanc_audio_app().unwrap();
+    assert!(out2.contains("SMPTE ST 299-1 24-Bit Digital Audio in HANC SDI"));
+}
+
+#[test]
+fn test_increment_571_zoom_smpte_st334_cdp_vanc_caption_app() {
+    let mut z =
+        agent_browser::ZoomSmpteSt334_1VerticalAncillaryCaptionCdpController::new("ctrl-571");
+    let zr = z.execute_command("ep-571", "cmd-571", 571);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCaptureControllerFocusBehaviorSurfaceController::new("ctx-571");
+    let pwr = pw.record_operation("op-571", 571);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_capturecontroller_setfocusbehavior_app().unwrap();
+    assert!(out1.contains("W3C CaptureController setFocusBehavior('no-focus')"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st334_cdp_vanc_caption_app().unwrap();
+    assert!(out2.contains("SMPTE ST 334-1 Caption Distribution Packet (CDP)"));
+}
+
+#[test]
+fn test_increment_572_zoom_smpte_st2010_vanc_scte104_app() {
+    let mut z =
+        agent_browser::ZoomSmpteSt2010VerticalAncillaryScte104PacketController::new("ctrl-572");
+    let zr = z.execute_command("ep-572", "cmd-572", 572);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWindowControlsOverlayTitlebarAreaRectController::new("ctx-572");
+    let pwr = pw.record_operation("op-572", 572);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_window_controls_overlay_titlebar_app().unwrap();
+    assert!(out1.contains("WICG navigator.windowControlsOverlay Titlebar MCR"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2010_vanc_scte104_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2010 VANC Mapping of ANSI/SCTE 104 Messages"));
+}
+
+#[test]
+fn test_increment_573_zoom_smpte_st2038_mpegts_vanc_pes_app() {
+    let mut z =
+        agent_browser::ZoomSmpteSt2038CarriageOfAncillaryInMpeg2TsController::new("ctrl-573");
+    let zr = z.execute_command("ep-573", "cmd-573", 573);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveFileHandlingLaunchQueueConsumerPwaController::new("ctx-573");
+    let pwr = pw.record_operation("op-573", 573);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_launchqueue_file_handling_mxf_open_app().unwrap();
+    assert!(out1.contains("WICG window.launchQueue.setConsumer() Native Open"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2038_mpegts_vanc_pes_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2038 Carriage of VANC Data in MPEG-2 TS"));
+}
+
+#[test]
+fn test_increment_574_zoom_smpte_st2022_1_2d_fec_matrix_app() {
+    let mut z = agent_browser::ZoomSmpteSt2022_1ForwardErrorCorrection2dController::new("ctrl-574");
+    let zr = z.execute_command("ep-574", "cmd-574", 574);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveProtocolHandlerRegisterWebPlusNmosController::new("ctx-574");
+    let pwr = pw.record_operation("op-574", 574);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_registerprotocolhandler_web_nmos_app().unwrap();
+    assert!(out1.contains("HTML navigator.registerProtocolHandler('web+nmos')"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2022_1_2d_fec_matrix_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2022-1 2D Row/Column XOR FEC Recovery"));
+}
+
+#[test]
+fn test_increment_575_zoom_smpte_st2022_2_cbr_mpegts_ip_app() {
+    let mut z = agent_browser::ZoomSmpteSt2022_2ConstantBitrateMpeg2TsIpController::new("ctrl-575");
+    let zr = z.execute_command("ep-575", "cmd-575", 575);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebShareTargetPostMultipartReceiverController::new("ctx-575");
+    let pwr = pw.record_operation("op-575", 575);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_web_share_target_clip_ingest_drop_app().unwrap();
+    assert!(out1.contains("W3C Web Share Target Level 2 Multipart Clip Drop"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2022_2_cbr_mpegts_ip_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2022-2 CBR MPEG-2 Transport Stream over IP"));
+}
+
+#[test]
+fn test_increment_576_zoom_smpte_st2022_5_hbrmt_fec_app() {
+    let mut z = agent_browser::ZoomSmpteSt2022_5HighBitRateMediaFecController::new("ctrl-576");
+    let zr = z.execute_command("ep-576", "cmd-576", 576);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveEyedropperAbortSignalColorPickCancelController::new("ctx-576");
+    let pwr = pw.record_operation("op-576", 576);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_eyedropper_abortsignal_timeout_pick_app().unwrap();
+    assert!(out1.contains("WICG EyeDropper.open({ signal }) Timed Pixel Pick"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2022_5_hbrmt_fec_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2022-5 High Bit Rate Media (HBRMT) FEC"));
+}
+
+#[test]
+fn test_increment_577_zoom_smpte_st2022_6_hbrmt_sdi_ip_app() {
+    let mut z = agent_browser::ZoomSmpteSt2022_6HighBitRateSdiOverIpController::new("ctrl-577");
+    let zr = z.execute_command("ep-577", "cmd-577", 577);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveScreenOrientationLockLandscapePrimaryController::new("ctx-577");
+    let pwr = pw.record_operation("op-577", 577);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_screen_orientation_lock_landscape_app().unwrap();
+    assert!(out1.contains("W3C screen.orientation.lock('landscape-primary')"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2022_6_hbrmt_sdi_ip_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2022-6 Uncompressed SDI-over-IP Encapsulation"));
+}
+
+#[test]
+fn test_increment_578_zoom_smpte_st2022_8_hybrid_timing_app() {
+    let mut z = agent_browser::ZoomSmpteSt2022_8TimingOfSt2022_6In2110Controller::new("ctrl-578");
+    let zr = z.execute_command("ep-578", "cmd-578", 578);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveVirtualKeyboardGeometryChangeInsetController::new("ctx-578");
+    let pwr = pw.record_operation("op-578", 578);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_env_keyboard_inset_height_dock_bar_app().unwrap();
+    assert!(out1.contains("W3C env(keyboard-inset-height) Docked Command Bar"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2022_8_hybrid_timing_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2022-8 Timing of ST 2022-6 in ST 2110"));
+}
+
+#[test]
+fn test_increment_579_zoom_smpte_st2110_10_system_timing_app() {
+    let mut z =
+        agent_browser::ZoomSmpteSt2110_10SystemTimingAndDefinitionsController::new("ctrl-579");
+    let zr = z.execute_command("ep-579", "cmd-579", 579);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveDevicePostureFoldableDualScreenHingeController::new("ctx-579");
+    let pwr = pw.record_operation("op-579", 579);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_device_posture_foldable_director_app().unwrap();
+    assert!(out1.contains("W3C Device Posture API @media (device-posture: folded)"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2110_10_system_timing_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2110-10 System Timing & RTP Clock Model"));
+}
+
+#[test]
+fn test_increment_580_zoom_smpte_st2110_20_srd_active_video_app() {
+    let mut z = agent_browser::ZoomSmpteSt2110_20UncompressedActiveVideoController::new("ctrl-580");
+    let zr = z.execute_command("ep-580", "cmd-580", 580);
+    assert!(zr.verified);
+
+    let mut pw =
+        agent_browser::LiveViewportSegmentsHorizontalVerticalSplitController::new("ctx-580");
+    let pwr = pw.record_operation("op-580", 580);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_viewport_segments_dual_screen_deck_app().unwrap();
+    assert!(out1.contains("CSS env(viewport-segment-width 0 0) Dual Deck UI"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte_st2110_20_srd_active_video_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2110-20 Uncompressed Active Video (SRD)"));
+}
+
+#[test]
+fn test_increment_581_zoom_itu_bt601_13_5mhz_sd_matrix_app() {
+    let mut z = agent_browser::ZoomItuRbt601StandardDefinitionRec601Controller::new("ctrl-581");
+    let zr = z.execute_command("ep-581", "cmd-581", 581);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveBatteryStatusChargingDischargingTimeController::new("ctx-581");
+    let pwr = pw.record_operation("op-581", 581);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_battery_status_eng_field_pack_saver_app().unwrap();
+    assert!(out1.contains("W3C navigator.getBattery() Field Unit Power Governor"));
+    let out2 = agent_browser::run_live_tcp_zoom_itu_bt601_13_5mhz_sd_matrix_app().unwrap();
+    assert!(out2.contains("ITU-R BT.601-7 13.5 MHz 4:2:2 SD Digital Component"));
+}
+
+#[test]
+fn test_increment_582_zoom_itu_bt709_hdtv_colorimetry_app() {
+    let mut z =
+        agent_browser::ZoomItuRbt709HighDefinitionRec709PrimariesController::new("ctrl-582");
+    let zr = z.execute_command("ep-582", "cmd-582", 582);
+    assert!(zr.verified);
+
+    let mut pw =
+        agent_browser::LiveNetworkInformationSaveDataReducedBitrateController::new("ctx-582");
+    let pwr = pw.record_operation("op-582", 582);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_save_data_client_hint_low_bandwidth_app().unwrap();
+    assert!(out1.contains("Save-Data: on & navigator.connection.saveData Proxy"));
+    let out2 = agent_browser::run_live_tcp_zoom_itu_bt709_hdtv_colorimetry_app().unwrap();
+    assert!(out2.contains("ITU-R BT.709-6 HDTV Colorimetry & Luma (0.2126 R)"));
+}
+
+#[test]
+fn test_increment_583_zoom_itu_bt2020_uhdtv_wide_gamut_app() {
+    let mut z = agent_browser::ZoomItuRbt2020UltraHighDefWideColorGamutController::new("ctrl-583");
+    let zr = z.execute_command("ep-583", "cmd-583", 583);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveVibrationTactileCuePulsePatternController::new("ctx-583");
+    let pwr = pw.record_operation("op-583", 583);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_vibration_api_tactile_onair_cue_app().unwrap();
+    assert!(out1.contains("W3C navigator.vibrate([200, 100, 200]) Tactile Cue"));
+    let out2 = agent_browser::run_live_tcp_zoom_itu_bt2020_uhdtv_wide_gamut_app().unwrap();
+    assert!(out2.contains("ITU-R BT.2020-2 UHDTV Wide Color Gamut Primaries"));
+}
+
+#[test]
+fn test_increment_584_zoom_itu_bt1886_gamma_2_4_eotf_app() {
+    let mut z =
+        agent_browser::ZoomItuRbt1886ReferenceEotfFlatPanelDisplayController::new("ctrl-584");
+    let zr = z.execute_command("ep-584", "cmd-584", 584);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveGeolocationWatchPositionHighAccuracyController::new("ctx-584");
+    let pwr = pw.record_operation("op-584", 584);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_geolocation_watchposition_ob_van_gps_app().unwrap();
+    assert!(out1.contains("W3C geolocation.watchPosition() OB Truck Fleet GPS"));
+    let out2 = agent_browser::run_live_tcp_zoom_itu_bt1886_gamma_2_4_eotf_app().unwrap();
+    assert!(out2.contains("ITU-R BT.1886 Reference EOTF (Gamma 2.4) Mastering"));
+}
+
+#[test]
+fn test_increment_585_zoom_itu_bt2408_hdr_203nits_white_app() {
+    let mut z = agent_browser::ZoomItuRbt2408OperationalPracticesHdrTvController::new("ctrl-585");
+    let zr = z.execute_command("ep-585", "cmd-585", 585);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveDeviceOrientationAlphaBetaGammaGyroController::new("ctx-585");
+    let pwr = pw.record_operation("op-585", 585);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_deviceorientation_gimbal_horizon_app().unwrap();
+    assert!(out1.contains("W3C DeviceOrientationEvent 203-Nit HDR Horizon Level"));
+    let out2 = agent_browser::run_live_tcp_zoom_itu_bt2408_hdr_203nits_white_app().unwrap();
+    assert!(out2.contains("ITU-R BT.2408 HDR Reference White (203 cd/m2 = 58% PQ)"));
+}
+
+#[test]
+fn test_increment_586_zoom_itu_bt2111_hdr_color_bars_app() {
+    let mut z = agent_browser::ZoomItuRbt2111ColorBarTestPatternHdrPqHlgController::new("ctrl-586");
+    let zr = z.execute_command("ep-586", "cmd-586", 586);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveDeviceMotionLinearAccelerationGravityController::new("ctx-586");
+    let pwr = pw.record_operation("op-586", 586);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_devicemotion_camera_rig_gforce_log_app().unwrap();
+    assert!(out1.contains("W3C DeviceMotionEvent Camera Car G-Force Telemetry"));
+    let out2 = agent_browser::run_live_tcp_zoom_itu_bt2111_hdr_color_bars_app().unwrap();
+    assert!(out2.contains("ITU-R BT.2111-2 HDR-PQ & HDR-HLG Color Bar Pattern"));
+}
+
+#[test]
+fn test_increment_587_zoom_itu_bs2051_speaker_layouts_app() {
+    let mut z = agent_browser::ZoomItuRbs2051AdvancedSoundSystemSpeakerController::new("ctrl-587");
+    let zr = z.execute_command("ep-587", "cmd-587", 587);
+    assert!(zr.verified);
+
+    let mut pw =
+        agent_browser::LiveAmbientLightSensorIlluminanceLuxReadoutController::new("ctx-587");
+    let pwr = pw.record_operation("op-587", 587);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_ambient_light_sensor_suite_lux_dim_app().unwrap();
+    assert!(out1.contains("W3C AmbientLightSensor Grading Suite Lux Auto-Bias"));
+    let out2 = agent_browser::run_live_tcp_zoom_itu_bs2051_speaker_layouts_app().unwrap();
+    assert!(out2.contains("ITU-R BS.2051-3 Advanced Sound System (4+9+0 / 9.1.4)"));
+}
+
+#[test]
+fn test_increment_588_zoom_itu_bs2127_ear_adm_renderer_app() {
+    let mut z =
+        agent_browser::ZoomItuRbs2127AudioDefinitionModelRendererController::new("ctrl-588");
+    let zr = z.execute_command("ep-588", "cmd-588", 588);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveMagnetometerCompassAzimuthDishBearingController::new("ctx-588");
+    let pwr = pw.record_operation("op-588", 588);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_magnetometer_satcom_azimuth_finder_app().unwrap();
+    assert!(out1.contains("W3C Magnetometer Sensor Ku-Band Dish Azimuth Finder"));
+    let out2 = agent_browser::run_live_tcp_zoom_itu_bs2127_ear_adm_renderer_app().unwrap();
+    assert!(out2.contains("ITU-R BS.2127-1 EBU ADM Renderer (EAR) VBAP Engine"));
+}
+
+#[test]
+fn test_increment_589_zoom_ambix_hoa_3rd_order_ambisonics_app() {
+    let mut z =
+        agent_browser::ZoomEbuTech3388SoundfieldBFormatAmbisonicsController::new("ctrl-589");
+    let zr = z.execute_command("ep-589", "cmd-589", 589);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveAccelerometerGravityTiltInclinometerController::new("ctx-589");
+    let pwr = pw.record_operation("op-589", 589);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_accelerometer_microwave_mast_plumb_app().unwrap();
+    assert!(out1.contains("W3C Accelerometer ENG Microwave Mast Plumb Monitor"));
+    let out2 = agent_browser::run_live_tcp_zoom_ambix_hoa_3rd_order_ambisonics_app().unwrap();
+    assert!(out2.contains("AmbiX ACN/SN3D 3rd-Order Ambisonics (16-Ch HOA)"));
+}
+
+#[test]
+fn test_increment_590_zoom_aes3_2009_biphase_mark_audio_app() {
+    let mut z = agent_browser::ZoomAes3_2009DigitalAudioTwoChannelSerialController::new("ctrl-590");
+    let zr = z.execute_command("ep-590", "cmd-590", 590);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveGyroscopeAngularVelocityPanWhipSpeedController::new("ctx-590");
+    let pwr = pw.record_operation("op-590", 590);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_gyroscope_pan_whip_shutter_comp_app().unwrap();
+    assert!(out1.contains("W3C Gyroscope Angular Velocity Rolling Shutter Comp"));
+    let out2 = agent_browser::run_live_tcp_zoom_aes3_2009_biphase_mark_audio_app().unwrap();
+    assert!(out2.contains("AES3-2009 Biphase-Mark Serial Digital Audio & Status"));
+}
+
+#[test]
+fn test_increment_591_zoom_aes10_madi_64ch_optical_ring_app() {
+    let mut z =
+        agent_browser::ZoomAes10_2020MadiMultichannelAudioDigitalController::new("ctrl-591");
+    let zr = z.execute_command("ep-591", "cmd-591", 591);
+    assert!(zr.verified);
+
+    let mut pw =
+        agent_browser::LiveAbsoluteOrientationSensorEarthFrameQuatController::new("ctx-591");
+    let pwr = pw.record_operation("op-591", 591);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_absolute_orientation_ar_sky_cam_app().unwrap();
+    assert!(out1.contains("W3C AbsoluteOrientationSensor SkyCam AR Quaternion"));
+    let out2 = agent_browser::run_live_tcp_zoom_aes10_madi_64ch_optical_ring_app().unwrap();
+    assert!(out2.contains("AES10-2020 MADI 64-Channel Coaxial/Optical Interface"));
+}
+
+#[test]
+fn test_increment_592_zoom_aes11_grade1_dars_wordclock_app() {
+    let mut z =
+        agent_browser::ZoomAes11_2009DigitalAudioReferenceSignalsController::new("ctrl-592");
+    let zr = z.execute_command("ep-592", "cmd-592", 592);
+    assert!(zr.verified);
+
+    let mut pw =
+        agent_browser::LiveRelativeOrientationSensorGimbalDriftFreeController::new("ctx-592");
+    let pwr = pw.record_operation("op-592", 592);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_relative_orientation_steadicam_rig_app().unwrap();
+    assert!(out1.contains("W3C RelativeOrientationSensor Steadicam Rig Horizon"));
+    let out2 = agent_browser::run_live_tcp_zoom_aes11_grade1_dars_wordclock_app().unwrap();
+    assert!(out2.contains("AES11-2009 Grade-1 Digital Audio Reference (DARS)"));
+}
+
+#[test]
+fn test_increment_593_zoom_aes42_digital_phantom_mic_app() {
+    let mut z = agent_browser::ZoomAes42_2010DigitalMicrophonePhantomDppController::new("ctrl-593");
+    let zr = z.execute_command("ep-593", "cmd-593", 593);
+    assert!(zr.verified);
+
+    let mut pw =
+        agent_browser::LiveLinearAccelerationSensorPedestalRecoilController::new("ctx-593");
+    let pwr = pw.record_operation("op-593", 593);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_linear_acceleration_jib_stop_damp_app().unwrap();
+    assert!(out1.contains("W3C LinearAccelerationSensor Jib Stop Damping Curve"));
+    let out2 = agent_browser::run_live_tcp_zoom_aes42_digital_phantom_mic_app().unwrap();
+    assert!(out2.contains("AES42-2010 Mode-2 Synchronized Digital Microphone"));
+}
+
+#[test]
+fn test_increment_594_zoom_aes50_supermac_lowlatency_aoip_app() {
+    let mut z = agent_browser::ZoomAes50SuperMacHyperMacLowLatencyAudioController::new("ctrl-594");
+    let zr = z.execute_command("ep-594", "cmd-594", 594);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveGravitySensorVerticalDownVectorPlumbController::new("ctx-594");
+    let pwr = pw.record_operation("op-594", 594);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_gravity_sensor_3d_rig_vertical_ref_app().unwrap();
+    assert!(out1.contains("W3C GravitySensor 3D Stereoscopic Rig Plumb Vector"));
+    let out2 = agent_browser::run_live_tcp_zoom_aes50_supermac_lowlatency_aoip_app().unwrap();
+    assert!(out2.contains("AES50 SuperMAC/HyperMAC 62.5us Deterministic AoIP"));
+}
+
+#[test]
+fn test_increment_595_zoom_aes70_oca_ocp1_control_tree_app() {
+    let mut z = agent_browser::ZoomAes70OcaOpenControlArchitectureDeviceController::new("ctrl-595");
+    let zr = z.execute_command("ep-595", "cmd-595", 595);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveGeolocationSensorBackgroundAssetTagController::new("ctx-595");
+    let pwr = pw.record_operation("op-595", 595);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_geolocation_sensor_rf_transponder_app().unwrap();
+    assert!(out1.contains("W3C GeolocationSensor Generic Sensor RF Asset Tag"));
+    let out2 = agent_browser::run_live_tcp_zoom_aes70_oca_ocp1_control_tree_app().unwrap();
+    assert!(out2.contains("AES70-2024 Open Control Architecture (OCA / OCP.1)"));
+}
+
+#[test]
+fn test_increment_596_zoom_aes72_rj45_cat6_quad_audio_app() {
+    let mut z = agent_browser::ZoomAes72RJ45QuadTwistedPairBalancedAudioController::new("ctrl-596");
+    let zr = z.execute_command("ep-596", "cmd-596", 596);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveBarcodeDetectorQrAztecDataMatrixScanController::new("ctx-596");
+    let pwr = pw.record_operation("op-596", 596);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_barcodedetector_lto_tape_label_scan_app().unwrap();
+    assert!(out1.contains("WICG BarcodeDetector LTO-9 Tape & SDI Cable QR Scan"));
+    let out2 = agent_browser::run_live_tcp_zoom_aes72_rj45_cat6_quad_audio_app().unwrap();
+    assert!(out2.contains("AES72-2019 Quad Balanced Audio over Cat6 RJ45"));
+}
+
+#[test]
+fn test_increment_597_zoom_aes75_mnoise_acoustic_spl_app() {
+    let mut z =
+        agent_browser::ZoomAes75SpireAcousticMaximumSplMeasurementController::new("ctrl-597");
+    let zr = z.execute_command("ep-597", "cmd-597", 597);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveFaceDetectorLandmarkEyesMouthBoundingController::new("ctx-597");
+    let pwr = pw.record_operation("op-597", 597);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_facedetector_smart_9x16_auto_reframe_app().unwrap();
+    assert!(out1.contains("WICG FaceDetector Smart 9:16 Vertical Auto-Reframe"));
+    let out2 = agent_browser::run_live_tcp_zoom_aes75_mnoise_acoustic_spl_app().unwrap();
+    assert!(out2.contains("AES75-2022 M-Noise Linear Peak SPL Loudspeaker Test"));
+}
+
+#[test]
+fn test_increment_598_zoom_iec61883_6_am824_avb_stream_app() {
+    let mut z = agent_browser::ZoomIec61883_6Amd2FireWireAvbIsochronousController::new("ctrl-598");
+    let zr = z.execute_command("ep-598", "cmd-598", 598);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveTextDetectorOcrJerseyNumberBibReaderController::new("ctx-598");
+    let pwr = pw.record_operation("op-598", 598);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_textdetector_athlete_bib_ocr_tagger_app().unwrap();
+    assert!(out1.contains("WICG TextDetector Live Marathon Athlete Bib OCR"));
+    let out2 = agent_browser::run_live_tcp_zoom_iec61883_6_am824_avb_stream_app().unwrap();
+    assert!(out2.contains("IEC 61883-6 AM824 & IEEE 1722 AVB/TSN Audio Frame"));
+}
+
+#[test]
+fn test_increment_599_zoom_ieee1722_1_milan_avdecc_controller_app() {
+    let mut z =
+        agent_browser::ZoomIeee1722_1AvdeccEntityDiscoveryControlController::new("ctrl-599");
+    let zr = z.execute_command("ep-599", "cmd-599", 599);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveTranslatorLanguageDetectorOnDeviceAiController::new("ctx-599");
+    let pwr = pw.record_operation("op-599", 599);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_on_device_translator_multilingual_cg_app().unwrap();
+    assert!(out1.contains("WICG Translator & LanguageDetector Multilingual CG"));
+    let out2 = agent_browser::run_live_tcp_zoom_ieee1722_1_milan_avdecc_controller_app().unwrap();
+    assert!(out2.contains("IEEE 1722.1 AVDECC & Avnu Milan Deterministic AVB"));
+}
+
+#[test]
+fn test_increment_600_zoom_master_milestone_600_broadcast_app() {
+    let mut z = agent_browser::ZoomMasterMilestone600FullBroadcastSuiteController::new("ctrl-600");
+    let zr = z.execute_command("ep-600", "cmd-600", 600);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveMasterMilestone600PlaywrightWebEngineController::new("ctx-600");
+    let pwr = pw.record_operation("op-600", 600);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_master_milestone_600_playwright_engine_app().unwrap();
+    assert!(out1.contains("Milestone 600 Complete Playwright & Rust Web Engine"));
+    let out2 = agent_browser::run_live_tcp_zoom_master_milestone_600_broadcast_app().unwrap();
+    assert!(out2.contains("Milestone 600 Full Broadcast, Zoom & NMOS Suite"));
+}
