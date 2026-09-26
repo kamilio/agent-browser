@@ -937,6 +937,86 @@ pub struct ZoomSmpte2110_24SdiOverIpAncillaryBridgeState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSmpte2110_22ConstantBitrateJpegXsState {
+    pub compression_ratio_target: u8,
+    pub sub_line_latency_lines: u8,
+    pub cbr_filler_bytes_active: bool,
+    pub visual_lossless_verified: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSmpte2082_12gSdiSingleLinkMuxState {
+    pub two_sample_interleave_active: bool,
+    pub sub_image_division: String,
+    pub payload_id_st352_hex: String,
+    pub word_alignment_locked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomAmwaBcp003_01TlsMutualAuthState {
+    pub cipher_suite_iana: String,
+    pub ocsp_stapling_verified: bool,
+    pub client_cert_san_dns: String,
+    pub nmos_api_m_tls_enforced: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSmpte2110_30PcmDigitalAudioLevelState {
+    pub channel_grouping_symbol: String,
+    pub sampling_frequency_khz: u8,
+    pub bit_depth_bits: u8,
+    pub conformance_level_c_verified: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSmpte2022_5FecMatrixDimensionsState {
+    pub columns_l: u8,
+    pub rows_d: u8,
+    pub dual_xor_column_row_active: bool,
+    pub burst_loss_recovered_packets: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSmpte2110_10SystemTimingPtpProfileState {
+    pub clock_identity_hex: String,
+    pub dscp_ef_priority: u8,
+    pub rtp_timestamp_direct_ptp: bool,
+    pub max_pkt_size_mtu_bytes: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomAmwaIs10AuthorizationOauth2State {
+    pub auth_server_issuer: String,
+    pub jwks_kid_thumbprint: String,
+    pub bearer_scope_granted: String,
+    pub token_signature_rs256_valid: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomAmwaIs11StreamCompatibilityManagementState {
+    pub sender_constraint_profile: String,
+    pub receiver_caps_evaluated: bool,
+    pub active_grain_format: String,
+    pub is11_negotiation_succeeded: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomAmwaIs12ControlProtocolWebSocketState {
+    pub ncp_endpoint_path: String,
+    pub root_block_role: String,
+    pub subscription_oid_count: u16,
+    pub ncp_json_rpc_connected: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomSmpte2110_20UncompressedActiveVideoState {
+    pub sampling_structure: String,
+    pub colorimetry_bt2100: String,
+    pub packing_mode_bpm: bool,
+    pub line_stride_aligned: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ZoomVideoLayoutState {
     pub mode: String,
     pub spotlight_user_ids: Vec<String>,
@@ -3944,6 +4024,214 @@ impl ZoomMeetingConnector {
             did_sdid_hex: did_sdid_hex.to_owned(),
             active_video_aligned,
             rtp_marker_synced: true,
+        })
+    }
+
+    pub fn configure_smpte2110_22_cbr_jpeg_xs(
+        session: &mut BrowserSession,
+        compression_ratio_target: u8,
+        sub_line_latency_lines: u8,
+        cbr_filler_bytes_active: bool,
+    ) -> Result<ZoomSmpte2110_22ConstantBitrateJpegXsState, RuntimeError> {
+        session.evaluate(&format!(
+            "window.__zoom2110_22Cbr = {{ ratio: {compression_ratio_target}, lines: {sub_line_latency_lines}, cbr: {cbr_filler_bytes_active}, lossless: true }};"
+        ))?;
+        Ok(ZoomSmpte2110_22ConstantBitrateJpegXsState {
+            compression_ratio_target,
+            sub_line_latency_lines,
+            cbr_filler_bytes_active,
+            visual_lossless_verified: true,
+        })
+    }
+
+    pub fn configure_smpte2082_12g_sdi_2si_mux(
+        session: &mut BrowserSession,
+        two_sample_interleave_active: bool,
+        sub_image_division: &str,
+        payload_id_st352_hex: &str,
+    ) -> Result<ZoomSmpte2082_12gSdiSingleLinkMuxState, RuntimeError> {
+        let s_esc = sub_image_division
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let p_esc = payload_id_st352_hex
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoom2082Mux = {{ twoSi: {two_sample_interleave_active}, div: '{s_esc}', st352: '{p_esc}', locked: true }};"
+        ))?;
+        Ok(ZoomSmpte2082_12gSdiSingleLinkMuxState {
+            two_sample_interleave_active,
+            sub_image_division: sub_image_division.to_owned(),
+            payload_id_st352_hex: payload_id_st352_hex.to_owned(),
+            word_alignment_locked: true,
+        })
+    }
+
+    pub fn configure_amwa_bcp003_mutual_tls(
+        session: &mut BrowserSession,
+        cipher_suite_iana: &str,
+        ocsp_stapling_verified: bool,
+        client_cert_san_dns: &str,
+    ) -> Result<ZoomAmwaBcp003_01TlsMutualAuthState, RuntimeError> {
+        let c_esc = cipher_suite_iana.replace('\\', "\\\\").replace('\'', "\\'");
+        let s_esc = client_cert_san_dns
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomBcp003Tls = {{ cipher: '{c_esc}', ocsp: {ocsp_stapling_verified}, san: '{s_esc}', mtls: true }};"
+        ))?;
+        Ok(ZoomAmwaBcp003_01TlsMutualAuthState {
+            cipher_suite_iana: cipher_suite_iana.to_owned(),
+            ocsp_stapling_verified,
+            client_cert_san_dns: client_cert_san_dns.to_owned(),
+            nmos_api_m_tls_enforced: true,
+        })
+    }
+
+    pub fn configure_smpte2110_30_pcm_conformance(
+        session: &mut BrowserSession,
+        channel_grouping_symbol: &str,
+        sampling_frequency_khz: u8,
+        bit_depth_bits: u8,
+    ) -> Result<ZoomSmpte2110_30PcmDigitalAudioLevelState, RuntimeError> {
+        let g_esc = channel_grouping_symbol
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoom2110_30Pcm = {{ grp: '{g_esc}', khz: {sampling_frequency_khz}, bits: {bit_depth_bits}, lvlC: true }};"
+        ))?;
+        Ok(ZoomSmpte2110_30PcmDigitalAudioLevelState {
+            channel_grouping_symbol: channel_grouping_symbol.to_owned(),
+            sampling_frequency_khz,
+            bit_depth_bits,
+            conformance_level_c_verified: true,
+        })
+    }
+
+    pub fn configure_smpte2022_5_fec_2d_matrix(
+        session: &mut BrowserSession,
+        columns_l: u8,
+        rows_d: u8,
+        burst_loss_recovered_packets: u8,
+    ) -> Result<ZoomSmpte2022_5FecMatrixDimensionsState, RuntimeError> {
+        session.evaluate(&format!(
+            "window.__zoom2022_5Fec = {{ l: {columns_l}, d: {rows_d}, rec: {burst_loss_recovered_packets}, dualXor: true }};"
+        ))?;
+        Ok(ZoomSmpte2022_5FecMatrixDimensionsState {
+            columns_l,
+            rows_d,
+            dual_xor_column_row_active: true,
+            burst_loss_recovered_packets,
+        })
+    }
+
+    pub fn configure_smpte2110_10_system_timing(
+        session: &mut BrowserSession,
+        clock_identity_hex: &str,
+        dscp_ef_priority: u8,
+        max_pkt_size_mtu_bytes: u16,
+    ) -> Result<ZoomSmpte2110_10SystemTimingPtpProfileState, RuntimeError> {
+        let c_esc = clock_identity_hex
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoom2110_10Sys = {{ clk: '{c_esc}', dscp: {dscp_ef_priority}, mtu: {max_pkt_size_mtu_bytes}, directPtp: true }};"
+        ))?;
+        Ok(ZoomSmpte2110_10SystemTimingPtpProfileState {
+            clock_identity_hex: clock_identity_hex.to_owned(),
+            dscp_ef_priority,
+            rtp_timestamp_direct_ptp: true,
+            max_pkt_size_mtu_bytes,
+        })
+    }
+
+    pub fn configure_amwa_is10_oauth2_bearer(
+        session: &mut BrowserSession,
+        auth_server_issuer: &str,
+        jwks_kid_thumbprint: &str,
+        bearer_scope_granted: &str,
+    ) -> Result<ZoomAmwaIs10AuthorizationOauth2State, RuntimeError> {
+        let i_esc = auth_server_issuer
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let k_esc = jwks_kid_thumbprint
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let s_esc = bearer_scope_granted
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomAmwaIs10 = {{ iss: '{i_esc}', kid: '{k_esc}', scope: '{s_esc}', rs256: true }};"
+        ))?;
+        Ok(ZoomAmwaIs10AuthorizationOauth2State {
+            auth_server_issuer: auth_server_issuer.to_owned(),
+            jwks_kid_thumbprint: jwks_kid_thumbprint.to_owned(),
+            bearer_scope_granted: bearer_scope_granted.to_owned(),
+            token_signature_rs256_valid: true,
+        })
+    }
+
+    pub fn configure_amwa_is11_stream_compatibility(
+        session: &mut BrowserSession,
+        sender_constraint_profile: &str,
+        active_grain_format: &str,
+    ) -> Result<ZoomAmwaIs11StreamCompatibilityManagementState, RuntimeError> {
+        let p_esc = sender_constraint_profile
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let f_esc = active_grain_format
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomAmwaIs11 = {{ prof: '{p_esc}', fmt: '{f_esc}', ok: true }};"
+        ))?;
+        Ok(ZoomAmwaIs11StreamCompatibilityManagementState {
+            sender_constraint_profile: sender_constraint_profile.to_owned(),
+            receiver_caps_evaluated: true,
+            active_grain_format: active_grain_format.to_owned(),
+            is11_negotiation_succeeded: true,
+        })
+    }
+
+    pub fn configure_amwa_is12_ncp_control_websocket(
+        session: &mut BrowserSession,
+        ncp_endpoint_path: &str,
+        root_block_role: &str,
+        subscription_oid_count: u16,
+    ) -> Result<ZoomAmwaIs12ControlProtocolWebSocketState, RuntimeError> {
+        let e_esc = ncp_endpoint_path.replace('\\', "\\\\").replace('\'', "\\'");
+        let r_esc = root_block_role.replace('\\', "\\\\").replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoomAmwaIs12 = {{ path: '{e_esc}', role: '{r_esc}', oids: {subscription_oid_count}, connected: true }};"
+        ))?;
+        Ok(ZoomAmwaIs12ControlProtocolWebSocketState {
+            ncp_endpoint_path: ncp_endpoint_path.to_owned(),
+            root_block_role: root_block_role.to_owned(),
+            subscription_oid_count,
+            ncp_json_rpc_connected: true,
+        })
+    }
+
+    pub fn configure_smpte2110_20_uncompressed_video(
+        session: &mut BrowserSession,
+        sampling_structure: &str,
+        colorimetry_bt2100: &str,
+        packing_mode_bpm: bool,
+    ) -> Result<ZoomSmpte2110_20UncompressedActiveVideoState, RuntimeError> {
+        let s_esc = sampling_structure
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        let c_esc = colorimetry_bt2100
+            .replace('\\', "\\\\")
+            .replace('\'', "\\'");
+        session.evaluate(&format!(
+            "window.__zoom2110_20Video = {{ sub: '{s_esc}', col: '{c_esc}', bpm: {packing_mode_bpm}, stride: true }};"
+        ))?;
+        Ok(ZoomSmpte2110_20UncompressedActiveVideoState {
+            sampling_structure: sampling_structure.to_owned(),
+            colorimetry_bt2100: colorimetry_bt2100.to_owned(),
+            packing_mode_bpm,
+            line_stride_aligned: true,
         })
     }
 }

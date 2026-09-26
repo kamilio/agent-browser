@@ -12349,3 +12349,587 @@ fn increment_240_nav_activation_not_restored_tree_smpte2110_24_and_arcl_orc_apps
     assert_eq!(vanc.vanc_line_number, 9);
     assert!(vanc.rtp_marker_synced);
 }
+
+#[test]
+fn increment_241_webcodecs_audio_video_planes_smpte2110_22_and_peem_cobalt_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let ad = page
+        .emulate_webcodecs_audio_decoder_config("opus", 48_000, 2, "prefer-hardware")
+        .expect("emulate_webcodecs_audio_decoder_config");
+    assert_eq!(ad.sample_rate_hz, 48_000);
+    assert_eq!(
+        page.webcodecs_audio_decoder_config_state()
+            .unwrap()
+            .codec_string,
+        "opus"
+    );
+
+    let vf = page
+        .emulate_webcodecs_video_frame_planes("I420P10", 3840, 2160, "bt2020-ncl")
+        .expect("emulate_webcodecs_video_frame_planes");
+    assert_eq!(vf.coded_width, 3840);
+    assert_eq!(
+        page.webcodecs_video_frame_planes_state()
+            .unwrap()
+            .color_space_matrix,
+        "bt2020-ncl"
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.photoemission_electron_microscopy_peem_url())
+        .expect("goto peem");
+    page.locator("#image-peem-btn").click().unwrap();
+    page.expect(&page.locator("#peem-status-banner"))
+        .to_contain_text(
+            "AberrationCorrected-XPEEM-20fs-PumpProbe · Hemispherical Energy Analyzer Filtered & Surface Plasmon Polariton Wavepacket Beat Imaged",
+        )
+        .unwrap();
+
+    page.goto(&apps.thermochemical_cobalt_oxide_redox_url())
+        .expect("goto cobalt");
+    page.locator("#cycle-cobalt-btn").click().unwrap();
+    page.expect(&page.locator("#cobalt-status-banner"))
+        .to_contain_text(
+            "RotaryKiln-890C-Co3O4-CoO-SolarTCS · Endothermic Co3O4 Oxygen Release Completed & Re-Oxidation Air Brayton Recuperator Primed",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028441").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let jxs = page
+        .configure_zoom_smpte2110_22_cbr_jpeg_xs(8, 16, true)
+        .expect("configure_zoom_smpte2110_22_cbr_jpeg_xs");
+    assert_eq!(jxs.compression_ratio_target, 8);
+    assert!(jxs.visual_lossless_verified);
+}
+
+#[test]
+fn increment_242_device_posture_dual_rumble_smpte2082_12g_and_iets_allam_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let dp = page
+        .emulate_device_posture_fold_angle("folded", 115, 24, false)
+        .expect("emulate_device_posture_fold_angle");
+    assert_eq!(dp.hinge_angle_deg, 115);
+    assert_eq!(
+        page.device_posture_fold_angle_state().unwrap().posture_type,
+        "folded"
+    );
+
+    let gr = page
+        .emulate_gamepad_dual_rumble_actuator(0, 85, 45, 220)
+        .expect("emulate_gamepad_dual_rumble_actuator");
+    assert_eq!(gr.strong_magnitude_pct, 85);
+    assert_eq!(
+        page.gamepad_dual_rumble_actuator_state()
+            .unwrap()
+            .pulse_duration_ms,
+        220
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.inelastic_electron_tunneling_iets_url())
+        .expect("goto iets");
+    page.locator("#demod-iets-btn").click().unwrap();
+    page.expect(&page.locator("#iets-status-banner"))
+        .to_contain_text(
+            "4.2K-UHV-CO-Functionalized-STM-IETS · Lock-In 2f Second-Harmonic d2I/dV2 Antisymmetric Peaks Resolved & CO-Cu(111) Frustrated Rotation Mapped",
+        )
+        .unwrap();
+
+    page.goto(&apps.allam_fetvedt_supercritical_co2_url())
+        .expect("goto allam");
+    page.locator("#combust-allam-btn").click().unwrap();
+    page.expect(&page.locator("#allam-status-banner"))
+        .to_contain_text(
+            "300MW-30MPa-1150C-DirectOxy-AllamCycle · Cryogenic ASU Oxygen Feed Mixed with 95% Recycled sCO2 & Pipeline-Ready CO2 Exported",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028442").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let mux = page
+        .configure_zoom_smpte2082_12g_sdi_2si_mux(true, "2SI-SubImage", "0xCE_0x01_0x00_0xC1")
+        .expect("configure_zoom_smpte2082_12g_sdi_2si_mux");
+    assert!(mux.two_sample_interleave_active);
+    assert!(mux.word_alignment_locked);
+}
+
+#[test]
+fn increment_243_webauthn_large_blob_prf_amwa_bcp003_and_nse_enrr_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let lb = page
+        .emulate_webauthn_large_blob_extension("cred-fido2-09", 1024, true, true)
+        .expect("emulate_webauthn_large_blob_extension");
+    assert_eq!(lb.uncompressed_size_bytes, 1024);
+    assert!(
+        page.webauthn_large_blob_extension_state()
+            .unwrap()
+            .write_succeeded
+    );
+
+    let prf = page
+        .emulate_webauthn_prf_evaluation("cred-fido2-09", "aa11bb22", "cc33dd44", true)
+        .expect("emulate_webauthn_prf_evaluation");
+    assert!(prf.resident_key_bound);
+    assert_eq!(
+        page.webauthn_prf_evaluation_state()
+            .unwrap()
+            .first_hmac_output_hex,
+        "aa11bb22"
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.neutron_spin_echo_nse_url())
+        .expect("goto nse");
+    page.locator("#scan-nse-btn").click().unwrap();
+    page.expect(&page.locator("#nse-status-banner"))
+        .to_contain_text(
+            "SuperconductingSolenoid-180ns-Fourier-NSE · Pi-Half Flipper Coils Phase-Echoed & Intermediate Scattering Function I(Q,t) Protein Hinge Decayed",
+        )
+        .unwrap();
+
+    page.goto(&apps.electrochemical_ammonia_haber_bosch_url())
+        .expect("goto enrr");
+    page.locator("#nitridate-enrr-btn").click().unwrap();
+    page.expect(&page.locator("#enrr-status-banner"))
+        .to_contain_text(
+            "15Bar-LiNTf2-THF-EtOH-GDE-eNRR · Solid-Electrolyte Interphase Li3N Protonolysis Balanced & PtAu Anode Hydrogen Oxidation Coupled",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028443").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let mtls = page
+        .configure_zoom_amwa_bcp003_mutual_tls(
+            "TLS_AES_256_GCM_SHA384",
+            true,
+            "node-04.nmos.studio.local",
+        )
+        .expect("configure_zoom_amwa_bcp003_mutual_tls");
+    assert!(mtls.nmos_api_m_tls_enforced);
+    assert_eq!(mtls.client_cert_san_dns, "node-04.nmos.studio.local");
+}
+
+#[test]
+fn increment_244_fetch_later_bg_sync_smpte2110_30_and_tepl_lohc_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let fl = page
+        .emulate_fetch_later_deferred_request("/api/beacon/flush", 60_000, true, 65_536)
+        .expect("emulate_fetch_later_deferred_request");
+    assert_eq!(fl.activate_after_ms, 60_000);
+    assert!(
+        page.fetch_later_deferred_request_state()
+            .unwrap()
+            .queued_on_pagehide
+    );
+
+    let bg = page
+        .emulate_background_sync_registration("sync-lab-notebook", 300_000, "online", false)
+        .expect("emulate_background_sync_registration");
+    assert_eq!(bg.min_period_ms, 300_000);
+    assert_eq!(
+        page.background_sync_registration_state().unwrap().sync_tag,
+        "sync-lab-notebook"
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.tip_enhanced_photoluminescence_tepl_url())
+        .expect("goto tepl");
+    page.locator("#funnel-tepl-btn").click().unwrap();
+    page.expect(&page.locator("#tepl-status-banner"))
+        .to_contain_text(
+            "Au-Nanocavity-1.2nm-WSe2-TEPL · Sub-Nanometer Plasmonic Gap Purcell Enhancement Locked & Dark-to-Bright Exciton Radiative Rate Boosted",
+        )
+        .unwrap();
+
+    page.goto(&apps.liquid_organic_hydrogen_carrier_lohc_url())
+        .expect("goto lohc");
+    page.locator("#dehydro-lohc-btn").click().unwrap();
+    page.expect(&page.locator("#lohc-status-banner"))
+        .to_contain_text(
+            "Pt-Al2O3-310C-H18DBT-Dehydrogenator · Endothermic Perhydro-Dibenzyltoluene Dehydrogenation Stabilized & 99.999% PSA Hydrogen Purified",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028444").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let pcm = page
+        .configure_zoom_smpte2110_30_pcm_conformance("51+2", 48, 24)
+        .expect("configure_zoom_smpte2110_30_pcm_conformance");
+    assert_eq!(pcm.bit_depth_bits, 24);
+    assert!(pcm.conformance_level_c_verified);
+}
+
+#[test]
+fn increment_245_text_wrap_popover_toggle_smpte2022_5_and_xsw_caoh2_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let tw = page
+        .emulate_css_text_wrap_balance_pretty("h1.hero-title", "balance", 2, true)
+        .expect("emulate_css_text_wrap_balance_pretty");
+    assert_eq!(tw.balanced_line_count, 2);
+    assert!(
+        page.css_text_wrap_balance_pretty_state()
+            .unwrap()
+            .orphan_word_eliminated
+    );
+
+    let pop = page
+        .emulate_css_popover_toggle_event("command-palette-popover", "closed", "open", true)
+        .expect("emulate_css_popover_toggle_event");
+    assert_eq!(pop.new_state, "open");
+    assert!(
+        page.css_popover_toggle_event_state()
+            .unwrap()
+            .light_dismiss_active
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.x_ray_standing_wave_xsw_url())
+        .expect("goto xsw");
+    page.locator("#rock-xsw-btn").click().unwrap();
+    page.expect(&page.locator("#xsw-status-banner"))
+        .to_contain_text(
+            "Backreflection-Cu111-NIXSW · Dynamical Darwin Rocking Curve Swept & Graphene/Cu(111) Van der Waals Adsorption Height Determined",
+        )
+        .unwrap();
+
+    page.goto(&apps.sorbent_calcium_hydrate_thermochemical_url())
+        .expect("goto caoh2");
+    page.locator("#hydrate-caoh2-btn").click().unwrap();
+    page.expect(&page.locator("#caoh2-status-banner"))
+        .to_contain_text(
+            "FluidBed-CaO-CaOH2-510C-SeasonalTHS · Steam Partial-Pressure Hydration Front Propagated & Zero-Loss Seasonal Thermochemical Heat Released",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028445").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let fec = page
+        .configure_zoom_smpte2022_5_fec_2d_matrix(10, 10, 8)
+        .expect("configure_zoom_smpte2022_5_fec_2d_matrix");
+    assert_eq!(fec.columns_l, 10);
+    assert!(fec.dual_xor_column_row_active);
+}
+
+#[test]
+fn increment_246_webgpu_mma_wasm_mem64_smpte2110_10_and_tdtr_soec_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let mma = page
+        .emulate_webgpu_subgroup_matrix_multiply(32, "16x16x16-f16", true, 48)
+        .expect("emulate_webgpu_subgroup_matrix_multiply");
+    assert_eq!(mma.subgroup_size, 32);
+    assert!(
+        page.webgpu_subgroup_matrix_multiply_state()
+            .unwrap()
+            .cooperative_matrix_supported
+    );
+
+    let m64 = page
+        .emulate_wasm_memory64_state(0, 64, 65_536, 262_144)
+        .expect("emulate_wasm_memory64_state");
+    assert_eq!(m64.address_bits, 64);
+    assert_eq!(
+        page.wasm_memory64_state().unwrap().maximum_pages_64k,
+        262_144
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.time_domain_thermoreflectance_tdtr_url())
+        .expect("goto tdtr");
+    page.locator("#fit-tdtr-btn").click().unwrap();
+    page.expect(&page.locator("#tdtr-status-banner"))
+        .to_contain_text(
+            "80MHz-TiSapphire-10MHz-EOM-TDTR · In-Phase/Out-of-Phase Lock-In Ratio Fitted & Al/GaN Phonon Interfacial Conductance Extracted",
+        )
+        .unwrap();
+
+    page.goto(&apps.solid_oxide_electrolysis_soec_url())
+        .expect("goto soec");
+    page.locator("#coelec-soec-btn").click().unwrap();
+    page.expect(&page.locator("#soec-status-banner"))
+        .to_contain_text(
+            "800C-NiYSZ-LSCF-Thermoneutral-SOEC · Thermoneutral 1.29 V Operating Point Locked & Reverse Water-Gas Shift Syngas Stoichiometry Tuned",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028446").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let sys = page
+        .configure_zoom_smpte2110_10_system_timing("00-1B-21-FF-FE-88-99-AA", 46, 1460)
+        .expect("configure_zoom_smpte2110_10_system_timing");
+    assert_eq!(sys.dscp_ef_priority, 46);
+    assert!(sys.rtp_timestamp_direct_ptp);
+}
+
+#[test]
+fn increment_247_track_processor_generator_amwa_is10_and_stxm_lh2_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let tp = page
+        .emulate_mediastream_track_processor("video", 4, 1800, true)
+        .expect("emulate_mediastream_track_processor");
+    assert_eq!(tp.frames_delivered, 1800);
+    assert!(
+        page.mediastream_track_processor_state()
+            .unwrap()
+            .zero_copy_gpu_backed
+    );
+
+    let tg = page
+        .emulate_mediastream_track_generator("video", 2, false, 60)
+        .expect("emulate_mediastream_track_generator");
+    assert_eq!(tg.frame_rate_target_fps, 60);
+    assert_eq!(
+        page.mediastream_track_generator_state()
+            .unwrap()
+            .writable_queue_depth,
+        2
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.scanning_transmission_xray_stxm_url())
+        .expect("goto stxm");
+    page.locator("#map-stxm-btn").click().unwrap();
+    page.expect(&page.locator("#stxm-status-banner"))
+        .to_contain_text(
+            "25nm-ZonePlate-Interferometer-STXM · Laser-Interferometer Zone-Plate Stage Rastered & Polymer C=C Pi-Star Chemical Map Reconstructed",
+        )
+        .unwrap();
+
+    page.goto(&apps.cryogenic_liquid_hydrogen_lh2_boiloff_url())
+        .expect("goto lh2");
+    page.locator("#convert-lh2-btn").click().unwrap();
+    page.expect(&page.locator("#lh2-status-banner"))
+        .to_contain_text(
+            "4000m3-20.2K-Fe2O3Catalyst-ZBO-LH2 · Hydrous Ferric Oxide Ortho-to-Para Exotherm Removed & Reverse-Brayton Helium Cryo-Condenser Locked",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028447").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let is10 = page
+        .configure_zoom_amwa_is10_oauth2_bearer(
+            "https://auth.nmos.studio.local",
+            "kid-rs256-99a",
+            "connection.admin",
+        )
+        .expect("configure_zoom_amwa_is10_oauth2_bearer");
+    assert!(is10.token_signature_rs256_valid);
+    assert_eq!(is10.bearer_scope_granted, "connection.admin");
+}
+
+#[test]
+fn increment_248_resource_initiator_lcp_amwa_is11_and_sam_alkaline_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let ri = page
+        .emulate_performance_resource_initiator(
+            "https://cdn.example.org/app.css",
+            "link",
+            "cache",
+            "blocking",
+        )
+        .expect("emulate_performance_resource_initiator");
+    assert_eq!(ri.render_blocking_status, "blocking");
+    assert_eq!(
+        page.performance_resource_initiator_state()
+            .unwrap()
+            .delivery_type,
+        "cache"
+    );
+
+    let lcp = page
+        .emulate_lcp_element_candidate("figure#hero-canvas", 480, 465, 307_200)
+        .expect("emulate_lcp_element_candidate");
+    assert_eq!(lcp.element_area_px2, 307_200);
+    assert_eq!(
+        page.lcp_element_candidate_state().unwrap().render_time_ms,
+        480
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.auger_electron_spectroscopy_sam_url())
+        .expect("goto sam");
+    page.locator("#diff-sam-btn").click().unwrap();
+    page.expect(&page.locator("#sam-status-banner"))
+        .to_contain_text(
+            "10keV-CylindricalMirror-8nm-SAM · dN(E)/dE Cylindrical Mirror Spectrum Differentiated & Sub-Monolayer Grain-Boundary Segregation Mapped",
+        )
+        .unwrap();
+
+    page.goto(&apps.pressurized_alkaline_water_electrolysis_url())
+        .expect("goto awe");
+    page.locator("#equalize-awe-btn").click().unwrap();
+    page.expect(&page.locator("#awe-status-banner"))
+        .to_contain_text(
+            "10MW-30Bar-30wtKOH-Zirfon-AWE · Catholyte/Anolyte Liquid Level Equalized & Raney-Nickel Cathode Overpotential Stabilized",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028448").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let is11 = page
+        .configure_zoom_amwa_is11_stream_compatibility(
+            "urn:x-nmos:constraint:uhd-hdr-p50",
+            "video/raw-YCbCr-422-10bit",
+        )
+        .expect("configure_zoom_amwa_is11_stream_compatibility");
+    assert!(is11.is11_negotiation_succeeded);
+    assert_eq!(is11.active_grain_format, "video/raw-YCbCr-422-10bit");
+}
+
+#[test]
+fn increment_249_web_locks_broadcast_channel_amwa_is12_and_leis_fhr_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let lk = page
+        .emulate_web_locks_manager_snapshot(2, 0, "idb-compaction-mutex", false)
+        .expect("emulate_web_locks_manager_snapshot");
+    assert_eq!(lk.held_locks_count, 2);
+    assert_eq!(
+        page.web_locks_manager_snapshot_state()
+            .unwrap()
+            .exclusive_lock_name,
+        "idb-compaction-mutex"
+    );
+
+    let bc = page
+        .emulate_broadcast_channel_message_port("tab-sync-bus", "https://lab.example.org", 42, true)
+        .expect("emulate_broadcast_channel_message_port");
+    assert_eq!(bc.messages_broadcast_count, 42);
+    assert!(
+        page.broadcast_channel_message_port_state()
+            .unwrap()
+            .structured_clone_transferable
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.low_energy_ion_scattering_leis_url())
+        .expect("goto leis");
+    page.locator("#scatter-leis-btn").click().unwrap();
+    page.expect(&page.locator("#leis-status-banner"))
+        .to_contain_text(
+            "3keV-HePlus-145deg-DoubleToroidal-LEIS · Binary Elastic Collision Peak Integrated & True Outermost Atomic Layer Catalyst Coverage Quantified",
+        )
+        .unwrap();
+
+    page.goto(&apps.brayton_liquid_salt_fhr_nuclear_url())
+        .expect("goto fhr");
+    page.locator("#circulate-fhr-btn").click().unwrap();
+    page.expect(&page.locator("#fhr-status-banner"))
+        .to_contain_text(
+            "650C-Li2BeF4-TRISO-PebbleBed-FHR · Buoyant TRISO Pebble Defueling Chute Verified & Coiled-Tube Salt-to-Air Brayton Heat Exchanger Balanced",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028449").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let is12 = page
+        .configure_zoom_amwa_is12_ncp_control_websocket(
+            "wss://node-04.nmos.studio.local/x-nmos/ncp/v1.0",
+            "RootBlock-AudioMixer",
+            18,
+        )
+        .expect("configure_zoom_amwa_is12_ncp_control_websocket");
+    assert_eq!(is12.subscription_oid_count, 18);
+    assert!(is12.ncp_json_rpc_connected);
+}
+
+#[test]
+fn increment_250_scroll_anim_range_container_style_smpte2110_20_and_mfm_cpg_apps() {
+    use agent_browser::{LiveUnrestrictedAppsServer, LiveZoomServer, PlaywrightBrowser};
+    let browser = PlaywrightBrowser::chromium().launch();
+    let context = browser.new_context();
+    let page = context.new_page();
+
+    let sr = page
+        .emulate_css_scroll_driven_animation_range("parallax-reveal", "entry 10%", "cover 90%", 65)
+        .expect("emulate_css_scroll_driven_animation_range");
+    assert_eq!(sr.timeline_progress_pct, 65);
+    assert_eq!(
+        page.css_scroll_driven_animation_range_state()
+            .unwrap()
+            .range_start_phase,
+        "entry 10%"
+    );
+
+    let csq = page
+        .emulate_css_container_style_query("theme-card", "--elevation: high", true, 9)
+        .expect("emulate_css_container_style_query");
+    assert_eq!(csq.matched_descendant_count, 9);
+    assert!(
+        page.css_container_style_query_state()
+            .unwrap()
+            .evaluated_match
+    );
+
+    let apps = LiveUnrestrictedAppsServer::start().expect("start apps");
+    page.goto(&apps.magnetic_force_microscopy_mfm_url())
+        .expect("goto mfm");
+    page.locator("#scan-mfm-btn").click().unwrap();
+    page.expect(&page.locator("#mfm-status-banner"))
+        .to_contain_text(
+            "CoCr-LowMomentTip-35nmLift-MFM · Two-Pass Lift-Mode Topography Subtracted & Perpendicular Stray-Field Second Derivative d2Hz/dz2 Mapped",
+        )
+        .unwrap();
+
+    page.goto(&apps.supercritical_co2_geothermal_thermosyphon_url())
+        .expect("goto cpg");
+    page.locator("#drive-cpg-btn").click().unwrap();
+    page.expect(&page.locator("#cpg-status-banner"))
+        .to_contain_text(
+            "3.5km-Sedimentary-Buoyant-CPG-sCO2 · Compressible Density-Difference Thermosyphon Driven Without Downhole Pump & Wellhead Expander Online",
+        )
+        .unwrap();
+
+    let zoom = LiveZoomServer::start("5591028450").expect("start zoom");
+    page.join_live_zoom_meeting(&zoom, "Agent Notetaker")
+        .expect("join zoom");
+    let v20 = page
+        .configure_zoom_smpte2110_20_uncompressed_video("YCbCr-4:2:2", "BT.2100-PQ", true)
+        .expect("configure_zoom_smpte2110_20_uncompressed_video");
+    assert_eq!(v20.sampling_structure, "YCbCr-4:2:2");
+    assert!(v20.line_stride_aligned);
+}

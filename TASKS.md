@@ -15,7 +15,7 @@
 
 - Complete 8-crate Rust browser monorepo (`cargo test --workspace --locked`,
   `cargo fmt --all -- --check`, and `cargo clippy --workspace --all-targets --locked -- -D warnings`
-  all pass with 500 tests across all 8 crates (240 end-to-end integration tests; 0 TypeScript files remaining); full requirements documented in `REQUIREMENTS.md`):
+  all pass with 510 tests across all 8 crates (250 end-to-end integration tests; 0 TypeScript files remaining); full requirements documented in `REQUIREMENTS.md`):
   - `crates/dom` (`agent-browser-dom`, 72 tests): Rust-owned `DocumentTree`, `NodeId`,
     `NodeReference`, atomic node/depth/UTF-16 text limits, HTML5 tokenizer/tree-builder
     and fragment parser/serializer, React SSR Suspense streaming boundary reconstruction (`reconstruct_react_streams`),
@@ -33,7 +33,7 @@
     (`render_browsh_preview`, `BrowshFrame`, `BrowshConfig`, `BrowshColorMode::TrueColor | Ansi256 | Plain`)
     rendering UTF-8 half-block (`▀` `\u{2580}`) 24-bit TrueColor ANSI dual-pixel graphics overlaid with
     crisp DOM text, interactive `@eN` reference badges, `TerminalView`, `TerminalTabMenu`, and top/bottom terminal chrome bars.
-  - `crates/net` (`agent-browser-net`, 45 tests): W3C Subresource Integrity (`verify_subresource_integrity`), `BrowserIdentity` (`create_browser_identity`, canonical BCP-47 language tags, `Accept-Language` q-values, header validation), `CorsPreflightCache`, FIPS 180-4 `sha256` / `sha256_hex` & RFC 2104 `hmac_sha256`, 64-byte FIDO USB HID packet framing (`encode_ctap_hid_packets`/`decode_ctap_hid_packets`), CTAP2 CBOR & WebAuthn passkey synthesis (`webauthn.rs`), `HttpClient` (`http_client.rs` with redirect chain validation, POST->GET 301/302/303 conversion, cross-origin `Authorization`/`Cookie` scrubbing, `CookieJar` sync, and CSP header extraction), `ParsedUrl`, `NetworkPolicy`
+  - `crates/net` (`agent-browser-net`, 45 tests): W3C Subresource Integrity (`verify_subresource_integrity`), `BrowserIdentity` (`create_browser_identity`, canonical BCP-47 language tags, `Accept-Language` q-values, header validation), `CorsPreflightCache`, FIPS 180-4 `sha256` / `sha256_hex` & RFC 2304 `hmac_sha256`, 64-byte FIDO USB HID packet framing (`encode_ctap_hid_packets`/`decode_ctap_hid_packets`), CTAP2 CBOR & WebAuthn passkey synthesis (`webauthn.rs`), `HttpClient` (`http_client.rs` with redirect chain validation, POST->GET 301/302/303 conversion, cross-origin `Authorization`/`Cookie` scrubbing, `CookieJar` sync, and CSP header extraction), `ParsedUrl`, `NetworkPolicy`
     (loopback/private/link-local/metadata host blocking, HTTPS mixed-content blocking,
     cross-origin redirect `Authorization`/`Cookie` scrubbing), `CookieJar` (`HttpOnly`,
     `Secure`, `SameSite`, `__Secure-`/`__Host-` prefixes, and Public Suffix `is_public_suffix` / multi-label eTLD+1 `registrable_domain` validation), `ContentSecurityPolicy`
@@ -84,4 +84,4 @@
 - [ ] Authorized live meeting verification gate on `https://quora.zoom.us/j/7982110526` /
       `https://app.zoom.us/wc/7982110526/join` (requires live network/socket authorization).
 
-- **Zero-Dependency Watchable Web Browser Control UI (`crates/browser/src/web_control.rs`)**: `LiveWebControlServer` and `WatchableBrowserSession` providing `/browser` interactive HTML/SVG/BMP/Browsh/ARIA/Markdown studio, human takeover lock (`POST /browser/api/sessions/:id/control` returning `HTTP 409 Conflict` to agent mutations while paused), coordinate hit-testing (`click-at`), cookie import/export, video recording, and 210 unrestricted complex web applications (`500` total workspace tests passing).
+- **Zero-Dependency Watchable Web Browser Control UI (`crates/browser/src/web_control.rs`)**: `LiveWebControlServer` and `WatchableBrowserSession` providing `/browser` interactive HTML/SVG/BMP/Browsh/ARIA/Markdown studio, human takeover lock (`POST /browser/api/sessions/:id/control` returning `HTTP 409 Conflict` to agent mutations while paused), coordinate hit-testing (`click-at`), cookie import/export, video recording, and 230 unrestricted complex web applications (`510` total workspace tests passing).
