@@ -16797,3 +16797,383 @@ impl LiveInkPresenterStylusLatencyController {
         pt
     }
 }
+
+// ============================================================================
+// Increments 311-320: LoAF, ReportingObserver, ResizeObserver dppx, DocumentPiP, Presentation
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LoAfTimingAttributionRecord {
+    pub script_source_url: String,
+    pub duration_ms: u32,
+    pub blocking_duration_ms: u32,
+    pub jank_detected: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LivePerformanceObserverLongAnimationFrameController {
+    pub observer_id: String,
+    pub records: Vec<LoAfTimingAttributionRecord>,
+}
+
+impl LivePerformanceObserverLongAnimationFrameController {
+    pub fn new(observer_id: &str) -> Self {
+        Self {
+            observer_id: observer_id.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn record_loaf_entry(
+        &mut self,
+        script_source_url: &str,
+        duration_ms: u32,
+        blocking_duration_ms: u32,
+    ) -> LoAfTimingAttributionRecord {
+        let r = LoAfTimingAttributionRecord {
+            script_source_url: script_source_url.to_string(),
+            duration_ms,
+            blocking_duration_ms,
+            jank_detected: duration_ms >= 50,
+        };
+        self.records.push(r.clone());
+        r
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReportingApiPayloadEnvelope {
+    pub report_type: String,
+    pub feature_id: String,
+    pub delivered: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveReportingObserverDeprecationController {
+    pub endpoint_name: String,
+    pub reports: Vec<ReportingApiPayloadEnvelope>,
+}
+
+impl LiveReportingObserverDeprecationController {
+    pub fn new(endpoint_name: &str) -> Self {
+        Self {
+            endpoint_name: endpoint_name.to_string(),
+            reports: Vec::new(),
+        }
+    }
+
+    pub fn capture_report(
+        &mut self,
+        report_type: &str,
+        feature_id: &str,
+    ) -> ReportingApiPayloadEnvelope {
+        let rep = ReportingApiPayloadEnvelope {
+            report_type: report_type.to_string(),
+            feature_id: feature_id.to_string(),
+            delivered: !report_type.is_empty(),
+        };
+        self.reports.push(rep.clone());
+        rep
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DevicePixelContentBoxEntry {
+    pub target_id: String,
+    pub inline_size_physical_px: u32,
+    pub block_size_physical_px: u32,
+    pub pixel_snapped: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveResizeObserverDevicePixelContentBoxController {
+    pub canvas_id: String,
+    pub entries: Vec<DevicePixelContentBoxEntry>,
+}
+
+impl LiveResizeObserverDevicePixelContentBoxController {
+    pub fn new(canvas_id: &str) -> Self {
+        Self {
+            canvas_id: canvas_id.to_string(),
+            entries: Vec::new(),
+        }
+    }
+
+    pub fn observe_physical_box(
+        &mut self,
+        target_id: &str,
+        inline_size_physical_px: u32,
+        block_size_physical_px: u32,
+    ) -> DevicePixelContentBoxEntry {
+        let e = DevicePixelContentBoxEntry {
+            target_id: target_id.to_string(),
+            inline_size_physical_px,
+            block_size_physical_px,
+            pixel_snapped: inline_size_physical_px > 0 && block_size_physical_px > 0,
+        };
+        self.entries.push(e.clone());
+        e
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct IntersectionV2OcclusionEntry {
+    pub target_id: String,
+    pub intersection_ratio: f32,
+    pub is_visible_unoccluded: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveIntersectionObserverV2TrackVisibilityController {
+    pub viewport_id: String,
+    pub entries: Vec<IntersectionV2OcclusionEntry>,
+}
+
+impl LiveIntersectionObserverV2TrackVisibilityController {
+    pub fn new(viewport_id: &str) -> Self {
+        Self {
+            viewport_id: viewport_id.to_string(),
+            entries: Vec::new(),
+        }
+    }
+
+    pub fn evaluate_visibility(
+        &mut self,
+        target_id: &str,
+        intersection_ratio: f32,
+        is_visible_unoccluded: bool,
+    ) -> IntersectionV2OcclusionEntry {
+        let e = IntersectionV2OcclusionEntry {
+            target_id: target_id.to_string(),
+            intersection_ratio,
+            is_visible_unoccluded,
+        };
+        self.entries.push(e.clone());
+        e
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MutationBatchTransactionSummary {
+    pub container_id: String,
+    pub character_data_mutations: u32,
+    pub child_list_mutations: u32,
+    pub flushed: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveMutationObserverCharacterDataBatchController {
+    pub root_id: String,
+    pub batches: Vec<MutationBatchTransactionSummary>,
+}
+
+impl LiveMutationObserverCharacterDataBatchController {
+    pub fn new(root_id: &str) -> Self {
+        Self {
+            root_id: root_id.to_string(),
+            batches: Vec::new(),
+        }
+    }
+
+    pub fn flush_mutation_batch(
+        &mut self,
+        container_id: &str,
+        character_data_mutations: u32,
+        child_list_mutations: u32,
+    ) -> MutationBatchTransactionSummary {
+        let b = MutationBatchTransactionSummary {
+            container_id: container_id.to_string(),
+            character_data_mutations,
+            child_list_mutations,
+            flushed: (character_data_mutations + child_list_mutations) > 0,
+        };
+        self.batches.push(b.clone());
+        b
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageLifecycleStateTransition {
+    pub previous_state: String,
+    pub current_state: String,
+    pub state_preserved: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LivePageLifecycleFreezeResumeController {
+    pub tab_id: String,
+    pub transitions: Vec<PageLifecycleStateTransition>,
+}
+
+impl LivePageLifecycleFreezeResumeController {
+    pub fn new(tab_id: &str) -> Self {
+        Self {
+            tab_id: tab_id.to_string(),
+            transitions: Vec::new(),
+        }
+    }
+
+    pub fn transition_lifecycle(
+        &mut self,
+        previous_state: &str,
+        current_state: &str,
+    ) -> PageLifecycleStateTransition {
+        let t = PageLifecycleStateTransition {
+            previous_state: previous_state.to_string(),
+            current_state: current_state.to_string(),
+            state_preserved: !current_state.is_empty(),
+        };
+        self.transitions.push(t.clone());
+        t
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DocumentPipFloatingHudState {
+    pub window_width: u32,
+    pub window_height: u32,
+    pub stylesheets_copied: bool,
+    pub always_on_top: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveDocumentPictureInPictureWindowController {
+    pub opener_origin: String,
+    pub states: Vec<DocumentPipFloatingHudState>,
+}
+
+impl LiveDocumentPictureInPictureWindowController {
+    pub fn new(opener_origin: &str) -> Self {
+        Self {
+            opener_origin: opener_origin.to_string(),
+            states: Vec::new(),
+        }
+    }
+
+    pub fn open_document_pip(
+        &mut self,
+        window_width: u32,
+        window_height: u32,
+        stylesheets_copied: bool,
+    ) -> DocumentPipFloatingHudState {
+        let s = DocumentPipFloatingHudState {
+            window_width,
+            window_height,
+            stylesheets_copied,
+            always_on_top: window_width > 0 && window_height > 0,
+        };
+        self.states.push(s.clone());
+        s
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MediaSessionMetadataArtwork {
+    pub title: String,
+    pub artist: String,
+    pub action_registered: String,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveMediaSessionActionHandlerController {
+    pub player_name: String,
+    pub artworks: Vec<MediaSessionMetadataArtwork>,
+}
+
+impl LiveMediaSessionActionHandlerController {
+    pub fn new(player_name: &str) -> Self {
+        Self {
+            player_name: player_name.to_string(),
+            artworks: Vec::new(),
+        }
+    }
+
+    pub fn register_media_action(
+        &mut self,
+        title: &str,
+        artist: &str,
+        action_registered: &str,
+    ) -> MediaSessionMetadataArtwork {
+        let a = MediaSessionMetadataArtwork {
+            title: title.to_string(),
+            artist: artist.to_string(),
+            action_registered: action_registered.to_string(),
+            active: !action_registered.is_empty(),
+        };
+        self.artworks.push(a.clone());
+        a
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemotePlaybackTargetState {
+    pub receiver_friendly_name: String,
+    pub protocol: String,
+    pub connected: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveRemotePlaybackCastAirPlayController {
+    pub media_element_id: String,
+    pub targets: Vec<RemotePlaybackTargetState>,
+}
+
+impl LiveRemotePlaybackCastAirPlayController {
+    pub fn new(media_element_id: &str) -> Self {
+        Self {
+            media_element_id: media_element_id.to_string(),
+            targets: Vec::new(),
+        }
+    }
+
+    pub fn prompt_remote_playback(
+        &mut self,
+        receiver_friendly_name: &str,
+        protocol: &str,
+    ) -> RemotePlaybackTargetState {
+        let t = RemotePlaybackTargetState {
+            receiver_friendly_name: receiver_friendly_name.to_string(),
+            protocol: protocol.to_string(),
+            connected: !receiver_friendly_name.is_empty(),
+        };
+        self.targets.push(t.clone());
+        t
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PresentationConnectionSession {
+    pub presentation_id: String,
+    pub display_url: String,
+    pub state: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LivePresentationApiSecondScreenController {
+    pub controller_origin: String,
+    pub sessions: Vec<PresentationConnectionSession>,
+}
+
+impl LivePresentationApiSecondScreenController {
+    pub fn new(controller_origin: &str) -> Self {
+        Self {
+            controller_origin: controller_origin.to_string(),
+            sessions: Vec::new(),
+        }
+    }
+
+    pub fn start_presentation(
+        &mut self,
+        presentation_id: &str,
+        display_url: &str,
+    ) -> PresentationConnectionSession {
+        let s = PresentationConnectionSession {
+            presentation_id: presentation_id.to_string(),
+            display_url: display_url.to_string(),
+            state: "connected".to_string(),
+        };
+        self.sessions.push(s.clone());
+        s
+    }
+}

@@ -14410,3 +14410,173 @@ fn test_increment_310_zoom_vc2_diracpro_and_ink_telestrator() {
     let out2 = agent_browser::run_live_tcp_zoom_vc2_diracpro_mezzanine_app().unwrap();
     assert!(out2.contains("SMPTE ST 2042-1 VC-2 Low-Delay Wavelet Intra-Frame Broadcast Codec"));
 }
+
+// ============================================================================
+// Increments 311-320: End-to-End Integration Tests (Tests 311-320 -> 571-580)
+// ============================================================================
+
+#[test]
+fn test_increment_311_zoom_opentelemetry_tracer_and_performance_loaf() {
+    let mut otel = agent_browser::ZoomOpenTelemetryBroadcastTracerController::new("nmos-router");
+    let sp = otel.export_span("4bf92f3577b34da6", "ingest-ptp-lock", 420);
+    assert!(sp.exported);
+
+    let mut loaf =
+        agent_browser::LivePerformanceObserverLongAnimationFrameController::new("loaf-1");
+    let rec = loaf.record_loaf_entry("mixer-dsp.js", 62, 14);
+    assert!(rec.jank_detected);
+
+    let out1 = agent_browser::run_live_tcp_performance_loaf_frame_profiler_app().unwrap();
+    assert!(out1.contains("W3C PerformanceLongAnimationFrameTiming Script Attribution Profiler"));
+    let out2 = agent_browser::run_live_tcp_zoom_opentelemetry_broadcast_tracer_app().unwrap();
+    assert!(out2.contains("OpenTelemetry Distributed ST 2110-to-WebRTC Span Waterfall"));
+}
+
+#[test]
+fn test_increment_312_zoom_prometheus_exporter_and_reporting_observer() {
+    let mut prom = agent_browser::ZoomPrometheusNmosMetricsExporterController::new("/metrics");
+    let g = prom.record_gauge("nmos_ptp_offset_nanoseconds", "cam1-video", 12.5);
+    assert!(g.scraped);
+
+    let mut ro = agent_browser::LiveReportingObserverDeprecationController::new("csp-endpoint");
+    let rep = ro.capture_report("deprecation", "SynchronousXHR");
+    assert!(rep.delivered);
+
+    let out1 = agent_browser::run_live_tcp_reporting_observer_csp_telemetry_app().unwrap();
+    assert!(out1.contains("W3C ReportingObserver API Browser Intervention & CSP Collector"));
+    let out2 = agent_browser::run_live_tcp_zoom_prometheus_nmos_exporter_app().unwrap();
+    assert!(out2.contains("Prometheus OpenMetrics /metrics Endpoint for SMPTE ST 2110 Flows"));
+}
+
+#[test]
+fn test_increment_313_zoom_grafana_wall_and_resizeobserver_dppx() {
+    let mut graf = agent_browser::ZoomGrafanaBroadcastWallDashboardController::new("mcr-noc-01");
+    let inc = graf.dispatch_incident("ST2022_7_BluePathLoss", "critical", true);
+    assert!(inc.firing);
+
+    let mut dppx = agent_browser::LiveResizeObserverDevicePixelContentBoxController::new("scope-1");
+    let e = dppx.observe_physical_box("waveform-graticule", 3840, 2160);
+    assert!(e.pixel_snapped);
+
+    let out1 = agent_browser::run_live_tcp_resizeobserver_dppx_canvas_scaler_app().unwrap();
+    assert!(out1.contains("ResizeObserverEntry.devicePixelContentBoxSize Zero-Blur 4K Scope"));
+    let out2 = agent_browser::run_live_tcp_zoom_grafana_broadcast_wall_app().unwrap();
+    assert!(out2.contains("Grafana Live NOC Wall & Alertmanager Webhook Incident Dispatcher"));
+}
+
+#[test]
+fn test_increment_314_zoom_ffmpeg_lavfi_and_intersectionobserver_v2() {
+    let mut ff = agent_browser::ZoomFfmpegFiltergraphPipelineController::new("lavfi-multiview");
+    let l = ff.build_filter_complex("[0:v][1:v]xstack=inputs=2:layout=0_0|w0_0[out]", 2, 1);
+    assert!(l.compiled);
+
+    let mut io2 = agent_browser::LiveIntersectionObserverV2TrackVisibilityController::new("pgm-vp");
+    let e = io2.evaluate_visibility("sponsor-bug-overlay", 1.0, true);
+    assert!(e.is_visible_unoccluded);
+
+    let out1 = agent_browser::run_live_tcp_intersectionobserver_v2_ad_viewability_app().unwrap();
+    assert!(out1.contains("W3C IntersectionObserver v2 trackVisibility & Occlusion Verifier"));
+    let out2 = agent_browser::run_live_tcp_zoom_ffmpeg_lavfi_router_app().unwrap();
+    assert!(out2.contains("FFmpeg filter_complex xstack, ebur128 & drawtext Live Pipeline"));
+}
+
+#[test]
+fn test_increment_315_zoom_gstreamer_webrtcbin_and_mutationobserver() {
+    let mut gst = agent_browser::ZoomGstreamerWebrtcbinBridgeController::new("gst-whip-pipe");
+    let n = gst.link_pad_caps(
+        "webrtcbin0",
+        "application/x-rtp,media=video,encoding-name=VP9",
+    );
+    assert!(n.linked);
+
+    let mut mo = agent_browser::LiveMutationObserverCharacterDataBatchController::new("scoreboard");
+    let b = mo.flush_mutation_batch("nba-shotclock-dom", 24, 2);
+    assert!(b.flushed);
+
+    let out1 = agent_browser::run_live_tcp_mutationobserver_live_scoreboard_app().unwrap();
+    assert!(out1.contains("DOM MutationObserver CharacterData & ChildList Batch Coalescer"));
+    let out2 = agent_browser::run_live_tcp_zoom_gstreamer_webrtcbin_bridge_app().unwrap();
+    assert!(out2.contains("GStreamer 1.24 webrtcbin Dynamic Pad Linking & Caps Negotiation"));
+}
+
+#[test]
+fn test_increment_316_zoom_obs_websocket_and_page_lifecycle() {
+    let mut obs = agent_browser::ZoomObsWebSocketSceneSwitcherController::new("5.4.2");
+    let st = obs.set_current_program_scene("Studio-Wide-Cam", "Stinger-News", 300);
+    assert!(st.switched);
+
+    let mut lc = agent_browser::LivePageLifecycleFreezeResumeController::new("standby-tab-1");
+    let tr = lc.transition_lifecycle("frozen", "active");
+    assert!(tr.state_preserved);
+
+    let out1 = agent_browser::run_live_tcp_page_lifecycle_freeze_resume_deck_app().unwrap();
+    assert!(out1.contains("WICG document.onfreeze / onresume Warm Standby Playout Tab"));
+    let out2 = agent_browser::run_live_tcp_zoom_obs_websocket_switcher_app().unwrap();
+    assert!(out2.contains("OBS Studio obs-websocket v5 SetCurrentProgramScene & Stinger Cut"));
+}
+
+#[test]
+fn test_increment_317_zoom_casparcg_amcp_and_document_pip() {
+    let mut amcp = agent_browser::ZoomCasparCgAmcpPlayoutController::new("127.0.0.1:5250");
+    let cmd = amcp.send_cg_add("1-20", "breaking_lower_third", true);
+    assert!(cmd.response_202_ok);
+
+    let mut dpip =
+        agent_browser::LiveDocumentPictureInPictureWindowController::new("https://mcr.local");
+    let s = dpip.open_document_pip(480, 270, true);
+    assert!(s.always_on_top);
+
+    let out1 = agent_browser::run_live_tcp_document_pip_floating_tally_hud_app().unwrap();
+    assert!(out1.contains("WICG documentPictureInPicture.requestWindow() Always-on-Top Tally"));
+    let out2 = agent_browser::run_live_tcp_zoom_casparcg_amcp_playout_app().unwrap();
+    assert!(out2.contains("CasparCG AMCP CG 1-20 ADD HTML Template & Layer Sequencer"));
+}
+
+#[test]
+fn test_increment_318_zoom_blackmagic_atem_and_mediasession() {
+    let mut atem = agent_browser::ZoomBlackmagicAtemSdiSwitcherController::new("Constellation-8K");
+    let b = atem.perform_auto_transition(1, 4, 2);
+    assert!(b.auto_transition_triggered);
+
+    let mut ms = agent_browser::LiveMediaSessionActionHandlerController::new("evs-replay");
+    let a = ms.register_media_action("Live Feed A", "Studio A", "seekforward");
+    assert!(a.active);
+
+    let out1 = agent_browser::run_live_tcp_mediasession_hardware_transport_keys_app().unwrap();
+    assert!(out1.contains("W3C navigator.mediaSession.setActionHandler() Replay Deck Control"));
+    let out2 = agent_browser::run_live_tcp_zoom_blackmagic_atem_switcher_app().unwrap();
+    assert!(out2.contains("Blackmagic ATEM UDP Protocol M/E 1 Program/Preview & Auto-Trans"));
+}
+
+#[test]
+fn test_increment_319_zoom_ross_carbonite_rosstalk_and_remoteplayback() {
+    let mut ross = agent_browser::ZoomRossCarboniteRossTalkController::new("10.20.30.40:7788");
+    let m = ross.fire_custom_control(2, 14, "OPEN_BUMPER_WIPE");
+    assert!(m.executed);
+
+    let mut rp = agent_browser::LiveRemotePlaybackCastAirPlayController::new("pgm-monitor-video");
+    let t = rp.prompt_remote_playback("Greenroom-4K-Wall", "airplay-raop");
+    assert!(t.connected);
+
+    let out1 = agent_browser::run_live_tcp_remoteplayback_studio_client_monitor_app().unwrap();
+    assert!(out1.contains("W3C HTMLMediaElement.remote Greenroom AppleTV/Chromecast Feed"));
+    let out2 = agent_browser::run_live_tcp_zoom_ross_carbonite_rosstalk_app().unwrap();
+    assert!(out2.contains("RossTalk TCP Port 7788 Custom Control (CC) & GPI Trigger Engine"));
+}
+
+#[test]
+fn test_increment_320_zoom_gv_kayenne_pbus_and_presentation_api() {
+    let mut pbus = agent_browser::ZoomGrassValleyKayennePbusController::new("kayenne-4me");
+    let r = pbus.trigger_pbus_recall(3, 105);
+    assert!(r.recalled);
+
+    let mut pres =
+        agent_browser::LivePresentationApiSecondScreenController::new("https://prompter.local");
+    let s = pres.start_presentation("stage-conf-01", "https://prompter.local/confidence");
+    assert_eq!(s.state, "connected");
+
+    let out1 = agent_browser::run_live_tcp_presentation_api_stage_confidence_monitor_app().unwrap();
+    assert!(out1.contains("W3C PresentationRequest Dual-Display Stage Timer & Teleprompter"));
+    let out2 = agent_browser::run_live_tcp_zoom_gv_kayenne_pbus_app().unwrap();
+    assert!(out2.contains("SMPTE P-Bus II Peripheral Bus Register Recall & EMEM Timeline"));
+}

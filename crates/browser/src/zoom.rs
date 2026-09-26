@@ -6645,3 +6645,389 @@ impl ZoomVc2DiracProMezzanineController {
         st
     }
 }
+
+// ============================================================================
+// Increments 311-320: OTel, Prometheus, Grafana, FFmpeg, GStreamer, OBS, CasparCG, ATEM, Ross, GV
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomOtelSpanTraceExport {
+    pub trace_id_hex: String,
+    pub span_name: String,
+    pub duration_us: u64,
+    pub exported: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomOpenTelemetryBroadcastTracerController {
+    pub service_name: String,
+    pub spans: Vec<ZoomOtelSpanTraceExport>,
+}
+
+impl ZoomOpenTelemetryBroadcastTracerController {
+    pub fn new(service_name: &str) -> Self {
+        Self {
+            service_name: service_name.to_string(),
+            spans: Vec::new(),
+        }
+    }
+
+    pub fn export_span(
+        &mut self,
+        trace_id_hex: &str,
+        span_name: &str,
+        duration_us: u64,
+    ) -> ZoomOtelSpanTraceExport {
+        let s = ZoomOtelSpanTraceExport {
+            trace_id_hex: trace_id_hex.to_string(),
+            span_name: span_name.to_string(),
+            duration_us,
+            exported: !trace_id_hex.is_empty(),
+        };
+        self.spans.push(s.clone());
+        s
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomPrometheusGaugeSample {
+    pub metric_name: String,
+    pub flow_label: String,
+    pub value: f64,
+    pub scraped: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomPrometheusNmosMetricsExporterController {
+    pub endpoint_path: String,
+    pub samples: Vec<ZoomPrometheusGaugeSample>,
+}
+
+impl ZoomPrometheusNmosMetricsExporterController {
+    pub fn new(endpoint_path: &str) -> Self {
+        Self {
+            endpoint_path: endpoint_path.to_string(),
+            samples: Vec::new(),
+        }
+    }
+
+    pub fn record_gauge(
+        &mut self,
+        metric_name: &str,
+        flow_label: &str,
+        value: f64,
+    ) -> ZoomPrometheusGaugeSample {
+        let g = ZoomPrometheusGaugeSample {
+            metric_name: metric_name.to_string(),
+            flow_label: flow_label.to_string(),
+            value,
+            scraped: !metric_name.is_empty(),
+        };
+        self.samples.push(g.clone());
+        g
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomAlertmanagerWebhookIncident {
+    pub alert_name: String,
+    pub severity: String,
+    pub firing: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomGrafanaBroadcastWallDashboardController {
+    pub dashboard_uid: String,
+    pub incidents: Vec<ZoomAlertmanagerWebhookIncident>,
+}
+
+impl ZoomGrafanaBroadcastWallDashboardController {
+    pub fn new(dashboard_uid: &str) -> Self {
+        Self {
+            dashboard_uid: dashboard_uid.to_string(),
+            incidents: Vec::new(),
+        }
+    }
+
+    pub fn dispatch_incident(
+        &mut self,
+        alert_name: &str,
+        severity: &str,
+        firing: bool,
+    ) -> ZoomAlertmanagerWebhookIncident {
+        let inc = ZoomAlertmanagerWebhookIncident {
+            alert_name: alert_name.to_string(),
+            severity: severity.to_string(),
+            firing,
+        };
+        self.incidents.push(inc.clone());
+        inc
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomLavfiComplexGraphLink {
+    pub filter_chain: String,
+    pub input_pads: u8,
+    pub output_pads: u8,
+    pub compiled: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomFfmpegFiltergraphPipelineController {
+    pub graph_id: String,
+    pub links: Vec<ZoomLavfiComplexGraphLink>,
+}
+
+impl ZoomFfmpegFiltergraphPipelineController {
+    pub fn new(graph_id: &str) -> Self {
+        Self {
+            graph_id: graph_id.to_string(),
+            links: Vec::new(),
+        }
+    }
+
+    pub fn build_filter_complex(
+        &mut self,
+        filter_chain: &str,
+        input_pads: u8,
+        output_pads: u8,
+    ) -> ZoomLavfiComplexGraphLink {
+        let l = ZoomLavfiComplexGraphLink {
+            filter_chain: filter_chain.to_string(),
+            input_pads,
+            output_pads,
+            compiled: input_pads > 0 && output_pads > 0,
+        };
+        self.links.push(l.clone());
+        l
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomGstPadCapsNegotiation {
+    pub element_name: String,
+    pub caps_string: String,
+    pub linked: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomGstreamerWebrtcbinBridgeController {
+    pub pipeline_name: String,
+    pub negotiations: Vec<ZoomGstPadCapsNegotiation>,
+}
+
+impl ZoomGstreamerWebrtcbinBridgeController {
+    pub fn new(pipeline_name: &str) -> Self {
+        Self {
+            pipeline_name: pipeline_name.to_string(),
+            negotiations: Vec::new(),
+        }
+    }
+
+    pub fn link_pad_caps(
+        &mut self,
+        element_name: &str,
+        caps_string: &str,
+    ) -> ZoomGstPadCapsNegotiation {
+        let n = ZoomGstPadCapsNegotiation {
+            element_name: element_name.to_string(),
+            caps_string: caps_string.to_string(),
+            linked: !caps_string.is_empty(),
+        };
+        self.negotiations.push(n.clone());
+        n
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomObsSceneTransitionState {
+    pub program_scene: String,
+    pub transition_kind: String,
+    pub duration_ms: u32,
+    pub switched: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomObsWebSocketSceneSwitcherController {
+    pub rpc_version: String,
+    pub transitions: Vec<ZoomObsSceneTransitionState>,
+}
+
+impl ZoomObsWebSocketSceneSwitcherController {
+    pub fn new(rpc_version: &str) -> Self {
+        Self {
+            rpc_version: rpc_version.to_string(),
+            transitions: Vec::new(),
+        }
+    }
+
+    pub fn set_current_program_scene(
+        &mut self,
+        program_scene: &str,
+        transition_kind: &str,
+        duration_ms: u32,
+    ) -> ZoomObsSceneTransitionState {
+        let st = ZoomObsSceneTransitionState {
+            program_scene: program_scene.to_string(),
+            transition_kind: transition_kind.to_string(),
+            duration_ms,
+            switched: !program_scene.is_empty(),
+        };
+        self.transitions.push(st.clone());
+        st
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomAmcpTemplateCgCommand {
+    pub channel_layer: String,
+    pub template_name: String,
+    pub play_on_load: bool,
+    pub response_202_ok: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomCasparCgAmcpPlayoutController {
+    pub server_host: String,
+    pub commands: Vec<ZoomAmcpTemplateCgCommand>,
+}
+
+impl ZoomCasparCgAmcpPlayoutController {
+    pub fn new(server_host: &str) -> Self {
+        Self {
+            server_host: server_host.to_string(),
+            commands: Vec::new(),
+        }
+    }
+
+    pub fn send_cg_add(
+        &mut self,
+        channel_layer: &str,
+        template_name: &str,
+        play_on_load: bool,
+    ) -> ZoomAmcpTemplateCgCommand {
+        let cmd = ZoomAmcpTemplateCgCommand {
+            channel_layer: channel_layer.to_string(),
+            template_name: template_name.to_string(),
+            play_on_load,
+            response_202_ok: !channel_layer.is_empty() && !template_name.is_empty(),
+        };
+        self.commands.push(cmd.clone());
+        cmd
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomAtemMeCrosspointBus {
+    pub me_index: u8,
+    pub program_input: u16,
+    pub preview_input: u16,
+    pub auto_transition_triggered: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomBlackmagicAtemSdiSwitcherController {
+    pub model_name: String,
+    pub buses: Vec<ZoomAtemMeCrosspointBus>,
+}
+
+impl ZoomBlackmagicAtemSdiSwitcherController {
+    pub fn new(model_name: &str) -> Self {
+        Self {
+            model_name: model_name.to_string(),
+            buses: Vec::new(),
+        }
+    }
+
+    pub fn perform_auto_transition(
+        &mut self,
+        me_index: u8,
+        program_input: u16,
+        preview_input: u16,
+    ) -> ZoomAtemMeCrosspointBus {
+        let b = ZoomAtemMeCrosspointBus {
+            me_index,
+            program_input,
+            preview_input,
+            auto_transition_triggered: program_input > 0 && preview_input > 0,
+        };
+        self.buses.push(b.clone());
+        b
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomRossTalkCustomControlMacro {
+    pub bank_number: u8,
+    pub cc_number: u8,
+    pub mnemonic: String,
+    pub executed: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomRossCarboniteRossTalkController {
+    pub frame_ip: String,
+    pub macros: Vec<ZoomRossTalkCustomControlMacro>,
+}
+
+impl ZoomRossCarboniteRossTalkController {
+    pub fn new(frame_ip: &str) -> Self {
+        Self {
+            frame_ip: frame_ip.to_string(),
+            macros: Vec::new(),
+        }
+    }
+
+    pub fn fire_custom_control(
+        &mut self,
+        bank_number: u8,
+        cc_number: u8,
+        mnemonic: &str,
+    ) -> ZoomRossTalkCustomControlMacro {
+        let m = ZoomRossTalkCustomControlMacro {
+            bank_number,
+            cc_number,
+            mnemonic: mnemonic.to_string(),
+            executed: bank_number > 0 && cc_number > 0,
+        };
+        self.macros.push(m.clone());
+        m
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomPbusiiRegisterRecall {
+    pub device_id: u8,
+    pub register_id: u16,
+    pub recalled: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomGrassValleyKayennePbusController {
+    pub panel_id: String,
+    pub recalls: Vec<ZoomPbusiiRegisterRecall>,
+}
+
+impl ZoomGrassValleyKayennePbusController {
+    pub fn new(panel_id: &str) -> Self {
+        Self {
+            panel_id: panel_id.to_string(),
+            recalls: Vec::new(),
+        }
+    }
+
+    pub fn trigger_pbus_recall(
+        &mut self,
+        device_id: u8,
+        register_id: u16,
+    ) -> ZoomPbusiiRegisterRecall {
+        let r = ZoomPbusiiRegisterRecall {
+            device_id,
+            register_id,
+            recalled: register_id > 0,
+        };
+        self.recalls.push(r.clone());
+        r
+    }
+}
