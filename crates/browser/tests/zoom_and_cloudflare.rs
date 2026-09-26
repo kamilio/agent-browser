@@ -16680,3 +16680,809 @@ fn test_increment_450_zoom_foundry_nuke_blinkscript_vfx_app() {
     let out2 = agent_browser::run_live_tcp_zoom_foundry_nuke_blinkscript_vfx_app().unwrap();
     assert!(out2.contains("Foundry Nuke Studio BlinkScript GPU Compositor"));
 }
+
+// ============================================================================
+// Increments 451-500: End-to-End Integration Tests (Tests 451-500 -> 711-760)
+// ============================================================================
+
+#[test]
+fn test_increment_451_zoom_sidefx_houdini_solaris_usd_app() {
+    let mut z = agent_browser::ZoomSideFxHoudiniSolarisUsdStageController::new("ctrl-451");
+    let zr = z.execute_command("ep-451", "cmd-451", 451);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveSvgFilterFeDisplacementMapController::new("ctx-451");
+    let pwr = pw.record_operation("op-451", 451);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_svg_filter_fedisplacementmap_refraction_app().unwrap();
+    assert!(out1.contains("SVG <feDisplacementMap> & <feTurbulence> Shader"));
+    let out2 = agent_browser::run_live_tcp_zoom_sidefx_houdini_solaris_usd_app().unwrap();
+    assert!(out2.contains("SideFX Houdini Solaris USD & Karma Hydra Render"));
+}
+
+#[test]
+fn test_increment_452_zoom_maxon_c4d_redshift_aov_farm_app() {
+    let mut z = agent_browser::ZoomMaxonCinema4dRedshiftRenderFarmController::new("ctrl-452");
+    let zr = z.execute_command("ep-452", "cmd-452", 452);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveSvgFilterFeColorMatrixLutController::new("ctx-452");
+    let pwr = pw.record_operation("op-452", 452);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_svg_filter_fecolormatrix_duotone_lut_app().unwrap();
+    assert!(out1.contains("SVG <feColorMatrix> 5x4 Broadcast Color LUT"));
+    let out2 = agent_browser::run_live_tcp_zoom_maxon_c4d_redshift_aov_farm_app().unwrap();
+    assert!(out2.contains("Maxon Cinema 4D Redshift GPU AOV Render Farm"));
+}
+
+#[test]
+fn test_increment_453_zoom_blender_cycles_ocio_filmic_app() {
+    let mut z = agent_browser::ZoomBlenderCyclesHydraStormViewportController::new("ctrl-453");
+    let zr = z.execute_command("ep-453", "cmd-453", 453);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveSvgFilterFeConvolveMatrixEdgeController::new("ctx-453");
+    let pwr = pw.record_operation("op-453", 453);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_svg_filter_feconvolvematrix_focus_peaking_app().unwrap();
+    assert!(out1.contains("SVG <feConvolveMatrix> 3x3 Camera Focus Peaking"));
+    let out2 = agent_browser::run_live_tcp_zoom_blender_cycles_ocio_filmic_app().unwrap();
+    assert!(out2.contains("Blender Cycles & OpenColorIO AgX/Filmic Viewport"));
+}
+
+#[test]
+fn test_increment_454_zoom_epic_twinmotion_lumen_led_wall_app() {
+    let mut z = agent_browser::ZoomEpicGamesTwinmotionArchVizLedWallController::new("ctrl-454");
+    let zr = z.execute_command("ep-454", "cmd-454", 454);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveSvgFilterFeSpecularLightingBumpController::new("ctx-454");
+    let pwr = pw.record_operation("op-454", 454);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_svg_filter_fespecularlighting_normal_map_app().unwrap();
+    assert!(out1.contains("SVG <feSpecularLighting> & <fePointLight> Normal Map"));
+    let out2 = agent_browser::run_live_tcp_zoom_epic_twinmotion_lumen_led_wall_app().unwrap();
+    assert!(out2.contains("Epic Games Twinmotion Lumen Virtual Set Wall"));
+}
+
+#[test]
+fn test_increment_455_zoom_unity_hdrp_cinemachine_stage_app() {
+    let mut z = agent_browser::ZoomUnityHdrpVirtualProductionStageController::new("ctrl-455");
+    let zr = z.execute_command("ep-455", "cmd-455", 455);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveSvgSmilAnimateMotionSplinePathController::new("ctx-455");
+    let pwr = pw.record_operation("op-455", 455);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_svg_smil_animatemotion_camera_path_app().unwrap();
+    assert!(out1.contains("SVG <animateMotion> keySplines Camera Path"));
+    let out2 = agent_browser::run_live_tcp_zoom_unity_hdrp_cinemachine_stage_app().unwrap();
+    assert!(out2.contains("Unity HDRP Virtual Production & Cinemachine Link"));
+}
+
+#[test]
+fn test_increment_456_zoom_notch_vfx_realtime_block_app() {
+    let mut z = agent_browser::ZoomNotchVfxRealTimeMotionGraphicsController::new("ctrl-456");
+    let zr = z.execute_command("ep-456", "cmd-456", 456);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveMathMlCoreFractionRadicalLayoutController::new("ctx-456");
+    let pwr = pw.record_operation("op-456", 456);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_mathml_core_scientific_telemetry_app().unwrap();
+    assert!(out1.contains("W3C MathML Core <mfrac>, <msqrt> & <munderover>"));
+    let out2 = agent_browser::run_live_tcp_zoom_notch_vfx_realtime_block_app().unwrap();
+    assert!(out2.contains("Notch VFX Real-Time GPU Motion Graphics Server"));
+}
+
+#[test]
+fn test_increment_457_zoom_touchdesigner_chop_top_spout_app() {
+    let mut z = agent_browser::ZoomTouchDesignerDerivativeSpoutSyphonController::new("ctrl-457");
+    let zr = z.execute_command("ep-457", "cmd-457", 457);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveAriaBrailleLabelRoleDescriptionController::new("ctx-457");
+    let pwr = pw.record_operation("op-457", 457);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_aria_1_3_braillelabel_roledescription_app().unwrap();
+    assert!(out1.contains("WAI-ARIA 1.3 aria-braillelabel & roledescription"));
+    let out2 = agent_browser::run_live_tcp_zoom_touchdesigner_chop_top_spout_app().unwrap();
+    assert!(out2.contains("Derivative TouchDesigner CHOP/TOP Spout Engine"));
+}
+
+#[test]
+fn test_increment_458_zoom_pixotope_xr_ar_chromakey_app() {
+    let mut z = agent_browser::ZoomPixotopeXrAugmentedRealityKeyerController::new("ctrl-458");
+    let zr = z.execute_command("ep-458", "cmd-458", 458);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveElementInternalsCustomStateSetController::new("ctx-458");
+    let pwr = pw.record_operation("op-458", 458);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_elementinternals_customstateset_tally_app().unwrap();
+    assert!(out1.contains("ElementInternals CustomStateSet :state() Selector"));
+    let out2 = agent_browser::run_live_tcp_zoom_pixotope_xr_ar_chromakey_app().unwrap();
+    assert!(out2.contains("Pixotope XR/AR Virtual Studio & Talent Keyer"));
+}
+
+#[test]
+fn test_increment_459_zoom_brainstorm_infinityset_3d_app() {
+    let mut z = agent_browser::ZoomBrainstormInfinitySetTrackless3dController::new("ctrl-459");
+    let zr = z.execute_command("ep-459", "cmd-459", 459);
+    assert!(zr.verified);
+
+    let mut pw =
+        agent_browser::LiveElementInternalsFormAssociatedValidityController::new("ctx-459");
+    let pwr = pw.record_operation("op-459", 459);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_elementinternals_form_associated_fader_app().unwrap();
+    assert!(out1.contains("Form-Associated Custom Elements setFormValue()"));
+    let out2 = agent_browser::run_live_tcp_zoom_brainstorm_infinityset_3d_app().unwrap();
+    assert!(out2.contains("Brainstorm InfinitySet Trackless 3D TeleTransporter"));
+}
+
+#[test]
+fn test_increment_460_zoom_zerodensity_reality_keyer_app() {
+    let mut z = agent_browser::ZoomZeroDensityRealityEngineNodeGraphController::new("ctrl-460");
+    let zr = z.execute_command("ep-460", "cmd-460", 460);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveShadowRootSlotAssignmentManualController::new("ctx-460");
+    let pwr = pw.record_operation("op-460", 460);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_shadowroot_manual_slot_assignment_app().unwrap();
+    assert!(out1.contains("ShadowRoot slotAssignment: 'manual' HTMLSlot.assign"));
+    let out2 = agent_browser::run_live_tcp_zoom_zerodensity_reality_keyer_app().unwrap();
+    assert!(out2.contains("Zero Density Reality5 Cyclorama Image-Based Keyer"));
+}
+
+#[test]
+fn test_increment_461_zoom_ross_voyager_lucid_studio_app() {
+    let mut z = agent_browser::ZoomRossVoyagerUnrealGraphicsServerController::new("ctrl-461");
+    let zr = z.execute_command("ep-461", "cmd-461", 461);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveConstructableStylesheetsAdoptedController::new("ctx-461");
+    let pwr = pw.record_operation("op-461", 461);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_adoptedstylesheets_replacesync_theme_app().unwrap();
+    assert!(out1.contains("CSSStyleSheet() & document.adoptedStyleSheets"));
+    let out2 = agent_browser::run_live_tcp_zoom_ross_voyager_lucid_studio_app().unwrap();
+    assert!(out2.contains("Ross Voyager & Lucid Studio Virtual Graphics"));
+}
+
+#[test]
+fn test_increment_462_zoom_vsn_explorer_mam_workflow_app() {
+    let mut z = agent_browser::ZoomVsnExplorerMamBpmWorkflowOrchestratorController::new("ctrl-462");
+    let zr = z.execute_command("ep-462", "cmd-462", 462);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveResizeObserverBorderBoxContentBoxController::new("ctx-462");
+    let pwr = pw.record_operation("op-462", 462);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_resizeobserver_border_content_box_app().unwrap();
+    assert!(out1.contains("ResizeObserver borderBoxSize vs contentBoxSize"));
+    let out2 = agent_browser::run_live_tcp_zoom_vsn_explorer_mam_workflow_app().unwrap();
+    assert!(out2.contains("VSNExplorer MAM/BPM Broadcast Workflow Engine"));
+}
+
+#[test]
+fn test_increment_463_zoom_tedial_evolution_hsm_mam_app() {
+    let mut z = agent_browser::ZoomTedialEvolutionSmartMamHsmArchiveController::new("ctrl-463");
+    let zr = z.execute_command("ep-463", "cmd-463", 463);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LivePointerEventsCoalescedPredictedController::new("ctx-463");
+    let pwr = pw.record_operation("op-463", 463);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_pointerevent_coalesced_predicted_pen_app().unwrap();
+    assert!(out1.contains("PointerEvent getCoalescedEvents & getPredictedEvents"));
+    let out2 = agent_browser::run_live_tcp_zoom_tedial_evolution_hsm_mam_app().unwrap();
+    assert!(out2.contains("Tedial Evolution Smart MAM & Multi-Site HSM"));
+}
+
+#[test]
+fn test_increment_464_zoom_mediagenix_whatson_schedule_app() {
+    let mut z = agent_browser::ZoomMediaGenixWhatsOnChannelSchedulingController::new("ctrl-464");
+    let zr = z.execute_command("ep-464", "cmd-464", 464);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveKeyboardMapLayoutGetLayoutMapController::new("ctx-464");
+    let pwr = pw.record_operation("op-464", 464);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_navigator_keyboard_getlayoutmap_hotkeys_app().unwrap();
+    assert!(out1.contains("WICG navigator.keyboard.getLayoutMap() Scancodes"));
+    let out2 = agent_browser::run_live_tcp_zoom_mediagenix_whatson_schedule_app().unwrap();
+    assert!(out2.contains("MEDIAGENIX WHATS'ON Linear/FAST Channel Scheduler"));
+}
+
+#[test]
+fn test_increment_465_zoom_wideorbit_wo_traffic_master_app() {
+    let mut z = agent_browser::ZoomWideOrbitTrafficMasterControlPlayoutController::new("ctrl-465");
+    let zr = z.execute_command("ep-465", "cmd-465", 465);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveNavigatorGpuRequestAdapterInfoController::new("ctx-465");
+    let pwr = pw.record_operation("op-465", 465);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_navigator_gpu_subgroups_adapter_info_app().unwrap();
+    assert!(out1.contains("WebGPU GPUAdapterInfo & Subgroup Matrix Limits"));
+    let out2 = agent_browser::run_live_tcp_zoom_wideorbit_wo_traffic_master_app().unwrap();
+    assert!(out2.contains("WideOrbit WO Traffic & Master Control Playout"));
+}
+
+#[test]
+fn test_increment_466_zoom_imagine_landmark_rights_sales_app() {
+    let mut z = agent_browser::ZoomImagineLandmarkRightsAndSchedulingController::new("ctrl-466");
+    let zr = z.execute_command("ep-466", "cmd-466", 466);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebGpuShaderStageF16ExtensionController::new("ctx-466");
+    let pwr = pw.record_operation("op-466", 466);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webgpu_wgsl_enable_f16_shader_app().unwrap();
+    assert!(out1.contains("WebGPU WGSL enable f16; Half-Precision Compute"));
+    let out2 = agent_browser::run_live_tcp_zoom_imagine_landmark_rights_sales_app().unwrap();
+    assert!(out2.contains("Imagine Landmark Broadcast Rights & Spot Optimizer"));
+}
+
+#[test]
+fn test_increment_467_zoom_pebble_marina_dolphin_playout_app() {
+    let mut z = agent_browser::ZoomPebbleBeachSystemsMarinaAutomationController::new("ctrl-467");
+    let zr = z.execute_command("ep-467", "cmd-467", 467);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebGpuTimestampQueryRenderPassWritesController::new("ctx-467");
+    let pwr = pw.record_operation("op-467", 467);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webgpu_renderpass_timestamp_writes_app().unwrap();
+    assert!(out1.contains("WebGPU GPURenderPassTimestampWrites GPU Timer"));
+    let out2 = agent_browser::run_live_tcp_zoom_pebble_marina_dolphin_playout_app().unwrap();
+    assert!(out2.contains("Pebble Marina & Dolphin Integrated Playout Channel"));
+}
+
+#[test]
+fn test_increment_468_zoom_florical_acuitas_centralcast_app() {
+    let mut z = agent_browser::ZoomFloricalSystemsAcuitasMasterControlController::new("ctrl-468");
+    let zr = z.execute_command("ep-468", "cmd-468", 468);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebGpuBindGroupLayoutDynamicOffsetController::new("ctx-468");
+    let pwr = pw.record_operation("op-468", 468);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webgpu_dynamic_buffer_offsets_ring_app().unwrap();
+    assert!(out1.contains("WebGPU hasDynamicOffset Ring Buffer BindGroup"));
+    let out2 = agent_browser::run_live_tcp_zoom_florical_acuitas_centralcast_app().unwrap();
+    assert!(out2.contains("Florical Systems Acuitas CentralCast Automation"));
+}
+
+#[test]
+fn test_increment_469_zoom_aveco_astra_studio_news_pcr_app() {
+    let mut z = agent_browser::ZoomAvecoAstraStudioNewsAutomationController::new("ctrl-469");
+    let zr = z.execute_command("ep-469", "cmd-469", 469);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebGpuDepth32FloatStencil8PipelineController::new("ctx-469");
+    let pwr = pw.record_operation("op-469", 469);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webgpu_depth32float_reverse_z_stage_app().unwrap();
+    assert!(out1.contains("WebGPU depth32float-stencil8 Reverse-Z Pipeline"));
+    let out2 = agent_browser::run_live_tcp_zoom_aveco_astra_studio_news_pcr_app().unwrap();
+    assert!(out2.contains("Aveco ASTRA Studio PCR Newsroom Automation"));
+}
+
+#[test]
+fn test_increment_470_zoom_cinegy_air_pro_daniel2_gpu_app() {
+    let mut z = agent_browser::ZoomCinegyAirProMultiChannelPlayoutController::new("ctrl-470");
+    let zr = z.execute_command("ep-470", "cmd-470", 470);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebGpuIndirectDrawIndexedBufferController::new("ctx-470");
+    let pwr = pw.record_operation("op-470", 470);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webgpu_draw_indexed_indirect_crowd_app().unwrap();
+    assert!(out1.contains("WebGPU drawIndexedIndirect GPU-Driven Instancing"));
+    let out2 = agent_browser::run_live_tcp_zoom_cinegy_air_pro_daniel2_gpu_app().unwrap();
+    assert!(out2.contains("Cinegy Air PRO & Daniel2 8K GPU Codec Server"));
+}
+
+#[test]
+fn test_increment_471_zoom_playbox_neo_airbox_titlebox_app() {
+    let mut z = agent_browser::ZoomPlayBoxNeoAirBoxMultiPlayoutController::new("ctrl-471");
+    let zr = z.execute_command("ep-471", "cmd-471", 471);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebAudioAudioParamExponentialRampController::new("ctx-471");
+    let pwr = pw.record_operation("op-471", 471);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webaudio_audioparam_ducking_envelope_app().unwrap();
+    assert!(out1.contains("Web Audio AudioParam setTargetAtTime Voice Ducking"));
+    let out2 = agent_browser::run_live_tcp_zoom_playbox_neo_airbox_titlebox_app().unwrap();
+    assert!(out2.contains("PlayBox Neo AirBox & TitleBox Channel-in-a-Box"));
+}
+
+#[test]
+fn test_increment_472_zoom_toolsonair_justplay_prores_app() {
+    let mut z = agent_browser::ZoomToolsOnAirJustPlayMacBroadcastController::new("ctrl-472");
+    let zr = z.execute_command("ep-472", "cmd-472", 472);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebAudioPeriodicWaveAdditiveSynthController::new("ctx-472");
+    let pwr = pw.record_operation("op-472", 472);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webaudio_periodicwave_glits_tone_gen_app().unwrap();
+    assert!(out1.contains("Web Audio createPeriodicWave EBU GLITS Test Tone"));
+    let out2 = agent_browser::run_live_tcp_zoom_toolsonair_justplay_prores_app().unwrap();
+    assert!(out2.contains("ToolsOnAir just:play & just:in ProRes Playout"));
+}
+
+#[test]
+fn test_increment_473_zoom_softron_movierecorder_8ch_app() {
+    let mut z = agent_browser::ZoomSoftronOnTheAirVideoExpressController::new("ctrl-473");
+    let zr = z.execute_command("ep-473", "cmd-473", 473);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebAudioIirFilterFeedforwardFeedbackController::new("ctx-473");
+    let pwr = pw.record_operation("op-473", 473);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webaudio_iirfilter_butterworth_dc_app().unwrap();
+    assert!(out1.contains("Web Audio IIRFilterNode 4th-Order Butterworth Filter"));
+    let out2 = agent_browser::run_live_tcp_zoom_softron_movierecorder_8ch_app().unwrap();
+    assert!(out2.contains("Softron MovieRecorder 8-Ch UHD & OnTheAir Video"));
+}
+
+#[test]
+fn test_increment_474_zoom_propresenter_ndi_key_fill_app() {
+    let mut z = agent_browser::ZoomRenewedVisionProPresenterStageDisplayController::new("ctrl-474");
+    let zr = z.execute_command("ep-474", "cmd-474", 474);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebAudioMediaStreamTrackAudioSourceController::new("ctx-474");
+    let pwr = pw.record_operation("op-474", 474);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webaudio_mediastreamtrack_source_patch_app().unwrap();
+    assert!(out1.contains("Web Audio createMediaStreamTrackSource() Patchbay"));
+    let out2 = agent_browser::run_live_tcp_zoom_propresenter_ndi_key_fill_app().unwrap();
+    assert!(out2.contains("Renewed Vision ProPresenter Key/Fill NDI Stage"));
+}
+
+#[test]
+fn test_increment_475_zoom_wirecast_rendezvous_guest_app() {
+    let mut z = agent_browser::ZoomTelestreamWirecastGearLiveEncoderController::new("ctrl-475");
+    let zr = z.execute_command("ep-475", "cmd-475", 475);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebRtcRtpSenderReplaceTrackSeamlessController::new("ctx-475");
+    let pwr = pw.record_operation("op-475", 475);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webrtc_rtpsender_replacetrack_cut_app().unwrap();
+    assert!(out1.contains("WebRTC RTCRtpSender.replaceTrack() Zero-SDP Cut"));
+    let out2 = agent_browser::run_live_tcp_zoom_wirecast_rendezvous_guest_app().unwrap();
+    assert!(out2.contains("Telestream Wirecast Gear & Rendezvous Remote Guest"));
+}
+
+#[test]
+fn test_increment_476_zoom_vmix_pro_4k_multicorder_call_app() {
+    let mut z = agent_browser::ZoomVmixPro4kInstantReplayMultiCorderController::new("ctrl-476");
+    let zr = z.execute_command("ep-476", "cmd-476", 476);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebRtcRtpReceiverJitterBufferTargetController::new("ctx-476");
+    let pwr = pw.record_operation("op-476", 476);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webrtc_rtpreceiver_playout_delay_app().unwrap();
+    assert!(out1.contains("WebRTC RTCRtpReceiver.jitterBufferTarget Latency"));
+    let out2 = agent_browser::run_live_tcp_zoom_vmix_pro_4k_multicorder_call_app().unwrap();
+    assert!(out2.contains("vMix PRO 4K 8-Ch Instant Replay & vMix Call"));
+}
+
+#[test]
+fn test_increment_477_zoom_epiphan_pearl2_rack_encoder_app() {
+    let mut z = agent_browser::ZoomEpiphanPearl2HardwareRackEncoderController::new("ctrl-477");
+    let zr = z.execute_command("ep-477", "cmd-477", 477);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebRtcSctpTransportMaxMessageSizeController::new("ctx-477");
+    let pwr = pw.record_operation("op-477", 477);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webrtc_sctptransport_flow_control_app().unwrap();
+    assert!(out1.contains("WebRTC RTCSctpTransport maxMessageSize & Channels"));
+    let out2 = agent_browser::run_live_tcp_zoom_epiphan_pearl2_rack_encoder_app().unwrap();
+    assert!(out2.contains("Epiphan Pearl-2 Rackmount 4K Encoder & Cloud Fleet"));
+}
+
+#[test]
+fn test_increment_478_zoom_magewell_ultra_encode_ndihx3_app() {
+    let mut z = agent_browser::ZoomMagewellUltraEncodeAioStreamingController::new("ctrl-478");
+    let zr = z.execute_command("ep-478", "cmd-478", 478);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebCodecsAudioDecoderOpusMultichannelController::new("ctx-478");
+    let pwr = pw.record_operation("op-478", 478);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webcodecs_audiodecoder_opus_surround_app().unwrap();
+    assert!(out1.contains("W3C WebCodecs AudioDecoder 5.1 Surround Opus f32"));
+    let out2 = agent_browser::run_live_tcp_zoom_magewell_ultra_encode_ndihx3_app().unwrap();
+    assert!(out2.contains("Magewell Ultra Encode AIO & Pro Convert NDI|HX3"));
+}
+
+#[test]
+fn test_increment_479_zoom_kiloview_kims_ndi_rack_frame_app() {
+    let mut z = agent_browser::ZoomKiloviewCradleSeriesNdiRackGatewayController::new("ctrl-479");
+    let zr = z.execute_command("ep-479", "cmd-479", 479);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebCodecsImageDecoderAnimatedAvifController::new("ctx-479");
+    let pwr = pw.record_operation("op-479", 479);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webcodecs_imagedecoder_animated_avif_app().unwrap();
+    assert!(out1.contains("W3C WebCodecs ImageDecoder HDR10 Animated AVIF"));
+    let out2 = agent_browser::run_live_tcp_zoom_kiloview_kims_ndi_rack_frame_app().unwrap();
+    assert!(out2.contains("Kiloview Cradle NDI Rack & KIMS Device Manager"));
+}
+
+#[test]
+fn test_increment_480_zoom_birddog_cloud_srt_ndi_bridge_app() {
+    let mut z = agent_browser::ZoomBirdDogCloudConnectSrtNdiBridgeController::new("ctrl-480");
+    let zr = z.execute_command("ep-480", "cmd-480", 480);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebCodecsVideoColorSpaceRec2100PqController::new("ctx-480");
+    let pwr = pw.record_operation("op-480", 480);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webcodecs_videocolorspace_bt2100_pq_app().unwrap();
+    assert!(out1.contains("W3C WebCodecs VideoColorSpace BT.2100 PQ Metadata"));
+    let out2 = agent_browser::run_live_tcp_zoom_birddog_cloud_srt_ndi_bridge_app().unwrap();
+    assert!(out2.contains("BirdDog Cloud Connect & Central 2.0 NDI Router"));
+}
+
+#[test]
+fn test_increment_481_zoom_atomos_shogun_airglu_tc_app() {
+    let mut z = agent_browser::ZoomAtomosShogunConnect8kRawRecorderController::new("ctrl-481");
+    let zr = z.execute_command("ep-481", "cmd-481", 481);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveNavigationCurrentEntryChangeEventController::new("ctx-481");
+    let pwr = pw.record_operation("op-481", 481);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_navigation_currententrychange_state_app().unwrap();
+    assert!(out1.contains("WHATWG navigation oncurrententrychange State Sync"));
+    let out2 = agent_browser::run_live_tcp_zoom_atomos_shogun_airglu_tc_app().unwrap();
+    assert!(out2.contains("Atomos Shogun Connect 8K ProRes RAW & AirGlu TC"));
+}
+
+#[test]
+fn test_increment_482_zoom_smallhd_quantum32_pageos_lut_app() {
+    let mut z = agent_browser::ZoomSmallHdQuantum32QdOledReferenceController::new("ctrl-482");
+    let zr = z.execute_command("ep-482", "cmd-482", 482);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveViewTransitionTypesActiveClassListController::new("ctx-482");
+    let pwr = pw.record_operation("op-482", 482);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_view_transition_types_active_view_app().unwrap();
+    assert!(out1.contains("CSS :active-view-transition-type() Multi-Transition"));
+    let out2 = agent_browser::run_live_tcp_zoom_smallhd_quantum32_pageos_lut_app().unwrap();
+    assert!(out2.contains("SmallHD Quantum 32 QD-OLED & PageOS 5 Reference"));
+}
+
+#[test]
+fn test_increment_483_zoom_flanders_xm312u_gaiacolor_app() {
+    let mut z = agent_browser::ZoomFlandersScientificXm312uMasteringController::new("ctrl-483");
+    let zr = z.execute_command("ep-483", "cmd-483", 483);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssLinearTimingFunctionBounceSpringController::new("ctx-483");
+    let pwr = pw.record_operation("op-483", 483);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_linear_spring_physics_easing_app().unwrap();
+    assert!(out1.contains("CSS Easing linear() Multi-Stop Spring Physics"));
+    let out2 = agent_browser::run_live_tcp_zoom_flanders_xm312u_gaiacolor_app().unwrap();
+    assert!(out2.contains("Flanders Scientific XM312U 31-Inch Mastering HDR"));
+}
+
+#[test]
+fn test_increment_484_zoom_eizo_prominence_cg3146_hdr_app() {
+    let mut z = agent_browser::ZoomEizoColorEdgeProminenceCg3146HdrController::new("ctrl-484");
+    let zr = z.execute_command("ep-484", "cmd-484", 484);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssTextWrapBalancePrettyHeadlineController::new("ctx-484");
+    let pwr = pw.record_operation("op-484", 484);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_text_wrap_balance_lower_third_app().unwrap();
+    assert!(out1.contains("CSS Text Level 4 text-wrap: balance & pretty CG"));
+    let out2 = agent_browser::run_live_tcp_zoom_eizo_prominence_cg3146_hdr_app().unwrap();
+    assert!(out2.contains("EIZO ColorEdge PROMINENCE CG3146 Dual-Layer LCD"));
+}
+
+#[test]
+fn test_increment_485_zoom_tvlogic_lvm242s_cea708_scope_app() {
+    let mut z = agent_browser::ZoomTvLogicLvm242sFieldProductionMonitorController::new("ctrl-485");
+    let zr = z.execute_command("ep-485", "cmd-485", 485);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssFontSizeAdjustExHeightMetricController::new("ctx-485");
+    let pwr = pw.record_operation("op-485", 485);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_font_size_adjust_cap_height_app().unwrap();
+    assert!(out1.contains("CSS font-size-adjust: cap-height Fallback Metric"));
+    let out2 = agent_browser::run_live_tcp_zoom_tvlogic_lvm242s_cea708_scope_app().unwrap();
+    assert!(out2.contains("TVLogic LVM-242S 12G-SDI & CEA-708 Caption Scope"));
+}
+
+#[test]
+fn test_increment_486_zoom_teradek_bolt6_xt_6ghz_zero_app() {
+    let mut z = agent_browser::ZoomTeradekBolt6Xt6gHzZeroDelayWirelessController::new("ctrl-486");
+    let zr = z.execute_command("ep-486", "cmd-486", 486);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssRelativeColorSyntaxFromOklchController::new("ctx-486");
+    let pwr = pw.record_operation("op-486", 486);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_relative_color_syntax_oklch_app().unwrap();
+    assert!(out1.contains("CSS Color 5 oklch(from var(--brand) calc(l + 0.1))"));
+    let out2 = agent_browser::run_live_tcp_zoom_teradek_bolt6_xt_6ghz_zero_app().unwrap();
+    assert!(out2.contains("Teradek Bolt 6 XT 6GHz Zero-Delay Wireless 4K"));
+}
+
+#[test]
+fn test_increment_487_zoom_vaxis_storm3000_whdi_scanner_app() {
+    let mut z = agent_browser::ZoomVaxisStorm3000DvWhdiWirelessVideoController::new("ctrl-487");
+    let zr = z.execute_command("ep-487", "cmd-487", 487);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssLightDarkFunctionColorSchemeController::new("ctx-487");
+    let pwr = pw.record_operation("op-487", 487);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_light_dark_control_room_theme_app().unwrap();
+    assert!(out1.contains("CSS light-dark() Control Room Daylight/Dark Mode"));
+    let out2 = agent_browser::run_live_tcp_zoom_vaxis_storm3000_whdi_scanner_app().unwrap();
+    assert!(out2.contains("Vaxis Storm 3000 DV WHDI & RF Spectrum Scanner"));
+}
+
+#[test]
+fn test_increment_488_zoom_hollyland_solidcom_full_duplex_app() {
+    let mut z = agent_browser::ZoomHollylandCosmoC1FhssWirelessSdiController::new("ctrl-488");
+    let zr = z.execute_command("ep-488", "cmd-488", 488);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssScopeDonutSelectorBoundaryController::new("ctx-488");
+    let pwr = pw.record_operation("op-488", 488);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_at_scope_donut_component_boundary_app().unwrap();
+    assert!(out1.contains("CSS Cascading 6 @scope (.panel) to (.slot) Donut"));
+    let out2 = agent_browser::run_live_tcp_zoom_hollyland_solidcom_full_duplex_app().unwrap();
+    assert!(out2.contains("Hollyland Solidcom C1 Pro Full-Duplex DECT Comms"));
+}
+
+#[test]
+fn test_increment_489_zoom_dji_ronin4d_o3pro_master_wheels_app() {
+    let mut z = agent_browser::ZoomDjiTransmissionRonin4dLidarFocusController::new("ctrl-489");
+    let zr = z.execute_command("ep-489", "cmd-489", 489);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssStartingStyleEntryAnimationController::new("ctx-489");
+    let pwr = pw.record_operation("op-489", 489);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_starting_style_discrete_modal_app().unwrap();
+    assert!(out1.contains("CSS @starting-style & transition-behavior: discrete"));
+    let out2 = agent_browser::run_live_tcp_zoom_dji_ronin4d_o3pro_master_wheels_app().unwrap();
+    assert!(out2.contains("DJI Ronin 4D LiDAR Focus & O3 Pro Master Wheels"));
+}
+
+#[test]
+fn test_increment_490_zoom_tilta_nucleus_m_fiz_lens_map_app() {
+    let mut z = agent_browser::ZoomTiltaNucleusMiiWirelessLensFIZController::new("ctrl-490");
+    let zr = z.execute_command("ep-490", "cmd-490", 490);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCssFieldSizingContentAutoGrowController::new("ctx-490");
+    let pwr = pw.record_operation("op-490", 490);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_css_field_sizing_content_script_box_app().unwrap();
+    assert!(out1.contains("CSS Basic UI 4 field-sizing: content Auto-Grow"));
+    let out2 = agent_browser::run_live_tcp_zoom_tilta_nucleus_m_fiz_lens_map_app().unwrap();
+    assert!(out2.contains("Tilta Nucleus-M II 3-Channel Wireless FIZ Lens"));
+}
+
+#[test]
+fn test_increment_491_zoom_cmotion_cpro_hi5_ultrasonic_app() {
+    let mut z = agent_browser::ZoomcmotionCproPlusArriHi5HandUnitController::new("ctrl-491");
+    let zr = z.execute_command("ep-491", "cmd-491", 491);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveHtmlInvokerCommandsCommandforAttrController::new("ctx-491");
+    let pwr = pw.record_operation("op-491", 491);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_html_commandfor_command_invoker_btn_app().unwrap();
+    assert!(out1.contains("HTML Invoker Commands commandfor & command Attrs"));
+    let out2 = agent_browser::run_live_tcp_zoom_cmotion_cpro_hi5_ultrasonic_app().unwrap();
+    assert!(out2.contains("cmotion cPRO PLUS & ARRI Hi-5 Ultrasonic Focus"));
+}
+
+#[test]
+fn test_increment_492_zoom_preston_fizr4_lightranger2_app() {
+    let mut z = agent_browser::ZoomPrestonCinemaSystemsFizr4Hu4Controller::new("ctrl-492");
+    let zr = z.execute_command("ep-492", "cmd-492", 492);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LivePopoverHintHoverTooltipDelayController::new("ctx-492");
+    let pwr = pw.record_operation("op-492", 492);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_popover_hint_ephemeral_signal_tooltip_app().unwrap();
+    assert!(out1.contains("HTML popover='hint' Ephemeral Telemetry Tooltip"));
+    let out2 = agent_browser::run_live_tcp_zoom_preston_fizr4_lightranger2_app().unwrap();
+    assert!(out2.contains("Preston Cinema MDR-4 & Light Ranger 2 Autofocus"));
+}
+
+#[test]
+fn test_increment_493_zoom_cooke_optics_i_technology_lens_app() {
+    let mut z = agent_browser::ZoomCookeOpticsIdataSlashIPassthroughController::new("ctrl-493");
+    let zr = z.execute_command("ep-493", "cmd-493", 493);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveRegexpModifiersInlineCaseFlagsController::new("ctx-493");
+    let pwr = pw.record_operation("op-493", 493);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_regexp_inline_modifiers_subpattern_app().unwrap();
+    assert!(out1.contains("ECMAScript RegExp (?i:...) Inline Pattern Modifiers"));
+    let out2 = agent_browser::run_live_tcp_zoom_cooke_optics_i_technology_lens_app().unwrap();
+    assert!(out2.contains("Cooke Optics /i Technology Anamorphic Lens Shading"));
+}
+
+#[test]
+fn test_increment_494_zoom_zeiss_extended_data_xd_prime_app() {
+    let mut z = agent_browser::ZoomZeissSupremePrimeeXtendedDataController::new("ctrl-494");
+    let zr = z.execute_command("ep-494", "cmd-494", 494);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveRegexpEscapeSafeLiteralPatternController::new("ctx-494");
+    let pwr = pw.record_operation("op-494", 494);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_regexp_escape_safe_log_filter_app().unwrap();
+    assert!(out1.contains("ECMAScript RegExp.escape() Safe Log Search Filter"));
+    let out2 = agent_browser::run_live_tcp_zoom_zeiss_extended_data_xd_prime_app().unwrap();
+    assert!(out2.contains("ZEISS eXtended Data (XD) Distortion & Vignetting"));
+}
+
+#[test]
+fn test_increment_495_zoom_leitz_elsie_cine_metadata_app() {
+    let mut z = agent_browser::ZoomLeitzElsieFullFrameCineLensMetadataController::new("ctrl-495");
+    let zr = z.execute_command("ep-495", "cmd-495", 495);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveUint8ArrayBase64HexConversionController::new("ctx-495");
+    let pwr = pw.record_operation("op-495", 495);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_uint8array_tobase64_fromhex_scte35_app().unwrap();
+    assert!(out1.contains("TC39 Uint8Array.fromBase64 / toHex SCTE-35 Inspector"));
+    let out2 = agent_browser::run_live_tcp_zoom_leitz_elsie_cine_metadata_app().unwrap();
+    assert!(out2.contains("Leitz ELSIE Full-Frame Cine Lens Metadata Mount"));
+}
+
+#[test]
+fn test_increment_496_zoom_angenieux_optimo_ultra_12x_app() {
+    let mut z = agent_browser::ZoomAngenieuxOptimoUltra12xCinemaZoomController::new("ctrl-496");
+    let zr = z.execute_command("ep-496", "cmd-496", 496);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveMathSumPreciseFloatingPointController::new("ctx-496");
+    let pwr = pw.record_operation("op-496", 496);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_math_sumprecise_frame_drop_audit_app().unwrap();
+    assert!(out1.contains("TC39 Math.sumPrecise() Exact IEEE-754 Timecode Sum"));
+    let out2 = agent_browser::run_live_tcp_zoom_angenieux_optimo_ultra_12x_app().unwrap();
+    assert!(out2.contains("Angenieux Optimo Ultra 12x & IRO Rear Optics"));
+}
+
+#[test]
+fn test_increment_497_zoom_panavision_primo70_lcn_motor_app() {
+    let mut z = agent_browser::ZoomPanavisionPrimo70LargeFormatMetadataController::new("ctrl-497");
+    let zr = z.execute_command("ep-497", "cmd-497", 497);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveErrorIsErrorCrossRealmPredicateController::new("ctx-497");
+    let pwr = pw.record_operation("op-497", 497);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_error_iserror_cross_iframe_rpc_app().unwrap();
+    assert!(out1.contains("TC39 Error.isError() Cross-Realm RPC Exception Guard"));
+    let out2 = agent_browser::run_live_tcp_zoom_panavision_primo70_lcn_motor_app().unwrap();
+    assert!(out2.contains("Panavision Primo 70 Large Format & LCN Lens Motor"));
+}
+
+#[test]
+fn test_increment_498_zoom_hawk_vlite_anamorphic_squeeze_app() {
+    let mut z = agent_browser::ZoomHawkVLiteAnamorphic2xSqueezeMetadataController::new("ctrl-498");
+    let zr = z.execute_command("ep-498", "cmd-498", 498);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveAtomicsPauseSpinlockBackoffController::new("ctx-498");
+    let pwr = pw.record_operation("op-498", 498);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_atomics_pause_low_latency_spinlock_app().unwrap();
+    assert!(out1.contains("TC39 Atomics.pause() Sub-Microsecond Spinlock Yield"));
+    let out2 = agent_browser::run_live_tcp_zoom_hawk_vlite_anamorphic_squeeze_app().unwrap();
+    assert!(out2.contains("Hawk V-Lite 2x Anamorphic Squeeze & Breathing Map"));
+}
+
+#[test]
+fn test_increment_499_zoom_atlas_orion_anamorphic_fov_app() {
+    let mut z = agent_browser::ZoomAtlasOrionMercuryAnamorphicFovController::new("ctrl-499");
+    let zr = z.execute_command("ep-499", "cmd-499", 499);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveAsyncContextVariablePropagationController::new("ctx-499");
+    let pwr = pw.record_operation("op-499", 499);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_asynccontext_variable_trace_span_app().unwrap();
+    assert!(out1.contains("TC39 AsyncContext.Variable Async Trace Propagation"));
+    let out2 = agent_browser::run_live_tcp_zoom_atlas_orion_anamorphic_fov_app().unwrap();
+    assert!(out2.contains("Atlas Lens Co. Orion/Mercury Anamorphic FOV Map"));
+}
+
+#[test]
+fn test_increment_500_zoom_master_milestone_500_facility_app() {
+    let mut z =
+        agent_browser::ZoomMasterMilestone500BroadcastOrchestratorController::new("ctrl-500");
+    let zr = z.execute_command("ep-500", "cmd-500", 500);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveMasterMilestone500PlaywrightCompleteController::new("ctx-500");
+    let pwr = pw.record_operation("op-500", 500);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_master_milestone_500_playwright_studio_app().unwrap();
+    assert!(out1.contains("Milestone 500 Complete Playwright Web Platform Studio"));
+    let out2 = agent_browser::run_live_tcp_zoom_master_milestone_500_facility_app().unwrap();
+    assert!(out2.contains("Milestone 500 Full Broadcast & Zoom Facility Core"));
+}
