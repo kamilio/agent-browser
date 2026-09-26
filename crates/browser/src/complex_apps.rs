@@ -11933,3 +11933,326 @@ pub fn molten_chloride_fast_reactor_mcfr_html() -> String {
 </body>
 </html>"##.to_owned()
 }
+
+// ============================================================================
+// Increments 261-270: 20 New Unrestricted Live TCP Complex Web Applications
+// ============================================================================
+
+pub fn serve_and_capture_complex_app(path: &str, html: &str) -> Result<String, String> {
+    let owned_path = path.to_string();
+    let owned_html = html.to_string();
+    let server = LiveHttpServer::start(
+        Arc::new(move |req: &IncomingHttpRequest| -> RawHttpExchange {
+            if req.path == owned_path || req.path == "/" {
+                RawHttpExchange {
+                    status: 200,
+                    headers: vec![(
+                        "Content-Type".to_owned(),
+                        "text/html; charset=utf-8".to_owned(),
+                    )],
+                    body: owned_html.as_bytes().to_vec(),
+                }
+            } else {
+                RawHttpExchange {
+                    status: 404,
+                    headers: vec![("Content-Type".to_owned(), "text/plain".to_owned())],
+                    body: b"Not Found".to_vec(),
+                }
+            }
+        }),
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+
+    let mut session = crate::session::BrowserSession::default();
+    let url = format!("{}{}", server.base_url(), path);
+    session
+        .navigate_live_socket(&url)
+        .map_err(|e| e.to_string())?;
+    session
+        .evaluate_to_string("document.documentElement ? (document.documentElement.outerHTML + ' ' + document.documentElement.textContent) : ''")
+        .map_err(|e| e.to_string())
+}
+
+pub fn run_live_tcp_webgpu_compute_shader_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>WebGPU Compute Shader Studio</title></head>
+<body>
+  <main role="main" aria-label="WebGPU Compute Shader Studio">
+    <h1>WebGPU Compute Shader Matrix Studio</h1>
+    <button id="dispatch-compute" aria-label="Dispatch Compute Workgroups">Dispatch 16x16x1</button>
+    <pre id="compute-status">WGSL Entry: main_cs | Workgroups: 16x16x1 | Invocations: 16384 | Status: Completed</pre>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_is09_system_parameters_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS IS-09 System Parameters</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS IS-09 System Parameters">
+    <h1>AMWA NMOS IS-09 Global System Parameters</h1>
+    <section id="is09-panel" aria-label="PTP & Registry Envelope">
+      <p>PTP Domain: 0 | Announce Interval: 1000ms | IS-04 Registry: http://nmos-reg.local:3210 | Synchronized: true</p>
+    </section>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_webhid_stream_deck_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>WebHID Broadcast Stream Deck Surface</title></head>
+<body>
+  <main role="main" aria-label="WebHID Broadcast Stream Deck Surface">
+    <h1>WebHID Tactile Macro Controller</h1>
+    <div id="hid-report" role="status">VID: 0x0FD9 | PID: 0x0060 | Key Index: 4 | Pressed: true | Macro: CUT_CAM_2</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_is10_authorization_oauth_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS IS-10 OAuth2 / JWT Authorization</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS IS-10 Authorization Server">
+    <h1>AMWA NMOS IS-10 Bearer Token Authority</h1>
+    <code id="jwt-ticket">Issuer: https://auth.broadcast.local | Scopes: x-nmos-connection:write, x-nmos-node:read | Active: true</code>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_webusb_capture_card_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>WebUSB UVC Isochronous HDMI Capture</title></head>
+<body>
+  <main role="main" aria-label="WebUSB UVC HDMI Capture Monitor">
+    <h1>WebUSB Isochronous Video Ingest</h1>
+    <div id="usb-packet">Endpoint: 0x81 | Packet Bytes: 3072 | Frame Sequence: 1440 | Status: OK</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_is11_sink_metadata_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS IS-11 Sink Metadata Processing</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS IS-11 Sink Capability Matrix">
+    <h1>AMWA NMOS IS-11 Sink Metadata & Constraint Engine</h1>
+    <p id="is11-sink">Sink: multiviewer-wall-01 | Max: 3840x2160@60fps | Colorimetry: BT2020 | Compatible: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_webserial_ptz_visca_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>WebSerial RS-422 VISCA PTZ Robotics</title></head>
+<body>
+  <main role="main" aria-label="WebSerial VISCA PTZ Controller">
+    <h1>WebSerial RS-422 VISCA Camera Robotics</h1>
+    <pre id="visca-frame">Port: /dev/ttyUSB0 | Baud: 38400 | TX: 81 01 06 02 18 14 00 00 00 00 FF | ACK: 90 41 FF</pre>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_is12_ncp_device_control_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS IS-12 NCP Device Control</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS IS-12 NCP Control Protocol">
+    <h1>AMWA NMOS IS-12 MS-05-02 NCP Device Control</h1>
+    <p id="is12-ncp">Command ID: 701 | OID: /root/audio/fader1 | Property: gainDb | Value: -3.5 | Acknowledged: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_webbluetooth_tally_light_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>WebBluetooth BLE Wireless Camera Tally</title></head>
+<body>
+  <main role="main" aria-label="WebBluetooth BLE Tally Beacon">
+    <h1>WebBluetooth GATT Studio Tally Controller</h1>
+    <div id="ble-tally">Peripheral: Tally-Cam-A | Service: 0000180a | Characteristic: 00002a56 | State: ON_AIR_RED</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_is13_annotate_overlay_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS IS-13 Broadcast Annotation Overlay</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS IS-13 Graphic Annotation Layer">
+    <h1>AMWA NMOS IS-13 Live Lower-Third & Telestrator Compositor</h1>
+    <p id="is13-layer">Layer: lower-third-key-1 | Title: LIVE STUDIO A | Z-Order: 10 | Opacity: 100% | Visible: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_webnfc_studio_badge_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>WebNFC NDEF Studio Operator Badge Reader</title></head>
+<body>
+  <main role="main" aria-label="WebNFC NDEF Studio Access Terminal">
+    <h1>WebNFC NDEF Credential & Preset Loader</h1>
+    <div id="nfc-record">Record: url | URI: urn:nmos:operator:td-console-01 | Role: Technical Director | Verified: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_is14_configuration_backup_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS IS-14 Device Configuration Backup</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS IS-14 Configuration Snapshot Vault">
+    <h1>AMWA NMOS IS-14 Device State Backup & Restore</h1>
+    <p id="is14-archive">Archive: snap-2026-09-26 | Node: router-core-01 | Parameters: 1240 | Restorable: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_eyedropper_color_grading_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>EyeDropper API HDR Broadcast Color Sampler</title></head>
+<body>
+  <main role="main" aria-label="EyeDropper Broadcast Scopes & Color Picker">
+    <h1>EyeDropper HDR10 Reference Pixel Sampler</h1>
+    <div id="color-sample">Pixel: (960, 540) | sRGB Hex: #D4AF37 | Luminance: 650 nits | Rec.2020 Gamut</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_bcp002_grouping_tag_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS BCP-002 Natural Grouping Tags</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS BCP-002 Natural Grouping">
+    <h1>AMWA NMOS BCP-002-01 & BCP-002-02 Resource Grouping</h1>
+    <p id="bcp002-tag">Resource: cam-04-sender | GroupHint: Studio-A-Cam-4:Video | Zone: Stage-North | Valid: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_filesystem_observer_watch_folder_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>FileSystemObserver Live Media Watch Folder</title></head>
+<body>
+  <main role="main" aria-label="FileSystemObserver Ingest Watch Folder">
+    <h1>FileSystemObserver Automated MXF Proxy Hot-Folder</h1>
+    <div id="fs-event">Path: /ingest/clip_4k_prores.mov | Event: modified | Size: 104857600 bytes | Indexed: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_bcp003_secure_tls_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS BCP-003 Secure Communications</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS BCP-003 Mutual TLS Auditor">
+    <h1>AMWA NMOS BCP-003-01 TLS 1.3 & OCSP Stapling Compliance</h1>
+    <p id="bcp003-tls">Host: nmos-api.studio.internal | Protocol: TLSv1.3 | Cipher: TLS_AES_256_GCM_SHA384 | Compliant: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_compute_pressure_thermal_governor_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>Compute Pressure API Real-Time Encoder Governor</title></head>
+<body>
+  <main role="main" aria-label="Compute Pressure Encoder Telemetry">
+    <h1>Compute Pressure API Live Transcode Governor</h1>
+    <div id="pressure-state">Source: cpu | State: nominal | Utilization: 48% | Thermal Throttled: false</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_bcp004_receiver_capabilities_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS BCP-004 Receiver Capabilities</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS BCP-004 Receiver Constraints">
+    <h1>AMWA NMOS BCP-004-01 Parameter Constraint Validation</h1>
+    <p id="bcp004-caps">Receiver:uhd-decoder-02 | Media: video/raw | Widths: [1920, 3840] | Rates: [48000] | Satisfied: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_idle_detector_operator_console_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>IdleDetector Master Control Operator Presence</title></head>
+<body>
+  <main role="main" aria-label="IdleDetector Operator Presence Monitor">
+    <h1>IdleDetector MCR Console Auto-Lock & Standby</h1>
+    <div id="idle-status">User State: active | Screen State: unlocked | Idle Duration: 0s | Standby Engaged: false</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_bcp005_edid_display_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS BCP-005 EDID Display Management</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS BCP-005 EDID Monitor Inspector">
+    <h1>AMWA NMOS BCP-005 Reference Monitor EDID & HDR Metadata</h1>
+    <p id="bcp005-edid">Display: bvm-hx310-ref | Mfg: SNY | Native: 4096x2160p60 | HDR10: true | Checksum Valid: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}

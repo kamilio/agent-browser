@@ -299,3 +299,38 @@ fn encode_base64_bytes(input: &[u8]) -> String {
     }
     out
 }
+
+pub use complex_apps::{
+    run_live_tcp_compute_pressure_thermal_governor_app, run_live_tcp_eyedropper_color_grading_app,
+    run_live_tcp_filesystem_observer_watch_folder_app,
+    run_live_tcp_idle_detector_operator_console_app, run_live_tcp_webbluetooth_tally_light_app,
+    run_live_tcp_webgpu_compute_shader_app, run_live_tcp_webhid_stream_deck_app,
+    run_live_tcp_webnfc_studio_badge_app, run_live_tcp_webserial_ptz_visca_app,
+    run_live_tcp_webusb_capture_card_app, run_live_tcp_zoom_bcp002_grouping_tag_app,
+    run_live_tcp_zoom_bcp003_secure_tls_app, run_live_tcp_zoom_bcp004_receiver_capabilities_app,
+    run_live_tcp_zoom_bcp005_edid_display_app, run_live_tcp_zoom_is09_system_parameters_app,
+    run_live_tcp_zoom_is10_authorization_oauth_app, run_live_tcp_zoom_is11_sink_metadata_app,
+    run_live_tcp_zoom_is12_ncp_device_control_app, run_live_tcp_zoom_is13_annotate_overlay_app,
+    run_live_tcp_zoom_is14_configuration_backup_app, serve_and_capture_complex_app,
+};
+pub use playwright::{
+    ComputePressureRecord, EyeDropperSrgbSample, FileSystemChangeRecord, IdleDetectorStateSnapshot,
+    LiveEyeDropperColorSamplerController, LiveFileSystemObserverController,
+    LiveIdleDetectorPresenceController, LivePressureObserverComputeController,
+    LiveWebBluetoothGattController, LiveWebGpuComputePipelineController,
+    LiveWebHidDeviceController, LiveWebNfcNdefController, LiveWebSerialPortController,
+    LiveWebUsbTransferController, WebBluetoothCharacteristicValue, WebGpuComputeDispatchResult,
+    WebHidInputReport, WebNfcNdefRecord, WebSerialFrame, WebUsbIsochronousPacket,
+};
+pub use zoom::{
+    ZoomBcp002GroupingTagController, ZoomBcp002NaturalGroupingTag,
+    ZoomBcp003MutualTlsCertificateStatus, ZoomBcp003SecureTlsCommunicationsController,
+    ZoomBcp004ConstraintRuleSet, ZoomBcp004ReceiverCapabilitiesController,
+    ZoomBcp005EdidDisplayManagementController, ZoomBcp005EdidMonitorTiming,
+    ZoomIs09GlobalParameterEnvelope, ZoomIs09SystemParametersController,
+    ZoomIs10AuthorizationOAuthController, ZoomIs10JwtTokenTicket, ZoomIs11SinkCapabilityMatrix,
+    ZoomIs11SinkMetadataProcessingController, ZoomIs12NcpCommandFrame,
+    ZoomIs12NcpDeviceControlController, ZoomIs13AnnotateOverlayController,
+    ZoomIs13GraphicAnnotationLayer, ZoomIs14ConfigurationBackupController,
+    ZoomIs14StateSnapshotArchive,
+};

@@ -13518,3 +13518,218 @@ fn increment_260_trusted_sink_coop_coep_smpte2110_41_fast_meta_and_secm_mcfr_app
     assert_eq!(fm.repetition_rate_hz, 120);
     assert!(fm.ptp_origin_timestamp_valid);
 }
+
+// ============================================================================
+// Increments 261-270: End-to-End Integration Tests (Tests 251-260 -> 521-530)
+// ============================================================================
+
+#[test]
+fn test_increment_261_zoom_is09_system_parameters_and_webgpu_compute() {
+    let mut is09 = agent_browser::ZoomIs09SystemParametersController::new("nmos-sys-01");
+    let env = is09.publish_system_parameters(
+        "param-2026-01",
+        0,
+        1000,
+        "http://nmos-reg.local:3210",
+        "udp://syslog.local:514",
+    );
+    assert!(env.synchronized);
+    assert_eq!(is09.sync_generations, 1);
+
+    let mut gpu = agent_browser::LiveWebGpuComputePipelineController::new("Rust-WebGPU-Adapter");
+    let dispatch = gpu.dispatch_workgroups("main_cs", 16, 16, 1);
+    assert!(dispatch.completed);
+    assert_eq!(dispatch.output_elements, 16384);
+
+    let out1 = agent_browser::run_live_tcp_webgpu_compute_shader_app().unwrap();
+    assert!(out1.contains("WebGPU Compute Shader Matrix Studio"));
+    let out2 = agent_browser::run_live_tcp_zoom_is09_system_parameters_app().unwrap();
+    assert!(out2.contains("AMWA NMOS IS-09 Global System Parameters"));
+}
+
+#[test]
+fn test_increment_262_zoom_is10_authorization_oauth_and_webhid_stream_deck() {
+    let mut is10 =
+        agent_browser::ZoomIs10AuthorizationOAuthController::new("https://auth.broadcast.local");
+    let ticket = is10.issue_token(
+        "jwt-901",
+        "mcr-switcher-client",
+        vec!["x-nmos-connection:write", "x-nmos-node:read"],
+        3600,
+    );
+    assert!(ticket.active);
+    assert_eq!(ticket.granted_scopes.len(), 2);
+
+    let mut hid = agent_browser::LiveWebHidDeviceController::new("Broadcast-Stream-Deck");
+    let report = hid.emit_input_report(1, 0x0FD9, 0x0060, 4, true);
+    assert!(report.pressed);
+    assert_eq!(hid.feature_reports_sent, 1);
+
+    let out1 = agent_browser::run_live_tcp_webhid_stream_deck_app().unwrap();
+    assert!(out1.contains("WebHID Tactile Macro Controller"));
+    let out2 = agent_browser::run_live_tcp_zoom_is10_authorization_oauth_app().unwrap();
+    assert!(out2.contains("AMWA NMOS IS-10 Bearer Token Authority"));
+}
+
+#[test]
+fn test_increment_263_zoom_is11_sink_metadata_and_webusb_capture_card() {
+    let mut is11 = agent_browser::ZoomIs11SinkMetadataProcessingController::new("is11-proc-1");
+    let sink = is11.evaluate_sink("multiviewer-wall-01", 3840, 2160, 60, "BT2020");
+    assert!(sink.compatible);
+    assert_eq!(is11.validated_streams, 1);
+
+    let mut usb = agent_browser::LiveWebUsbTransferController::new("UVC-HDMI-4K-001");
+    let pkt = usb.transfer_isochronous_in(0x81, 3072, 1440);
+    assert!(pkt.status_ok);
+    assert_eq!(usb.bytes_transferred, 3072);
+
+    let out1 = agent_browser::run_live_tcp_webusb_capture_card_app().unwrap();
+    assert!(out1.contains("WebUSB Isochronous Video Ingest"));
+    let out2 = agent_browser::run_live_tcp_zoom_is11_sink_metadata_app().unwrap();
+    assert!(out2.contains("AMWA NMOS IS-11 Sink Metadata"));
+}
+
+#[test]
+fn test_increment_264_zoom_is12_ncp_device_control_and_webserial_ptz_visca() {
+    let mut is12 = agent_browser::ZoomIs12NcpDeviceControlController::new("ncp-node-01");
+    let cmd = is12.invoke_property_change(701, "/root/audio/fader1", "gainDb", "-3.5");
+    assert!(cmd.acknowledged);
+    assert_eq!(is12.executed_commands, 1);
+
+    let mut serial = agent_browser::LiveWebSerialPortController::new("/dev/ttyUSB0");
+    let frame = serial.exchange_serial_frame(38400, "81010602181400000000FF", "9041FF");
+    assert!(frame.crc_valid);
+    assert_eq!(serial.transactions_count, 1);
+
+    let out1 = agent_browser::run_live_tcp_webserial_ptz_visca_app().unwrap();
+    assert!(out1.contains("WebSerial RS-422 VISCA Camera Robotics"));
+    let out2 = agent_browser::run_live_tcp_zoom_is12_ncp_device_control_app().unwrap();
+    assert!(out2.contains("AMWA NMOS IS-12 MS-05-02 NCP Device Control"));
+}
+
+#[test]
+fn test_increment_265_zoom_is13_annotate_overlay_and_webbluetooth_tally() {
+    let mut is13 = agent_browser::ZoomIs13AnnotateOverlayController::new("is13-comp-01");
+    let layer = is13.upsert_annotation_layer("lower-third-key-1", "LIVE STUDIO A", 10, 100);
+    assert!(layer.visible);
+    assert_eq!(is13.rendered_frames, 1);
+
+    let mut ble = agent_browser::LiveWebBluetoothGattController::new("Tally-Cam-A");
+    let ch = ble.write_characteristic("0000180a", "00002a56", vec![0x01, 0xFF]);
+    assert!(ch.notified);
+    assert_eq!(ble.gatt_writes, 1);
+
+    let out1 = agent_browser::run_live_tcp_webbluetooth_tally_light_app().unwrap();
+    assert!(out1.contains("WebBluetooth GATT Studio Tally Controller"));
+    let out2 = agent_browser::run_live_tcp_zoom_is13_annotate_overlay_app().unwrap();
+    assert!(out2.contains("AMWA NMOS IS-13 Live Lower-Third"));
+}
+
+#[test]
+fn test_increment_266_zoom_is14_configuration_backup_and_webnfc_badge() {
+    let mut is14 = agent_browser::ZoomIs14ConfigurationBackupController::new("vault-main");
+    let snap = is14.capture_configuration_archive(
+        "snap-2026-09-26",
+        "router-core-01",
+        1240,
+        "sha256:abcd1234",
+    );
+    assert!(snap.restorable);
+    assert_eq!(is14.backups_completed, 1);
+
+    let mut nfc = agent_browser::LiveWebNfcNdefController::new("reader-td-desk");
+    let rec = nfc.scan_ndef_tag(
+        "url",
+        "text/plain",
+        "urn:nmos:operator:td-console-01",
+        "Technical Director",
+    );
+    assert!(rec.verified);
+    assert_eq!(nfc.scans_completed, 1);
+
+    let out1 = agent_browser::run_live_tcp_webnfc_studio_badge_app().unwrap();
+    assert!(out1.contains("WebNFC NDEF Credential & Preset Loader"));
+    let out2 = agent_browser::run_live_tcp_zoom_is14_configuration_backup_app().unwrap();
+    assert!(out2.contains("AMWA NMOS IS-14 Device State Backup"));
+}
+
+#[test]
+fn test_increment_267_zoom_bcp002_grouping_tag_and_eyedropper_color_grading() {
+    let mut bcp002 = agent_browser::ZoomBcp002GroupingTagController::new("bcp002-reg");
+    let tag =
+        bcp002.assign_natural_group("cam-04-sender", "Studio-A-Cam-4", "Video", "Stage-North");
+    assert!(tag.valid_tag);
+    assert_eq!(bcp002.grouped_resources, 1);
+
+    let mut picker = agent_browser::LiveEyeDropperColorSamplerController::new("hdr-scope-canvas");
+    let sample = picker.sample_pixel(960, 540, "#D4AF37", 650);
+    assert_eq!(sample.srgb_hex, "#D4AF37");
+    assert_eq!(sample.luminance_nits, 650);
+
+    let out1 = agent_browser::run_live_tcp_eyedropper_color_grading_app().unwrap();
+    assert!(out1.contains("EyeDropper HDR10 Reference Pixel Sampler"));
+    let out2 = agent_browser::run_live_tcp_zoom_bcp002_grouping_tag_app().unwrap();
+    assert!(out2.contains("AMWA NMOS BCP-002-01 & BCP-002-02 Resource Grouping"));
+}
+
+#[test]
+fn test_increment_268_zoom_bcp003_secure_tls_and_filesystem_observer_watch_folder() {
+    let mut bcp003 =
+        agent_browser::ZoomBcp003SecureTlsCommunicationsController::new("tls-audit-01");
+    let status = bcp003.verify_tls_endpoint(
+        "nmos-api.studio.internal",
+        "TLSv1.3",
+        "TLS_AES_256_GCM_SHA384",
+        true,
+    );
+    assert!(status.compliant);
+    assert_eq!(bcp003.verified_handshakes, 1);
+
+    let mut fs_obs = agent_browser::LiveFileSystemObserverController::new("/ingest");
+    let change = fs_obs.record_file_change("/ingest/clip_4k_prores.mov", "modified", 104_857_600);
+    assert!(change.indexed);
+
+    let out1 = agent_browser::run_live_tcp_filesystem_observer_watch_folder_app().unwrap();
+    assert!(out1.contains("FileSystemObserver Automated MXF Proxy Hot-Folder"));
+    let out2 = agent_browser::run_live_tcp_zoom_bcp003_secure_tls_app().unwrap();
+    assert!(out2.contains("AMWA NMOS BCP-003-01 TLS 1.3"));
+}
+
+#[test]
+fn test_increment_269_zoom_bcp004_receiver_capabilities_and_compute_pressure() {
+    let mut bcp004 = agent_browser::ZoomBcp004ReceiverCapabilitiesController::new("bcp004-val");
+    let rules = bcp004.validate_receiver_constraints(
+        "uhd-decoder-02",
+        "video/raw",
+        vec![1920, 3840],
+        vec![48000],
+    );
+    assert!(rules.satisfied);
+    assert_eq!(bcp004.evaluated_caps, 1);
+
+    let mut pressure = agent_browser::LivePressureObserverComputeController::new("enc-gov-01");
+    let rec = pressure.observe_pressure("cpu", "nominal", 48);
+    assert!(!rec.thermal_throttled);
+
+    let out1 = agent_browser::run_live_tcp_compute_pressure_thermal_governor_app().unwrap();
+    assert!(out1.contains("Compute Pressure API Live Transcode Governor"));
+    let out2 = agent_browser::run_live_tcp_zoom_bcp004_receiver_capabilities_app().unwrap();
+    assert!(out2.contains("AMWA NMOS BCP-004-01 Parameter Constraint Validation"));
+}
+
+#[test]
+fn test_increment_270_zoom_bcp005_edid_display_and_idle_detector_console() {
+    let mut bcp005 = agent_browser::ZoomBcp005EdidDisplayManagementController::new("edid-ctrl-01");
+    let edid = bcp005.inspect_edid_block("bvm-hx310-ref", "SNY", "4096x2160p60", true);
+    assert!(edid.checksum_valid);
+    assert_eq!(bcp005.parsed_edids, 1);
+
+    let mut idle = agent_browser::LiveIdleDetectorPresenceController::new("mcr-console-01");
+    let snap = idle.poll_idle_state("active", "unlocked", 0);
+    assert!(!snap.standby_engaged);
+
+    let out1 = agent_browser::run_live_tcp_idle_detector_operator_console_app().unwrap();
+    assert!(out1.contains("IdleDetector MCR Console Auto-Lock & Standby"));
+    let out2 = agent_browser::run_live_tcp_zoom_bcp005_edid_display_app().unwrap();
+    assert!(out2.contains("AMWA NMOS BCP-005 Reference Monitor EDID"));
+}

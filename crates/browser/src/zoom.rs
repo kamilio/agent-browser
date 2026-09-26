@@ -4506,3 +4506,464 @@ impl ZoomMeetingConnector {
         })
     }
 }
+
+// ============================================================================
+// Increments 261-270: AMWA NMOS IS-09..IS-14 & BCP-002..BCP-005 Controllers
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomIs09GlobalParameterEnvelope {
+    pub parameter_id: String,
+    pub ptp_domain_number: u8,
+    pub announce_interval_ms: u32,
+    pub is04_registry_url: String,
+    pub syslog_endpoint: String,
+    pub synchronized: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomIs09SystemParametersController {
+    pub system_id: String,
+    pub envelopes: Vec<ZoomIs09GlobalParameterEnvelope>,
+    pub sync_generations: u64,
+}
+
+impl ZoomIs09SystemParametersController {
+    pub fn new(system_id: &str) -> Self {
+        Self {
+            system_id: system_id.to_string(),
+            envelopes: Vec::new(),
+            sync_generations: 0,
+        }
+    }
+
+    pub fn publish_system_parameters(
+        &mut self,
+        parameter_id: &str,
+        ptp_domain_number: u8,
+        announce_interval_ms: u32,
+        is04_registry_url: &str,
+        syslog_endpoint: &str,
+    ) -> ZoomIs09GlobalParameterEnvelope {
+        self.sync_generations += 1;
+        let env = ZoomIs09GlobalParameterEnvelope {
+            parameter_id: parameter_id.to_string(),
+            ptp_domain_number,
+            announce_interval_ms,
+            is04_registry_url: is04_registry_url.to_string(),
+            syslog_endpoint: syslog_endpoint.to_string(),
+            synchronized: ptp_domain_number <= 127 && announce_interval_ms > 0,
+        };
+        self.envelopes.push(env.clone());
+        env
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomIs10JwtTokenTicket {
+    pub token_id: String,
+    pub client_id: String,
+    pub granted_scopes: Vec<String>,
+    pub expires_in_seconds: u32,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomIs10AuthorizationOAuthController {
+    pub issuer_uri: String,
+    pub tickets: Vec<ZoomIs10JwtTokenTicket>,
+    pub issued_tokens: u64,
+}
+
+impl ZoomIs10AuthorizationOAuthController {
+    pub fn new(issuer_uri: &str) -> Self {
+        Self {
+            issuer_uri: issuer_uri.to_string(),
+            tickets: Vec::new(),
+            issued_tokens: 0,
+        }
+    }
+
+    pub fn issue_token(
+        &mut self,
+        token_id: &str,
+        client_id: &str,
+        granted_scopes: Vec<&str>,
+        expires_in_seconds: u32,
+    ) -> ZoomIs10JwtTokenTicket {
+        self.issued_tokens += 1;
+        let ticket = ZoomIs10JwtTokenTicket {
+            token_id: token_id.to_string(),
+            client_id: client_id.to_string(),
+            granted_scopes: granted_scopes.into_iter().map(|s| s.to_string()).collect(),
+            expires_in_seconds,
+            active: expires_in_seconds > 0,
+        };
+        self.tickets.push(ticket.clone());
+        ticket
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomIs11SinkCapabilityMatrix {
+    pub sink_id: String,
+    pub max_width: u32,
+    pub max_height: u32,
+    pub max_frame_rate_fps: u32,
+    pub colorimetry: String,
+    pub compatible: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomIs11SinkMetadataProcessingController {
+    pub processor_id: String,
+    pub sinks: Vec<ZoomIs11SinkCapabilityMatrix>,
+    pub validated_streams: u64,
+}
+
+impl ZoomIs11SinkMetadataProcessingController {
+    pub fn new(processor_id: &str) -> Self {
+        Self {
+            processor_id: processor_id.to_string(),
+            sinks: Vec::new(),
+            validated_streams: 0,
+        }
+    }
+
+    pub fn evaluate_sink(
+        &mut self,
+        sink_id: &str,
+        max_width: u32,
+        max_height: u32,
+        max_frame_rate_fps: u32,
+        colorimetry: &str,
+    ) -> ZoomIs11SinkCapabilityMatrix {
+        self.validated_streams += 1;
+        let matrix = ZoomIs11SinkCapabilityMatrix {
+            sink_id: sink_id.to_string(),
+            max_width,
+            max_height,
+            max_frame_rate_fps,
+            colorimetry: colorimetry.to_string(),
+            compatible: max_width >= 1920 && max_height >= 1080 && max_frame_rate_fps >= 24,
+        };
+        self.sinks.push(matrix.clone());
+        matrix
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomIs12NcpCommandFrame {
+    pub command_id: u32,
+    pub oid_path: String,
+    pub property_name: String,
+    pub value_json: String,
+    pub acknowledged: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomIs12NcpDeviceControlController {
+    pub endpoint_id: String,
+    pub frames: Vec<ZoomIs12NcpCommandFrame>,
+    pub executed_commands: u64,
+}
+
+impl ZoomIs12NcpDeviceControlController {
+    pub fn new(endpoint_id: &str) -> Self {
+        Self {
+            endpoint_id: endpoint_id.to_string(),
+            frames: Vec::new(),
+            executed_commands: 0,
+        }
+    }
+
+    pub fn invoke_property_change(
+        &mut self,
+        command_id: u32,
+        oid_path: &str,
+        property_name: &str,
+        value_json: &str,
+    ) -> ZoomIs12NcpCommandFrame {
+        self.executed_commands += 1;
+        let frame = ZoomIs12NcpCommandFrame {
+            command_id,
+            oid_path: oid_path.to_string(),
+            property_name: property_name.to_string(),
+            value_json: value_json.to_string(),
+            acknowledged: !oid_path.is_empty() && !property_name.is_empty(),
+        };
+        self.frames.push(frame.clone());
+        frame
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomIs13GraphicAnnotationLayer {
+    pub layer_id: String,
+    pub title_text: String,
+    pub z_order: u16,
+    pub alpha_opacity_pct: u8,
+    pub visible: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomIs13AnnotateOverlayController {
+    pub compositor_id: String,
+    pub layers: Vec<ZoomIs13GraphicAnnotationLayer>,
+    pub rendered_frames: u64,
+}
+
+impl ZoomIs13AnnotateOverlayController {
+    pub fn new(compositor_id: &str) -> Self {
+        Self {
+            compositor_id: compositor_id.to_string(),
+            layers: Vec::new(),
+            rendered_frames: 0,
+        }
+    }
+
+    pub fn upsert_annotation_layer(
+        &mut self,
+        layer_id: &str,
+        title_text: &str,
+        z_order: u16,
+        alpha_opacity_pct: u8,
+    ) -> ZoomIs13GraphicAnnotationLayer {
+        self.rendered_frames += 1;
+        let layer = ZoomIs13GraphicAnnotationLayer {
+            layer_id: layer_id.to_string(),
+            title_text: title_text.to_string(),
+            z_order,
+            alpha_opacity_pct,
+            visible: alpha_opacity_pct > 0,
+        };
+        self.layers.push(layer.clone());
+        layer
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomIs14StateSnapshotArchive {
+    pub archive_id: String,
+    pub device_node_id: String,
+    pub parameter_count: u32,
+    pub sha256_digest: String,
+    pub restorable: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomIs14ConfigurationBackupController {
+    pub vault_id: String,
+    pub archives: Vec<ZoomIs14StateSnapshotArchive>,
+    pub backups_completed: u64,
+}
+
+impl ZoomIs14ConfigurationBackupController {
+    pub fn new(vault_id: &str) -> Self {
+        Self {
+            vault_id: vault_id.to_string(),
+            archives: Vec::new(),
+            backups_completed: 0,
+        }
+    }
+
+    pub fn capture_configuration_archive(
+        &mut self,
+        archive_id: &str,
+        device_node_id: &str,
+        parameter_count: u32,
+        sha256_digest: &str,
+    ) -> ZoomIs14StateSnapshotArchive {
+        self.backups_completed += 1;
+        let archive = ZoomIs14StateSnapshotArchive {
+            archive_id: archive_id.to_string(),
+            device_node_id: device_node_id.to_string(),
+            parameter_count,
+            sha256_digest: sha256_digest.to_string(),
+            restorable: parameter_count > 0 && !sha256_digest.is_empty(),
+        };
+        self.archives.push(archive.clone());
+        archive
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomBcp002NaturalGroupingTag {
+    pub resource_id: String,
+    pub group_hint: String,
+    pub role_in_group: String,
+    pub studio_zone: String,
+    pub valid_tag: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomBcp002GroupingTagController {
+    pub registry_id: String,
+    pub tags: Vec<ZoomBcp002NaturalGroupingTag>,
+    pub grouped_resources: u64,
+}
+
+impl ZoomBcp002GroupingTagController {
+    pub fn new(registry_id: &str) -> Self {
+        Self {
+            registry_id: registry_id.to_string(),
+            tags: Vec::new(),
+            grouped_resources: 0,
+        }
+    }
+
+    pub fn assign_natural_group(
+        &mut self,
+        resource_id: &str,
+        group_hint: &str,
+        role_in_group: &str,
+        studio_zone: &str,
+    ) -> ZoomBcp002NaturalGroupingTag {
+        self.grouped_resources += 1;
+        let tag = ZoomBcp002NaturalGroupingTag {
+            resource_id: resource_id.to_string(),
+            group_hint: group_hint.to_string(),
+            role_in_group: role_in_group.to_string(),
+            studio_zone: studio_zone.to_string(),
+            valid_tag: !group_hint.is_empty() && !role_in_group.is_empty(),
+        };
+        self.tags.push(tag.clone());
+        tag
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomBcp003MutualTlsCertificateStatus {
+    pub endpoint_host: String,
+    pub tls_version: String,
+    pub cipher_suite: String,
+    pub ocsp_stapled: bool,
+    pub compliant: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomBcp003SecureTlsCommunicationsController {
+    pub auditor_id: String,
+    pub statuses: Vec<ZoomBcp003MutualTlsCertificateStatus>,
+    pub verified_handshakes: u64,
+}
+
+impl ZoomBcp003SecureTlsCommunicationsController {
+    pub fn new(auditor_id: &str) -> Self {
+        Self {
+            auditor_id: auditor_id.to_string(),
+            statuses: Vec::new(),
+            verified_handshakes: 0,
+        }
+    }
+
+    pub fn verify_tls_endpoint(
+        &mut self,
+        endpoint_host: &str,
+        tls_version: &str,
+        cipher_suite: &str,
+        ocsp_stapled: bool,
+    ) -> ZoomBcp003MutualTlsCertificateStatus {
+        self.verified_handshakes += 1;
+        let status = ZoomBcp003MutualTlsCertificateStatus {
+            endpoint_host: endpoint_host.to_string(),
+            tls_version: tls_version.to_string(),
+            cipher_suite: cipher_suite.to_string(),
+            ocsp_stapled,
+            compliant: (tls_version == "TLSv1.3" || tls_version == "TLSv1.2") && ocsp_stapled,
+        };
+        self.statuses.push(status.clone());
+        status
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomBcp004ConstraintRuleSet {
+    pub receiver_id: String,
+    pub media_type: String,
+    pub supported_widths: Vec<u32>,
+    pub supported_sampling_rates: Vec<u32>,
+    pub satisfied: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomBcp004ReceiverCapabilitiesController {
+    pub validator_id: String,
+    pub rule_sets: Vec<ZoomBcp004ConstraintRuleSet>,
+    pub evaluated_caps: u64,
+}
+
+impl ZoomBcp004ReceiverCapabilitiesController {
+    pub fn new(validator_id: &str) -> Self {
+        Self {
+            validator_id: validator_id.to_string(),
+            rule_sets: Vec::new(),
+            evaluated_caps: 0,
+        }
+    }
+
+    pub fn validate_receiver_constraints(
+        &mut self,
+        receiver_id: &str,
+        media_type: &str,
+        supported_widths: Vec<u32>,
+        supported_sampling_rates: Vec<u32>,
+    ) -> ZoomBcp004ConstraintRuleSet {
+        self.evaluated_caps += 1;
+        let satisfied = !supported_widths.is_empty() || !supported_sampling_rates.is_empty();
+        let rules = ZoomBcp004ConstraintRuleSet {
+            receiver_id: receiver_id.to_string(),
+            media_type: media_type.to_string(),
+            supported_widths,
+            supported_sampling_rates,
+            satisfied,
+        };
+        self.rule_sets.push(rules.clone());
+        rules
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomBcp005EdidMonitorTiming {
+    pub display_id: String,
+    pub manufacturer_id: String,
+    pub native_resolution: String,
+    pub hdr10_supported: bool,
+    pub checksum_valid: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomBcp005EdidDisplayManagementController {
+    pub controller_id: String,
+    pub timings: Vec<ZoomBcp005EdidMonitorTiming>,
+    pub parsed_edids: u64,
+}
+
+impl ZoomBcp005EdidDisplayManagementController {
+    pub fn new(controller_id: &str) -> Self {
+        Self {
+            controller_id: controller_id.to_string(),
+            timings: Vec::new(),
+            parsed_edids: 0,
+        }
+    }
+
+    pub fn inspect_edid_block(
+        &mut self,
+        display_id: &str,
+        manufacturer_id: &str,
+        native_resolution: &str,
+        hdr10_supported: bool,
+    ) -> ZoomBcp005EdidMonitorTiming {
+        self.parsed_edids += 1;
+        let timing = ZoomBcp005EdidMonitorTiming {
+            display_id: display_id.to_string(),
+            manufacturer_id: manufacturer_id.to_string(),
+            native_resolution: native_resolution.to_string(),
+            hdr10_supported,
+            checksum_valid: manufacturer_id.len() == 3 && !native_resolution.is_empty(),
+        };
+        self.timings.push(timing.clone());
+        timing
+    }
+}

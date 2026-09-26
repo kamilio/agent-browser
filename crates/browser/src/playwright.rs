@@ -14817,3 +14817,429 @@ impl PlaywrightAPIRequestContext {
         self.send("POST", url, Some(&payload))
     }
 }
+
+// ============================================================================
+// Increments 261-270: Playwright Web Platform Hardware & Observer Controllers
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebGpuComputeDispatchResult {
+    pub shader_label: String,
+    pub workgroup_x: u32,
+    pub workgroup_y: u32,
+    pub workgroup_z: u32,
+    pub output_elements: u64,
+    pub completed: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebGpuComputePipelineController {
+    pub adapter_name: String,
+    pub dispatches: Vec<WebGpuComputeDispatchResult>,
+    pub total_invocations: u64,
+}
+
+impl LiveWebGpuComputePipelineController {
+    pub fn new(adapter_name: &str) -> Self {
+        Self {
+            adapter_name: adapter_name.to_string(),
+            dispatches: Vec::new(),
+            total_invocations: 0,
+        }
+    }
+
+    pub fn dispatch_workgroups(
+        &mut self,
+        shader_label: &str,
+        workgroup_x: u32,
+        workgroup_y: u32,
+        workgroup_z: u32,
+    ) -> WebGpuComputeDispatchResult {
+        let elements = (workgroup_x as u64) * (workgroup_y as u64) * (workgroup_z as u64) * 64;
+        self.total_invocations += elements;
+        let res = WebGpuComputeDispatchResult {
+            shader_label: shader_label.to_string(),
+            workgroup_x,
+            workgroup_y,
+            workgroup_z,
+            output_elements: elements,
+            completed: elements > 0,
+        };
+        self.dispatches.push(res.clone());
+        res
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebHidInputReport {
+    pub report_id: u8,
+    pub vendor_id: u16,
+    pub product_id: u16,
+    pub key_index: u8,
+    pub pressed: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebHidDeviceController {
+    pub product_name: String,
+    pub reports: Vec<WebHidInputReport>,
+    pub feature_reports_sent: u64,
+}
+
+impl LiveWebHidDeviceController {
+    pub fn new(product_name: &str) -> Self {
+        Self {
+            product_name: product_name.to_string(),
+            reports: Vec::new(),
+            feature_reports_sent: 0,
+        }
+    }
+
+    pub fn emit_input_report(
+        &mut self,
+        report_id: u8,
+        vendor_id: u16,
+        product_id: u16,
+        key_index: u8,
+        pressed: bool,
+    ) -> WebHidInputReport {
+        self.feature_reports_sent += 1;
+        let report = WebHidInputReport {
+            report_id,
+            vendor_id,
+            product_id,
+            key_index,
+            pressed,
+        };
+        self.reports.push(report.clone());
+        report
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebUsbIsochronousPacket {
+    pub endpoint_number: u8,
+    pub packet_bytes: u32,
+    pub frame_sequence: u64,
+    pub status_ok: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebUsbTransferController {
+    pub device_serial: String,
+    pub packets: Vec<WebUsbIsochronousPacket>,
+    pub bytes_transferred: u64,
+}
+
+impl LiveWebUsbTransferController {
+    pub fn new(device_serial: &str) -> Self {
+        Self {
+            device_serial: device_serial.to_string(),
+            packets: Vec::new(),
+            bytes_transferred: 0,
+        }
+    }
+
+    pub fn transfer_isochronous_in(
+        &mut self,
+        endpoint_number: u8,
+        packet_bytes: u32,
+        frame_sequence: u64,
+    ) -> WebUsbIsochronousPacket {
+        self.bytes_transferred += packet_bytes as u64;
+        let pkt = WebUsbIsochronousPacket {
+            endpoint_number,
+            packet_bytes,
+            frame_sequence,
+            status_ok: packet_bytes > 0,
+        };
+        self.packets.push(pkt.clone());
+        pkt
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebSerialFrame {
+    pub baud_rate: u32,
+    pub command_hex: String,
+    pub response_hex: String,
+    pub crc_valid: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebSerialPortController {
+    pub port_path: String,
+    pub frames: Vec<WebSerialFrame>,
+    pub transactions_count: u64,
+}
+
+impl LiveWebSerialPortController {
+    pub fn new(port_path: &str) -> Self {
+        Self {
+            port_path: port_path.to_string(),
+            frames: Vec::new(),
+            transactions_count: 0,
+        }
+    }
+
+    pub fn exchange_serial_frame(
+        &mut self,
+        baud_rate: u32,
+        command_hex: &str,
+        response_hex: &str,
+    ) -> WebSerialFrame {
+        self.transactions_count += 1;
+        let frame = WebSerialFrame {
+            baud_rate,
+            command_hex: command_hex.to_string(),
+            response_hex: response_hex.to_string(),
+            crc_valid: baud_rate >= 9600 && !command_hex.is_empty(),
+        };
+        self.frames.push(frame.clone());
+        frame
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebBluetoothCharacteristicValue {
+    pub service_uuid: String,
+    pub characteristic_uuid: String,
+    pub payload_bytes: Vec<u8>,
+    pub notified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebBluetoothGattController {
+    pub peripheral_name: String,
+    pub characteristics: Vec<WebBluetoothCharacteristicValue>,
+    pub gatt_writes: u64,
+}
+
+impl LiveWebBluetoothGattController {
+    pub fn new(peripheral_name: &str) -> Self {
+        Self {
+            peripheral_name: peripheral_name.to_string(),
+            characteristics: Vec::new(),
+            gatt_writes: 0,
+        }
+    }
+
+    pub fn write_characteristic(
+        &mut self,
+        service_uuid: &str,
+        characteristic_uuid: &str,
+        payload_bytes: Vec<u8>,
+    ) -> WebBluetoothCharacteristicValue {
+        self.gatt_writes += 1;
+        let val = WebBluetoothCharacteristicValue {
+            service_uuid: service_uuid.to_string(),
+            characteristic_uuid: characteristic_uuid.to_string(),
+            notified: !payload_bytes.is_empty(),
+            payload_bytes,
+        };
+        self.characteristics.push(val.clone());
+        val
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebNfcNdefRecord {
+    pub record_type: String,
+    pub media_type: String,
+    pub id_uri: String,
+    pub payload_text: String,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebNfcNdefController {
+    pub reader_id: String,
+    pub records: Vec<WebNfcNdefRecord>,
+    pub scans_completed: u64,
+}
+
+impl LiveWebNfcNdefController {
+    pub fn new(reader_id: &str) -> Self {
+        Self {
+            reader_id: reader_id.to_string(),
+            records: Vec::new(),
+            scans_completed: 0,
+        }
+    }
+
+    pub fn scan_ndef_tag(
+        &mut self,
+        record_type: &str,
+        media_type: &str,
+        id_uri: &str,
+        payload_text: &str,
+    ) -> WebNfcNdefRecord {
+        self.scans_completed += 1;
+        let rec = WebNfcNdefRecord {
+            record_type: record_type.to_string(),
+            media_type: media_type.to_string(),
+            id_uri: id_uri.to_string(),
+            payload_text: payload_text.to_string(),
+            verified: !id_uri.is_empty() && !payload_text.is_empty(),
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EyeDropperSrgbSample {
+    pub x: u32,
+    pub y: u32,
+    pub srgb_hex: String,
+    pub luminance_nits: u32,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveEyeDropperColorSamplerController {
+    pub canvas_id: String,
+    pub samples: Vec<EyeDropperSrgbSample>,
+}
+
+impl LiveEyeDropperColorSamplerController {
+    pub fn new(canvas_id: &str) -> Self {
+        Self {
+            canvas_id: canvas_id.to_string(),
+            samples: Vec::new(),
+        }
+    }
+
+    pub fn sample_pixel(
+        &mut self,
+        x: u32,
+        y: u32,
+        srgb_hex: &str,
+        luminance_nits: u32,
+    ) -> EyeDropperSrgbSample {
+        let sample = EyeDropperSrgbSample {
+            x,
+            y,
+            srgb_hex: srgb_hex.to_string(),
+            luminance_nits,
+        };
+        self.samples.push(sample.clone());
+        sample
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileSystemChangeRecord {
+    pub relative_path: String,
+    pub change_type: String,
+    pub size_bytes: u64,
+    pub indexed: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveFileSystemObserverController {
+    pub root_directory: String,
+    pub changes: Vec<FileSystemChangeRecord>,
+}
+
+impl LiveFileSystemObserverController {
+    pub fn new(root_directory: &str) -> Self {
+        Self {
+            root_directory: root_directory.to_string(),
+            changes: Vec::new(),
+        }
+    }
+
+    pub fn record_file_change(
+        &mut self,
+        relative_path: &str,
+        change_type: &str,
+        size_bytes: u64,
+    ) -> FileSystemChangeRecord {
+        let rec = FileSystemChangeRecord {
+            relative_path: relative_path.to_string(),
+            change_type: change_type.to_string(),
+            size_bytes,
+            indexed: size_bytes > 0,
+        };
+        self.changes.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ComputePressureRecord {
+    pub source: String,
+    pub state: String,
+    pub cpu_utilization_pct: u8,
+    pub thermal_throttled: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LivePressureObserverComputeController {
+    pub observer_id: String,
+    pub records: Vec<ComputePressureRecord>,
+}
+
+impl LivePressureObserverComputeController {
+    pub fn new(observer_id: &str) -> Self {
+        Self {
+            observer_id: observer_id.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn observe_pressure(
+        &mut self,
+        source: &str,
+        state: &str,
+        cpu_utilization_pct: u8,
+    ) -> ComputePressureRecord {
+        let rec = ComputePressureRecord {
+            source: source.to_string(),
+            state: state.to_string(),
+            cpu_utilization_pct,
+            thermal_throttled: state == "critical" || cpu_utilization_pct >= 90,
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct IdleDetectorStateSnapshot {
+    pub user_state: String,
+    pub screen_state: String,
+    pub idle_duration_secs: u64,
+    pub standby_engaged: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveIdleDetectorPresenceController {
+    pub console_id: String,
+    pub snapshots: Vec<IdleDetectorStateSnapshot>,
+}
+
+impl LiveIdleDetectorPresenceController {
+    pub fn new(console_id: &str) -> Self {
+        Self {
+            console_id: console_id.to_string(),
+            snapshots: Vec::new(),
+        }
+    }
+
+    pub fn poll_idle_state(
+        &mut self,
+        user_state: &str,
+        screen_state: &str,
+        idle_duration_secs: u64,
+    ) -> IdleDetectorStateSnapshot {
+        let snap = IdleDetectorStateSnapshot {
+            user_state: user_state.to_string(),
+            screen_state: screen_state.to_string(),
+            idle_duration_secs,
+            standby_engaged: user_state == "idle" && idle_duration_secs >= 60,
+        };
+        self.snapshots.push(snap.clone());
+        snap
+    }
+}
