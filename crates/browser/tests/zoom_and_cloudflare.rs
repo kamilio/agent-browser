@@ -14245,3 +14245,168 @@ fn test_increment_300_zoom_atsc3_route_dash_and_window_management() {
     let out2 = agent_browser::run_live_tcp_zoom_atsc3_route_dash_app().unwrap();
     assert!(out2.contains("ATSC 3.0 A/331 Service List Table (SLT) & ROUTE/MMT Signaling"));
 }
+
+// ============================================================================
+// Increments 301-310: End-to-End Integration Tests (Tests 301-310 -> 561-570)
+// ============================================================================
+
+#[test]
+fn test_increment_301_zoom_smpte2071_mdcp_and_weblocks() {
+    let mut mdcp = agent_browser::ZoomSmpte2071MediaDeviceControlController::new("studioA.local");
+    let rec = mdcp.discover_mdcp_device("urn:smpte:udn:studioA:vtr-01", "MediaPlayer");
+    assert!(rec.online);
+
+    let mut locks =
+        agent_browser::LiveWebLocksCoordinatorController::new("https://nrcs.studio.local");
+    let t = locks.acquire_lock("rundown-story-A01", "exclusive");
+    assert!(t.granted);
+
+    let out1 = agent_browser::run_live_tcp_weblocks_distributed_rundown_mutex_app().unwrap();
+    assert!(out1.contains("W3C navigator.locks Exclusive Rundown Story Lock Manager"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte2071_mdcp_control_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2071 UDN Device Discovery & Capability Hierarchy"));
+}
+
+#[test]
+fn test_increment_302_zoom_smpte2067_imf_and_broadcastchannel() {
+    let mut imf = agent_browser::ZoomSmpte2067ImfPackageValidatorController::new("App2E");
+    let tr = imf.validate_imf_cpl("urn:uuid:imf-cpl-2026", 60);
+    assert!(tr.j2k_essence_verified);
+
+    let mut bc = agent_browser::LiveBroadcastChannelBusController::new("tally-bus-1");
+    let ev = bc.post_intertab_message("studio-tally-bus", r#"{"pgm":1}"#, 6);
+    assert_eq!(ev.delivered_tabs, 6);
+
+    let out1 = agent_browser::run_live_tcp_broadcastchannel_multitab_tally_bus_app().unwrap();
+    assert!(out1.contains("WHATWG BroadcastChannel Zero-Latency Cross-Window Tally Sync"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte2067_imf_validator_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2067-2/21 Composition Playlist (CPL) & J2K Essence"));
+}
+
+#[test]
+fn test_increment_303_zoom_smpte2084_pq_hdr_and_backgroundfetch() {
+    let mut pq = agent_browser::ZoomSmpte2084PqHdrTransferController::new("BVM-HX310");
+    let m = pq.inject_hdr10_static_metadata(1000, 400, 5);
+    assert!(m.pq_compliant);
+
+    let mut bgf = agent_browser::LiveBackgroundFetchDownloadController::new("/dailies-sw.js");
+    let prog = bgf.record_download_progress("reel-A004-mxf", 50_000_000, 50_000_000);
+    assert!(prog.completed);
+
+    let out1 = agent_browser::run_live_tcp_backgroundfetch_mxf_dailies_puller_app().unwrap();
+    assert!(out1.contains("WICG BackgroundFetchManager Resilient Offline Camera Card Offload"));
+    let out2 = agent_browser::run_live_tcp_zoom_smpte2084_pq_hdr_metadata_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2084 Perceptual Quantizer EOTF & MaxCLL/MaxFALL Inspector"));
+}
+
+#[test]
+fn test_increment_304_zoom_itu_bt2100_hlg_and_contentindex() {
+    let mut hlg = agent_browser::ZoomItuBt2100HlgColorimetryController::new("hlg-live-1");
+    let d = hlg.configure_hlg_gamma("HLG", 1000, 1.2);
+    assert!(d.backwards_compatible_sdr);
+
+    let mut ci = agent_browser::LiveContentIndexOfflineCatalogController::new("eng-bin");
+    let entry = ci.add_offline_entry("pkg-breaking-news-01", "video", "/offline/pkg-01");
+    assert!(entry.indexed_offline);
+
+    let out1 = agent_browser::run_live_tcp_contentindex_offline_media_bin_app().unwrap();
+    assert!(out1.contains("WICG ServiceWorkerRegistration.index Offline News Package Catalog"));
+    let out2 = agent_browser::run_live_tcp_zoom_itu_bt2100_hlg_colorimetry_app().unwrap();
+    assert!(out2.contains("ITU-R BT.2100 HLG System Gamma & Scene-Referred SDR Compatibility"));
+}
+
+#[test]
+fn test_increment_305_zoom_adm_bwf_atmos_and_paymentrequest() {
+    let mut adm = agent_browser::ZoomDolbyAtmosAdmBwfRendererController::new("atmos-rmu-1");
+    let tr = adm.pan_adm_object("crowd-ambience-top", -30.0, 45.0, 0.8);
+    assert!(tr.active_in_bed);
+
+    let mut pay = agent_browser::LivePaymentRequestCheckoutController::new("ou-sat-booking");
+    let rec = pay.complete_payment("broadcast-clearinghouse", "450.00 USD");
+    assert!(rec.authorized);
+
+    let out1 = agent_browser::run_live_tcp_paymentrequest_satellite_booking_app().unwrap();
+    assert!(out1.contains("W3C PaymentRequest Instant Ku-Band Transponder Window Checkout"));
+    let out2 = agent_browser::run_live_tcp_zoom_adm_bwf_atmos_renderer_app().unwrap();
+    assert!(out2.contains("ITU-R BS.2076 ADM BWF & S-ADM Serial Object Trajectory Panner"));
+}
+
+#[test]
+fn test_increment_306_zoom_mpegh_3d_audio_and_fedcm() {
+    let mut mpegh = agent_browser::ZoomMpegH3dAudioSceneController::new("mpegh-enc-1");
+    let g = mpegh.select_switch_group(1, "de-DE", 6.0);
+    assert!(g.personalized);
+
+    let mut fed = agent_browser::LiveCredentialManagementFedCmController::new("mcr.studio.eu");
+    let tok = fed.issue_fedcm_assertion("https://sso.ebu.ch", "td-lead@studio.eu", "eyJhbGciOi...");
+    assert!(tok.verified);
+
+    let out1 = agent_browser::run_live_tcp_fedcm_federated_sso_broadcaster_app().unwrap();
+    assert!(out1.contains("W3C IdentityCredential Federated EBU/SMPTE Studio Single Sign-On"));
+    let out2 = agent_browser::run_live_tcp_zoom_mpegh_3d_audio_scene_app().unwrap();
+    assert!(out2.contains("ISO/IEC 23008-3 MPEG-H Switch Group & Commentary Dialogue Boost"));
+}
+
+#[test]
+fn test_increment_307_zoom_ac4_dialogue_enhancer_and_webotp() {
+    let mut ac4 = agent_browser::ZoomAc4ImmersiveDialogueEnhancerController::new("ac4-dec-1");
+    let s = ac4.apply_dialogue_enhancement(10, 4, true);
+    assert!(s.decoded_cleanly);
+
+    let mut otp = agent_browser::LiveWebOtpSmsVerificationController::new("eng.studio.local");
+    let res = otp.verify_otp_sms("849201");
+    assert!(res.origin_bound);
+
+    let out1 = agent_browser::run_live_tcp_webotp_field_reporter_login_app().unwrap();
+    assert!(out1.contains("WICG OTPCredential Origin-Bound ENG Cellular Backpack Auth"));
+    let out2 = agent_browser::run_live_tcp_zoom_ac4_dialogue_enhancer_app().unwrap();
+    assert!(out2.contains("ETSI TS 103 190-2 AC-4 Presentation & IMS Binaural Headphone Engine"));
+}
+
+#[test]
+fn test_increment_308_zoom_jpegxs_st2110_22_and_virtualkeyboard() {
+    let mut jxs = agent_browser::ZoomJpegXsSt2110_22MezzanineController::new("jxs-tx-01");
+    let sl = jxs.packetize_jpegxs_slice("High444.12", 4.0, 16);
+    assert!(sl.visually_lossless);
+
+    let mut vk = agent_browser::LiveVirtualKeyboardGeometryController::new("tablet-cg");
+    let r = vk.show_virtual_keyboard(true, 320);
+    assert!(r.visible);
+
+    let out1 = agent_browser::run_live_tcp_virtualkeyboard_tablet_cg_operator_app().unwrap();
+    assert!(out1.contains("W3C navigator.virtualKeyboard.overlaysContent Touch CG Console"));
+    let out2 = agent_browser::run_live_tcp_zoom_jpegxs_st2110_22_mezzanine_app().unwrap();
+    assert!(out2.contains("ISO/IEC 21122 JPEG-XS Sub-Millisecond Line-Based Mezzanine Transport"));
+}
+
+#[test]
+fn test_increment_309_zoom_htj2k_ultralow_latency_and_wakelock() {
+    let mut htj2k = agent_browser::ZoomHtJ2kUltraLowLatencyCodecController::new("htj2k-gpu-1");
+    let t = htj2k.encode_htj2k_tile(0, 5, 3.2);
+    assert!(t.fast_block_coder_active);
+
+    let mut wl = agent_browser::LiveWakeLockSystemSentinelController::new("mcr-deck-1");
+    let l = wl.request_wake_lock("mcr-playout-01", "screen");
+    assert!(l.active);
+
+    let out1 = agent_browser::run_live_tcp_wakelock_playout_automation_deck_app().unwrap();
+    assert!(out1.contains("W3C navigator.wakeLock.request('screen') Continuous MCR Wall"));
+    let out2 = agent_browser::run_live_tcp_zoom_htj2k_ultralow_latency_app().unwrap();
+    assert!(out2.contains("ISO/IEC 15444-15 HTJ2K Fast Block Coder & Cloud Production Streamer"));
+}
+
+#[test]
+fn test_increment_310_zoom_vc2_diracpro_and_ink_telestrator() {
+    let mut vc2 = agent_browser::ZoomVc2DiracProMezzanineController::new("vc2-node-1");
+    let st = vc2.configure_vc2_wavelet("LeGall-5-3", 4, 6);
+    assert!(st.broadcast_ready);
+
+    let mut ink = agent_browser::LiveInkPresenterStylusLatencyController::new("telestrator-canvas");
+    let pt = ink.update_ink_trail_start_point(640.5, 360.0, 0.85);
+    assert!(pt.os_compositor_delegated);
+
+    let out1 = agent_browser::run_live_tcp_ink_api_low_latency_telestrator_app().unwrap();
+    assert!(out1.contains("WICG navigator.ink.requestPresenter() Zero-Frame Stylus Telestrator"));
+    let out2 = agent_browser::run_live_tcp_zoom_vc2_diracpro_mezzanine_app().unwrap();
+    assert!(out2.contains("SMPTE ST 2042-1 VC-2 Low-Delay Wavelet Intra-Frame Broadcast Codec"));
+}

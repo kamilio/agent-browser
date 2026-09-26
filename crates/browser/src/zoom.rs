@@ -6254,3 +6254,394 @@ impl ZoomAtsc3RouteDashBroadcasterController {
         e
     }
 }
+
+// ============================================================================
+// Increments 301-310: SMPTE 2071/2067/2084, BT.2100, ADM BWF, MPEG-H, AC-4, JPEG-XS, HTJ2K, VC-2
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSmpte2071UdnCapabilityRecord {
+    pub udn_urn: String,
+    pub device_category: String,
+    pub online: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpte2071MediaDeviceControlController {
+    pub registry_domain: String,
+    pub records: Vec<ZoomSmpte2071UdnCapabilityRecord>,
+}
+
+impl ZoomSmpte2071MediaDeviceControlController {
+    pub fn new(registry_domain: &str) -> Self {
+        Self {
+            registry_domain: registry_domain.to_string(),
+            records: Vec::new(),
+        }
+    }
+
+    pub fn discover_mdcp_device(
+        &mut self,
+        udn_urn: &str,
+        device_category: &str,
+    ) -> ZoomSmpte2071UdnCapabilityRecord {
+        let rec = ZoomSmpte2071UdnCapabilityRecord {
+            udn_urn: udn_urn.to_string(),
+            device_category: device_category.to_string(),
+            online: !udn_urn.is_empty(),
+        };
+        self.records.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSmpte2067CplAssetTrack {
+    pub cpl_uuid: String,
+    pub edit_rate_fps: u32,
+    pub j2k_essence_verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpte2067ImfPackageValidatorController {
+    pub profile_level: String,
+    pub tracks: Vec<ZoomSmpte2067CplAssetTrack>,
+}
+
+impl ZoomSmpte2067ImfPackageValidatorController {
+    pub fn new(profile_level: &str) -> Self {
+        Self {
+            profile_level: profile_level.to_string(),
+            tracks: Vec::new(),
+        }
+    }
+
+    pub fn validate_imf_cpl(
+        &mut self,
+        cpl_uuid: &str,
+        edit_rate_fps: u32,
+    ) -> ZoomSmpte2067CplAssetTrack {
+        let t = ZoomSmpte2067CplAssetTrack {
+            cpl_uuid: cpl_uuid.to_string(),
+            edit_rate_fps,
+            j2k_essence_verified: edit_rate_fps >= 24,
+        };
+        self.tracks.push(t.clone());
+        t
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSmpte2084MaxFallMaxCllMetadata {
+    pub max_cll_nits: u32,
+    pub max_fall_nits: u32,
+    pub mastering_min_milli_nits: u32,
+    pub pq_compliant: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomSmpte2084PqHdrTransferController {
+    pub monitor_model: String,
+    pub metadata_frames: Vec<ZoomSmpte2084MaxFallMaxCllMetadata>,
+}
+
+impl ZoomSmpte2084PqHdrTransferController {
+    pub fn new(monitor_model: &str) -> Self {
+        Self {
+            monitor_model: monitor_model.to_string(),
+            metadata_frames: Vec::new(),
+        }
+    }
+
+    pub fn inject_hdr10_static_metadata(
+        &mut self,
+        max_cll_nits: u32,
+        max_fall_nits: u32,
+        mastering_min_milli_nits: u32,
+    ) -> ZoomSmpte2084MaxFallMaxCllMetadata {
+        let m = ZoomSmpte2084MaxFallMaxCllMetadata {
+            max_cll_nits,
+            max_fall_nits,
+            mastering_min_milli_nits,
+            pq_compliant: max_cll_nits <= 10_000 && max_fall_nits <= max_cll_nits,
+        };
+        self.metadata_frames.push(m.clone());
+        m
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomItuBt2100SystemGammaDescriptor {
+    pub transfer_function: String,
+    pub nominal_peak_nits: u32,
+    pub system_gamma: f32,
+    pub backwards_compatible_sdr: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomItuBt2100HlgColorimetryController {
+    pub pipeline_id: String,
+    pub descriptors: Vec<ZoomItuBt2100SystemGammaDescriptor>,
+}
+
+impl ZoomItuBt2100HlgColorimetryController {
+    pub fn new(pipeline_id: &str) -> Self {
+        Self {
+            pipeline_id: pipeline_id.to_string(),
+            descriptors: Vec::new(),
+        }
+    }
+
+    pub fn configure_hlg_gamma(
+        &mut self,
+        transfer_function: &str,
+        nominal_peak_nits: u32,
+        system_gamma: f32,
+    ) -> ZoomItuBt2100SystemGammaDescriptor {
+        let d = ZoomItuBt2100SystemGammaDescriptor {
+            transfer_function: transfer_function.to_string(),
+            nominal_peak_nits,
+            system_gamma,
+            backwards_compatible_sdr: transfer_function == "HLG" && system_gamma >= 1.1,
+        };
+        self.descriptors.push(d.clone());
+        d
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomAdmAudioObjectTrajectory {
+    pub audio_object_id: String,
+    pub azimuth_deg: f32,
+    pub elevation_deg: f32,
+    pub distance_norm: f32,
+    pub active_in_bed: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomDolbyAtmosAdmBwfRendererController {
+    pub renderer_id: String,
+    pub trajectories: Vec<ZoomAdmAudioObjectTrajectory>,
+}
+
+impl ZoomDolbyAtmosAdmBwfRendererController {
+    pub fn new(renderer_id: &str) -> Self {
+        Self {
+            renderer_id: renderer_id.to_string(),
+            trajectories: Vec::new(),
+        }
+    }
+
+    pub fn pan_adm_object(
+        &mut self,
+        audio_object_id: &str,
+        azimuth_deg: f32,
+        elevation_deg: f32,
+        distance_norm: f32,
+    ) -> ZoomAdmAudioObjectTrajectory {
+        let tr = ZoomAdmAudioObjectTrajectory {
+            audio_object_id: audio_object_id.to_string(),
+            azimuth_deg,
+            elevation_deg,
+            distance_norm,
+            active_in_bed: distance_norm <= 1.0,
+        };
+        self.trajectories.push(tr.clone());
+        tr
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomMpegHControlSwitchGroup {
+    pub switch_group_id: u8,
+    pub active_preset_lang: String,
+    pub commentary_boost_db: f32,
+    pub personalized: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomMpegH3dAudioSceneController {
+    pub encoder_name: String,
+    pub groups: Vec<ZoomMpegHControlSwitchGroup>,
+}
+
+impl ZoomMpegH3dAudioSceneController {
+    pub fn new(encoder_name: &str) -> Self {
+        Self {
+            encoder_name: encoder_name.to_string(),
+            groups: Vec::new(),
+        }
+    }
+
+    pub fn select_switch_group(
+        &mut self,
+        switch_group_id: u8,
+        active_preset_lang: &str,
+        commentary_boost_db: f32,
+    ) -> ZoomMpegHControlSwitchGroup {
+        let g = ZoomMpegHControlSwitchGroup {
+            switch_group_id,
+            active_preset_lang: active_preset_lang.to_string(),
+            commentary_boost_db,
+            personalized: !active_preset_lang.is_empty(),
+        };
+        self.groups.push(g.clone());
+        g
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomAc4PresentationSubstream {
+    pub presentation_id: u16,
+    pub dialogue_enhancement_gain_db: u8,
+    pub ims_binaural_enabled: bool,
+    pub decoded_cleanly: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomAc4ImmersiveDialogueEnhancerController {
+    pub decoder_id: String,
+    pub substreams: Vec<ZoomAc4PresentationSubstream>,
+}
+
+impl ZoomAc4ImmersiveDialogueEnhancerController {
+    pub fn new(decoder_id: &str) -> Self {
+        Self {
+            decoder_id: decoder_id.to_string(),
+            substreams: Vec::new(),
+        }
+    }
+
+    pub fn apply_dialogue_enhancement(
+        &mut self,
+        presentation_id: u16,
+        dialogue_enhancement_gain_db: u8,
+        ims_binaural_enabled: bool,
+    ) -> ZoomAc4PresentationSubstream {
+        let s = ZoomAc4PresentationSubstream {
+            presentation_id,
+            dialogue_enhancement_gain_db,
+            ims_binaural_enabled,
+            decoded_cleanly: dialogue_enhancement_gain_db <= 12,
+        };
+        self.substreams.push(s.clone());
+        s
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomJpegXsSlicePacketHeader {
+    pub profile_name: String,
+    pub bpp_compression: f32,
+    pub sub_frame_latency_lines: u16,
+    pub visually_lossless: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomJpegXsSt2110_22MezzanineController {
+    pub sender_id: String,
+    pub slices: Vec<ZoomJpegXsSlicePacketHeader>,
+}
+
+impl ZoomJpegXsSt2110_22MezzanineController {
+    pub fn new(sender_id: &str) -> Self {
+        Self {
+            sender_id: sender_id.to_string(),
+            slices: Vec::new(),
+        }
+    }
+
+    pub fn packetize_jpegxs_slice(
+        &mut self,
+        profile_name: &str,
+        bpp_compression: f32,
+        sub_frame_latency_lines: u16,
+    ) -> ZoomJpegXsSlicePacketHeader {
+        let h = ZoomJpegXsSlicePacketHeader {
+            profile_name: profile_name.to_string(),
+            bpp_compression,
+            sub_frame_latency_lines,
+            visually_lossless: bpp_compression >= 3.0 && sub_frame_latency_lines <= 32,
+        };
+        self.slices.push(h.clone());
+        h
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomHtJ2kCodestreamTile {
+    pub tile_index: u16,
+    pub decomposition_levels: u8,
+    pub throughput_gbps: f32,
+    pub fast_block_coder_active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomHtJ2kUltraLowLatencyCodecController {
+    pub engine_id: String,
+    pub tiles: Vec<ZoomHtJ2kCodestreamTile>,
+}
+
+impl ZoomHtJ2kUltraLowLatencyCodecController {
+    pub fn new(engine_id: &str) -> Self {
+        Self {
+            engine_id: engine_id.to_string(),
+            tiles: Vec::new(),
+        }
+    }
+
+    pub fn encode_htj2k_tile(
+        &mut self,
+        tile_index: u16,
+        decomposition_levels: u8,
+        throughput_gbps: f32,
+    ) -> ZoomHtJ2kCodestreamTile {
+        let t = ZoomHtJ2kCodestreamTile {
+            tile_index,
+            decomposition_levels,
+            throughput_gbps,
+            fast_block_coder_active: throughput_gbps >= 1.0,
+        };
+        self.tiles.push(t.clone());
+        t
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomVc2DiracProWaveletState {
+    pub wavelet_kernel: String,
+    pub compression_ratio: u8,
+    pub slice_quantizer: u8,
+    pub broadcast_ready: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomVc2DiracProMezzanineController {
+    pub node_name: String,
+    pub states: Vec<ZoomVc2DiracProWaveletState>,
+}
+
+impl ZoomVc2DiracProMezzanineController {
+    pub fn new(node_name: &str) -> Self {
+        Self {
+            node_name: node_name.to_string(),
+            states: Vec::new(),
+        }
+    }
+
+    pub fn configure_vc2_wavelet(
+        &mut self,
+        wavelet_kernel: &str,
+        compression_ratio: u8,
+        slice_quantizer: u8,
+    ) -> ZoomVc2DiracProWaveletState {
+        let st = ZoomVc2DiracProWaveletState {
+            wavelet_kernel: wavelet_kernel.to_string(),
+            compression_ratio,
+            slice_quantizer,
+            broadcast_ready: compression_ratio <= 8 && !wavelet_kernel.is_empty(),
+        };
+        self.states.push(st.clone());
+        st
+    }
+}

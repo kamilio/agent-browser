@@ -16428,3 +16428,372 @@ impl LiveScreenDetailsMultiMonitorController {
         d
     }
 }
+
+// ============================================================================
+// Increments 301-310: WebLocks, BroadcastChannel, BackgroundFetch, ContentIndex, Ink
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebLockGrantTicket {
+    pub resource_name: String,
+    pub lock_mode: String,
+    pub granted: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebLocksCoordinatorController {
+    pub origin: String,
+    pub tickets: Vec<WebLockGrantTicket>,
+}
+
+impl LiveWebLocksCoordinatorController {
+    pub fn new(origin: &str) -> Self {
+        Self {
+            origin: origin.to_string(),
+            tickets: Vec::new(),
+        }
+    }
+
+    pub fn acquire_lock(&mut self, resource_name: &str, lock_mode: &str) -> WebLockGrantTicket {
+        let t = WebLockGrantTicket {
+            resource_name: resource_name.to_string(),
+            lock_mode: lock_mode.to_string(),
+            granted: lock_mode == "exclusive" || lock_mode == "shared",
+        };
+        self.tickets.push(t.clone());
+        t
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BroadcastChannelInterTabEvent {
+    pub channel_name: String,
+    pub payload_json: String,
+    pub delivered_tabs: u8,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveBroadcastChannelBusController {
+    pub bus_id: String,
+    pub events: Vec<BroadcastChannelInterTabEvent>,
+}
+
+impl LiveBroadcastChannelBusController {
+    pub fn new(bus_id: &str) -> Self {
+        Self {
+            bus_id: bus_id.to_string(),
+            events: Vec::new(),
+        }
+    }
+
+    pub fn post_intertab_message(
+        &mut self,
+        channel_name: &str,
+        payload_json: &str,
+        delivered_tabs: u8,
+    ) -> BroadcastChannelInterTabEvent {
+        let e = BroadcastChannelInterTabEvent {
+            channel_name: channel_name.to_string(),
+            payload_json: payload_json.to_string(),
+            delivered_tabs,
+        };
+        self.events.push(e.clone());
+        e
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BackgroundFetchRecordProgress {
+    pub fetch_id: String,
+    pub download_total_bytes: u64,
+    pub downloaded_bytes: u64,
+    pub completed: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveBackgroundFetchDownloadController {
+    pub worker_scope: String,
+    pub downloads: Vec<BackgroundFetchRecordProgress>,
+}
+
+impl LiveBackgroundFetchDownloadController {
+    pub fn new(worker_scope: &str) -> Self {
+        Self {
+            worker_scope: worker_scope.to_string(),
+            downloads: Vec::new(),
+        }
+    }
+
+    pub fn record_download_progress(
+        &mut self,
+        fetch_id: &str,
+        download_total_bytes: u64,
+        downloaded_bytes: u64,
+    ) -> BackgroundFetchRecordProgress {
+        let r = BackgroundFetchRecordProgress {
+            fetch_id: fetch_id.to_string(),
+            download_total_bytes,
+            downloaded_bytes,
+            completed: downloaded_bytes >= download_total_bytes && download_total_bytes > 0,
+        };
+        self.downloads.push(r.clone());
+        r
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContentIndexEntryDescriptor {
+    pub entry_id: String,
+    pub category: String,
+    pub launch_url: String,
+    pub indexed_offline: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveContentIndexOfflineCatalogController {
+    pub catalog_name: String,
+    pub entries: Vec<ContentIndexEntryDescriptor>,
+}
+
+impl LiveContentIndexOfflineCatalogController {
+    pub fn new(catalog_name: &str) -> Self {
+        Self {
+            catalog_name: catalog_name.to_string(),
+            entries: Vec::new(),
+        }
+    }
+
+    pub fn add_offline_entry(
+        &mut self,
+        entry_id: &str,
+        category: &str,
+        launch_url: &str,
+    ) -> ContentIndexEntryDescriptor {
+        let d = ContentIndexEntryDescriptor {
+            entry_id: entry_id.to_string(),
+            category: category.to_string(),
+            launch_url: launch_url.to_string(),
+            indexed_offline: !entry_id.is_empty() && !launch_url.is_empty(),
+        };
+        self.entries.push(d.clone());
+        d
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PaymentResponseInstrumentReceipt {
+    pub method_name: String,
+    pub total_amount: String,
+    pub authorized: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LivePaymentRequestCheckoutController {
+    pub merchant_id: String,
+    pub receipts: Vec<PaymentResponseInstrumentReceipt>,
+}
+
+impl LivePaymentRequestCheckoutController {
+    pub fn new(merchant_id: &str) -> Self {
+        Self {
+            merchant_id: merchant_id.to_string(),
+            receipts: Vec::new(),
+        }
+    }
+
+    pub fn complete_payment(
+        &mut self,
+        method_name: &str,
+        total_amount: &str,
+    ) -> PaymentResponseInstrumentReceipt {
+        let r = PaymentResponseInstrumentReceipt {
+            method_name: method_name.to_string(),
+            total_amount: total_amount.to_string(),
+            authorized: !method_name.is_empty(),
+        };
+        self.receipts.push(r.clone());
+        r
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FedCmIdentityAssertionToken {
+    pub idp_config_url: String,
+    pub account_id: String,
+    pub token_jwt: String,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCredentialManagementFedCmController {
+    pub relying_party: String,
+    pub tokens: Vec<FedCmIdentityAssertionToken>,
+}
+
+impl LiveCredentialManagementFedCmController {
+    pub fn new(relying_party: &str) -> Self {
+        Self {
+            relying_party: relying_party.to_string(),
+            tokens: Vec::new(),
+        }
+    }
+
+    pub fn issue_fedcm_assertion(
+        &mut self,
+        idp_config_url: &str,
+        account_id: &str,
+        token_jwt: &str,
+    ) -> FedCmIdentityAssertionToken {
+        let t = FedCmIdentityAssertionToken {
+            idp_config_url: idp_config_url.to_string(),
+            account_id: account_id.to_string(),
+            token_jwt: token_jwt.to_string(),
+            verified: !token_jwt.is_empty(),
+        };
+        self.tokens.push(t.clone());
+        t
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct OtpCredentialCodeResult {
+    pub transport_mode: String,
+    pub otp_code: String,
+    pub origin_bound: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebOtpSmsVerificationController {
+    pubrp_domain: String,
+    pub codes: Vec<OtpCredentialCodeResult>,
+}
+
+impl LiveWebOtpSmsVerificationController {
+    pub fn new(rp_domain: &str) -> Self {
+        Self {
+            pubrp_domain: rp_domain.to_string(),
+            codes: Vec::new(),
+        }
+    }
+
+    pub fn verify_otp_sms(&mut self, otp_code: &str) -> OtpCredentialCodeResult {
+        let res = OtpCredentialCodeResult {
+            transport_mode: "sms".to_string(),
+            otp_code: otp_code.to_string(),
+            origin_bound: otp_code.len() == 6 && !self.pubrp_domain.is_empty(),
+        };
+        self.codes.push(res.clone());
+        res
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct VirtualKeyboardBoundingRect {
+    pub overlays_content: bool,
+    pub height_px: u32,
+    pub visible: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveVirtualKeyboardGeometryController {
+    pub device_profile: String,
+    pub rects: Vec<VirtualKeyboardBoundingRect>,
+}
+
+impl LiveVirtualKeyboardGeometryController {
+    pub fn new(device_profile: &str) -> Self {
+        Self {
+            device_profile: device_profile.to_string(),
+            rects: Vec::new(),
+        }
+    }
+
+    pub fn show_virtual_keyboard(
+        &mut self,
+        overlays_content: bool,
+        height_px: u32,
+    ) -> VirtualKeyboardBoundingRect {
+        let r = VirtualKeyboardBoundingRect {
+            overlays_content,
+            height_px,
+            visible: height_px > 0,
+        };
+        self.rects.push(r.clone());
+        r
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SystemWakeLockLeaseRecord {
+    pub sentinel_id: String,
+    pub lock_type: String,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWakeLockSystemSentinelController {
+    pub deck_id: String,
+    pub leases: Vec<SystemWakeLockLeaseRecord>,
+}
+
+impl LiveWakeLockSystemSentinelController {
+    pub fn new(deck_id: &str) -> Self {
+        Self {
+            deck_id: deck_id.to_string(),
+            leases: Vec::new(),
+        }
+    }
+
+    pub fn request_wake_lock(
+        &mut self,
+        sentinel_id: &str,
+        lock_type: &str,
+    ) -> SystemWakeLockLeaseRecord {
+        let rec = SystemWakeLockLeaseRecord {
+            sentinel_id: sentinel_id.to_string(),
+            lock_type: lock_type.to_string(),
+            active: lock_type == "screen" || lock_type == "system",
+        };
+        self.leases.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct InkTrailDelegatedPoint {
+    pub x_px: f32,
+    pub y_px: f32,
+    pub pressure: f32,
+    pub os_compositor_delegated: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveInkPresenterStylusLatencyController {
+    pub canvas_id: String,
+    pub points: Vec<InkTrailDelegatedPoint>,
+}
+
+impl LiveInkPresenterStylusLatencyController {
+    pub fn new(canvas_id: &str) -> Self {
+        Self {
+            canvas_id: canvas_id.to_string(),
+            points: Vec::new(),
+        }
+    }
+
+    pub fn update_ink_trail_start_point(
+        &mut self,
+        x_px: f32,
+        y_px: f32,
+        pressure: f32,
+    ) -> InkTrailDelegatedPoint {
+        let pt = InkTrailDelegatedPoint {
+            x_px,
+            y_px,
+            pressure,
+            os_compositor_delegated: pressure > 0.0,
+        };
+        self.points.push(pt.clone());
+        pt
+    }
+}
