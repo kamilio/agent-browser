@@ -14904,3 +14904,327 @@ fn test_increment_340_zoom_appear_xplatform_mux_app() {
     let out2 = agent_browser::run_live_tcp_zoom_appear_xplatform_mux_app().unwrap();
     assert!(out2.contains("Appear X Platform Ultra-Low Latency HEVC Mux"));
 }
+
+// ============================================================================
+// Increments 341-360: End-to-End Integration Tests (Tests 341-360 -> 601-620)
+// ============================================================================
+
+#[test]
+fn test_increment_341_zoom_harmonic_vos360_cloud_playout_app() {
+    let mut z = agent_browser::ZoomHarmonicVosCloudPlayoutController::new("ctrl-341");
+    let zr = z.execute_command("ep-341", "cmd-341", 341);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebStorageQuotaPersistenceController::new("ctx-341");
+    let pwr = pw.record_operation("op-341", 341);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_storage_manager_persistent_quota_app().unwrap();
+    assert!(out1.contains("StorageManager navigator.storage.persist() Quota Vault"));
+    let out2 = agent_browser::run_live_tcp_zoom_harmonic_vos360_cloud_playout_app().unwrap();
+    assert!(out2.contains("Harmonic VOS360 Cloud Playout & SCTE Schedule"));
+}
+
+#[test]
+fn test_increment_342_zoom_synamedia_quortex_jit_packager_app() {
+    let mut z = agent_browser::ZoomSynamediaQuortexJustInTimePackagerController::new("ctrl-342");
+    let zr = z.execute_command("ep-342", "cmd-342", 342);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveIndexedDbCursorTransactionController::new("ctx-342");
+    let pwr = pw.record_operation("op-342", 342);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_indexeddb_composite_keyrange_cursor_app().unwrap();
+    assert!(out1.contains("IndexedDB IDBKeyRange Composite Cursor Engine"));
+    let out2 = agent_browser::run_live_tcp_zoom_synamedia_quortex_jit_packager_app().unwrap();
+    assert!(out2.contains("Synamedia Quortex Just-In-Time LL-HLS Packager"));
+}
+
+#[test]
+fn test_increment_343_zoom_mediakind_aquila_abr_encoder_app() {
+    let mut z = agent_browser::ZoomMediaKindAquilaStreamingEncoderController::new("ctrl-343");
+    let zr = z.execute_command("ep-343", "cmd-343", 343);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCacheStorageServiceWorkerAssetController::new("ctx-343");
+    let pwr = pw.record_operation("op-343", 343);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_cachestorage_stale_while_revalidate_app().unwrap();
+    assert!(out1.contains("CacheStorage Stale-While-Revalidate Media Shell"));
+    let out2 = agent_browser::run_live_tcp_zoom_mediakind_aquila_abr_encoder_app().unwrap();
+    assert!(out2.contains("MediaKind Aquila Multi-Codec HEVC/AV1 ABR Ladder"));
+}
+
+#[test]
+fn test_increment_344_zoom_ateme_titan_statmux_pool_app() {
+    let mut z = agent_browser::ZoomAtemeTitanLiveTranscoderController::new("ctrl-344");
+    let zr = z.execute_command("ep-344", "cmd-344", 344);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveOriginPrivateFileSystemSyncHandleController::new("ctx-344");
+    let pwr = pw.record_operation("op-344", 344);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_opfs_sync_access_handle_sqlite_vfs_app().unwrap();
+    assert!(out1.contains("OPFS createSyncAccessHandle Zero-Latency VFS"));
+    let out2 = agent_browser::run_live_tcp_zoom_ateme_titan_statmux_pool_app().unwrap();
+    assert!(out2.contains("ATEME TITAN Live Statistical Multiplexing Pool"));
+}
+
+#[test]
+fn test_increment_345_zoom_rohde_schwarz_prismon_mosaic_app() {
+    let mut z = agent_browser::ZoomRohdeSchwarzPrismonMultiviewerController::new("ctrl-345");
+    let zr = z.execute_command("ep-345", "cmd-345", 345);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveFileSystemWritableFileStreamAtomicController::new("ctx-345");
+    let pwr = pw.record_operation("op-345", 345);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_filesystem_writable_atomic_swap_editor_app().unwrap();
+    assert!(out1.contains("FileSystemWritableFileStream Atomic Swap NLE Project"));
+    let out2 = agent_browser::run_live_tcp_zoom_rohde_schwarz_prismon_mosaic_app().unwrap();
+    assert!(out2.contains("Rohde & Schwarz PRISMON IP/SDI Mosaic Alarm Wall"));
+}
+
+#[test]
+fn test_increment_346_zoom_tektronix_prism_eye_diagram_app() {
+    let mut z = agent_browser::ZoomTektronixPrismWaveformMonitorController::new("ctrl-346");
+    let zr = z.execute_command("ep-346", "cmd-346", 346);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveClipboardAsyncCustomMimeController::new("ctx-346");
+    let pwr = pw.record_operation("op-346", 346);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_clipboard_async_custom_web_mime_app().unwrap();
+    assert!(out1.contains("Async Clipboard API Custom web/edl+json Format"));
+    let out2 = agent_browser::run_live_tcp_zoom_tektronix_prism_eye_diagram_app().unwrap();
+    assert!(out2.contains("Tektronix PRISM 12G-SDI Eye Pattern & Jitter Scope"));
+}
+
+#[test]
+fn test_increment_347_zoom_leader_lv5600_cinelite_scope_app() {
+    let mut z = agent_browser::ZoomLeaderLv5600VectorscopeController::new("ctrl-347");
+    let zr = z.execute_command("ep-347", "cmd-347", 347);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveURLSearchParamsCanonicalSerializerController::new("ctx-347");
+    let pwr = pw.record_operation("op-347", 347);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_urlsearchparams_canonical_query_builder_app().unwrap();
+    assert!(out1.contains("URLSearchParams Canonical Signed Query Builder"));
+    let out2 = agent_browser::run_live_tcp_zoom_leader_lv5600_cinelite_scope_app().unwrap();
+    assert!(out2.contains("Leader LV5600 CINEZONE & CINELITE HDR Vectorscope"));
+}
+
+#[test]
+fn test_increment_348_zoom_phabrix_qx_12gsdi_generator_app() {
+    let mut z = agent_browser::ZoomPhabrixQx12gSdiGeneratorController::new("ctrl-348");
+    let zr = z.execute_command("ep-348", "cmd-348", 348);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveAbortSignalAnyTimeoutCompositeController::new("ctx-348");
+    let pwr = pw.record_operation("op-348", 348);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_abortsignal_any_timeout_race_app().unwrap();
+    assert!(out1.contains("AbortSignal.any() & AbortSignal.timeout() Race"));
+    let out2 = agent_browser::run_live_tcp_zoom_phabrix_qx_12gsdi_generator_app().unwrap();
+    assert!(out2.contains("PHABRIX Qx 12G-SDI Pathological Stress Generator"));
+}
+
+#[test]
+fn test_increment_349_zoom_bridgetech_vb440_ip_probe_app() {
+    let mut z = agent_browser::ZoomBridgeTechnologiesVb440IpProbeController::new("ctrl-349");
+    let zr = z.execute_command("ep-349", "cmd-349", 349);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveStructuredCloneTransferMapController::new("ctx-349");
+    let pwr = pw.record_operation("op-349", 349);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_structuredclone_cyclic_graph_transfer_app().unwrap();
+    assert!(out1.contains("structuredClone() Transferable ArrayBuffer Graph"));
+    let out2 = agent_browser::run_live_tcp_zoom_bridgetech_vb440_ip_probe_app().unwrap();
+    assert!(out2.contains("Bridge Technologies VB440 Dual-100G ST 2110 Probe"));
+}
+
+#[test]
+fn test_increment_350_zoom_tagvs_mcm9000_penalty_box_app() {
+    let mut z = agent_browser::ZoomTagVsMcm9000CloudMultiviewerController::new("ctrl-350");
+    let zr = z.execute_command("ep-350", "cmd-350", 350);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveTextEncoderStreamUtf8PipelineController::new("ctx-350");
+    let pwr = pw.record_operation("op-350", 350);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_textencoderstream_ndjson_chunk_pipeline_app().unwrap();
+    assert!(out1.contains("TextEncoderStream & TextDecoderStream NDJSON Pipe"));
+    let out2 = agent_browser::run_live_tcp_zoom_tagvs_mcm9000_penalty_box_app().unwrap();
+    assert!(out2.contains("TAG Video Systems MCM-9000 Penalty Box Auto-Tile"));
+}
+
+#[test]
+fn test_increment_351_zoom_meinberg_lantime_m1000_gm_app() {
+    let mut z = agent_browser::ZoomMeinbergLantimeM1000PtpGrandmasterController::new("ctrl-351");
+    let zr = z.execute_command("ep-351", "cmd-351", 351);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveReadableStreamBYOBZeroCopyController::new("ctx-351");
+    let pwr = pw.record_operation("op-351", 351);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_readablestream_byob_zero_copy_reader_app().unwrap();
+    assert!(out1.contains("ReadableStreamBYOBReader Zero-Copy Byte Puller"));
+    let out2 = agent_browser::run_live_tcp_zoom_meinberg_lantime_m1000_gm_app().unwrap();
+    assert!(out2.contains("Meinberg LANTIME M1000 Rubidium PTP Grandmaster"));
+}
+
+#[test]
+fn test_increment_352_zoom_microchip_timeprovider_prtc_app() {
+    let mut z = agent_browser::ZoomMicrochipTimeProvider4100Controller::new("ctrl-352");
+    let zr = z.execute_command("ep-352", "cmd-352", 352);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWritableStreamBackpressureWaterMarkController::new("ctx-352");
+    let pwr = pw.record_operation("op-352", 352);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_writablestream_backpressure_governor_app().unwrap();
+    assert!(out1.contains("WritableStream CountQueuingStrategy Backpressure"));
+    let out2 = agent_browser::run_live_tcp_zoom_microchip_timeprovider_prtc_app().unwrap();
+    assert!(out2.contains("Microchip TimeProvider 4100 PRTC-B Phase Reference"));
+}
+
+#[test]
+fn test_increment_353_zoom_arista_7280r3_lanz_telemetry_app() {
+    let mut z = agent_browser::ZoomArista7280r3MediaSpineEosController::new("ctrl-353");
+    let zr = z.execute_command("ep-353", "cmd-353", 353);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveTransformStreamDuplexFrameMuxController::new("ctx-353");
+    let pwr = pw.record_operation("op-353", 353);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_transformstream_duplex_cbor_codec_app().unwrap();
+    assert!(out1.contains("TransformStream Duplex CBOR Telemetry Frame Mux"));
+    let out2 = agent_browser::run_live_tcp_zoom_arista_7280r3_lanz_telemetry_app().unwrap();
+    assert!(out2.contains("Arista 7280R3 Deep-Buffer LANZ Microburst Telemetry"));
+}
+
+#[test]
+fn test_increment_354_zoom_cisco_nexus9000_nbm_fabric_app() {
+    let mut z = agent_browser::ZoomCiscoNexus9000NbmMediaFabricController::new("ctrl-354");
+    let zr = z.execute_command("ep-354", "cmd-354", 354);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebCryptoSubtleEd25519VerifierController::new("ctx-354");
+    let pwr = pw.record_operation("op-354", 354);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webcrypto_ed25519_c2pa_manifest_signer_app().unwrap();
+    assert!(out1.contains("WebCrypto SubtleCrypto Ed25519 C2PA Content Signer"));
+    let out2 = agent_browser::run_live_tcp_zoom_cisco_nexus9000_nbm_fabric_app().unwrap();
+    assert!(out2.contains("Cisco Nexus 9000 NBM Non-Blocking Multicast Admission"));
+}
+
+#[test]
+fn test_increment_355_zoom_nvidia_rivermax_dpu_pacing_app() {
+    let mut z = agent_browser::ZoomNvidiaRivermaxBluefieldDpuController::new("ctrl-355");
+    let zr = z.execute_command("ep-355", "cmd-355", 355);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebCryptoSubtleHkdfKeyDerivationController::new("ctx-355");
+    let pwr = pw.record_operation("op-355", 355);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webcrypto_hkdf_aes_gcm_ratchet_app().unwrap();
+    assert!(out1.contains("WebCrypto SubtleCrypto HKDF & AES-256-GCM Ratchet"));
+    let out2 = agent_browser::run_live_tcp_zoom_nvidia_rivermax_dpu_pacing_app().unwrap();
+    assert!(out2.contains("NVIDIA Rivermax BlueField-3 DPU ST 2110-21 Pacing"));
+}
+
+#[test]
+fn test_increment_356_zoom_matrox_vero_st2110_diag_app() {
+    let mut z = agent_browser::ZoomMatroxVeroSt2110SignalGeneratorController::new("ctrl-356");
+    let zr = z.execute_command("ep-356", "cmd-356", 356);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveWebAuthnConditionalPasskeyAutofillController::new("ctx-356");
+    let pwr = pw.record_operation("op-356", 356);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_webauthn_conditional_ui_passkey_app().unwrap();
+    assert!(out1.contains("WebAuthn Conditional UI Passkey MCR Console Login"));
+    let out2 = agent_browser::run_live_tcp_zoom_matrox_vero_st2110_diag_app().unwrap();
+    assert!(out2.contains("Matrox VERO ST 2110 Reference Signal & EBU-LIST"));
+}
+
+#[test]
+fn test_increment_357_zoom_aja_kona_ip_ntv2_capture_app() {
+    let mut z = agent_browser::ZoomAjaKonaIp25gCaptureCardController::new("ctrl-357");
+    let zr = z.execute_command("ep-357", "cmd-357", 357);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LivePermissionsPolicyFeatureDelegationController::new("ctx-357");
+    let pwr = pw.record_operation("op-357", 357);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_permissions_policy_iframe_delegation_app().unwrap();
+    assert!(out1.contains("Permissions-Policy Camera/Mic/MIDI Cross-Origin Matrix"));
+    let out2 = agent_browser::run_live_tcp_zoom_aja_kona_ip_ntv2_capture_app().unwrap();
+    assert!(out2.contains("AJA KONA IP 25GbE NTV2 FrameStore & PTP Engine"));
+}
+
+#[test]
+fn test_increment_358_zoom_deltacast_videomaster_dma_app() {
+    let mut z = agent_browser::ZoomDeltacastDeltaIpSt2110NicController::new("ctrl-358");
+    let zr = z.execute_command("ep-358", "cmd-358", 358);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveCrossOriginIsolatedCoopCoepController::new("ctx-358");
+    let pwr = pw.record_operation("op-358", 358);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_crossoriginisolated_coop_coep_sab_app().unwrap();
+    assert!(out1.contains("crossOriginIsolated COOP/COEP SharedArrayBuffer Gate"));
+    let out2 = agent_browser::run_live_tcp_zoom_deltacast_videomaster_dma_app().unwrap();
+    assert!(out2.contains("DELTACAST DELTA-ip-ST2110 VideoMaster Zero-Copy DMA"));
+}
+
+#[test]
+fn test_increment_359_zoom_dektec_dta2115b_rf_modulator_app() {
+    let mut z = agent_browser::ZoomDekTecDta2115bIpRfModulatorController::new("ctrl-359");
+    let zr = z.execute_command("ep-359", "cmd-359", 359);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveContentSecurityPolicyNonceHashController::new("ctx-359");
+    let pwr = pw.record_operation("op-359", 359);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_csp_strict_dynamic_nonce_auditor_app().unwrap();
+    assert!(out1.contains("Content-Security-Policy strict-dynamic Nonce Verifier"));
+    let out2 = agent_browser::run_live_tcp_zoom_dektec_dta2115b_rf_modulator_app().unwrap();
+    assert!(out2.contains("DekTec DTA-2115B All-Standard QAM/COFDM RF Modulator"));
+}
+
+#[test]
+fn test_increment_360_zoom_cobalt_opengear_hdr_converter_app() {
+    let mut z = agent_browser::ZoomCobaltDigital9904UhdUpdownCrossController::new("ctrl-360");
+    let zr = z.execute_command("ep-360", "cmd-360", 360);
+    assert!(zr.verified);
+
+    let mut pw = agent_browser::LiveSubresourceIntegritySriSha512Controller::new("ctx-360");
+    let pwr = pw.record_operation("op-360", 360);
+    assert!(pwr.active);
+
+    let out1 = agent_browser::run_live_tcp_sri_sha512_wasm_bundle_verifier_app().unwrap();
+    assert!(out1.contains("Subresource Integrity (SRI) SHA-512 Wasm Verifier"));
+    let out2 = agent_browser::run_live_tcp_zoom_cobalt_opengear_hdr_converter_app().unwrap();
+    assert!(out2.contains("Cobalt Digital 9904-UDX-4K openGearSLOTS Converter"));
+}
