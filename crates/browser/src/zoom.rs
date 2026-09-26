@@ -4967,3 +4967,457 @@ impl ZoomBcp005EdidDisplayManagementController {
         timing
     }
 }
+
+// ============================================================================
+// Increments 271-280: AMWA NMOS BCP-006..008, MS-04..05, TR-1001-1, INFO-002..005
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomBcp006SpineLeafLinkRecord {
+    pub spine_switch_id: String,
+    pub leaf_switch_id: String,
+    pub link_speed_gbps: u32,
+    pub igmp_snooping_querier: bool,
+    pub ptp_boundary_clock: bool,
+    pub non_blocking: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomBcp006NetworkTopologyController {
+    pub fabric_name: String,
+    pub links: Vec<ZoomBcp006SpineLeafLinkRecord>,
+    pub validated_links: u64,
+}
+
+impl ZoomBcp006NetworkTopologyController {
+    pub fn new(fabric_name: &str) -> Self {
+        Self {
+            fabric_name: fabric_name.to_string(),
+            links: Vec::new(),
+            validated_links: 0,
+        }
+    }
+
+    pub fn register_spine_leaf_link(
+        &mut self,
+        spine_switch_id: &str,
+        leaf_switch_id: &str,
+        link_speed_gbps: u32,
+        igmp_snooping_querier: bool,
+        ptp_boundary_clock: bool,
+    ) -> ZoomBcp006SpineLeafLinkRecord {
+        self.validated_links += 1;
+        let rec = ZoomBcp006SpineLeafLinkRecord {
+            spine_switch_id: spine_switch_id.to_string(),
+            leaf_switch_id: leaf_switch_id.to_string(),
+            link_speed_gbps,
+            igmp_snooping_querier,
+            ptp_boundary_clock,
+            non_blocking: link_speed_gbps >= 100 && igmp_snooping_querier && ptp_boundary_clock,
+        };
+        self.links.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomBcp007MultiviewerTallyLamp {
+    pub umid_source: String,
+    pub program_red: bool,
+    pub preview_green: bool,
+    pub dynamic_label: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomBcp007TallyStateSynchronizerController {
+    pub mixer_id: String,
+    pub lamps: Vec<ZoomBcp007MultiviewerTallyLamp>,
+    pub tally_transitions: u64,
+}
+
+impl ZoomBcp007TallyStateSynchronizerController {
+    pub fn new(mixer_id: &str) -> Self {
+        Self {
+            mixer_id: mixer_id.to_string(),
+            lamps: Vec::new(),
+            tally_transitions: 0,
+        }
+    }
+
+    pub fn update_tally_lamp(
+        &mut self,
+        umid_source: &str,
+        program_red: bool,
+        preview_green: bool,
+        dynamic_label: &str,
+    ) -> ZoomBcp007MultiviewerTallyLamp {
+        self.tally_transitions += 1;
+        let lamp = ZoomBcp007MultiviewerTallyLamp {
+            umid_source: umid_source.to_string(),
+            program_red,
+            preview_green,
+            dynamic_label: dynamic_label.to_string(),
+        };
+        self.lamps.push(lamp.clone());
+        lamp
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomBcp008NodeTelemetryDigest {
+    pub node_id: String,
+    pub ptp_offset_ns: i64,
+    pub rtp_packet_drops: u32,
+    pub healthy: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomBcp008FacilityHealthMonitorController {
+    pub collector_id: String,
+    pub digests: Vec<ZoomBcp008NodeTelemetryDigest>,
+    pub polls_completed: u64,
+}
+
+impl ZoomBcp008FacilityHealthMonitorController {
+    pub fn new(collector_id: &str) -> Self {
+        Self {
+            collector_id: collector_id.to_string(),
+            digests: Vec::new(),
+            polls_completed: 0,
+        }
+    }
+
+    pub fn evaluate_node_health(
+        &mut self,
+        node_id: &str,
+        ptp_offset_ns: i64,
+        rtp_packet_drops: u32,
+    ) -> ZoomBcp008NodeTelemetryDigest {
+        self.polls_completed += 1;
+        let digest = ZoomBcp008NodeTelemetryDigest {
+            node_id: node_id.to_string(),
+            ptp_offset_ns,
+            rtp_packet_drops,
+            healthy: ptp_offset_ns.abs() <= 500 && rtp_packet_drops == 0,
+        };
+        self.digests.push(digest.clone());
+        digest
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomMs04TaiClockIdentity {
+    pub grandmaster_eui64: String,
+    pub tai_seconds: u64,
+    pub tai_nanoseconds: u32,
+    pub locked: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomMs04IdTimingModelController {
+    pub domain_id: u8,
+    pub clocks: Vec<ZoomMs04TaiClockIdentity>,
+    pub timestamps_issued: u64,
+}
+
+impl ZoomMs04IdTimingModelController {
+    pub fn new(domain_id: u8) -> Self {
+        Self {
+            domain_id,
+            clocks: Vec::new(),
+            timestamps_issued: 0,
+        }
+    }
+
+    pub fn issue_tai_timestamp(
+        &mut self,
+        grandmaster_eui64: &str,
+        tai_seconds: u64,
+        tai_nanoseconds: u32,
+    ) -> ZoomMs04TaiClockIdentity {
+        self.timestamps_issued += 1;
+        let clk = ZoomMs04TaiClockIdentity {
+            grandmaster_eui64: grandmaster_eui64.to_string(),
+            tai_seconds,
+            tai_nanoseconds,
+            locked: !grandmaster_eui64.is_empty() && tai_nanoseconds < 1_000_000_000,
+        };
+        self.clocks.push(clk.clone());
+        clk
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomMs05NcObjectHierarchyNode {
+    pub oid: u32,
+    pub class_id: String,
+    pub role_name: String,
+    pub controllable: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomMs05ControlFrameworkArchitectureController {
+    pub device_model: String,
+    pub nodes: Vec<ZoomMs05NcObjectHierarchyNode>,
+    pub registered_objects: u64,
+}
+
+impl ZoomMs05ControlFrameworkArchitectureController {
+    pub fn new(device_model: &str) -> Self {
+        Self {
+            device_model: device_model.to_string(),
+            nodes: Vec::new(),
+            registered_objects: 0,
+        }
+    }
+
+    pub fn add_nc_object(
+        &mut self,
+        oid: u32,
+        class_id: &str,
+        role_name: &str,
+    ) -> ZoomMs05NcObjectHierarchyNode {
+        self.registered_objects += 1;
+        let node = ZoomMs05NcObjectHierarchyNode {
+            oid,
+            class_id: class_id.to_string(),
+            role_name: role_name.to_string(),
+            controllable: oid > 0 && class_id.starts_with("1."),
+        };
+        self.nodes.push(node.clone());
+        node
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomTr1001DhcpNmosOption {
+    pub interface_name: String,
+    pub assigned_ipv4: String,
+    pub ptp_domain: u8,
+    pub mdns_discovery_uri: String,
+    pub auto_provisioned: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomTr1001SystemEnvironmentProvisionerController {
+    pub facility_id: String,
+    pub options: Vec<ZoomTr1001DhcpNmosOption>,
+    pub boots_completed: u64,
+}
+
+impl ZoomTr1001SystemEnvironmentProvisionerController {
+    pub fn new(facility_id: &str) -> Self {
+        Self {
+            facility_id: facility_id.to_string(),
+            options: Vec::new(),
+            boots_completed: 0,
+        }
+    }
+
+    pub fn provision_endpoint(
+        &mut self,
+        interface_name: &str,
+        assigned_ipv4: &str,
+        ptp_domain: u8,
+        mdns_discovery_uri: &str,
+    ) -> ZoomTr1001DhcpNmosOption {
+        self.boots_completed += 1;
+        let opt = ZoomTr1001DhcpNmosOption {
+            interface_name: interface_name.to_string(),
+            assigned_ipv4: assigned_ipv4.to_string(),
+            ptp_domain,
+            mdns_discovery_uri: mdns_discovery_uri.to_string(),
+            auto_provisioned: !assigned_ipv4.is_empty() && !mdns_discovery_uri.is_empty(),
+        };
+        self.options.push(opt.clone());
+        opt
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomInfo002SecurityChecklistItem {
+    pub control_code: String,
+    pub description: String,
+    pub hsts_enabled: bool,
+    pub cors_restricted: bool,
+    pub passed: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomInfo002SecurityBestPracticeAuditorController {
+    pub profile_name: String,
+    pub items: Vec<ZoomInfo002SecurityChecklistItem>,
+    pub checks_run: u64,
+}
+
+impl ZoomInfo002SecurityBestPracticeAuditorController {
+    pub fn new(profile_name: &str) -> Self {
+        Self {
+            profile_name: profile_name.to_string(),
+            items: Vec::new(),
+            checks_run: 0,
+        }
+    }
+
+    pub fn audit_security_control(
+        &mut self,
+        control_code: &str,
+        description: &str,
+        hsts_enabled: bool,
+        cors_restricted: bool,
+    ) -> ZoomInfo002SecurityChecklistItem {
+        self.checks_run += 1;
+        let item = ZoomInfo002SecurityChecklistItem {
+            control_code: control_code.to_string(),
+            description: description.to_string(),
+            hsts_enabled,
+            cors_restricted,
+            passed: hsts_enabled && cors_restricted,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomInfo003CrosspointRuleMatrix {
+    pub rule_id: String,
+    pub source_event_topic: String,
+    pub destination_actor: String,
+    pub debounce_ms: u32,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomInfo003NmosEventRoutingGuideController {
+    pub router_id: String,
+    pub matrices: Vec<ZoomInfo003CrosspointRuleMatrix>,
+    pub routes_compiled: u64,
+}
+
+impl ZoomInfo003NmosEventRoutingGuideController {
+    pub fn new(router_id: &str) -> Self {
+        Self {
+            router_id: router_id.to_string(),
+            matrices: Vec::new(),
+            routes_compiled: 0,
+        }
+    }
+
+    pub fn compile_event_route(
+        &mut self,
+        rule_id: &str,
+        source_event_topic: &str,
+        destination_actor: &str,
+        debounce_ms: u32,
+    ) -> ZoomInfo003CrosspointRuleMatrix {
+        self.routes_compiled += 1;
+        let rule = ZoomInfo003CrosspointRuleMatrix {
+            rule_id: rule_id.to_string(),
+            source_event_topic: source_event_topic.to_string(),
+            destination_actor: destination_actor.to_string(),
+            debounce_ms,
+            active: !source_event_topic.is_empty() && !destination_actor.is_empty(),
+        };
+        self.matrices.push(rule.clone());
+        rule
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomInfo004ImmersiveBedDescriptor {
+    pub bed_id: String,
+    pub speaker_configuration: String,
+    pub channel_count: u8,
+    pub lfe_present: bool,
+    pub st2110_30_level: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomInfo004AudioChannelLayoutAdvisorController {
+    pub studio_id: String,
+    pub beds: Vec<ZoomInfo004ImmersiveBedDescriptor>,
+    pub layouts_configured: u64,
+}
+
+impl ZoomInfo004AudioChannelLayoutAdvisorController {
+    pub fn new(studio_id: &str) -> Self {
+        Self {
+            studio_id: studio_id.to_string(),
+            beds: Vec::new(),
+            layouts_configured: 0,
+        }
+    }
+
+    pub fn configure_immersive_bed(
+        &mut self,
+        bed_id: &str,
+        speaker_configuration: &str,
+        channel_count: u8,
+        lfe_present: bool,
+    ) -> ZoomInfo004ImmersiveBedDescriptor {
+        self.layouts_configured += 1;
+        let level = if channel_count <= 8 {
+            "Level-A".to_string()
+        } else {
+            "Level-C".to_string()
+        };
+        let desc = ZoomInfo004ImmersiveBedDescriptor {
+            bed_id: bed_id.to_string(),
+            speaker_configuration: speaker_configuration.to_string(),
+            channel_count,
+            lfe_present,
+            st2110_30_level: level,
+        };
+        self.beds.push(desc.clone());
+        desc
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomInfo005St2110FmtpProfile {
+    pub session_id: String,
+    pub sampling: String,
+    pub depth_bits: u8,
+    pub tcs_transfer: String,
+    pub tp_sender_type: String,
+    pub valid_sdp: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ZoomInfo005SdpParameterProfileController {
+    pub generator_id: String,
+    pub profiles: Vec<ZoomInfo005St2110FmtpProfile>,
+    pub sdp_files_emitted: u64,
+}
+
+impl ZoomInfo005SdpParameterProfileController {
+    pub fn new(generator_id: &str) -> Self {
+        Self {
+            generator_id: generator_id.to_string(),
+            profiles: Vec::new(),
+            sdp_files_emitted: 0,
+        }
+    }
+
+    pub fn generate_st2110_fmtp(
+        &mut self,
+        session_id: &str,
+        sampling: &str,
+        depth_bits: u8,
+        tcs_transfer: &str,
+        tp_sender_type: &str,
+    ) -> ZoomInfo005St2110FmtpProfile {
+        self.sdp_files_emitted += 1;
+        let prof = ZoomInfo005St2110FmtpProfile {
+            session_id: session_id.to_string(),
+            sampling: sampling.to_string(),
+            depth_bits,
+            tcs_transfer: tcs_transfer.to_string(),
+            tp_sender_type: tp_sender_type.to_string(),
+            valid_sdp: depth_bits >= 10 && !sampling.is_empty(),
+        };
+        self.profiles.push(prof.clone());
+        prof
+    }
+}

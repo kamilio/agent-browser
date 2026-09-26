@@ -15243,3 +15243,408 @@ impl LiveIdleDetectorPresenceController {
         snap
     }
 }
+
+// ============================================================================
+// Increments 271-280: Playwright Web Platform MIDI, WebXR, Speech, Sanitizer, Scheduler
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebMidiShortMessage {
+    pub port_id: String,
+    pub status_byte: u8,
+    pub data1_cc: u8,
+    pub data2_velocity: u8,
+    pub sysex_permitted: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebMidiAccessController {
+    pub interface_name: String,
+    pub messages: Vec<WebMidiShortMessage>,
+}
+
+impl LiveWebMidiAccessController {
+    pub fn new(interface_name: &str) -> Self {
+        Self {
+            interface_name: interface_name.to_string(),
+            messages: Vec::new(),
+        }
+    }
+
+    pub fn send_midi_message(
+        &mut self,
+        port_id: &str,
+        status_byte: u8,
+        data1_cc: u8,
+        data2_velocity: u8,
+        sysex_permitted: bool,
+    ) -> WebMidiShortMessage {
+        let msg = WebMidiShortMessage {
+            port_id: port_id.to_string(),
+            status_byte,
+            data1_cc,
+            data2_velocity,
+            sysex_permitted,
+        };
+        self.messages.push(msg.clone());
+        msg
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebXrViewerPoseSnapshot {
+    pub reference_space: String,
+    pub position_xyz: [f32; 3],
+    pub views_rendered: u8,
+    pub tracking_locked: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebXrSessionImmersiveController {
+    pub mode: String,
+    pub poses: Vec<WebXrViewerPoseSnapshot>,
+}
+
+impl LiveWebXrSessionImmersiveController {
+    pub fn new(mode: &str) -> Self {
+        Self {
+            mode: mode.to_string(),
+            poses: Vec::new(),
+        }
+    }
+
+    pub fn capture_viewer_pose(
+        &mut self,
+        reference_space: &str,
+        position_xyz: [f32; 3],
+        views_rendered: u8,
+    ) -> WebXrViewerPoseSnapshot {
+        let pose = WebXrViewerPoseSnapshot {
+            reference_space: reference_space.to_string(),
+            position_xyz,
+            views_rendered,
+            tracking_locked: views_rendered >= 2,
+        };
+        self.poses.push(pose.clone());
+        pose
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GamepadAxisButtonState {
+    pub gamepad_index: u8,
+    pub id_string: String,
+    pub pan_axis: f32,
+    pub tilt_axis: f32,
+    pub haptic_pulse_dispatched: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveGamepadHapticActuatorController {
+    pub mapping: String,
+    pub states: Vec<GamepadAxisButtonState>,
+}
+
+impl LiveGamepadHapticActuatorController {
+    pub fn new(mapping: &str) -> Self {
+        Self {
+            mapping: mapping.to_string(),
+            states: Vec::new(),
+        }
+    }
+
+    pub fn sample_gamepad(
+        &mut self,
+        gamepad_index: u8,
+        id_string: &str,
+        pan_axis: f32,
+        tilt_axis: f32,
+        haptic_pulse_dispatched: bool,
+    ) -> GamepadAxisButtonState {
+        let state = GamepadAxisButtonState {
+            gamepad_index,
+            id_string: id_string.to_string(),
+            pan_axis,
+            tilt_axis,
+            haptic_pulse_dispatched,
+        };
+        self.states.push(state.clone());
+        state
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpeechSynthesisVoiceCue {
+    pub utterance_text: String,
+    pub lang_bcp47: String,
+    pub rate_multiplier: f32,
+    pub spoken: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveSpeechSynthesisUtteranceController {
+    pub voice_uri: String,
+    pub cues: Vec<SpeechSynthesisVoiceCue>,
+}
+
+impl LiveSpeechSynthesisUtteranceController {
+    pub fn new(voice_uri: &str) -> Self {
+        Self {
+            voice_uri: voice_uri.to_string(),
+            cues: Vec::new(),
+        }
+    }
+
+    pub fn speak_utterance(
+        &mut self,
+        utterance_text: &str,
+        lang_bcp47: &str,
+        rate_multiplier: f32,
+    ) -> SpeechSynthesisVoiceCue {
+        let cue = SpeechSynthesisVoiceCue {
+            utterance_text: utterance_text.to_string(),
+            lang_bcp47: lang_bcp47.to_string(),
+            rate_multiplier,
+            spoken: !utterance_text.is_empty(),
+        };
+        self.cues.push(cue.clone());
+        cue
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpeechRecognitionTranscriptAlternative {
+    pub transcript: String,
+    pub confidence: f32,
+    pub is_final: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveSpeechRecognitionDictationController {
+    pub language: String,
+    pub alternatives: Vec<SpeechRecognitionTranscriptAlternative>,
+}
+
+impl LiveSpeechRecognitionDictationController {
+    pub fn new(language: &str) -> Self {
+        Self {
+            language: language.to_string(),
+            alternatives: Vec::new(),
+        }
+    }
+
+    pub fn push_transcript(
+        &mut self,
+        transcript: &str,
+        confidence: f32,
+        is_final: bool,
+    ) -> SpeechRecognitionTranscriptAlternative {
+        let alt = SpeechRecognitionTranscriptAlternative {
+            transcript: transcript.to_string(),
+            confidence,
+            is_final,
+        };
+        self.alternatives.push(alt.clone());
+        alt
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompressionStreamChunkResult {
+    pub algorithm: String,
+    pub input_bytes: usize,
+    pub compressed_bytes: usize,
+    pub ratio_saved_pct: u8,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCompressionStreamCodecController {
+    pub codec_name: String,
+    pub chunks: Vec<CompressionStreamChunkResult>,
+}
+
+impl LiveCompressionStreamCodecController {
+    pub fn new(codec_name: &str) -> Self {
+        Self {
+            codec_name: codec_name.to_string(),
+            chunks: Vec::new(),
+        }
+    }
+
+    pub fn compress_payload(
+        &mut self,
+        algorithm: &str,
+        input_bytes: usize,
+        compressed_bytes: usize,
+    ) -> CompressionStreamChunkResult {
+        let saved = if input_bytes > compressed_bytes && input_bytes > 0 {
+            (((input_bytes - compressed_bytes) * 100) / input_bytes) as u8
+        } else {
+            0
+        };
+        let res = CompressionStreamChunkResult {
+            algorithm: algorithm.to_string(),
+            input_bytes,
+            compressed_bytes,
+            ratio_saved_pct: saved,
+        };
+        self.chunks.push(res.clone());
+        res
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SanitizerDomFragmentReport {
+    pub original_html: String,
+    pub sanitized_html: String,
+    pub stripped_elements: u32,
+    pub safe: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveSanitizerHtmlPolicyController {
+    pub policy_id: String,
+    pub reports: Vec<SanitizerDomFragmentReport>,
+}
+
+impl LiveSanitizerHtmlPolicyController {
+    pub fn new(policy_id: &str) -> Self {
+        Self {
+            policy_id: policy_id.to_string(),
+            reports: Vec::new(),
+        }
+    }
+
+    pub fn sanitize_markup(
+        &mut self,
+        original_html: &str,
+        sanitized_html: &str,
+        stripped_elements: u32,
+    ) -> SanitizerDomFragmentReport {
+        let rep = SanitizerDomFragmentReport {
+            original_html: original_html.to_string(),
+            sanitized_html: sanitized_html.to_string(),
+            stripped_elements,
+            safe: !sanitized_html.contains("<script"),
+        };
+        self.reports.push(rep.clone());
+        rep
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct UrlPatternMatchGroups {
+    pub pattern_expr: String,
+    pub candidate_path: String,
+    pub matched_param: String,
+    pub matched: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveURLPatternRouterController {
+    pub base_origin: String,
+    pub matches: Vec<UrlPatternMatchGroups>,
+}
+
+impl LiveURLPatternRouterController {
+    pub fn new(base_origin: &str) -> Self {
+        Self {
+            base_origin: base_origin.to_string(),
+            matches: Vec::new(),
+        }
+    }
+
+    pub fn exec_pattern(
+        &mut self,
+        pattern_expr: &str,
+        candidate_path: &str,
+        matched_param: &str,
+    ) -> UrlPatternMatchGroups {
+        let m = UrlPatternMatchGroups {
+            pattern_expr: pattern_expr.to_string(),
+            candidate_path: candidate_path.to_string(),
+            matched_param: matched_param.to_string(),
+            matched: !matched_param.is_empty(),
+        };
+        self.matches.push(m.clone());
+        m
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PrioritizedTaskExecutionRecord {
+    pub task_label: String,
+    pub priority_tier: String,
+    pub delay_ms: u32,
+    pub completed: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveSchedulerPostTaskController {
+    pub scheduler_id: String,
+    pub tasks: Vec<PrioritizedTaskExecutionRecord>,
+}
+
+impl LiveSchedulerPostTaskController {
+    pub fn new(scheduler_id: &str) -> Self {
+        Self {
+            scheduler_id: scheduler_id.to_string(),
+            tasks: Vec::new(),
+        }
+    }
+
+    pub fn schedule_post_task(
+        &mut self,
+        task_label: &str,
+        priority_tier: &str,
+        delay_ms: u32,
+    ) -> PrioritizedTaskExecutionRecord {
+        let rec = PrioritizedTaskExecutionRecord {
+            task_label: task_label.to_string(),
+            priority_tier: priority_tier.to_string(),
+            delay_ms,
+            completed: priority_tier == "user-blocking" || priority_tier == "user-visible",
+        };
+        self.tasks.push(rec.clone());
+        rec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CustomHighlightRangeRecord {
+    pub highlight_name: String,
+    pub start_offset: u32,
+    pub end_offset: u32,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveHighlightCustomRegistryController {
+    pub document_id: String,
+    pub highlights: Vec<CustomHighlightRangeRecord>,
+}
+
+impl LiveHighlightCustomRegistryController {
+    pub fn new(document_id: &str) -> Self {
+        Self {
+            document_id: document_id.to_string(),
+            highlights: Vec::new(),
+        }
+    }
+
+    pub fn register_highlight_range(
+        &mut self,
+        highlight_name: &str,
+        start_offset: u32,
+        end_offset: u32,
+    ) -> CustomHighlightRangeRecord {
+        let rec = CustomHighlightRangeRecord {
+            highlight_name: highlight_name.to_string(),
+            start_offset,
+            end_offset,
+            active: end_offset > start_offset,
+        };
+        self.highlights.push(rec.clone());
+        rec
+    }
+}

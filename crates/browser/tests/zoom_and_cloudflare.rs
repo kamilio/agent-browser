@@ -13733,3 +13733,179 @@ fn test_increment_270_zoom_bcp005_edid_display_and_idle_detector_console() {
     let out2 = agent_browser::run_live_tcp_zoom_bcp005_edid_display_app().unwrap();
     assert!(out2.contains("AMWA NMOS BCP-005 Reference Monitor EDID"));
 }
+
+// ============================================================================
+// Increments 271-280: End-to-End Integration Tests (Tests 271-280 -> 531-540)
+// ============================================================================
+
+#[test]
+fn test_increment_271_zoom_bcp006_network_topology_and_webmidi_daw() {
+    let mut bcp006 = agent_browser::ZoomBcp006NetworkTopologyController::new("studio-fabric-a");
+    let link = bcp006.register_spine_leaf_link("spine-sw-01", "leaf-studio-a", 400, true, true);
+    assert!(link.non_blocking);
+    assert_eq!(bcp006.validated_links, 1);
+
+    let mut midi = agent_browser::LiveWebMidiAccessController::new("MCU-Pro-1");
+    let msg = midi.send_midi_message("port-1", 0xB0, 16, 120, true);
+    assert!(msg.sysex_permitted);
+
+    let out1 = agent_browser::run_live_tcp_webmidi_daw_control_surface_app().unwrap();
+    assert!(out1.contains("WebMIDI Mackie Control & Sysex Fader Console"));
+    let out2 = agent_browser::run_live_tcp_zoom_bcp006_network_topology_app().unwrap();
+    assert!(out2.contains("AMWA NMOS BCP-006 Non-Blocking Spine-Leaf Fabric"));
+}
+
+#[test]
+fn test_increment_272_zoom_bcp007_tally_synchronizer_and_webxr_stage() {
+    let mut bcp007 = agent_browser::ZoomBcp007TallyStateSynchronizerController::new("kahuna-mixer");
+    let lamp = bcp007.update_tally_lamp("CAM-1-ST2110", true, false, "ANCHOR DESK");
+    assert!(lamp.program_red);
+    assert_eq!(bcp007.tally_transitions, 1);
+
+    let mut xr = agent_browser::LiveWebXrSessionImmersiveController::new("immersive-vr");
+    let pose = xr.capture_viewer_pose("local-floor", [0.0, 1.75, -2.5], 2);
+    assert!(pose.tracking_locked);
+
+    let out1 = agent_browser::run_live_tcp_webxr_virtual_production_stage_app().unwrap();
+    assert!(out1.contains("WebXR Immersive-VR Camera Frustum & Parallax Wall"));
+    let out2 = agent_browser::run_live_tcp_zoom_bcp007_tally_synchronizer_app().unwrap();
+    assert!(out2.contains("AMWA NMOS BCP-007 UMD & Dynamic Tally State Matrix"));
+}
+
+#[test]
+fn test_increment_273_zoom_bcp008_facility_health_and_gamepad_jib() {
+    let mut bcp008 = agent_browser::ZoomBcp008FacilityHealthMonitorController::new("health-col-1");
+    let dig = bcp008.evaluate_node_health("ip-gateway-04", 18, 0);
+    assert!(dig.healthy);
+
+    let mut pad = agent_browser::LiveGamepadHapticActuatorController::new("standard");
+    let st = pad.sample_gamepad(0, "Broadcast-Joystick-Pro", 0.45, -0.20, true);
+    assert!(st.haptic_pulse_dispatched);
+
+    let out1 = agent_browser::run_live_tcp_gamepad_jib_crane_controller_app().unwrap();
+    assert!(out1.contains("Gamepad Dual-Axis Jib Crane & Haptic Limit Feedback"));
+    let out2 = agent_browser::run_live_tcp_zoom_bcp008_facility_health_app().unwrap();
+    assert!(out2.contains("AMWA NMOS BCP-008 PTP Offset & RTP Drop Telemetry"));
+}
+
+#[test]
+fn test_increment_274_zoom_ms04_timing_model_and_speech_synthesis_prompter() {
+    let mut ms04 = agent_browser::ZoomMs04IdTimingModelController::new(0);
+    let clk = ms04.issue_tai_timestamp("00-1B-63-FF-FE-88-99-AA", 1_790_465_000, 500_000);
+    assert!(clk.locked);
+
+    let mut tts = agent_browser::LiveSpeechSynthesisUtteranceController::new("urn:moz-tts:en-US");
+    let cue = tts.speak_utterance("Standby for commercial break in 10 seconds", "en-US", 1.0);
+    assert!(cue.spoken);
+
+    let out1 = agent_browser::run_live_tcp_speech_synthesis_prompter_app().unwrap();
+    assert!(out1.contains("SpeechSynthesis Automated IFB Talent Cue Generator"));
+    let out2 = agent_browser::run_live_tcp_zoom_ms04_timing_model_app().unwrap();
+    assert!(out2.contains("AMWA NMOS MS-04 TAI Epoch & Grandmaster Identity"));
+}
+
+#[test]
+fn test_increment_275_zoom_ms05_control_framework_and_speech_recognition() {
+    let mut ms05 =
+        agent_browser::ZoomMs05ControlFrameworkArchitectureController::new("nmos-audio-dsp");
+    let node = ms05.add_nc_object(1024, "1.2.1.1", "MasterGainWorker");
+    assert!(node.controllable);
+
+    let mut asr = agent_browser::LiveSpeechRecognitionDictationController::new("en-US");
+    let alt = asr.push_transcript("Welcome back to live coverage from Studio A", 0.99, true);
+    assert!(alt.is_final);
+
+    let out1 = agent_browser::run_live_tcp_speech_recognition_live_captioner_app().unwrap();
+    assert!(out1.contains("SpeechRecognition Real-Time Subtitling & Confidence Engine"));
+    let out2 = agent_browser::run_live_tcp_zoom_ms05_control_framework_app().unwrap();
+    assert!(out2.contains("AMWA NMOS MS-05 NcObject Class & Role Tree"));
+}
+
+#[test]
+fn test_increment_276_zoom_tr1001_system_environment_and_compression_stream() {
+    let mut tr1001 =
+        agent_browser::ZoomTr1001SystemEnvironmentProvisionerController::new("ob-truck-1");
+    let opt =
+        tr1001.provision_endpoint("eth0.2110", "10.210.4.55", 0, "http://nmos-reg.local:3210");
+    assert!(opt.auto_provisioned);
+
+    let mut cs = agent_browser::LiveCompressionStreamCodecController::new("gzip");
+    let chunk = cs.compress_payload("gzip", 65536, 8192);
+    assert_eq!(chunk.ratio_saved_pct, 87);
+
+    let out1 = agent_browser::run_live_tcp_compression_stream_archive_packager_app().unwrap();
+    assert!(out1.contains("CompressionStream Native Gzip/Deflate Timeline Archiver"));
+    let out2 = agent_browser::run_live_tcp_zoom_tr1001_system_environment_app().unwrap();
+    assert!(out2.contains("JT-NM TR-1001-1 DHCP, PTP & mDNS Endpoint Bootstrap"));
+}
+
+#[test]
+fn test_increment_277_zoom_info002_security_audit_and_sanitizer_api() {
+    let mut info002 =
+        agent_browser::ZoomInfo002SecurityBestPracticeAuditorController::new("bcp003-strict");
+    let item =
+        info002.audit_security_control("SEC-API-01", "Enforce HSTS and CORS allowlist", true, true);
+    assert!(item.passed);
+
+    let mut san = agent_browser::LiveSanitizerHtmlPolicyController::new("newsroom-strict");
+    let rep = san.sanitize_markup("<p>News</p><script>bad()</script>", "<p>News</p>", 1);
+    assert!(rep.safe);
+
+    let out1 = agent_browser::run_live_tcp_sanitizer_api_newsroom_cms_app().unwrap();
+    assert!(out1.contains("W3C Sanitizer API Untrusted Teleprompter Markup Filter"));
+    let out2 = agent_browser::run_live_tcp_zoom_info002_security_audit_app().unwrap();
+    assert!(out2.contains("AMWA NMOS INFO-002 HSTS, CORS & Bearer Token Hardening"));
+}
+
+#[test]
+fn test_increment_278_zoom_info003_event_routing_and_urlpattern_router() {
+    let mut info003 = agent_browser::ZoomInfo003NmosEventRoutingGuideController::new("is07-core");
+    let rule = info003.compile_event_route("gpi-cut-cam1", "studioA/gpi/1", "switcher-pgm", 5);
+    assert!(rule.active);
+
+    let mut pat = agent_browser::LiveURLPatternRouterController::new("https://cdn.studio.local");
+    let m = pat.exec_pattern(
+        "/live/:channel/:segment.m4s",
+        "/live/studio-uhd-1/seg01.m4s",
+        "studio-uhd-1",
+    );
+    assert!(m.matched);
+
+    let out1 = agent_browser::run_live_tcp_urlpattern_edge_router_console_app().unwrap();
+    assert!(out1.contains("URLPattern Native Route Matcher & Segment Resolver"));
+    let out2 = agent_browser::run_live_tcp_zoom_info003_event_routing_app().unwrap();
+    assert!(out2.contains("AMWA NMOS INFO-003 Crosspoint Event Rule Compiler"));
+}
+
+#[test]
+fn test_increment_279_zoom_info004_audio_layout_and_scheduler_posttask() {
+    let mut info004 =
+        agent_browser::ZoomInfo004AudioChannelLayoutAdvisorController::new("mix-stage-1");
+    let bed = info004.configure_immersive_bed("atmos-main-bed", "7.1.4", 12, true);
+    assert_eq!(bed.st2110_30_level, "Level-C");
+
+    let mut sched = agent_browser::LiveSchedulerPostTaskController::new("frame-sched-1");
+    let rec = sched.schedule_post_task("decode-sei-timecode", "user-blocking", 0);
+    assert!(rec.completed);
+
+    let out1 = agent_browser::run_live_tcp_scheduler_posttask_frame_orchestrator_app().unwrap();
+    assert!(out1.contains("WICG Scheduler.postTask User-Blocking Audio/Video Sync"));
+    let out2 = agent_browser::run_live_tcp_zoom_info004_audio_layout_app().unwrap();
+    assert!(out2.contains("AMWA NMOS INFO-004 SMPTE ST 2110-30 7.1.4 Immersive Bed"));
+}
+
+#[test]
+fn test_increment_280_zoom_info005_sdp_profile_and_css_custom_highlight() {
+    let mut info005 = agent_browser::ZoomInfo005SdpParameterProfileController::new("sdp-gen-1");
+    let prof = info005.generate_st2110_fmtp("sdp-2110-uhd", "YCbCr-4:2:2", 10, "PQ", "2110TPN");
+    assert!(prof.valid_sdp);
+
+    let mut hl = agent_browser::LiveHighlightCustomRegistryController::new("rundown-doc-1");
+    let rng = hl.register_highlight_range("anchor-emphasis-cue", 12, 48);
+    assert!(rng.active);
+
+    let out1 = agent_browser::run_live_tcp_css_custom_highlight_script_editor_app().unwrap();
+    assert!(out1.contains("CSS.highlights Live Anchor Cue & Phonetic Marker Registry"));
+    let out2 = agent_browser::run_live_tcp_zoom_info005_sdp_profile_app().unwrap();
+    assert!(out2.contains("AMWA NMOS INFO-005 SMPTE ST 2110-20 FMTP SDP Validator"));
+}

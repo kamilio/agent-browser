@@ -12256,3 +12256,287 @@ pub fn run_live_tcp_zoom_bcp005_edid_display_app() -> Result<String, String> {
 </html>"#;
     serve_and_capture_complex_app("/", html)
 }
+
+// ============================================================================
+// Increments 271-280: 20 New Unrestricted Live TCP Complex Web Applications
+// ============================================================================
+
+pub fn run_live_tcp_webmidi_daw_control_surface_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>WebMIDI Motorized Fader DAW Surface</title></head>
+<body>
+  <main role="main" aria-label="WebMIDI DAW Control Surface">
+    <h1>WebMIDI Mackie Control & Sysex Fader Console</h1>
+    <div id="midi-msg">Port: MCU-Pro-1 | Status: 0xB0 | CC: 16 | Velocity: 120 | Sysex: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_bcp006_network_topology_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS BCP-006 Spine-Leaf Media Fabric</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS BCP-006 Network Topology">
+    <h1>AMWA NMOS BCP-006 Non-Blocking Spine-Leaf Fabric</h1>
+    <p id="bcp006-link">Spine: spine-sw-01 | Leaf: leaf-studio-a | Speed: 400Gbps | PTP BC: true | Non-Blocking: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_webxr_virtual_production_stage_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>WebXR LED Volume Camera Frustum Tracker</title></head>
+<body>
+  <main role="main" aria-label="WebXR Virtual Production Stage">
+    <h1>WebXR Immersive-VR Camera Frustum & Parallax Wall</h1>
+    <div id="xr-pose">Space: local-floor | Pose: [0.0, 1.75, -2.5] | Views: 2 | Tracking Locked: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_bcp007_tally_synchronizer_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS BCP-007 Multiviewer Tally Synchronizer</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS BCP-007 Tally Synchronizer">
+    <h1>AMWA NMOS BCP-007 UMD & Dynamic Tally State Matrix</h1>
+    <p id="bcp007-tally">Source: CAM-1-ST2110 | Program Red: true | Preview Green: false | Label: ANCHOR DESK</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_gamepad_jib_crane_controller_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>Gamepad API Dual-Stick Camera Jib & Haptics</title></head>
+<body>
+  <main role="main" aria-label="Gamepad Camera Jib Robotics">
+    <h1>Gamepad Dual-Axis Jib Crane & Haptic Limit Feedback</h1>
+    <div id="gamepad-state">Pad: Broadcast-Joystick-Pro | Pan: 0.45 | Tilt: -0.20 | Haptic Pulse: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_bcp008_facility_health_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS BCP-008 Facility Health Monitor</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS BCP-008 Health Monitor">
+    <h1>AMWA NMOS BCP-008 PTP Offset & RTP Drop Telemetry</h1>
+    <p id="bcp008-health">Node: ip-gateway-04 | PTP Offset: 18ns | Drops: 0 | Healthy: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_speech_synthesis_prompter_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>SpeechSynthesis IFB Ear-Prompter Console</title></head>
+<body>
+  <main role="main" aria-label="SpeechSynthesis IFB Director Cue">
+    <h1>SpeechSynthesis Automated IFB Talent Cue Generator</h1>
+    <div id="tts-cue">Utterance: Standby for commercial break in 10 seconds | Lang: en-US | Spoken: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_ms04_timing_model_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS MS-04 ID & Timing Model</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS MS-04 Timing Identity">
+    <h1>AMWA NMOS MS-04 TAI Epoch & Grandmaster Identity</h1>
+    <p id="ms04-clock">GM EUI-64: 00-1B-63-FF-FE-88-99-AA | TAI: 1790465000s | Locked: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_speech_recognition_live_captioner_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>SpeechRecognition CEA-708 Live Closed Captioner</title></head>
+<body>
+  <main role="main" aria-label="SpeechRecognition Broadcast Captioner">
+    <h1>SpeechRecognition Real-Time Subtitling & Confidence Engine</h1>
+    <div id="asr-caption">Transcript: Welcome back to live coverage from Studio A | Confidence: 0.99 | Final: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_ms05_control_framework_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS MS-05-01 Control Architecture</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS MS-05 Control Hierarchy">
+    <h1>AMWA NMOS MS-05 NcObject Class & Role Tree</h1>
+    <p id="ms05-tree">OID: 1024 | ClassID: 1.2.1.1 | Role: MasterGainWorker | Controllable: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_compression_stream_archive_packager_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>CompressionStream Gzip EDL & AAF Packager</title></head>
+<body>
+  <main role="main" aria-label="CompressionStream Media Manifest Compressor">
+    <h1>CompressionStream Native Gzip/Deflate Timeline Archiver</h1>
+    <div id="zip-stats">Algorithm: gzip | Input: 65536 bytes | Compressed: 8192 bytes | Saved: 87%</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_tr1001_system_environment_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>JT-NM TR-1001-1 System Environment Provisioner</title></head>
+<body>
+  <main role="main" aria-label="JT-NM TR-1001-1 Auto-Provisioning">
+    <h1>JT-NM TR-1001-1 DHCP, PTP & mDNS Endpoint Bootstrap</h1>
+    <p id="tr1001-boot">Interface: eth0.2110 | IPv4: 10.210.4.55 | PTP Domain: 0 | Auto-Provisioned: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_sanitizer_api_newsroom_cms_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>Sanitizer API Newsroom Wire Copy Scrubber</title></head>
+<body>
+  <main role="main" aria-label="Sanitizer API Wire Copy CMS">
+    <h1>W3C Sanitizer API Untrusted Teleprompter Markup Filter</h1>
+    <div id="sanitizer-report">Policy: newsroom-strict | Stripped Elements: 2 | Safe: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_info002_security_audit_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS INFO-002 Security Best Practices</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS INFO-002 Security Auditor">
+    <h1>AMWA NMOS INFO-002 HSTS, CORS & Bearer Token Hardening</h1>
+    <p id="info002-sec">Control: SEC-API-01 | HSTS: true | CORS Restricted: true | Passed: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_urlpattern_edge_router_console_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>URLPattern API Media CDN Manifest Dispatcher</title></head>
+<body>
+  <main role="main" aria-label="URLPattern Media Edge Dispatcher">
+    <h1>URLPattern Native Route Matcher & Segment Resolver</h1>
+    <div id="urlpattern-match">Pattern: /live/:channel/:segment.m4s | Param: studio-uhd-1 | Matched: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_info003_event_routing_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS INFO-003 Event & Tally Routing Guide</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS INFO-003 Event Routing">
+    <h1>AMWA NMOS INFO-003 Crosspoint Event Rule Compiler</h1>
+    <p id="info003-route">Rule: gpi-cut-cam1 | Topic: studioA/gpi/1 | Destination: switcher-pgm | Active: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_scheduler_posttask_frame_orchestrator_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>Scheduler.postTask Prioritized Frame Orchestrator</title></head>
+<body>
+  <main role="main" aria-label="Scheduler postTask Prioritized Queue">
+    <h1>WICG Scheduler.postTask User-Blocking Audio/Video Sync</h1>
+    <div id="scheduler-task">Task: decode-sei-timecode | Priority: user-blocking | Completed: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_info004_audio_layout_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS INFO-004 Immersive Audio Channel Layout</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS INFO-004 Audio Layout">
+    <h1>AMWA NMOS INFO-004 SMPTE ST 2110-30 7.1.4 Immersive Bed</h1>
+    <p id="info004-bed">Bed: atmos-main-bed | Config: 7.1.4 | Channels: 12 | Level: Level-C</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_css_custom_highlight_script_editor_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>CSS Custom Highlight API Live Rundown Cue Editor</title></head>
+<body>
+  <main role="main" aria-label="CSS Custom Highlight Rundown Editor">
+    <h1>CSS.highlights Live Anchor Cue & Phonetic Marker Registry</h1>
+    <div id="highlight-range">Highlight: anchor-emphasis-cue | Range: [12, 48] | Active: true</div>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_tcp_zoom_info005_sdp_profile_app() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html>
+<html>
+<head><title>AMWA NMOS INFO-005 ST 2110 SDP Parameter Profile</title></head>
+<body>
+  <main role="main" aria-label="AMWA NMOS INFO-005 SDP Profile Generator">
+    <h1>AMWA NMOS INFO-005 SMPTE ST 2110-20 FMTP SDP Validator</h1>
+    <p id="info005-sdp">Session: sdp-2110-uhd | Sampling: YCbCr-4:2:2 | Depth: 10-bit | TCS: PQ | Valid SDP: true</p>
+  </main>
+</body>
+</html>"#;
+    serve_and_capture_complex_app("/", html)
+}

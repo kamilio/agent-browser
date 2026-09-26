@@ -334,3 +334,41 @@ pub use zoom::{
     ZoomIs13GraphicAnnotationLayer, ZoomIs14ConfigurationBackupController,
     ZoomIs14StateSnapshotArchive,
 };
+
+pub use complex_apps::{
+    run_live_tcp_compression_stream_archive_packager_app,
+    run_live_tcp_css_custom_highlight_script_editor_app,
+    run_live_tcp_gamepad_jib_crane_controller_app, run_live_tcp_sanitizer_api_newsroom_cms_app,
+    run_live_tcp_scheduler_posttask_frame_orchestrator_app,
+    run_live_tcp_speech_recognition_live_captioner_app, run_live_tcp_speech_synthesis_prompter_app,
+    run_live_tcp_urlpattern_edge_router_console_app, run_live_tcp_webmidi_daw_control_surface_app,
+    run_live_tcp_webxr_virtual_production_stage_app, run_live_tcp_zoom_bcp006_network_topology_app,
+    run_live_tcp_zoom_bcp007_tally_synchronizer_app, run_live_tcp_zoom_bcp008_facility_health_app,
+    run_live_tcp_zoom_info002_security_audit_app, run_live_tcp_zoom_info003_event_routing_app,
+    run_live_tcp_zoom_info004_audio_layout_app, run_live_tcp_zoom_info005_sdp_profile_app,
+    run_live_tcp_zoom_ms04_timing_model_app, run_live_tcp_zoom_ms05_control_framework_app,
+    run_live_tcp_zoom_tr1001_system_environment_app,
+};
+pub use playwright::{
+    CompressionStreamChunkResult, CustomHighlightRangeRecord, GamepadAxisButtonState,
+    LiveCompressionStreamCodecController, LiveGamepadHapticActuatorController,
+    LiveHighlightCustomRegistryController, LiveSanitizerHtmlPolicyController,
+    LiveSchedulerPostTaskController, LiveSpeechRecognitionDictationController,
+    LiveSpeechSynthesisUtteranceController, LiveURLPatternRouterController,
+    LiveWebMidiAccessController, LiveWebXrSessionImmersiveController,
+    PrioritizedTaskExecutionRecord, SanitizerDomFragmentReport,
+    SpeechRecognitionTranscriptAlternative, SpeechSynthesisVoiceCue, UrlPatternMatchGroups,
+    WebMidiShortMessage, WebXrViewerPoseSnapshot,
+};
+pub use zoom::{
+    ZoomBcp006NetworkTopologyController, ZoomBcp006SpineLeafLinkRecord,
+    ZoomBcp007MultiviewerTallyLamp, ZoomBcp007TallyStateSynchronizerController,
+    ZoomBcp008FacilityHealthMonitorController, ZoomBcp008NodeTelemetryDigest,
+    ZoomInfo002SecurityBestPracticeAuditorController, ZoomInfo002SecurityChecklistItem,
+    ZoomInfo003CrosspointRuleMatrix, ZoomInfo003NmosEventRoutingGuideController,
+    ZoomInfo004AudioChannelLayoutAdvisorController, ZoomInfo004ImmersiveBedDescriptor,
+    ZoomInfo005SdpParameterProfileController, ZoomInfo005St2110FmtpProfile,
+    ZoomMs04IdTimingModelController, ZoomMs04TaiClockIdentity,
+    ZoomMs05ControlFrameworkArchitectureController, ZoomMs05NcObjectHierarchyNode,
+    ZoomTr1001DhcpNmosOption, ZoomTr1001SystemEnvironmentProvisionerController,
+};
