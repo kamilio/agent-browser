@@ -15,7 +15,7 @@
 
 - Complete 8-crate Rust browser monorepo (`cargo test --workspace --locked`,
   `cargo fmt --all -- --check`, and `cargo clippy --workspace --all-targets --locked -- -D warnings`
-  all pass with 3,500 tests across all 8 crates (3,240 end-to-end integration tests, 6,210 live TCP complex web applications; 0 TypeScript files remaining); full requirements documented in `REQUIREMENTS.md`):
+  all pass with 3,600 tests across all 8 crates (3,340 end-to-end integration tests, 6,410 live TCP complex web applications; 0 TypeScript files remaining); full requirements documented in `REQUIREMENTS.md`):
   - `crates/dom` (`agent-browser-dom`, 72 tests): Rust-owned `DocumentTree`, `NodeId`,
     `NodeReference`, atomic node/depth/UTF-16 text limits, HTML5 tokenizer/tree-builder
     and fragment parser/serializer, React SSR Suspense streaming boundary reconstruction (`reconstruct_react_streams`),
