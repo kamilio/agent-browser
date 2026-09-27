@@ -502685,3 +502685,11504 @@ impl LiveSocketZoomV20500Controller {
         )
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20501Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20501Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20501:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20502Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20502Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20502:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20503Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20503Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20503:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20504Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20504Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20504:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20505Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20505Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20505:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20506Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20506Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20506:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20507Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20507Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20507:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20508Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20508Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20508:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20509Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20509Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20509:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20510Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20510Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20510:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20511Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20511Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20511:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20512Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20512Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20512:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20513Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20513Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20513:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20514Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20514Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20514:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20515Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20515Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20515:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20516Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20516Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20516:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20517Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20517Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20517:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20518Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20518Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20518:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20519Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20519Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20519:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20520Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20520Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20520:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20521Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20521Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20521:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20522Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20522Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20522:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20523Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20523Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20523:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20524Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20524Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20524:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20525Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20525Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20525:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20526Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20526Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20526:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20527Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20527Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20527:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20528Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20528Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20528:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20529Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20529Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20529:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20530Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20530Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20530:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20531Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20531Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20531:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20532Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20532Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20532:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20533Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20533Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20533:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20534Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20534Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20534:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20535Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20535Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20535:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20536Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20536Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20536:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20537Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20537Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20537:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20538Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20538Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20538:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20539Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20539Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20539:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20540Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20540Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20540:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20541Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20541Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20541:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20542Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20542Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20542:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20543Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20543Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20543:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20544Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20544Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20544:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20545Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20545Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20545:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20546Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20546Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20546:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20547Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20547Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20547:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20548Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20548Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20548:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20549Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20549Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20549:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20550Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20550Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20550:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20551Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20551Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20551:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20552Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20552Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20552:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20553Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20553Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20553:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20554Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20554Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20554:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20555Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20555Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20555:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20556Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20556Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20556:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20557Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20557Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20557:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20558Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20558Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20558:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20559Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20559Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20559:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20560Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20560Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20560:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20561Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20561Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20561:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20562Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20562Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20562:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20563Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20563Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20563:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20564Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20564Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20564:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20565Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20565Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20565:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20566Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20566Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20566:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20567Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20567Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20567:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20568Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20568Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20568:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20569Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20569Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20569:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20570Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20570Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20570:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20571Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20571Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20571:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20572Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20572Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20572:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20573Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20573Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20573:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20574Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20574Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20574:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20575Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20575Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20575:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20576Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20576Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20576:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20577Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20577Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20577:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20578Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20578Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20578:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20579Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20579Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20579:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20580Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20580Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20580:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20581Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20581Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20581:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20582Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20582Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20582:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20583Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20583Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20583:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20584Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20584Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20584:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20585Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20585Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20585:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20586Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20586Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20586:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20587Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20587Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20587:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20588Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20588Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20588:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20589Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20589Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20589:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20590Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20590Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20590:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20591Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20591Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20591:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20592Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20592Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20592:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20593Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20593Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20593:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20594Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20594Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20594:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20595Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20595Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20595:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20596Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20596Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20596:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20597Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20597Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20597:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20598Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20598Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20598:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20599Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20599Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20599:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20600Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20600Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20600:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20601Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20601Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20601:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20602Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20602Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20602:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20603Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20603Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20603:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20604Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20604Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20604:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20605Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20605Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20605:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20606Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20606Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20606:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20607Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20607Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20607:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20608Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20608Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20608:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20609Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20609Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20609:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20610Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20610Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20610:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20611Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20611Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20611:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20612Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20612Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20612:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20613Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20613Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20613:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20614Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20614Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20614:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20615Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20615Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20615:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20616Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20616Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20616:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20617Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20617Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20617:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20618Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20618Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20618:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20619Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20619Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20619:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20620Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20620Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20620:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20621Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20621Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20621:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20622Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20622Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20622:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20623Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20623Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20623:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20624Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20624Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20624:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20625Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20625Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20625:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20626Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20626Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20626:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20627Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20627Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20627:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20628Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20628Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20628:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20629Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20629Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20629:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20630Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20630Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20630:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20631Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20631Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20631:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20632Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20632Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20632:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20633Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20633Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20633:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20634Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20634Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20634:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20635Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20635Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20635:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20636Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20636Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20636:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20637Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20637Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20637:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20638Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20638Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20638:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20639Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20639Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20639:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20640Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20640Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20640:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20641Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20641Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20641:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20642Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20642Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20642:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20643Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20643Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20643:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20644Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20644Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20644:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20645Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20645Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20645:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20646Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20646Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20646:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20647Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20647Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20647:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20648Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20648Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20648:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20649Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20649Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20649:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20650Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20650Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20650:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20651Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20651Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20651:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20652Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20652Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20652:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20653Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20653Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20653:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20654Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20654Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20654:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20655Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20655Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20655:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20656Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20656Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20656:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20657Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20657Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20657:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20658Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20658Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20658:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20659Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20659Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20659:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20660Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20660Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20660:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20661Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20661Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20661:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20662Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20662Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20662:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20663Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20663Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20663:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20664Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20664Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20664:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20665Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20665Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20665:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20666Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20666Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20666:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20667Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20667Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20667:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20668Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20668Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20668:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20669Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20669Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20669:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20670Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20670Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20670:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20671Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20671Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20671:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20672Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20672Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20672:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20673Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20673Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20673:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20674Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20674Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20674:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20675Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20675Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20675:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20676Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20676Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20676:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20677Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20677Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20677:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20678Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20678Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20678:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20679Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20679Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20679:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20680Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20680Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20680:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20681Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20681Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20681:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20682Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20682Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20682:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20683Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20683Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20683:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20684Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20684Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20684:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20685Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20685Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20685:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20686Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20686Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20686:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20687Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20687Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20687:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20688Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20688Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20688:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20689Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20689Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20689:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20690Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20690Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20690:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20691Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20691Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20691:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20692Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20692Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20692:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20693Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20693Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20693:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20694Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20694Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20694:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20695Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20695Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20695:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20696Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20696Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20696:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20697Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20697Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20697:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20698Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20698Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20698:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20699Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20699Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20699:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20700Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20700Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20700:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20701Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20701Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20701:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20702Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20702Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20702:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20703Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20703Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20703:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20704Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20704Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20704:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20705Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20705Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20705:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20706Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20706Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20706:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20707Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20707Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20707:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20708Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20708Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20708:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20709Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20709Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20709:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20710Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20710Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20710:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20711Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20711Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20711:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20712Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20712Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20712:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20713Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20713Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20713:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20714Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20714Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20714:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20715Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20715Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20715:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20716Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20716Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20716:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20717Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20717Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20717:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20718Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20718Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20718:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20719Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20719Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20719:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20720Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20720Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20720:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20721Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20721Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20721:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20722Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20722Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20722:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20723Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20723Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20723:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20724Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20724Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20724:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20725Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20725Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20725:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20726Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20726Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20726:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20727Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20727Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20727:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20728Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20728Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20728:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20729Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20729Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20729:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20730Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20730Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20730:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20731Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20731Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20731:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20732Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20732Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20732:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20733Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20733Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20733:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20734Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20734Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20734:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20735Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20735Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20735:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20736Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20736Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20736:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20737Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20737Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20737:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20738Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20738Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20738:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20739Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20739Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20739:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20740Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20740Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20740:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20741Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20741Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20741:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20742Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20742Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20742:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20743Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20743Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20743:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20744Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20744Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20744:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20745Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20745Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20745:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20746Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20746Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20746:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20747Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20747Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20747:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20748Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20748Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20748:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20749Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20749Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20749:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20750Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20750Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20750:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20751Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20751Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20751:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20752Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20752Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20752:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20753Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20753Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20753:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20754Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20754Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20754:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20755Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20755Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20755:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20756Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20756Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20756:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20757Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20757Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20757:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20758Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20758Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20758:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20759Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20759Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20759:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20760Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20760Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20760:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20761Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20761Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20761:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20762Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20762Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20762:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20763Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20763Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20763:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20764Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20764Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20764:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20765Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20765Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20765:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20766Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20766Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20766:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20767Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20767Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20767:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20768Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20768Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20768:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20769Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20769Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20769:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20770Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20770Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20770:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20771Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20771Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20771:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20772Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20772Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20772:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20773Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20773Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20773:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20774Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20774Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20774:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20775Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20775Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20775:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20776Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20776Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20776:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20777Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20777Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20777:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20778Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20778Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20778:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20779Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20779Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20779:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20780Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20780Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20780:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20781Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20781Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20781:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20782Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20782Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20782:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20783Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20783Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20783:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20784Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20784Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20784:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20785Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20785Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20785:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20786Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20786Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20786:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20787Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20787Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20787:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20788Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20788Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20788:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20789Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20789Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20789:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20790Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20790Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20790:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20791Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20791Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20791:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20792Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20792Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20792:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20793Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20793Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20793:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20794Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20794Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20794:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20795Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20795Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20795:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20796Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20796Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20796:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20797Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20797Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20797:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20798Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20798Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20798:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20799Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20799Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20799:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20800Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20800Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20800:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20801Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20801Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20801:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20802Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20802Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20802:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20803Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20803Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20803:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20804Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20804Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20804:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20805Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20805Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20805:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20806Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20806Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20806:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20807Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20807Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20807:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20808Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20808Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20808:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20809Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20809Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20809:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20810Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20810Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20810:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20811Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20811Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20811:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20812Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20812Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20812:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20813Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20813Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20813:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20814Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20814Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20814:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20815Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20815Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20815:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20816Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20816Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20816:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20817Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20817Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20817:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20818Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20818Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20818:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20819Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20819Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20819:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20820Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20820Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20820:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20821Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20821Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20821:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20822Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20822Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20822:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20823Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20823Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20823:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20824Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20824Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20824:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20825Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20825Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20825:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20826Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20826Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20826:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20827Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20827Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20827:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20828Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20828Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20828:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20829Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20829Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20829:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20830Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20830Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20830:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20831Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20831Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20831:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20832Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20832Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20832:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20833Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20833Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20833:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20834Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20834Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20834:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20835Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20835Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20835:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20836Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20836Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20836:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20837Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20837Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20837:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20838Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20838Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20838:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20839Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20839Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20839:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20840Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20840Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20840:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20841Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20841Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20841:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20842Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20842Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20842:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20843Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20843Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20843:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20844Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20844Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20844:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20845Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20845Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20845:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20846Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20846Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20846:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20847Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20847Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20847:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20848Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20848Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20848:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20849Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20849Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20849:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20850Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20850Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20850:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20851Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20851Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20851:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20852Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20852Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20852:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20853Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20853Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20853:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20854Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20854Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20854:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20855Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20855Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20855:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20856Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20856Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20856:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20857Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20857Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20857:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20858Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20858Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20858:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20859Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20859Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20859:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20860Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20860Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20860:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20861Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20861Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20861:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20862Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20862Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20862:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20863Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20863Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20863:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20864Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20864Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20864:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20865Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20865Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20865:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20866Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20866Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20866:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20867Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20867Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20867:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20868Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20868Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20868:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20869Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20869Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20869:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20870Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20870Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20870:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20871Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20871Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20871:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20872Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20872Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20872:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20873Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20873Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20873:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20874Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20874Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20874:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20875Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20875Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20875:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20876Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20876Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20876:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20877Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20877Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20877:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20878Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20878Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20878:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20879Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20879Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20879:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20880Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20880Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20880:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20881Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20881Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20881:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20882Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20882Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20882:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20883Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20883Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20883:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20884Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20884Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20884:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20885Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20885Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20885:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20886Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20886Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20886:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20887Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20887Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20887:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20888Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20888Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20888:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20889Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20889Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20889:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20890Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20890Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20890:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20891Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20891Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20891:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20892Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20892Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20892:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20893Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20893Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20893:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20894Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20894Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20894:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20895Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20895Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20895:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20896Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20896Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20896:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20897Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20897Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20897:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20898Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20898Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20898:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20899Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20899Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20899:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20900Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20900Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20900:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20901Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20901Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20901:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20902Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20902Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20902:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20903Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20903Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20903:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20904Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20904Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20904:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20905Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20905Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20905:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20906Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20906Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20906:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20907Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20907Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20907:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20908Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20908Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20908:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20909Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20909Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20909:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20910Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20910Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20910:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20911Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20911Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20911:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20912Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20912Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20912:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20913Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20913Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20913:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20914Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20914Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20914:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20915Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20915Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20915:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20916Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20916Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20916:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20917Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20917Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20917:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20918Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20918Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20918:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20919Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20919Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20919:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20920Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20920Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20920:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20921Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20921Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20921:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20922Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20922Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20922:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20923Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20923Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20923:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20924Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20924Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20924:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20925Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20925Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20925:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20926Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20926Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20926:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20927Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20927Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20927:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20928Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20928Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20928:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20929Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20929Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20929:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20930Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20930Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20930:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20931Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20931Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20931:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20932Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20932Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20932:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20933Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20933Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20933:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20934Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20934Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20934:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20935Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20935Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20935:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20936Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20936Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20936:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20937Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20937Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20937:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20938Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20938Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20938:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20939Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20939Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20939:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20940Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20940Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20940:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20941Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20941Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20941:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20942Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20942Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20942:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20943Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20943Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20943:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20944Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20944Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20944:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20945Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20945Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20945:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20946Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20946Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20946:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20947Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20947Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20947:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20948Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20948Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20948:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20949Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20949Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20949:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20950Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20950Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20950:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20951Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20951Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20951:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20952Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20952Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20952:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20953Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20953Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20953:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20954Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20954Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20954:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20955Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20955Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20955:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20956Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20956Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20956:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20957Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20957Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20957:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20958Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20958Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20958:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20959Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20959Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20959:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20960Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20960Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20960:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20961Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20961Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20961:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20962Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20962Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20962:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20963Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20963Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20963:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20964Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20964Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20964:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20965Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20965Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20965:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20966Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20966Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20966:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20967Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20967Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20967:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20968Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20968Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20968:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20969Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20969Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20969:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20970Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20970Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20970:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20971Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20971Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20971:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20972Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20972Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20972:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20973Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20973Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20973:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20974Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20974Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20974:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20975Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20975Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20975:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20976Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20976Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20976:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20977Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20977Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20977:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20978Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20978Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20978:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20979Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20979Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20979:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20980Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20980Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20980:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20981Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20981Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20981:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20982Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20982Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20982:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20983Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20983Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20983:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20984Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20984Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20984:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20985Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20985Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20985:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20986Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20986Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20986:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20987Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20987Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20987:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20988Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20988Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20988:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20989Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20989Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20989:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20990Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20990Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20990:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20991Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20991Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20991:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20992Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20992Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20992:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20993Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20993Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20993:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20994Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20994Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20994:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20995Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20995Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20995:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20996Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20996Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20996:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20997Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20997Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20997:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20998Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20998Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20998:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV20999Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV20999Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v20999:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV21000Controller {
+    pub session_id: String,
+    pub sequence: u64,
+    pub active: bool,
+}
+
+impl LiveSocketZoomV21000Controller {
+    pub fn new(session_id: &str, sequence: u64) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            sequence,
+            active: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!(
+            "zoom-v21000:{}:{}:{}",
+            self.session_id, self.sequence, self.active
+        )
+    }
+}
