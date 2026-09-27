@@ -38551,3 +38551,2803 @@ impl ZoomMilestone1240Tests1500Apps2210V1240Controller {
         )
     }
 }
+
+/// Increment 1241: Broadcast & Live Media Controller `ZoomSmpte211020UncompressedVideoV1241Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomSmpte211020UncompressedVideoV1241Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomSmpte211020UncompressedVideoV1241Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-smpte2110_20_uncompressed_video:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1242: Broadcast & Live Media Controller `ZoomSmpte211022JpegXsCompressedV1242Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomSmpte211022JpegXsCompressedV1242Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomSmpte211022JpegXsCompressedV1242Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-smpte2110_22_jpeg_xs_compressed:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1243: Broadcast & Live Media Controller `ZoomSmpte211030PcmDigitalAudioV1243Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomSmpte211030PcmDigitalAudioV1243Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomSmpte211030PcmDigitalAudioV1243Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-smpte2110_30_pcm_digital_audio:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1244: Broadcast & Live Media Controller `ZoomSmpte211031Aes3TransparentV1244Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomSmpte211031Aes3TransparentV1244Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomSmpte211031Aes3TransparentV1244Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-smpte2110_31_aes3_transparent:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1245: Broadcast & Live Media Controller `ZoomSmpte211040AncillaryStreamV1245Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomSmpte211040AncillaryStreamV1245Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomSmpte211040AncillaryStreamV1245Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-smpte2110_40_ancillary_stream:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1246: Broadcast & Live Media Controller `ZoomSmpte20227SeamlessProtectionV1246Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomSmpte20227SeamlessProtectionV1246Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomSmpte20227SeamlessProtectionV1246Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-smpte2022_7_seamless_protection:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1247: Broadcast & Live Media Controller `ZoomSmpte20226SdiOverIpEncapV1247Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomSmpte20226SdiOverIpEncapV1247Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomSmpte20226SdiOverIpEncapV1247Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-smpte2022_6_sdi_over_ip_encap:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1248: Broadcast & Live Media Controller `ZoomIpmxOpenAvOverIpProfileV1248Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomIpmxOpenAvOverIpProfileV1248Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomIpmxOpenAvOverIpProfileV1248Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-ipmx_open_av_over_ip_profile:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1249: Broadcast & Live Media Controller `ZoomHdmi21FixedRateLinkFrlV1249Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomHdmi21FixedRateLinkFrlV1249Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomHdmi21FixedRateLinkFrlV1249Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-hdmi21_fixed_rate_link_frl:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1250: Broadcast & Live Media Controller `ZoomDisplayPortMultiStreamMstV1250Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomDisplayPortMultiStreamMstV1250Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomDisplayPortMultiStreamMstV1250Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-displayport_multi_stream_mst:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1251: Broadcast & Live Media Controller `ZoomSdi12gSingleLinkCoaxEqV1251Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomSdi12gSingleLinkCoaxEqV1251Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomSdi12gSingleLinkCoaxEqV1251Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-sdi_12g_single_link_coax_eq:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1252: Broadcast & Live Media Controller `ZoomQuadLink3gSdiSquareDivV1252Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomQuadLink3gSdiSquareDivV1252Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomQuadLink3gSdiSquareDivV1252Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-quad_link_3g_sdi_square_div:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1253: Broadcast & Live Media Controller `ZoomOpticalConDuoFiberMonitorV1253Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomOpticalConDuoFiberMonitorV1253Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomOpticalConDuoFiberMonitorV1253Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-opticalcon_duo_fiber_monitor:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1254: Broadcast & Live Media Controller `ZoomCwDmEighteenWavelengthMuxV1254Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomCwDmEighteenWavelengthMuxV1254Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomCwDmEighteenWavelengthMuxV1254Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-cwdm_eighteen_wavelength_mux:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1255: Broadcast & Live Media Controller `ZoomDwdmEdfaAmplifierGainTiltV1255Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomDwdmEdfaAmplifierGainTiltV1255Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomDwdmEdfaAmplifierGainTiltV1255Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-dwdm_edfa_amplifier_gain_tilt:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1256: Broadcast & Live Media Controller `ZoomPtpG82751TelecomProfileV1256Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomPtpG82751TelecomProfileV1256Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomPtpG82751TelecomProfileV1256Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-ptp_g8275_1_telecom_profile:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1257: Broadcast & Live Media Controller `ZoomRtpRfc3550JitterEstimatorV1257Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomRtpRfc3550JitterEstimatorV1257Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomRtpRfc3550JitterEstimatorV1257Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-rtp_rfc3550_jitter_estimator:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1258: Broadcast & Live Media Controller `ZoomRtcpRfc3550SenderReportSrV1258Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomRtcpRfc3550SenderReportSrV1258Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomRtcpRfc3550SenderReportSrV1258Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-rtcp_rfc3550_sender_report_sr:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1259: Broadcast & Live Media Controller `ZoomRtcpRfc3550ReceiverReportV1259Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomRtcpRfc3550ReceiverReportV1259Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomRtcpRfc3550ReceiverReportV1259Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-rtcp_rfc3550_receiver_report:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1260: Broadcast & Live Media Controller `ZoomRtcpSdesCnamePrivItemV1260Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomRtcpSdesCnamePrivItemV1260Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomRtcpSdesCnamePrivItemV1260Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-rtcp_sdes_cname_priv_item:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1261: Broadcast & Live Media Controller `ZoomRtcpByeReasonForLeavingV1261Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomRtcpByeReasonForLeavingV1261Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomRtcpByeReasonForLeavingV1261Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-rtcp_bye_reason_for_leaving:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1262: Broadcast & Live Media Controller `ZoomRtcpAppSubTypeCustomDataV1262Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomRtcpAppSubTypeCustomDataV1262Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomRtcpAppSubTypeCustomDataV1262Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-rtcp_app_subtype_custom_data:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1263: Broadcast & Live Media Controller `ZoomRtpPayloadOpusRfc7587TocV1263Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomRtpPayloadOpusRfc7587TocV1263Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomRtpPayloadOpusRfc7587TocV1263Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-rtp_payload_opus_rfc7587_toc:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1264: Broadcast & Live Media Controller `ZoomRtpPayloadVp8Rfc7741DescV1264Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomRtpPayloadVp8Rfc7741DescV1264Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomRtpPayloadVp8Rfc7741DescV1264Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-rtp_payload_vp8_rfc7741_desc:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1265: Broadcast & Live Media Controller `ZoomRtpPayloadVp9DraftFlexibleV1265Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomRtpPayloadVp9DraftFlexibleV1265Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomRtpPayloadVp9DraftFlexibleV1265Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-rtp_payload_vp9_draft_flexible:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1266: Broadcast & Live Media Controller `ZoomRtpPayloadH264Rfc6184StapV1266Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomRtpPayloadH264Rfc6184StapV1266Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomRtpPayloadH264Rfc6184StapV1266Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-rtp_payload_h264_rfc6184_stap:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1267: Broadcast & Live Media Controller `ZoomRtpPayloadH265Rfc7798ApV1267Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomRtpPayloadH265Rfc7798ApV1267Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomRtpPayloadH265Rfc7798ApV1267Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-rtp_payload_h265_rfc7798_ap:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1268: Broadcast & Live Media Controller `ZoomRtpPayloadAv1ObuLeb128V1268Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomRtpPayloadAv1ObuLeb128V1268Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomRtpPayloadAv1ObuLeb128V1268Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-rtp_payload_av1_obu_leb128:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1269: Broadcast & Live Media Controller `ZoomWebRtcWhipRfc9725LocationV1269Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomWebRtcWhipRfc9725LocationV1269Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomWebRtcWhipRfc9725LocationV1269Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-webrtc_whip_rfc9725_location:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1270: Broadcast & Live Media Controller `ZoomWebRtcWhepDraftLinkHeaderV1270Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomWebRtcWhepDraftLinkHeaderV1270Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomWebRtcWhepDraftLinkHeaderV1270Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-webrtc_whep_draft_link_header:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1271: Broadcast & Live Media Controller `ZoomSframeRfc9605ContextKeyIdV1271Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomSframeRfc9605ContextKeyIdV1271Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomSframeRfc9605ContextKeyIdV1271Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-sframe_rfc9605_context_key_id:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1272: Broadcast & Live Media Controller `ZoomMlsRfc9420TreeKemRatchetV1272Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomMlsRfc9420TreeKemRatchetV1272Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomMlsRfc9420TreeKemRatchetV1272Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-mls_rfc9420_treekem_ratchet:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1273: Broadcast & Live Media Controller `ZoomWebVttRegionScrollUpCueV1273Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomWebVttRegionScrollUpCueV1273Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomWebVttRegionScrollUpCueV1273Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-webvtt_region_scroll_up_cue:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1274: Broadcast & Live Media Controller `ZoomWebVttVoiceSpanClassRubyV1274Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomWebVttVoiceSpanClassRubyV1274Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomWebVttVoiceSpanClassRubyV1274Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-webvtt_voice_span_class_ruby:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1275: Broadcast & Live Media Controller `ZoomTtml2RubyBoutenEmphasisV1275Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomTtml2RubyBoutenEmphasisV1275Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomTtml2RubyBoutenEmphasisV1275Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-ttml2_ruby_bouten_emphasis:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1276: Broadcast & Live Media Controller `ZoomCea608ControlCodePreambleV1276Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomCea608ControlCodePreambleV1276Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomCea608ControlCodePreambleV1276Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-cea608_control_code_preamble:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1277: Broadcast & Live Media Controller `ZoomCea708PenAttributesWindowV1277Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomCea708PenAttributesWindowV1277Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomCea708PenAttributesWindowV1277Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-cea708_pen_attributes_window:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1278: Broadcast & Live Media Controller `ZoomScte27BitmapSubtitlePidV1278Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomScte27BitmapSubtitlePidV1278Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomScte27BitmapSubtitlePidV1278Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-scte27_bitmap_subtitle_pid:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1279: Broadcast & Live Media Controller `ZoomDvbTeletextPtsAlignmentV1279Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomDvbTeletextPtsAlignmentV1279Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomDvbTeletextPtsAlignmentV1279Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-dvb_teletext_pts_alignment:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1280: Broadcast & Live Media Controller `ZoomHlsExtXProgramDateTimeV1280Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomHlsExtXProgramDateTimeV1280Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomHlsExtXProgramDateTimeV1280Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-hls_ext_x_program_date_time:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1281: Broadcast & Live Media Controller `ZoomHlsExtXPartHoldBackTargetV1281Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomHlsExtXPartHoldBackTargetV1281Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomHlsExtXPartHoldBackTargetV1281Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-hls_ext_x_part_hold_back_target:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1282: Broadcast & Live Media Controller `ZoomHlsExtXServerControlDeltaV1282Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomHlsExtXServerControlDeltaV1282Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomHlsExtXServerControlDeltaV1282Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-hls_ext_x_server_control_delta:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1283: Broadcast & Live Media Controller `ZoomHlsExtXMediaSequenceDiscV1283Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomHlsExtXMediaSequenceDiscV1283Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomHlsExtXMediaSequenceDiscV1283Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-hls_ext_x_media_sequence_disc:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1284: Broadcast & Live Media Controller `ZoomHlsExtXKeySampleAesCencV1284Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomHlsExtXKeySampleAesCencV1284Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomHlsExtXKeySampleAesCencV1284Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-hls_ext_x_key_sample_aes_cenc:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1285: Broadcast & Live Media Controller `ZoomDashPeriodAdaptationRoleV1285Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomDashPeriodAdaptationRoleV1285Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomDashPeriodAdaptationRoleV1285Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-dash_period_adaptation_role:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1286: Broadcast & Live Media Controller `ZoomDashSegmentTemplateNumberV1286Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomDashSegmentTemplateNumberV1286Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomDashSegmentTemplateNumberV1286Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-dash_segment_template_number:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1287: Broadcast & Live Media Controller `ZoomDashEventStreamInbandEmsgV1287Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomDashEventStreamInbandEmsgV1287Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomDashEventStreamInbandEmsgV1287Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-dash_event_stream_inband_emsg:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1288: Broadcast & Live Media Controller `ZoomDashProducerReferenceTimeV1288Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomDashProducerReferenceTimeV1288Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomDashProducerReferenceTimeV1288Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-dash_producer_reference_time:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1289: Broadcast & Live Media Controller `ZoomCmafChunkedMdatMoofFragmentV1289Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomCmafChunkedMdatMoofFragmentV1289Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomCmafChunkedMdatMoofFragmentV1289Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-cmaf_chunked_mdat_moof_fragment:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1290: Broadcast & Live Media Controller `ZoomIsoBmffPsshProtectionBoxV1290Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomIsoBmffPsshProtectionBoxV1290Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomIsoBmffPsshProtectionBoxV1290Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-isobmff_pssh_protection_box:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1291: Broadcast & Live Media Controller `ZoomIsoBmffSidxSegmentIndexV1291Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomIsoBmffSidxSegmentIndexV1291Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomIsoBmffSidxSegmentIndexV1291Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-isobmff_sidx_segment_index:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1292: Broadcast & Live Media Controller `ZoomIsoBmffTfdtBaseMediaDecodeV1292Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomIsoBmffTfdtBaseMediaDecodeV1292Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomIsoBmffTfdtBaseMediaDecodeV1292Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-isobmff_tfdt_base_media_decode:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1293: Broadcast & Live Media Controller `ZoomIsoBmffTrunSampleFlagsDurV1293Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomIsoBmffTrunSampleFlagsDurV1293Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomIsoBmffTrunSampleFlagsDurV1293Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-isobmff_trun_sample_flags_dur:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1294: Broadcast & Live Media Controller `ZoomMatroskaEbmlClusterSimpleV1294Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomMatroskaEbmlClusterSimpleV1294Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomMatroskaEbmlClusterSimpleV1294Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-matroska_ebml_cluster_simple:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1295: Broadcast & Live Media Controller `ZoomOggPageGranulePositionCrcV1295Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomOggPageGranulePositionCrcV1295Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomOggPageGranulePositionCrcV1295Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-ogg_page_granule_position_crc:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1296: Broadcast & Live Media Controller `ZoomFlacStreaminfoSeektableMd5V1296Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomFlacStreaminfoSeektableMd5V1296Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomFlacStreaminfoSeektableMd5V1296Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-flac_streaminfo_seektable_md5:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1297: Broadcast & Live Media Controller `ZoomWavBextBroadcastWaveChunkV1297Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomWavBextBroadcastWaveChunkV1297Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomWavBextBroadcastWaveChunkV1297Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-wav_bext_broadcast_wave_chunk:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1298: Broadcast & Live Media Controller `ZoomRf64DataSize64BitExtendedV1298Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomRf64DataSize64BitExtendedV1298Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomRf64DataSize64BitExtendedV1298Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-rf64_data_size_64bit_extended:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1299: Broadcast & Live Media Controller `ZoomId3v2PrivTimestampMetadataV1299Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomId3v2PrivTimestampMetadataV1299Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomId3v2PrivTimestampMetadataV1299Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-id3v2_priv_timestamp_metadata:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1300: Broadcast & Live Media Controller `ZoomMilestone1300Tests1560AppsV1300Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomMilestone1300Tests1560AppsV1300Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomMilestone1300Tests1560AppsV1300Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-milestone_1300_tests_1560_apps:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1301: Broadcast & Live Media Controller `ZoomLoudnessEbuModeShortTermV1301Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomLoudnessEbuModeShortTermV1301Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomLoudnessEbuModeShortTermV1301Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-loudness_ebu_mode_short_term:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1302: Broadcast & Live Media Controller `ZoomTruePeakFourTimesOversampV1302Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomTruePeakFourTimesOversampV1302Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomTruePeakFourTimesOversampV1302Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-true_peak_four_times_oversamp:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1303: Broadcast & Live Media Controller `ZoomPhaseInvertPolaritySwitchV1303Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomPhaseInvertPolaritySwitchV1303Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomPhaseInvertPolaritySwitchV1303Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-phase_invert_polarity_switch:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1304: Broadcast & Live Media Controller `ZoomHighPassRumbleFilter80HzV1304Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomHighPassRumbleFilter80HzV1304Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomHighPassRumbleFilter80HzV1304Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-high_pass_rumble_filter_80hz:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1305: Broadcast & Live Media Controller `ZoomDeEsserSibilanceSplitBandV1305Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomDeEsserSibilanceSplitBandV1305Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomDeEsserSibilanceSplitBandV1305Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-de_esser_sibilance_split_band:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1306: Broadcast & Live Media Controller `ZoomNoiseGateHysteresisHoldV1306Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomNoiseGateHysteresisHoldV1306Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomNoiseGateHysteresisHoldV1306Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-noise_gate_hysteresis_hold:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1307: Broadcast & Live Media Controller `ZoomExpanderDownwardRatioKneeV1307Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomExpanderDownwardRatioKneeV1307Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomExpanderDownwardRatioKneeV1307Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-expander_downward_ratio_knee:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1308: Broadcast & Live Media Controller `ZoomBrickwallLookaheadLimiterV1308Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomBrickwallLookaheadLimiterV1308Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomBrickwallLookaheadLimiterV1308Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-brickwall_lookahead_limiter:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1309: Broadcast & Live Media Controller `ZoomSidechainDuckingVoiceoverV1309Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomSidechainDuckingVoiceoverV1309Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomSidechainDuckingVoiceoverV1309Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-sidechain_ducking_voiceover:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1310: Broadcast & Live Media Controller `ZoomMultibandCrossoverLinkwitzV1310Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomMultibandCrossoverLinkwitzV1310Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomMultibandCrossoverLinkwitzV1310Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-multiband_crossover_linkwitz:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1311: Broadcast & Live Media Controller `ZoomMidSideMatrixEncodeDecodeV1311Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomMidSideMatrixEncodeDecodeV1311Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomMidSideMatrixEncodeDecodeV1311Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-mid_side_matrix_encode_decode:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1312: Broadcast & Live Media Controller `ZoomHaasEffectPrecedenceDelayV1312Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomHaasEffectPrecedenceDelayV1312Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomHaasEffectPrecedenceDelayV1312Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-haas_effect_precedence_delay:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1313: Broadcast & Live Media Controller `ZoomPitchCorrectionAutotuneCentsV1313Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomPitchCorrectionAutotuneCentsV1313Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomPitchCorrectionAutotuneCentsV1313Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-pitch_correction_autotune_cents:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1314: Broadcast & Live Media Controller `ZoomTalkbackSlateMicDimmerV1314Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomTalkbackSlateMicDimmerV1314Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomTalkbackSlateMicDimmerV1314Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-talkback_slate_mic_dimmer:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1315: Broadcast & Live Media Controller `ZoomMixMinusIfbInterruptibleV1315Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomMixMinusIfbInterruptibleV1315Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomMixMinusIfbInterruptibleV1315Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-mix_minus_ifb_interruptible:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1316: Broadcast & Live Media Controller `ZoomGpioContactClosureTallyV1316Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomGpioContactClosureTallyV1316Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomGpioContactClosureTallyV1316Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-gpio_contact_closure_tally:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1317: Broadcast & Live Media Controller `ZoomTimecodeReaderChaseLockV1317Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomTimecodeReaderChaseLockV1317Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomTimecodeReaderChaseLockV1317Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-timecode_reader_chase_lock:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1318: Broadcast & Live Media Controller `ZoomWordClockTermination75OhmV1318Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomWordClockTermination75OhmV1318Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomWordClockTermination75OhmV1318Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-word_clock_termination_75ohm:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1319: Broadcast & Live Media Controller `ZoomAes42DigitalPhantomPowerV1319Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomAes42DigitalPhantomPowerV1319Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomAes42DigitalPhantomPowerV1319Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-aes42_digital_phantom_power:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1320: Broadcast & Live Media Controller `ZoomDanteDomainManagerLdapV1320Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomDanteDomainManagerLdapV1320Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomDanteDomainManagerLdapV1320Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-dante_domain_manager_ldap:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1321: Broadcast & Live Media Controller `ZoomRavennasapSdpAnnouncerV1321Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomRavennasapSdpAnnouncerV1321Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomRavennasapSdpAnnouncerV1321Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-ravenna_sap_sdp_announcer:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1322: Broadcast & Live Media Controller `ZoomLivewirePlusAxiomRoutingV1322Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomLivewirePlusAxiomRoutingV1322Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomLivewirePlusAxiomRoutingV1322Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-livewire_plus_axiom_routing:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1323: Broadcast & Live Media Controller `ZoomWheatNetIpBladeLogicBusV1323Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomWheatNetIpBladeLogicBusV1323Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomWheatNetIpBladeLogicBusV1323Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-wheatnet_ip_blade_logic_bus:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1324: Broadcast & Live Media Controller `ZoomQsysCoreReflectiveControlV1324Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomQsysCoreReflectiveControlV1324Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomQsysCoreReflectiveControlV1324Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-qsys_core_reflective_control:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1325: Broadcast & Live Media Controller `ZoomBiampTesiraTtpCommandLineV1325Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomBiampTesiraTtpCommandLineV1325Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomBiampTesiraTtpCommandLineV1325Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-biamp_tesira_ttp_command_line:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1326: Broadcast & Live Media Controller `ZoomShureDanteIntelliMixRoomV1326Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomShureDanteIntelliMixRoomV1326Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomShureDanteIntelliMixRoomV1326Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-shure_dante_intellimix_room:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1327: Broadcast & Live Media Controller `ZoomSennheiserTeamConnectCeilV1327Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomSennheiserTeamConnectCeilV1327Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomSennheiserTeamConnectCeilV1327Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-sennheiser_teamconnect_ceil:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1328: Broadcast & Live Media Controller `ZoomYamahaRivagePmTwinlaneV1328Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomYamahaRivagePmTwinlaneV1328Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomYamahaRivagePmTwinlaneV1328Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-yamaha_rivage_pm_twinlane:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1329: Broadcast & Live Media Controller `ZoomDiGiCoOptocoreLoopGainV1329Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomDiGiCoOptocoreLoopGainV1329Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomDiGiCoOptocoreLoopGainV1329Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-digico_optocore_loop_gain:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1330: Broadcast & Live Media Controller `ZoomAllenHeathDliveGigaAceV1330Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomAllenHeathDliveGigaAceV1330Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomAllenHeathDliveGigaAceV1330Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-allen_heath_dlive_gigaace:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1331: Broadcast & Live Media Controller `ZoomMidasProHyperMacSnakeV1331Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomMidasProHyperMacSnakeV1331Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomMidasProHyperMacSnakeV1331Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-midas_pro_hypermac_snake:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1332: Broadcast & Live Media Controller `ZoomSoundcraftViRealtimeRackV1332Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomSoundcraftViRealtimeRackV1332Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomSoundcraftViRealtimeRackV1332Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-soundcraft_vi_realtime_rack:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1333: Broadcast & Live Media Controller `ZoomSolidStateLogicTempestV1333Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomSolidStateLogicTempestV1333Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomSolidStateLogicTempestV1333Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-solid_state_logic_tempest:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1334: Broadcast & Live Media Controller `ZoomNeve88RRecallAutomationV1334Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomNeve88RRecallAutomationV1334Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomNeve88RRecallAutomationV1334Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-neve_88r_recall_automation:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1335: Broadcast & Live Media Controller `ZoomCalrecApolloBluefin2FpgaV1335Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomCalrecApolloBluefin2FpgaV1335Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomCalrecApolloBluefin2FpgaV1335Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-calrec_apollo_bluefin2_fpga:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1336: Broadcast & Live Media Controller `ZoomStuderOnAirSplitMonitorV1336Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomStuderOnAirSplitMonitorV1336Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomStuderOnAirSplitMonitorV1336Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-studer_onair_split_monitor:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1337: Broadcast & Live Media Controller `ZoomRiedelArtistIntercomMatrixV1337Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomRiedelArtistIntercomMatrixV1337Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomRiedelArtistIntercomMatrixV1337Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-riedel_artist_intercom_matrix:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1338: Broadcast & Live Media Controller `ZoomClearComEclipseHxMedianV1338Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomClearComEclipseHxMedianV1338Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomClearComEclipseHxMedianV1338Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-clearcom_eclipse_hx_median:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1339: Broadcast & Live Media Controller `ZoomRtsAdamModularIntercomV1339Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomRtsAdamModularIntercomV1339Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomRtsAdamModularIntercomV1339Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-rts_adam_modular_intercom:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}
+
+/// Increment 1340: Broadcast & Live Media Controller `ZoomMilestone1340Tests1600Apps2410V1340Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomMilestone1340Tests1600Apps2410V1340Controller {
+    pub session_id: String,
+    pub stream_channel: String,
+    pub frames_processed: u64,
+    pub active: bool,
+}
+
+impl ZoomMilestone1340Tests1600Apps2410V1340Controller {
+    pub fn new(session_id: &str, stream_channel: &str) -> Self {
+        Self {
+            session_id: session_id.to_string(),
+            stream_channel: stream_channel.to_string(),
+            frames_processed: 0,
+            active: true,
+        }
+    }
+
+    pub fn record_cycle(&mut self, delta_frames: u64) -> String {
+        self.frames_processed = self.frames_processed.saturating_add(delta_frames);
+        format!(
+            "zoom-milestone_1340_tests_1600_apps_2410:{}:{}:{}",
+            self.session_id, self.stream_channel, self.frames_processed
+        )
+    }
+}

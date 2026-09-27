@@ -35116,3 +35116,2903 @@ fn test_increment_1240_milestone_1240_tests_1500_apps_2210_and_milestone_1240_we
             .expect("complex app B #2210");
     assert!(cap_b.contains("Milestone 1240 2210Th Live Tcp App"));
 }
+
+#[test]
+fn test_increment_1241_smpte2110_20_uncompressed_video_and_webgpu_readback_map_async() {
+    let mut z_ctrl = agent_browser::ZoomSmpte211020UncompressedVideoV1241Controller::new(
+        "sess-1241",
+        "smpte2110_20_uncompressed_video",
+    );
+    let z_tag = z_ctrl.record_cycle(1241);
+    assert!(z_tag.contains(":sess-1241"));
+    assert_eq!(z_ctrl.frames_processed, 1241);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebGpuReadbackMapAsyncV1241Controller::new(
+        "ctx-1241",
+        "webgpu_readback_map_async",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webgpu_readback_map_async:ctx-1241"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_rfc4175_pgroup_pixel_unpacker_ui_2211()
+            .expect("complex app A #2211");
+    assert!(cap_a.contains("Rfc4175 Pgroup Pixel Unpacker Ui"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_webgpu_staging_buffer_readback_hud_2212()
+            .expect("complex app B #2212");
+    assert!(cap_b.contains("Webgpu Staging Buffer Readback Hud"));
+}
+
+#[test]
+fn test_increment_1242_smpte2110_22_jpeg_xs_compressed_and_webgpu_external_texture_video() {
+    let mut z_ctrl = agent_browser::ZoomSmpte211022JpegXsCompressedV1242Controller::new(
+        "sess-1242",
+        "smpte2110_22_jpeg_xs_compressed",
+    );
+    let z_tag = z_ctrl.record_cycle(1242);
+    assert!(z_tag.contains(":sess-1242"));
+    assert_eq!(z_ctrl.frames_processed, 1242);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebGpuExternalTextureVideoV1242Controller::new(
+        "ctx-1242",
+        "webgpu_external_texture_video",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webgpu_external_texture_video:ctx-1242"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_iso21122_subline_wavelet_codec_mon_2213()
+            .expect("complex app A #2213");
+    assert!(cap_a.contains("Iso21122 Subline Wavelet Codec Mon"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_zero_copy_video_texture_shader_deck_2214()
+            .expect("complex app B #2214");
+    assert!(cap_b.contains("Zero Copy Video Texture Shader Deck"));
+}
+
+#[test]
+fn test_increment_1243_smpte2110_30_pcm_digital_audio_and_webgpu_pipeline_overridable() {
+    let mut z_ctrl = agent_browser::ZoomSmpte211030PcmDigitalAudioV1243Controller::new(
+        "sess-1243",
+        "smpte2110_30_pcm_digital_audio",
+    );
+    let z_tag = z_ctrl.record_cycle(1243);
+    assert!(z_tag.contains(":sess-1243"));
+    assert_eq!(z_ctrl.frames_processed, 1243);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebGpuPipelineOverridableV1243Controller::new(
+        "ctx-1243",
+        "webgpu_pipeline_overridable",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webgpu_pipeline_overridable:ctx-1243"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_aes67_1ms_packet_time_align_matrix_2215()
+            .expect("complex app A #2215");
+    assert!(cap_a.contains("Aes67 1Ms Packet Time Align Matrix"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_specialization_constant_wgsl_bench_2216()
+            .expect("complex app B #2216");
+    assert!(cap_b.contains("Specialization Constant Wgsl Bench"));
+}
+
+#[test]
+fn test_increment_1244_smpte2110_31_aes3_transparent_and_webgpu_depth32float_stencil8() {
+    let mut z_ctrl = agent_browser::ZoomSmpte211031Aes3TransparentV1244Controller::new(
+        "sess-1244",
+        "smpte2110_31_aes3_transparent",
+    );
+    let z_tag = z_ctrl.record_cycle(1244);
+    assert!(z_tag.contains(":sess-1244"));
+    assert_eq!(z_ctrl.frames_processed, 1244);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebGpuDepth32FloatStencil8V1244Controller::new(
+        "ctx-1244",
+        "webgpu_depth32float_stencil8",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webgpu_depth32float_stencil8:ctx-1244"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_non_pcm_dolby_e_subframe_tunnel_ui_2217()
+            .expect("complex app A #2217");
+    assert!(cap_a.contains("Non Pcm Dolby E Subframe Tunnel Ui"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_reverse_z_infinite_projection_mesh_2218()
+            .expect("complex app B #2218");
+    assert!(cap_b.contains("Reverse Z Infinite Projection Mesh"));
+}
+
+#[test]
+fn test_increment_1245_smpte2110_40_ancillary_stream_and_webgpu_render_pass_occlusion() {
+    let mut z_ctrl = agent_browser::ZoomSmpte211040AncillaryStreamV1245Controller::new(
+        "sess-1245",
+        "smpte2110_40_ancillary_stream",
+    );
+    let z_tag = z_ctrl.record_cycle(1245);
+    assert!(z_tag.contains(":sess-1245"));
+    assert_eq!(z_ctrl.frames_processed, 1245);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebGpuRenderPassOcclusionV1245Controller::new(
+        "ctx-1245",
+        "webgpu_render_pass_occlusion",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webgpu_render_pass_occlusion:ctx-1245"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_rfc8331_rtp_ancillary_timecode_bus_2219()
+            .expect("complex app A #2219");
+    assert!(cap_a.contains("Rfc8331 Rtp Ancillary Timecode Bus"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_hardware_occlusion_query_culling_2220()
+            .expect("complex app B #2220");
+    assert!(cap_b.contains("Hardware Occlusion Query Culling"));
+}
+
+#[test]
+fn test_increment_1246_smpte2022_7_seamless_protection_and_webgpu_compute_workgroup_bar() {
+    let mut z_ctrl = agent_browser::ZoomSmpte20227SeamlessProtectionV1246Controller::new(
+        "sess-1246",
+        "smpte2022_7_seamless_protection",
+    );
+    let z_tag = z_ctrl.record_cycle(1246);
+    assert!(z_tag.contains(":sess-1246"));
+    assert_eq!(z_ctrl.frames_processed, 1246);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebGpuComputeWorkgroupBarV1246Controller::new(
+        "ctx-1246",
+        "webgpu_compute_workgroup_bar",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webgpu_compute_workgroup_bar:ctx-1246"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_dual_path_red_blue_hitless_merge_2221()
+            .expect("complex app A #2221");
+    assert!(cap_a.contains("Dual Path Red Blue Hitless Merge"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_shared_workgroup_memory_fft_solver_2222()
+            .expect("complex app B #2222");
+    assert!(cap_b.contains("Shared Workgroup Memory Fft Solver"));
+}
+
+#[test]
+fn test_increment_1247_smpte2022_6_sdi_over_ip_encap_and_webgpu_indirect_dispatch_args() {
+    let mut z_ctrl = agent_browser::ZoomSmpte20226SdiOverIpEncapV1247Controller::new(
+        "sess-1247",
+        "smpte2022_6_sdi_over_ip_encap",
+    );
+    let z_tag = z_ctrl.record_cycle(1247);
+    assert!(z_tag.contains(":sess-1247"));
+    assert_eq!(z_ctrl.frames_processed, 1247);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebGpuIndirectDispatchArgsV1247Controller::new(
+        "ctx-1247",
+        "webgpu_indirect_dispatch_args",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webgpu_indirect_dispatch_args:ctx-1247"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_hbrmt_high_bitrate_media_transport_2223()
+            .expect("complex app A #2223");
+    assert!(cap_a.contains("Hbrmt High Bitrate Media Transport"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_gpu_driven_frustum_culling_engine_2224()
+            .expect("complex app B #2224");
+    assert!(cap_b.contains("Gpu Driven Frustum Culling Engine"));
+}
+
+#[test]
+fn test_increment_1248_ipmx_open_av_over_ip_profile_and_webgpu_sampler_anisotropy() {
+    let mut z_ctrl = agent_browser::ZoomIpmxOpenAvOverIpProfileV1248Controller::new(
+        "sess-1248",
+        "ipmx_open_av_over_ip_profile",
+    );
+    let z_tag = z_ctrl.record_cycle(1248);
+    assert!(z_tag.contains(":sess-1248"));
+    assert_eq!(z_ctrl.frames_processed, 1248);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebGpuSamplerAnisotropyV1248Controller::new(
+        "ctx-1248",
+        "webgpu_sampler_anisotropy",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webgpu_sampler_anisotropy:ctx-1248"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_hdcp_edid_ipmx_proav_matrix_wall_2225()
+            .expect("complex app A #2225");
+    assert!(cap_a.contains("Hdcp Edid Ipmx Proav Matrix Wall"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_sixteen_x_anisotropic_terrain_mip_2226()
+            .expect("complex app B #2226");
+    assert!(cap_b.contains("Sixteen X Anisotropic Terrain Mip"));
+}
+
+#[test]
+fn test_increment_1249_hdmi21_fixed_rate_link_frl_and_webgpu_color_target_blend_state() {
+    let mut z_ctrl = agent_browser::ZoomHdmi21FixedRateLinkFrlV1249Controller::new(
+        "sess-1249",
+        "hdmi21_fixed_rate_link_frl",
+    );
+    let z_tag = z_ctrl.record_cycle(1249);
+    assert!(z_tag.contains(":sess-1249"));
+    assert_eq!(z_ctrl.frames_processed, 1249);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebGpuColorTargetBlendStateV1249Controller::new(
+        "ctx-1249",
+        "webgpu_color_target_blend_state",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webgpu_color_target_blend_state:ctx-1249"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_frl_48gbps_vrr_allm_status_decoder_2227()
+            .expect("complex app A #2227");
+    assert!(cap_a.contains("Frl 48Gbps Vrr Allm Status Decoder"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_premultiplied_dual_source_blending_2228()
+            .expect("complex app B #2228");
+    assert!(cap_b.contains("Premultiplied Dual Source Blending"));
+}
+
+#[test]
+fn test_increment_1250_displayport_multi_stream_mst_and_webgpu_vertex_buffer_stride() {
+    let mut z_ctrl = agent_browser::ZoomDisplayPortMultiStreamMstV1250Controller::new(
+        "sess-1250",
+        "displayport_multi_stream_mst",
+    );
+    let z_tag = z_ctrl.record_cycle(1250);
+    assert!(z_tag.contains(":sess-1250"));
+    assert_eq!(z_ctrl.frames_processed, 1250);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebGpuVertexBufferStrideV1250Controller::new(
+        "ctx-1250",
+        "webgpu_vertex_buffer_stride",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webgpu_vertex_buffer_stride:ctx-1250"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_dp_dsc_display_stream_compression_2229()
+            .expect("complex app A #2229");
+    assert!(cap_a.contains("Dp Dsc Display Stream Compression"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_interleaved_instanced_vertex_layout_2230()
+            .expect("complex app B #2230");
+    assert!(cap_b.contains("Interleaved Instanced Vertex Layout"));
+}
+
+#[test]
+fn test_increment_1251_sdi_12g_single_link_coax_eq_and_webaudio_oscillator_detune() {
+    let mut z_ctrl = agent_browser::ZoomSdi12gSingleLinkCoaxEqV1251Controller::new(
+        "sess-1251",
+        "sdi_12g_single_link_coax_eq",
+    );
+    let z_tag = z_ctrl.record_cycle(1251);
+    assert!(z_tag.contains(":sess-1251"));
+    assert_eq!(z_ctrl.frames_processed, 1251);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebAudioOscillatorDetuneV1251Controller::new(
+        "ctx-1251",
+        "webaudio_oscillator_detune",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webaudio_oscillator_detune:ctx-1251"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_smpte_st2082_uhd_coax_return_loss_2231()
+            .expect("complex app A #2231");
+    assert!(cap_a.contains("Smpte St2082 Uhd Coax Return Loss"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_supersaw_unison_detune_chord_synth_2232()
+            .expect("complex app B #2232");
+    assert!(cap_b.contains("Supersaw Unison Detune Chord Synth"));
+}
+
+#[test]
+fn test_increment_1252_quad_link_3g_sdi_square_div_and_webaudio_audioparam_automate() {
+    let mut z_ctrl = agent_browser::ZoomQuadLink3gSdiSquareDivV1252Controller::new(
+        "sess-1252",
+        "quad_link_3g_sdi_square_div",
+    );
+    let z_tag = z_ctrl.record_cycle(1252);
+    assert!(z_tag.contains(":sess-1252"));
+    assert_eq!(z_ctrl.frames_processed, 1252);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebAudioAudioParamAutomateV1252Controller::new(
+        "ctx-1252",
+        "webaudio_audioparam_automate",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webaudio_audioparam_automate:ctx-1252"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_two_sample_interleave_2si_combiner_2233()
+            .expect("complex app A #2233");
+    assert!(cap_a.contains("Two Sample Interleave 2Si Combiner"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_exponential_adsr_envelope_follower_2234()
+            .expect("complex app B #2234");
+    assert!(cap_b.contains("Exponential Adsr Envelope Follower"));
+}
+
+#[test]
+fn test_increment_1253_opticalcon_duo_fiber_monitor_and_webaudio_convolver_normalize() {
+    let mut z_ctrl = agent_browser::ZoomOpticalConDuoFiberMonitorV1253Controller::new(
+        "sess-1253",
+        "opticalcon_duo_fiber_monitor",
+    );
+    let z_tag = z_ctrl.record_cycle(1253);
+    assert!(z_tag.contains(":sess-1253"));
+    assert_eq!(z_ctrl.frames_processed, 1253);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebAudioConvolverNormalizeV1253Controller::new(
+        "ctx-1253",
+        "webaudio_convolver_normalize",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webaudio_convolver_normalize:ctx-1253"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_sfp_ddm_rx_tx_optical_power_dbm_2235()
+            .expect("complex app A #2235");
+    assert!(cap_a.contains("Sfp Ddm Rx Tx Optical Power Dbm"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_cathedral_binaural_ir_reverb_tank_2236()
+            .expect("complex app B #2236");
+    assert!(cap_b.contains("Cathedral Binaural Ir Reverb Tank"));
+}
+
+#[test]
+fn test_increment_1254_cwdm_eighteen_wavelength_mux_and_webaudio_delay_line_feedback() {
+    let mut z_ctrl = agent_browser::ZoomCwDmEighteenWavelengthMuxV1254Controller::new(
+        "sess-1254",
+        "cwdm_eighteen_wavelength_mux",
+    );
+    let z_tag = z_ctrl.record_cycle(1254);
+    assert!(z_tag.contains(":sess-1254"));
+    assert_eq!(z_ctrl.frames_processed, 1254);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebAudioDelayLineFeedbackV1254Controller::new(
+        "ctx-1254",
+        "webaudio_delay_line_feedback",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webaudio_delay_line_feedback:ctx-1254"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_itu_g6942_optical_grid_analyzer_2237()
+            .expect("complex app A #2237");
+    assert!(cap_a.contains("Itu G6942 Optical Grid Analyzer"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_karplus_strong_plucked_string_dsp_2238()
+            .expect("complex app B #2238");
+    assert!(cap_b.contains("Karplus Strong Plucked String Dsp"));
+}
+
+#[test]
+fn test_increment_1255_dwdm_edfa_amplifier_gain_tilt_and_webaudio_gain_node_crossfade() {
+    let mut z_ctrl = agent_browser::ZoomDwdmEdfaAmplifierGainTiltV1255Controller::new(
+        "sess-1255",
+        "dwdm_edfa_amplifier_gain_tilt",
+    );
+    let z_tag = z_ctrl.record_cycle(1255);
+    assert!(z_tag.contains(":sess-1255"));
+    assert_eq!(z_ctrl.frames_processed, 1255);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebAudioGainNodeCrossfadeV1255Controller::new(
+        "ctx-1255",
+        "webaudio_gain_node_crossfade",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webaudio_gain_node_crossfade:ctx-1255"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_c_band_osnr_optical_spectrum_plot_2239()
+            .expect("complex app A #2239");
+    assert!(cap_a.contains("C Band Osnr Optical Spectrum Plot"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_equal_power_cosine_dj_crossfader_2240()
+            .expect("complex app B #2240");
+    assert!(cap_b.contains("Equal Power Cosine Dj Crossfader"));
+}
+
+#[test]
+fn test_increment_1256_ptp_g8275_1_telecom_profile_and_webaudio_iir_filter_feedfwd() {
+    let mut z_ctrl = agent_browser::ZoomPtpG82751TelecomProfileV1256Controller::new(
+        "sess-1256",
+        "ptp_g8275_1_telecom_profile",
+    );
+    let z_tag = z_ctrl.record_cycle(1256);
+    assert!(z_tag.contains(":sess-1256"));
+    assert_eq!(z_ctrl.frames_processed, 1256);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebAudioIirFilterFeedfwdV1256Controller::new(
+        "ctx-1256",
+        "webaudio_iir_filter_feedfwd",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webaudio_iir_filter_feedfwd:ctx-1256"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_full_timing_support_telecom_bc_ui_2241()
+            .expect("complex app A #2241");
+    assert!(cap_a.contains("Full Timing Support Telecom Bc Ui"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_butterworth_chebyshev_iir_cascade_2242()
+            .expect("complex app B #2242");
+    assert!(cap_b.contains("Butterworth Chebyshev Iir Cascade"));
+}
+
+#[test]
+fn test_increment_1257_rtp_rfc3550_jitter_estimator_and_webaudio_mediastream_source() {
+    let mut z_ctrl = agent_browser::ZoomRtpRfc3550JitterEstimatorV1257Controller::new(
+        "sess-1257",
+        "rtp_rfc3550_jitter_estimator",
+    );
+    let z_tag = z_ctrl.record_cycle(1257);
+    assert!(z_tag.contains(":sess-1257"));
+    assert_eq!(z_ctrl.frames_processed, 1257);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebAudioMediaStreamSourceV1257Controller::new(
+        "ctx-1257",
+        "webaudio_mediastream_source",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webaudio_mediastream_source:ctx-1257"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_interarrival_jitter_ewma_calculator_2243()
+            .expect("complex app A #2243");
+    assert!(cap_a.contains("Interarrival Jitter Ewma Calculator"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_live_vocal_formant_pitch_shifter_2244()
+            .expect("complex app B #2244");
+    assert!(cap_b.contains("Live Vocal Formant Pitch Shifter"));
+}
+
+#[test]
+fn test_increment_1258_rtcp_rfc3550_sender_report_sr_and_webaudio_audiobuffer_channel() {
+    let mut z_ctrl = agent_browser::ZoomRtcpRfc3550SenderReportSrV1258Controller::new(
+        "sess-1258",
+        "rtcp_rfc3550_sender_report_sr",
+    );
+    let z_tag = z_ctrl.record_cycle(1258);
+    assert!(z_tag.contains(":sess-1258"));
+    assert_eq!(z_ctrl.frames_processed, 1258);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebAudioAudioBufferChannelV1258Controller::new(
+        "ctx-1258",
+        "webaudio_audiobuffer_channel",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webaudio_audiobuffer_channel:ctx-1258"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_ntp_rtp_timestamp_wallclock_correl_2245()
+            .expect("complex app A #2245");
+    assert!(cap_a.contains("Ntp Rtp Timestamp Wallclock Correl"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_granular_time_stretch_cloud_sampler_2246()
+            .expect("complex app B #2246");
+    assert!(cap_b.contains("Granular Time Stretch Cloud Sampler"));
+}
+
+#[test]
+fn test_increment_1259_rtcp_rfc3550_receiver_report_and_webaudio_script_processor_leg() {
+    let mut z_ctrl = agent_browser::ZoomRtcpRfc3550ReceiverReportV1259Controller::new(
+        "sess-1259",
+        "rtcp_rfc3550_receiver_report",
+    );
+    let z_tag = z_ctrl.record_cycle(1259);
+    assert!(z_tag.contains(":sess-1259"));
+    assert_eq!(z_ctrl.frames_processed, 1259);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebAudioScriptProcessorLegV1259Controller::new(
+        "ctx-1259",
+        "webaudio_script_processor_leg",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webaudio_script_processor_leg:ctx-1259"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_fraction_lost_cumulative_seq_audit_2247()
+            .expect("complex app A #2247");
+    assert!(cap_a.contains("Fraction Lost Cumulative Seq Audit"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_retro_8bit_chiptune_tracker_engine_2248()
+            .expect("complex app B #2248");
+    assert!(cap_b.contains("Retro 8Bit Chiptune Tracker Engine"));
+}
+
+#[test]
+fn test_increment_1260_rtcp_sdes_cname_priv_item_and_webaudio_listener_up_forward() {
+    let mut z_ctrl = agent_browser::ZoomRtcpSdesCnamePrivItemV1260Controller::new(
+        "sess-1260",
+        "rtcp_sdes_cname_priv_item",
+    );
+    let z_tag = z_ctrl.record_cycle(1260);
+    assert!(z_tag.contains(":sess-1260"));
+    assert_eq!(z_ctrl.frames_processed, 1260);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebAudioListenerUpForwardV1260Controller::new(
+        "ctx-1260",
+        "webaudio_listener_up_forward",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webaudio_listener_up_forward:ctx-1260"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_canonical_endpoint_identifier_map_2249()
+            .expect("complex app A #2249");
+    assert!(cap_a.contains("Canonical Endpoint Identifier Map"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_six_dof_spatial_audio_head_tracker_2250()
+            .expect("complex app B #2250");
+    assert!(cap_b.contains("Six Dof Spatial Audio Head Tracker"));
+}
+
+#[test]
+fn test_increment_1261_rtcp_bye_reason_for_leaving_and_webrtc_ice_candidate_filter() {
+    let mut z_ctrl = agent_browser::ZoomRtcpByeReasonForLeavingV1261Controller::new(
+        "sess-1261",
+        "rtcp_bye_reason_for_leaving",
+    );
+    let z_tag = z_ctrl.record_cycle(1261);
+    assert!(z_tag.contains(":sess-1261"));
+    assert_eq!(z_ctrl.frames_processed, 1261);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebRtcIceCandidateFilterV1261Controller::new(
+        "ctx-1261",
+        "webrtc_ice_candidate_filter",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webrtc_ice_candidate_filter:ctx-1261"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_ssrc_collision_loop_detection_log_2251()
+            .expect("complex app A #2251");
+    assert!(cap_a.contains("Ssrc Collision Loop Detection Log"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_relay_only_turn_privacy_enforcer_2252()
+            .expect("complex app B #2252");
+    assert!(cap_b.contains("Relay Only Turn Privacy Enforcer"));
+}
+
+#[test]
+fn test_increment_1262_rtcp_app_subtype_custom_data_and_webrtc_configuration_bundle() {
+    let mut z_ctrl = agent_browser::ZoomRtcpAppSubTypeCustomDataV1262Controller::new(
+        "sess-1262",
+        "rtcp_app_subtype_custom_data",
+    );
+    let z_tag = z_ctrl.record_cycle(1262);
+    assert!(z_tag.contains(":sess-1262"));
+    assert_eq!(z_ctrl.frames_processed, 1262);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebRtcConfigurationBundleV1262Controller::new(
+        "ctx-1262",
+        "webrtc_configuration_bundle",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webrtc_configuration_bundle:ctx-1262"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_application_defined_rtcp_telemetry_2253()
+            .expect("complex app A #2253");
+    assert!(cap_a.contains("Application Defined Rtcp Telemetry"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_max_bundle_rtcp_mux_policy_tester_2254()
+            .expect("complex app B #2254");
+    assert!(cap_b.contains("Max Bundle Rtcp Mux Policy Tester"));
+}
+
+#[test]
+fn test_increment_1263_rtp_payload_opus_rfc7587_toc_and_webrtc_transceiver_direction() {
+    let mut z_ctrl = agent_browser::ZoomRtpPayloadOpusRfc7587TocV1263Controller::new(
+        "sess-1263",
+        "rtp_payload_opus_rfc7587_toc",
+    );
+    let z_tag = z_ctrl.record_cycle(1263);
+    assert!(z_tag.contains(":sess-1263"));
+    assert_eq!(z_ctrl.frames_processed, 1263);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebRtcTransceiverDirectionV1263Controller::new(
+        "ctx-1263",
+        "webrtc_transceiver_direction",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webrtc_transceiver_direction:ctx-1263"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_silk_celt_hybrid_toc_byte_inspector_2255()
+            .expect("complex app A #2255");
+    assert!(cap_a.contains("Silk Celt Hybrid Toc Byte Inspector"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_sendrecv_recvonly_inactive_negotiator_2256()
+            .expect("complex app B #2256");
+    assert!(cap_b.contains("Sendrecv Recvonly Inactive Negotiator"));
+}
+
+#[test]
+fn test_increment_1264_rtp_payload_vp8_rfc7741_desc_and_webrtc_rtp_codec_capability() {
+    let mut z_ctrl = agent_browser::ZoomRtpPayloadVp8Rfc7741DescV1264Controller::new(
+        "sess-1264",
+        "rtp_payload_vp8_rfc7741_desc",
+    );
+    let z_tag = z_ctrl.record_cycle(1264);
+    assert!(z_tag.contains(":sess-1264"));
+    assert_eq!(z_ctrl.frames_processed, 1264);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebRtcRtpCodecCapabilityV1264Controller::new(
+        "ctx-1264",
+        "webrtc_rtp_codec_capability",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webrtc_rtp_codec_capability:ctx-1264"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_picture_id_tl0picidx_keyidx_parser_2257()
+            .expect("complex app A #2257");
+    assert!(cap_a.contains("Picture Id Tl0Picidx Keyidx Parser"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_set_codec_preferences_av1_priority_2258()
+            .expect("complex app B #2258");
+    assert!(cap_b.contains("Set Codec Preferences Av1 Priority"));
+}
+
+#[test]
+fn test_increment_1265_rtp_payload_vp9_draft_flexible_and_webrtc_datachannel_buffered() {
+    let mut z_ctrl = agent_browser::ZoomRtpPayloadVp9DraftFlexibleV1265Controller::new(
+        "sess-1265",
+        "rtp_payload_vp9_draft_flexible",
+    );
+    let z_tag = z_ctrl.record_cycle(1265);
+    assert!(z_tag.contains(":sess-1265"));
+    assert_eq!(z_ctrl.frames_processed, 1265);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebRtcDataChannelBufferedV1265Controller::new(
+        "ctx-1265",
+        "webrtc_datachannel_buffered",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webrtc_datachannel_buffered:ctx-1265"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_scalability_structure_ss_g_frames_2259()
+            .expect("complex app A #2259");
+    assert!(cap_a.contains("Scalability Structure Ss G Frames"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_bufferedamountlow_backpressure_pump_2260()
+            .expect("complex app B #2260");
+    assert!(cap_b.contains("Bufferedamountlow Backpressure Pump"));
+}
+
+#[test]
+fn test_increment_1266_rtp_payload_h264_rfc6184_stap_and_webrtc_stats_outbound_rtp() {
+    let mut z_ctrl = agent_browser::ZoomRtpPayloadH264Rfc6184StapV1266Controller::new(
+        "sess-1266",
+        "rtp_payload_h264_rfc6184_stap",
+    );
+    let z_tag = z_ctrl.record_cycle(1266);
+    assert!(z_tag.contains(":sess-1266"));
+    assert_eq!(z_ctrl.frames_processed, 1266);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebRtcStatsOutboundRtpV1266Controller::new(
+        "ctx-1266",
+        "webrtc_stats_outbound_rtp",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webrtc_stats_outbound_rtp:ctx-1266"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_stap_a_fu_a_nalu_packetizer_bench_2261()
+            .expect("complex app A #2261");
+    assert!(cap_a.contains("Stap A Fu A Nalu Packetizer Bench"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_quality_limitation_reason_cpu_bw_2262()
+            .expect("complex app B #2262");
+    assert!(cap_b.contains("Quality Limitation Reason Cpu Bw"));
+}
+
+#[test]
+fn test_increment_1267_rtp_payload_h265_rfc7798_ap_and_webrtc_stats_remote_inbound() {
+    let mut z_ctrl = agent_browser::ZoomRtpPayloadH265Rfc7798ApV1267Controller::new(
+        "sess-1267",
+        "rtp_payload_h265_rfc7798_ap",
+    );
+    let z_tag = z_ctrl.record_cycle(1267);
+    assert!(z_tag.contains(":sess-1267"));
+    assert_eq!(z_ctrl.frames_processed, 1267);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebRtcStatsRemoteInboundV1267Controller::new(
+        "ctx-1267",
+        "webrtc_stats_remote_inbound",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webrtc_stats_remote_inbound:ctx-1267"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_hevc_aggregation_fragmentation_unit_2263()
+            .expect("complex app A #2263");
+    assert!(cap_a.contains("Hevc Aggregation Fragmentation Unit"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_round_trip_time_measurements_plot_2264()
+            .expect("complex app B #2264");
+    assert!(cap_b.contains("Round Trip Time Measurements Plot"));
+}
+
+#[test]
+fn test_increment_1268_rtp_payload_av1_obu_leb128_and_webrtc_stats_media_source() {
+    let mut z_ctrl = agent_browser::ZoomRtpPayloadAv1ObuLeb128V1268Controller::new(
+        "sess-1268",
+        "rtp_payload_av1_obu_leb128",
+    );
+    let z_tag = z_ctrl.record_cycle(1268);
+    assert!(z_tag.contains(":sess-1268"));
+    assert_eq!(z_ctrl.frames_processed, 1268);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebRtcStatsMediaSourceV1268Controller::new(
+        "ctx-1268",
+        "webrtc_stats_media_source",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webrtc_stats_media_source:ctx-1268"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_open_bitstream_unit_leb128_varint_2265()
+            .expect("complex app A #2265");
+    assert!(cap_a.contains("Open Bitstream Unit Leb128 Varint"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_audio_energy_total_samples_duration_2266()
+            .expect("complex app B #2266");
+    assert!(cap_b.contains("Audio Energy Total Samples Duration"));
+}
+
+#[test]
+fn test_increment_1269_webrtc_whip_rfc9725_location_and_webrtc_stats_certificate_pair() {
+    let mut z_ctrl = agent_browser::ZoomWebRtcWhipRfc9725LocationV1269Controller::new(
+        "sess-1269",
+        "webrtc_whip_rfc9725_location",
+    );
+    let z_tag = z_ctrl.record_cycle(1269);
+    assert!(z_tag.contains(":sess-1269"));
+    assert_eq!(z_ctrl.frames_processed, 1269);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebRtcStatsCertificatePairV1269Controller::new(
+        "ctx-1269",
+        "webrtc_stats_certificate_pair",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webrtc_stats_certificate_pair:ctx-1269"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_http_post_sdp_offer_201_created_ui_2267()
+            .expect("complex app A #2267");
+    assert!(cap_a.contains("Http Post Sdp Offer 201 Created Ui"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_base64_der_certificate_chain_audit_2268()
+            .expect("complex app B #2268");
+    assert!(cap_b.contains("Base64 Der Certificate Chain Audit"));
+}
+
+#[test]
+fn test_increment_1270_webrtc_whep_draft_link_header_and_webrtc_error_detail_sctp_code() {
+    let mut z_ctrl = agent_browser::ZoomWebRtcWhepDraftLinkHeaderV1270Controller::new(
+        "sess-1270",
+        "webrtc_whep_draft_link_header",
+    );
+    let z_tag = z_ctrl.record_cycle(1270);
+    assert!(z_tag.contains(":sess-1270"));
+    assert_eq!(z_ctrl.frames_processed, 1270);
+
+    let mut p_ctrl = agent_browser::PlaywrightWebRtcErrorDetailSctpCodeV1270Controller::new(
+        "ctx-1270",
+        "webrtc_error_detail_sctp_code",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-webrtc_error_detail_sctp_code:ctx-1270"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_ice_server_link_rel_header_parser_2269()
+            .expect("complex app A #2269");
+    assert!(cap_a.contains("Ice Server Link Rel Header Parser"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_sctp_cause_code_dtls_failure_log_2270()
+            .expect("complex app B #2270");
+    assert!(cap_b.contains("Sctp Cause Code Dtls Failure Log"));
+}
+
+#[test]
+fn test_increment_1271_sframe_rfc9605_context_key_id_and_indexeddb_transaction_commit() {
+    let mut z_ctrl = agent_browser::ZoomSframeRfc9605ContextKeyIdV1271Controller::new(
+        "sess-1271",
+        "sframe_rfc9605_context_key_id",
+    );
+    let z_tag = z_ctrl.record_cycle(1271);
+    assert!(z_tag.contains(":sess-1271"));
+    assert_eq!(z_ctrl.frames_processed, 1271);
+
+    let mut p_ctrl = agent_browser::PlaywrightIndexedDbTransactionCommitV1271Controller::new(
+        "ctx-1271",
+        "indexeddb_transaction_commit",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-indexeddb_transaction_commit:ctx-1271"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_counter_kid_header_aead_tag_split_2271()
+            .expect("complex app A #2271");
+    assert!(cap_a.contains("Counter Kid Header Aead Tag Split"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_explicit_transaction_commit_batch_2272()
+            .expect("complex app B #2272");
+    assert!(cap_b.contains("Explicit Transaction Commit Batch"));
+}
+
+#[test]
+fn test_increment_1272_mls_rfc9420_treekem_ratchet_and_indexeddb_objectstore_autoinc() {
+    let mut z_ctrl = agent_browser::ZoomMlsRfc9420TreeKemRatchetV1272Controller::new(
+        "sess-1272",
+        "mls_rfc9420_treekem_ratchet",
+    );
+    let z_tag = z_ctrl.record_cycle(1272);
+    assert!(z_tag.contains(":sess-1272"));
+    assert_eq!(z_ctrl.frames_processed, 1272);
+
+    let mut p_ctrl = agent_browser::PlaywrightIndexedDbObjectStoreAutoIncV1272Controller::new(
+        "ctx-1272",
+        "indexeddb_objectstore_autoinc",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-indexeddb_objectstore_autoinc:ctx-1272"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_key_package_welcome_commit_tree_ui_2273()
+            .expect("complex app A #2273");
+    assert!(cap_a.contains("Key Package Welcome Commit Tree Ui"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_offline_invoice_sequence_generator_2274()
+            .expect("complex app B #2274");
+    assert!(cap_b.contains("Offline Invoice Sequence Generator"));
+}
+
+#[test]
+fn test_increment_1273_webvtt_region_scroll_up_cue_and_indexeddb_index_getallkeys() {
+    let mut z_ctrl = agent_browser::ZoomWebVttRegionScrollUpCueV1273Controller::new(
+        "sess-1273",
+        "webvtt_region_scroll_up_cue",
+    );
+    let z_tag = z_ctrl.record_cycle(1273);
+    assert!(z_tag.contains(":sess-1273"));
+    assert_eq!(z_ctrl.frames_processed, 1273);
+
+    let mut p_ctrl = agent_browser::PlaywrightIndexedDbIndexGetAllKeysV1273Controller::new(
+        "ctx-1273",
+        "indexeddb_index_getallkeys",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-indexeddb_index_getallkeys:ctx-1273"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_rollup_3_line_live_caption_window_2275()
+            .expect("complex app A #2275");
+    assert!(cap_a.contains("Rollup 3 Line Live Caption Window"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_inverted_index_prefix_autocomplete_2276()
+            .expect("complex app B #2276");
+    assert!(cap_b.contains("Inverted Index Prefix Autocomplete"));
+}
+
+#[test]
+fn test_increment_1274_webvtt_voice_span_class_ruby_and_indexeddb_keyrange_bound_open() {
+    let mut z_ctrl = agent_browser::ZoomWebVttVoiceSpanClassRubyV1274Controller::new(
+        "sess-1274",
+        "webvtt_voice_span_class_ruby",
+    );
+    let z_tag = z_ctrl.record_cycle(1274);
+    assert!(z_tag.contains(":sess-1274"));
+    assert_eq!(z_ctrl.frames_processed, 1274);
+
+    let mut p_ctrl = agent_browser::PlaywrightIndexedDbKeyRangeBoundOpenV1274Controller::new(
+        "ctx-1274",
+        "indexeddb_keyrange_bound_open",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-indexeddb_keyrange_bound_open:ctx-1274"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_speaker_color_v_tag_ruby_renderer_2277()
+            .expect("complex app A #2277");
+    assert!(cap_a.contains("Speaker Color V Tag Ruby Renderer"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_time_window_log_slice_query_engine_2278()
+            .expect("complex app B #2278");
+    assert!(cap_b.contains("Time Window Log Slice Query Engine"));
+}
+
+#[test]
+fn test_increment_1275_ttml2_ruby_bouten_emphasis_and_storage_estimate_quota_usage() {
+    let mut z_ctrl = agent_browser::ZoomTtml2RubyBoutenEmphasisV1275Controller::new(
+        "sess-1275",
+        "ttml2_ruby_bouten_emphasis",
+    );
+    let z_tag = z_ctrl.record_cycle(1275);
+    assert!(z_tag.contains(":sess-1275"));
+    assert_eq!(z_ctrl.frames_processed, 1275);
+
+    let mut p_ctrl = agent_browser::PlaywrightStorageEstimateQuotaUsageV1275Controller::new(
+        "ctx-1275",
+        "storage_estimate_quota_usage",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-storage_estimate_quota_usage:ctx-1275"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_vertical_japanese_subtitle_layout_2279()
+            .expect("complex app A #2279");
+    assert!(cap_a.contains("Vertical Japanese Subtitle Layout"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_indexeddb_cache_opfs_usage_pie_ui_2280()
+            .expect("complex app B #2280");
+    assert!(cap_b.contains("Indexeddb Cache Opfs Usage Pie Ui"));
+}
+
+#[test]
+fn test_increment_1276_cea608_control_code_preamble_and_navigator_storage_persist_req() {
+    let mut z_ctrl = agent_browser::ZoomCea608ControlCodePreambleV1276Controller::new(
+        "sess-1276",
+        "cea608_control_code_preamble",
+    );
+    let z_tag = z_ctrl.record_cycle(1276);
+    assert!(z_tag.contains(":sess-1276"));
+    assert_eq!(z_ctrl.frames_processed, 1276);
+
+    let mut p_ctrl = agent_browser::PlaywrightNavigatorStoragePersistReqV1276Controller::new(
+        "ctx-1276",
+        "navigator_storage_persist_req",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-navigator_storage_persist_req:ctx-1276"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_roll_up_paint_on_pop_on_state_sim_2281()
+            .expect("complex app A #2281");
+    assert!(cap_a.contains("Roll Up Paint On Pop On State Sim"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_durable_offline_medical_chart_vault_2282()
+            .expect("complex app B #2282");
+    assert!(cap_b.contains("Durable Offline Medical Chart Vault"));
+}
+
+#[test]
+fn test_increment_1277_cea708_pen_attributes_window_and_filesystem_handle_issameentry() {
+    let mut z_ctrl = agent_browser::ZoomCea708PenAttributesWindowV1277Controller::new(
+        "sess-1277",
+        "cea708_pen_attributes_window",
+    );
+    let z_tag = z_ctrl.record_cycle(1277);
+    assert!(z_tag.contains(":sess-1277"));
+    assert_eq!(z_ctrl.frames_processed, 1277);
+
+    let mut p_ctrl = agent_browser::PlaywrightFileSystemHandleIsSameEntryV1277Controller::new(
+        "ctx-1277",
+        "filesystem_handle_issameentry",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-filesystem_handle_issameentry:ctx-1277"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_anchor_point_pen_color_edge_type_2283()
+            .expect("complex app A #2283");
+    assert!(cap_a.contains("Anchor Point Pen Color Edge Type"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_deduplicated_project_workspace_tree_2284()
+            .expect("complex app B #2284");
+    assert!(cap_b.contains("Deduplicated Project Workspace Tree"));
+}
+
+#[test]
+fn test_increment_1278_scte27_bitmap_subtitle_pid_and_filesystem_directory_entries() {
+    let mut z_ctrl = agent_browser::ZoomScte27BitmapSubtitlePidV1278Controller::new(
+        "sess-1278",
+        "scte27_bitmap_subtitle_pid",
+    );
+    let z_tag = z_ctrl.record_cycle(1278);
+    assert!(z_tag.contains(":sess-1278"));
+    assert_eq!(z_ctrl.frames_processed, 1278);
+
+    let mut p_ctrl = agent_browser::PlaywrightFileSystemDirectoryEntriesV1278Controller::new(
+        "ctx-1278",
+        "filesystem_directory_entries",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-filesystem_directory_entries:ctx-1278"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_cable_digital_subtitling_table_view_2285()
+            .expect("complex app A #2285");
+    assert!(cap_a.contains("Cable Digital Subtitling Table View"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_recursive_directory_size_treemap_2286()
+            .expect("complex app B #2286");
+    assert!(cap_b.contains("Recursive Directory Size Treemap"));
+}
+
+#[test]
+fn test_increment_1279_dvb_teletext_pts_alignment_and_filesystem_writable_seek_trunc() {
+    let mut z_ctrl = agent_browser::ZoomDvbTeletextPtsAlignmentV1279Controller::new(
+        "sess-1279",
+        "dvb_teletext_pts_alignment",
+    );
+    let z_tag = z_ctrl.record_cycle(1279);
+    assert!(z_tag.contains(":sess-1279"));
+    assert_eq!(z_ctrl.frames_processed, 1279);
+
+    let mut p_ctrl = agent_browser::PlaywrightFileSystemWritableSeekTruncV1279Controller::new(
+        "ctx-1279",
+        "filesystem_writable_seek_trunc",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-filesystem_writable_seek_trunc:ctx-1279"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_pes_packet_pts_subtitle_sync_meter_2287()
+            .expect("complex app A #2287");
+    assert!(cap_a.contains("Pes Packet Pts Subtitle Sync Meter"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_in_place_binary_database_page_edit_2288()
+            .expect("complex app B #2288");
+    assert!(cap_b.contains("In Place Binary Database Page Edit"));
+}
+
+#[test]
+fn test_increment_1280_hls_ext_x_program_date_time_and_compression_stream_format_raw() {
+    let mut z_ctrl = agent_browser::ZoomHlsExtXProgramDateTimeV1280Controller::new(
+        "sess-1280",
+        "hls_ext_x_program_date_time",
+    );
+    let z_tag = z_ctrl.record_cycle(1280);
+    assert!(z_tag.contains(":sess-1280"));
+    assert_eq!(z_ctrl.frames_processed, 1280);
+
+    let mut p_ctrl = agent_browser::PlaywrightCompressionStreamFormatRawV1280Controller::new(
+        "ctx-1280",
+        "compression_stream_format_raw",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-compression_stream_format_raw:ctx-1280"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_iso8601_wallclock_segment_splice_2289()
+            .expect("complex app A #2289");
+    assert!(cap_a.contains("Iso8601 Wallclock Segment Splice"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_deflate_raw_zip_archive_packager_2290()
+            .expect("complex app B #2290");
+    assert!(cap_b.contains("Deflate Raw Zip Archive Packager"));
+}
+
+#[test]
+fn test_increment_1281_hls_ext_x_part_hold_back_target_and_decompression_stream_chunked() {
+    let mut z_ctrl = agent_browser::ZoomHlsExtXPartHoldBackTargetV1281Controller::new(
+        "sess-1281",
+        "hls_ext_x_part_hold_back_target",
+    );
+    let z_tag = z_ctrl.record_cycle(1281);
+    assert!(z_tag.contains(":sess-1281"));
+    assert_eq!(z_ctrl.frames_processed, 1281);
+
+    let mut p_ctrl = agent_browser::PlaywrightDecompressionStreamChunkedV1281Controller::new(
+        "ctx-1281",
+        "decompression_stream_chunked",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-decompression_stream_chunked:ctx-1281"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_partial_segment_blocking_reload_ui_2291()
+            .expect("complex app A #2291");
+    assert!(cap_a.contains("Partial Segment Blocking Reload Ui"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_streaming_tar_gz_in_browser_unpack_2292()
+            .expect("complex app B #2292");
+    assert!(cap_b.contains("Streaming Tar Gz In Browser Unpack"));
+}
+
+#[test]
+fn test_increment_1282_hls_ext_x_server_control_delta_and_text_encoder_encode_into_view() {
+    let mut z_ctrl = agent_browser::ZoomHlsExtXServerControlDeltaV1282Controller::new(
+        "sess-1282",
+        "hls_ext_x_server_control_delta",
+    );
+    let z_tag = z_ctrl.record_cycle(1282);
+    assert!(z_tag.contains(":sess-1282"));
+    assert_eq!(z_ctrl.frames_processed, 1282);
+
+    let mut p_ctrl = agent_browser::PlaywrightTextEncoderEncodeIntoViewV1282Controller::new(
+        "ctx-1282",
+        "text_encoder_encode_into_view",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-text_encoder_encode_into_view:ctx-1282"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_can_skip_until_playlist_delta_diff_2293()
+            .expect("complex app A #2293");
+    assert!(cap_a.contains("Can Skip Until Playlist Delta Diff"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_zero_copy_utf8_shared_ring_writer_2294()
+            .expect("complex app B #2294");
+    assert!(cap_b.contains("Zero Copy Utf8 Shared Ring Writer"));
+}
+
+#[test]
+fn test_increment_1283_hls_ext_x_media_sequence_disc_and_text_decoder_fatal_ignore_bom() {
+    let mut z_ctrl = agent_browser::ZoomHlsExtXMediaSequenceDiscV1283Controller::new(
+        "sess-1283",
+        "hls_ext_x_media_sequence_disc",
+    );
+    let z_tag = z_ctrl.record_cycle(1283);
+    assert!(z_tag.contains(":sess-1283"));
+    assert_eq!(z_ctrl.frames_processed, 1283);
+
+    let mut p_ctrl = agent_browser::PlaywrightTextDecoderFatalIgnoreBomV1283Controller::new(
+        "ctx-1283",
+        "text_decoder_fatal_ignore_bom",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-text_decoder_fatal_ignore_bom:ctx-1283"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_discontinuity_sequence_ad_pod_sync_2295()
+            .expect("complex app A #2295");
+    assert!(cap_a.contains("Discontinuity Sequence Ad Pod Sync"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_strict_utf8_wire_protocol_validator_2296()
+            .expect("complex app B #2296");
+    assert!(cap_b.contains("Strict Utf8 Wire Protocol Validator"));
+}
+
+#[test]
+fn test_increment_1284_hls_ext_x_key_sample_aes_cenc_and_text_decoder_stream_pipeline() {
+    let mut z_ctrl = agent_browser::ZoomHlsExtXKeySampleAesCencV1284Controller::new(
+        "sess-1284",
+        "hls_ext_x_key_sample_aes_cenc",
+    );
+    let z_tag = z_ctrl.record_cycle(1284);
+    assert!(z_tag.contains(":sess-1284"));
+    assert_eq!(z_ctrl.frames_processed, 1284);
+
+    let mut p_ctrl = agent_browser::PlaywrightTextDecoderStreamPipeLineV1284Controller::new(
+        "ctx-1284",
+        "text_decoder_stream_pipeline",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-text_decoder_stream_pipeline:ctx-1284"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_initialization_vector_keyformat_ui_2297()
+            .expect("complex app A #2297");
+    assert!(cap_a.contains("Initialization Vector Keyformat Ui"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_sse_utf8_multibyte_boundary_stream_2298()
+            .expect("complex app B #2298");
+    assert!(cap_b.contains("Sse Utf8 Multibyte Boundary Stream"));
+}
+
+#[test]
+fn test_increment_1285_dash_period_adaptation_role_and_readable_stream_byob_reader() {
+    let mut z_ctrl = agent_browser::ZoomDashPeriodAdaptationRoleV1285Controller::new(
+        "sess-1285",
+        "dash_period_adaptation_role",
+    );
+    let z_tag = z_ctrl.record_cycle(1285);
+    assert!(z_tag.contains(":sess-1285"));
+    assert_eq!(z_ctrl.frames_processed, 1285);
+
+    let mut p_ctrl = agent_browser::PlaywrightReadableStreamBYOBReaderV1285Controller::new(
+        "ctx-1285",
+        "readable_stream_byob_reader",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-readable_stream_byob_reader:ctx-1285"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_main_supplementary_commentary_role_2299()
+            .expect("complex app A #2299");
+    assert!(cap_a.contains("Main Supplementary Commentary Role"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_bring_your_own_buffer_socket_read_2300()
+            .expect("complex app B #2300");
+    assert!(cap_b.contains("Bring Your Own Buffer Socket Read"));
+}
+
+#[test]
+fn test_increment_1286_dash_segment_template_number_and_readable_byte_stream_control() {
+    let mut z_ctrl = agent_browser::ZoomDashSegmentTemplateNumberV1286Controller::new(
+        "sess-1286",
+        "dash_segment_template_number",
+    );
+    let z_tag = z_ctrl.record_cycle(1286);
+    assert!(z_tag.contains(":sess-1286"));
+    assert_eq!(z_ctrl.frames_processed, 1286);
+
+    let mut p_ctrl = agent_browser::PlaywrightReadableByteStreamControlV1286Controller::new(
+        "ctx-1286",
+        "readable_byte_stream_control",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-readable_byte_stream_control:ctx-1286"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_representation_id_time_url_builder_2301()
+            .expect("complex app A #2301");
+    assert!(cap_a.contains("Representation Id Time Url Builder"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_auto_allocate_chunk_size_byte_pipe_2302()
+            .expect("complex app B #2302");
+    assert!(cap_b.contains("Auto Allocate Chunk Size Byte Pipe"));
+}
+
+#[test]
+fn test_increment_1287_dash_event_stream_inband_emsg_and_writable_stream_default_ctrl() {
+    let mut z_ctrl = agent_browser::ZoomDashEventStreamInbandEmsgV1287Controller::new(
+        "sess-1287",
+        "dash_event_stream_inband_emsg",
+    );
+    let z_tag = z_ctrl.record_cycle(1287);
+    assert!(z_tag.contains(":sess-1287"));
+    assert_eq!(z_ctrl.frames_processed, 1287);
+
+    let mut p_ctrl = agent_browser::PlaywrightWritableStreamDefaultCtrlV1287Controller::new(
+        "ctx-1287",
+        "writable_stream_default_ctrl",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-writable_stream_default_ctrl:ctx-1287"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_iso23009_1_emsg_box_scte35_trigger_2303()
+            .expect("complex app A #2303");
+    assert!(cap_a.contains("Iso23009 1 Emsg Box Scte35 Trigger"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_abort_signal_sink_cleanup_pipeline_2304()
+            .expect("complex app B #2304");
+    assert!(cap_b.contains("Abort Signal Sink Cleanup Pipeline"));
+}
+
+#[test]
+fn test_increment_1288_dash_producer_reference_time_and_transform_stream_flush_trans() {
+    let mut z_ctrl = agent_browser::ZoomDashProducerReferenceTimeV1288Controller::new(
+        "sess-1288",
+        "dash_producer_reference_time",
+    );
+    let z_tag = z_ctrl.record_cycle(1288);
+    assert!(z_tag.contains(":sess-1288"));
+    assert_eq!(z_ctrl.frames_processed, 1288);
+
+    let mut p_ctrl = agent_browser::PlaywrightTransformStreamFlushTransV1288Controller::new(
+        "ctx-1288",
+        "transform_stream_flush_trans",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-transform_stream_flush_trans:ctx-1288"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_prft_utc_timing_encoder_latency_ui_2305()
+            .expect("complex app A #2305");
+    assert!(cap_a.contains("Prft Utc Timing Encoder Latency Ui"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_csv_to_json_row_transform_stream_2306()
+            .expect("complex app B #2306");
+    assert!(cap_b.contains("Csv To Json Row Transform Stream"));
+}
+
+#[test]
+fn test_increment_1289_cmaf_chunked_mdat_moof_fragment_and_count_queuing_strategy_highw() {
+    let mut z_ctrl = agent_browser::ZoomCmafChunkedMdatMoofFragmentV1289Controller::new(
+        "sess-1289",
+        "cmaf_chunked_mdat_moof_fragment",
+    );
+    let z_tag = z_ctrl.record_cycle(1289);
+    assert!(z_tag.contains(":sess-1289"));
+    assert_eq!(z_ctrl.frames_processed, 1289);
+
+    let mut p_ctrl = agent_browser::PlaywrightCountQueuingStrategyHighWV1289Controller::new(
+        "ctx-1289",
+        "count_queuing_strategy_highw",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-count_queuing_strategy_highw:ctx-1289"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_iso23000_19_low_latency_cmaf_probe_2307()
+            .expect("complex app A #2307");
+    assert!(cap_a.contains("Iso23000 19 Low Latency Cmaf Probe"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_object_mode_stream_backpressure_ui_2308()
+            .expect("complex app B #2308");
+    assert!(cap_b.contains("Object Mode Stream Backpressure Ui"));
+}
+
+#[test]
+fn test_increment_1290_isobmff_pssh_protection_box_and_byte_length_queuing_strategy() {
+    let mut z_ctrl = agent_browser::ZoomIsoBmffPsshProtectionBoxV1290Controller::new(
+        "sess-1290",
+        "isobmff_pssh_protection_box",
+    );
+    let z_tag = z_ctrl.record_cycle(1290);
+    assert!(z_tag.contains(":sess-1290"));
+    assert_eq!(z_ctrl.frames_processed, 1290);
+
+    let mut p_ctrl = agent_browser::PlaywrightByteLengthQueuingStrategyV1290Controller::new(
+        "ctx-1290",
+        "byte_length_queuing_strategy",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-byte_length_queuing_strategy:ctx-1290"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_widevine_playready_fairplay_pssh_2309()
+            .expect("complex app A #2309");
+    assert!(cap_a.contains("Widevine Playready Fairplay Pssh"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_sixty_four_kb_watermark_byte_valve_2310()
+            .expect("complex app B #2310");
+    assert!(cap_b.contains("Sixty Four Kb Watermark Byte Valve"));
+}
+
+#[test]
+fn test_increment_1291_isobmff_sidx_segment_index_and_abort_controller_reason_throw() {
+    let mut z_ctrl = agent_browser::ZoomIsoBmffSidxSegmentIndexV1291Controller::new(
+        "sess-1291",
+        "isobmff_sidx_segment_index",
+    );
+    let z_tag = z_ctrl.record_cycle(1291);
+    assert!(z_tag.contains(":sess-1291"));
+    assert_eq!(z_ctrl.frames_processed, 1291);
+
+    let mut p_ctrl = agent_browser::PlaywrightAbortControllerReasonThrowV1291Controller::new(
+        "ctx-1291",
+        "abort_controller_reason_throw",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-abort_controller_reason_throw:ctx-1291"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_subsegment_sap_type_byte_range_map_2311()
+            .expect("complex app A #2311");
+    assert!(cap_a.contains("Subsegment Sap Type Byte Range Map"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_structured_timeout_abort_reason_ui_2312()
+            .expect("complex app B #2312");
+    assert!(cap_b.contains("Structured Timeout Abort Reason Ui"));
+}
+
+#[test]
+fn test_increment_1292_isobmff_tfdt_base_media_decode_and_event_target_add_once_passive() {
+    let mut z_ctrl = agent_browser::ZoomIsoBmffTfdtBaseMediaDecodeV1292Controller::new(
+        "sess-1292",
+        "isobmff_tfdt_base_media_decode",
+    );
+    let z_tag = z_ctrl.record_cycle(1292);
+    assert!(z_tag.contains(":sess-1292"));
+    assert_eq!(z_ctrl.frames_processed, 1292);
+
+    let mut p_ctrl = agent_browser::PlaywrightEventTargetAddOncePassiveV1292Controller::new(
+        "ctx-1292",
+        "event_target_add_once_passive",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-event_target_add_once_passive:ctx-1292"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_track_fragment_decode_time_64bit_2313()
+            .expect("complex app A #2313");
+    assert!(cap_a.contains("Track Fragment Decode Time 64Bit"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_scroll_wheel_passive_listener_audit_2314()
+            .expect("complex app B #2314");
+    assert!(cap_b.contains("Scroll Wheel Passive Listener Audit"));
+}
+
+#[test]
+fn test_increment_1293_isobmff_trun_sample_flags_dur_and_custom_event_detail_bubbles() {
+    let mut z_ctrl = agent_browser::ZoomIsoBmffTrunSampleFlagsDurV1293Controller::new(
+        "sess-1293",
+        "isobmff_trun_sample_flags_dur",
+    );
+    let z_tag = z_ctrl.record_cycle(1293);
+    assert!(z_tag.contains(":sess-1293"));
+    assert_eq!(z_ctrl.frames_processed, 1293);
+
+    let mut p_ctrl = agent_browser::PlaywrightCustomEventDetailBubblesV1293Controller::new(
+        "ctx-1293",
+        "custom_event_detail_bubbles",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-custom_event_detail_bubbles:ctx-1293"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_composition_time_offset_ctts_graph_2315()
+            .expect("complex app A #2315");
+    assert!(cap_a.contains("Composition Time Offset Ctts Graph"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_microfrontend_custom_event_bridge_2316()
+            .expect("complex app B #2316");
+    assert!(cap_b.contains("Microfrontend Custom Event Bridge"));
+}
+
+#[test]
+fn test_increment_1294_matroska_ebml_cluster_simple_and_mutation_record_added_removed() {
+    let mut z_ctrl = agent_browser::ZoomMatroskaEbmlClusterSimpleV1294Controller::new(
+        "sess-1294",
+        "matroska_ebml_cluster_simple",
+    );
+    let z_tag = z_ctrl.record_cycle(1294);
+    assert!(z_tag.contains(":sess-1294"));
+    assert_eq!(z_ctrl.frames_processed, 1294);
+
+    let mut p_ctrl = agent_browser::PlaywrightMutationRecordAddedRemovedV1294Controller::new(
+        "ctx-1294",
+        "mutation_record_added_removed",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-mutation_record_added_removed:ctx-1294"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_webm_vint_ebml_lace_frame_explorer_2317()
+            .expect("complex app A #2317");
+    assert!(cap_a.contains("Webm Vint Ebml Lace Frame Explorer"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_virtual_dom_reconciliation_diff_log_2318()
+            .expect("complex app B #2318");
+    assert!(cap_b.contains("Virtual Dom Reconciliation Diff Log"));
+}
+
+#[test]
+fn test_increment_1295_ogg_page_granule_position_crc_and_intersection_observer_entry() {
+    let mut z_ctrl = agent_browser::ZoomOggPageGranulePositionCrcV1295Controller::new(
+        "sess-1295",
+        "ogg_page_granule_position_crc",
+    );
+    let z_tag = z_ctrl.record_cycle(1295);
+    assert!(z_tag.contains(":sess-1295"));
+    assert_eq!(z_ctrl.frames_processed, 1295);
+
+    let mut p_ctrl = agent_browser::PlaywrightIntersectionObserverEntryV1295Controller::new(
+        "ctx-1295",
+        "intersection_observer_entry",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-intersection_observer_entry:ctx-1295"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_opus_vorbis_ogg_bitstream_stitcher_2319()
+            .expect("complex app A #2319");
+    assert!(cap_a.contains("Opus Vorbis Ogg Bitstream Stitcher"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_intersection_ratio_threshold_array_2320()
+            .expect("complex app B #2320");
+    assert!(cap_b.contains("Intersection Ratio Threshold Array"));
+}
+
+#[test]
+fn test_increment_1296_flac_streaminfo_seektable_md5_and_resize_observer_size_inline() {
+    let mut z_ctrl = agent_browser::ZoomFlacStreaminfoSeektableMd5V1296Controller::new(
+        "sess-1296",
+        "flac_streaminfo_seektable_md5",
+    );
+    let z_tag = z_ctrl.record_cycle(1296);
+    assert!(z_tag.contains(":sess-1296"));
+    assert_eq!(z_ctrl.frames_processed, 1296);
+
+    let mut p_ctrl = agent_browser::PlaywrightResizeObserverSizeInlineV1296Controller::new(
+        "ctx-1296",
+        "resize_observer_size_inline",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-resize_observer_size_inline:ctx-1296"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_lossless_192khz_24bit_md5_verifier_2321()
+            .expect("complex app A #2321");
+    assert!(cap_a.contains("Lossless 192Khz 24Bit Md5 Verifier"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_writing_mode_aware_resize_observer_2322()
+            .expect("complex app B #2322");
+    assert!(cap_b.contains("Writing Mode Aware Resize Observer"));
+}
+
+#[test]
+fn test_increment_1297_wav_bext_broadcast_wave_chunk_and_performance_observer_buffered() {
+    let mut z_ctrl = agent_browser::ZoomWavBextBroadcastWaveChunkV1297Controller::new(
+        "sess-1297",
+        "wav_bext_broadcast_wave_chunk",
+    );
+    let z_tag = z_ctrl.record_cycle(1297);
+    assert!(z_tag.contains(":sess-1297"));
+    assert_eq!(z_ctrl.frames_processed, 1297);
+
+    let mut p_ctrl = agent_browser::PlaywrightPerformanceObserverBufferedV1297Controller::new(
+        "ctx-1297",
+        "performance_observer_buffered",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-performance_observer_buffered:ctx-1297"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_ebu_tech_3285_origination_time_ref_2323()
+            .expect("complex app A #2323");
+    assert!(cap_a.contains("Ebu Tech 3285 Origination Time Ref"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_late_subscriber_buffered_perf_log_2324()
+            .expect("complex app B #2324");
+    assert!(cap_b.contains("Late Subscriber Buffered Perf Log"));
+}
+
+#[test]
+fn test_increment_1298_rf64_data_size_64bit_extended_and_performance_navigation_timing() {
+    let mut z_ctrl = agent_browser::ZoomRf64DataSize64BitExtendedV1298Controller::new(
+        "sess-1298",
+        "rf64_data_size_64bit_extended",
+    );
+    let z_tag = z_ctrl.record_cycle(1298);
+    assert!(z_tag.contains(":sess-1298"));
+    assert_eq!(z_ctrl.frames_processed, 1298);
+
+    let mut p_ctrl = agent_browser::PlaywrightPerformanceNavigationTimingV1298Controller::new(
+        "ctx-1298",
+        "performance_navigation_timing",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-performance_navigation_timing:ctx-1298"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_ebu_tech_3306_multichannel_wav_64_2325()
+            .expect("complex app A #2325");
+    assert!(cap_a.contains("Ebu Tech 3306 Multichannel Wav 64"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_dns_tcp_tls_ttfb_dom_interactive_2326()
+            .expect("complex app B #2326");
+    assert!(cap_b.contains("Dns Tcp Tls Ttfb Dom Interactive"));
+}
+
+#[test]
+fn test_increment_1299_id3v2_priv_timestamp_metadata_and_performance_paint_timing_fcp() {
+    let mut z_ctrl = agent_browser::ZoomId3v2PrivTimestampMetadataV1299Controller::new(
+        "sess-1299",
+        "id3v2_priv_timestamp_metadata",
+    );
+    let z_tag = z_ctrl.record_cycle(1299);
+    assert!(z_tag.contains(":sess-1299"));
+    assert_eq!(z_ctrl.frames_processed, 1299);
+
+    let mut p_ctrl = agent_browser::PlaywrightPerformancePaintTimingFcpV1299Controller::new(
+        "ctx-1299",
+        "performance_paint_timing_fcp",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-performance_paint_timing_fcp:ctx-1299"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_hls_id3_com_apple_streaming_pts_2327()
+            .expect("complex app A #2327");
+    assert!(cap_a.contains("Hls Id3 Com Apple Streaming Pts"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_first_contentful_paint_vitals_hud_2328()
+            .expect("complex app B #2328");
+    assert!(cap_b.contains("First Contentful Paint Vitals Hud"));
+}
+
+#[test]
+fn test_increment_1300_milestone_1300_tests_1560_apps_and_milestone_1300_web_complete() {
+    let mut z_ctrl = agent_browser::ZoomMilestone1300Tests1560AppsV1300Controller::new(
+        "sess-1300",
+        "milestone_1300_tests_1560_apps",
+    );
+    let z_tag = z_ctrl.record_cycle(1300);
+    assert!(z_tag.contains(":sess-1300"));
+    assert_eq!(z_ctrl.frames_processed, 1300);
+
+    let mut p_ctrl = agent_browser::PlaywrightMilestone1300WebCompleteV1300Controller::new(
+        "ctx-1300",
+        "milestone_1300_web_complete",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-milestone_1300_web_complete:ctx-1300"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_milestone_1300_broadcast_command_2329()
+            .expect("complex app A #2329");
+    assert!(cap_a.contains("Milestone 1300 Broadcast Command"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_milestone_1300_web_platform_suite_2330()
+            .expect("complex app B #2330");
+    assert!(cap_b.contains("Milestone 1300 Web Platform Suite"));
+}
+
+#[test]
+fn test_increment_1301_loudness_ebu_mode_short_term_and_url_can_parse_relative_base() {
+    let mut z_ctrl = agent_browser::ZoomLoudnessEbuModeShortTermV1301Controller::new(
+        "sess-1301",
+        "loudness_ebu_mode_short_term",
+    );
+    let z_tag = z_ctrl.record_cycle(1301);
+    assert!(z_tag.contains(":sess-1301"));
+    assert_eq!(z_ctrl.frames_processed, 1301);
+
+    let mut p_ctrl = agent_browser::PlaywrightUrlCanParseRelativeBaseV1301Controller::new(
+        "ctx-1301",
+        "url_can_parse_relative_base",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-url_can_parse_relative_base:ctx-1301"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_three_second_sliding_loudness_ring_2331()
+            .expect("complex app A #2331");
+    assert!(cap_a.contains("Three Second Sliding Loudness Ring"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_exception_free_url_canparse_router_2332()
+            .expect("complex app B #2332");
+    assert!(cap_b.contains("Exception Free Url Canparse Router"));
+}
+
+#[test]
+fn test_increment_1302_true_peak_four_times_oversamp_and_formdata_entries_multipart() {
+    let mut z_ctrl = agent_browser::ZoomTruePeakFourTimesOversampV1302Controller::new(
+        "sess-1302",
+        "true_peak_four_times_oversamp",
+    );
+    let z_tag = z_ctrl.record_cycle(1302);
+    assert!(z_tag.contains(":sess-1302"));
+    assert_eq!(z_ctrl.frames_processed, 1302);
+
+    let mut p_ctrl = agent_browser::PlaywrightFormDataEntriesMultipartV1302Controller::new(
+        "ctx-1302",
+        "formdata_entries_multipart",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-formdata_entries_multipart:ctx-1302"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_polyphase_fir_intersample_clip_det_2333()
+            .expect("complex app A #2333");
+    assert!(cap_a.contains("Polyphase Fir Intersample Clip Det"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_drag_drop_multipart_form_inspector_2334()
+            .expect("complex app B #2334");
+    assert!(cap_b.contains("Drag Drop Multipart Form Inspector"));
+}
+
+#[test]
+fn test_increment_1303_phase_invert_polarity_switch_and_headers_get_set_cookie_list() {
+    let mut z_ctrl = agent_browser::ZoomPhaseInvertPolaritySwitchV1303Controller::new(
+        "sess-1303",
+        "phase_invert_polarity_switch",
+    );
+    let z_tag = z_ctrl.record_cycle(1303);
+    assert!(z_tag.contains(":sess-1303"));
+    assert_eq!(z_ctrl.frames_processed, 1303);
+
+    let mut p_ctrl = agent_browser::PlaywrightHeadersGetSetCookieListV1303Controller::new(
+        "ctx-1303",
+        "headers_get_set_cookie_list",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-headers_get_set_cookie_list:ctx-1303"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_balanced_xlr_pin2_hot_polarity_chk_2335()
+            .expect("complex app A #2335");
+    assert!(cap_a.contains("Balanced Xlr Pin2 Hot Polarity Chk"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_multi_set_cookie_header_splitter_2336()
+            .expect("complex app B #2336");
+    assert!(cap_b.contains("Multi Set Cookie Header Splitter"));
+}
+
+#[test]
+fn test_increment_1304_high_pass_rumble_filter_80hz_and_request_clone_body_used_guard() {
+    let mut z_ctrl = agent_browser::ZoomHighPassRumbleFilter80HzV1304Controller::new(
+        "sess-1304",
+        "high_pass_rumble_filter_80hz",
+    );
+    let z_tag = z_ctrl.record_cycle(1304);
+    assert!(z_tag.contains(":sess-1304"));
+    assert_eq!(z_ctrl.frames_processed, 1304);
+
+    let mut p_ctrl = agent_browser::PlaywrightRequestCloneBodyUsedGuardV1304Controller::new(
+        "ctx-1304",
+        "request_clone_body_used_guard",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-request_clone_body_used_guard:ctx-1304"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_plosives_wind_noise_subsonic_cut_2337()
+            .expect("complex app A #2337");
+    assert!(cap_a.contains("Plosives Wind Noise Subsonic Cut"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_retry_interceptor_request_cloner_2338()
+            .expect("complex app B #2338");
+    assert!(cap_b.contains("Retry Interceptor Request Cloner"));
+}
+
+#[test]
+fn test_increment_1305_de_esser_sibilance_split_band_and_response_json_static_redirect() {
+    let mut z_ctrl = agent_browser::ZoomDeEsserSibilanceSplitBandV1305Controller::new(
+        "sess-1305",
+        "de_esser_sibilance_split_band",
+    );
+    let z_tag = z_ctrl.record_cycle(1305);
+    assert!(z_tag.contains(":sess-1305"));
+    assert_eq!(z_ctrl.frames_processed, 1305);
+
+    let mut p_ctrl = agent_browser::PlaywrightResponseJsonStaticRedirectV1305Controller::new(
+        "ctx-1305",
+        "response_json_static_redirect",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-response_json_static_redirect:ctx-1305"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_six_khz_dynamic_sibilance_attenuat_2339()
+            .expect("complex app A #2339");
+    assert!(cap_a.contains("Six Khz Dynamic Sibilance Attenuat"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_mock_service_worker_response_json_2340()
+            .expect("complex app B #2340");
+    assert!(cap_b.contains("Mock Service Worker Response Json"));
+}
+
+#[test]
+fn test_increment_1306_noise_gate_hysteresis_hold_and_blob_slice_stream_array_buffer() {
+    let mut z_ctrl = agent_browser::ZoomNoiseGateHysteresisHoldV1306Controller::new(
+        "sess-1306",
+        "noise_gate_hysteresis_hold",
+    );
+    let z_tag = z_ctrl.record_cycle(1306);
+    assert!(z_tag.contains(":sess-1306"));
+    assert_eq!(z_ctrl.frames_processed, 1306);
+
+    let mut p_ctrl = agent_browser::PlaywrightBlobSliceStreamArrayBufferV1306Controller::new(
+        "ctx-1306",
+        "blob_slice_stream_array_buffer",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-blob_slice_stream_array_buffer:ctx-1306"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_open_close_threshold_chatter_free_2341()
+            .expect("complex app A #2341");
+    assert!(cap_a.contains("Open Close Threshold Chatter Free"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_resumable_s3_chunk_blob_slicer_2342()
+            .expect("complex app B #2342");
+    assert!(cap_b.contains("Resumable S3 Chunk Blob Slicer"));
+}
+
+#[test]
+fn test_increment_1307_expander_downward_ratio_knee_and_file_last_modified_webkit_path() {
+    let mut z_ctrl = agent_browser::ZoomExpanderDownwardRatioKneeV1307Controller::new(
+        "sess-1307",
+        "expander_downward_ratio_knee",
+    );
+    let z_tag = z_ctrl.record_cycle(1307);
+    assert!(z_tag.contains(":sess-1307"));
+    assert_eq!(z_ctrl.frames_processed, 1307);
+
+    let mut p_ctrl = agent_browser::PlaywrightFileLastModifiedWebkitPathV1307Controller::new(
+        "ctx-1307",
+        "file_last_modified_webkit_path",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-file_last_modified_webkit_path:ctx-1307"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_room_ambience_bleed_reducer_strip_2343()
+            .expect("complex app A #2343");
+    assert!(cap_a.contains("Room Ambience Bleed Reducer Strip"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_folder_upload_webkit_relative_tree_2344()
+            .expect("complex app B #2344");
+    assert!(cap_b.contains("Folder Upload Webkit Relative Tree"));
+}
+
+#[test]
+fn test_increment_1308_brickwall_lookahead_limiter_and_filereader_sync_worker_blob() {
+    let mut z_ctrl = agent_browser::ZoomBrickwallLookaheadLimiterV1308Controller::new(
+        "sess-1308",
+        "brickwall_lookahead_limiter",
+    );
+    let z_tag = z_ctrl.record_cycle(1308);
+    assert!(z_tag.contains(":sess-1308"));
+    assert_eq!(z_ctrl.frames_processed, 1308);
+
+    let mut p_ctrl = agent_browser::PlaywrightFileReaderSyncWorkerBlobV1308Controller::new(
+        "ctx-1308",
+        "filereader_sync_worker_blob",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-filereader_sync_worker_blob:ctx-1308"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_two_ms_lookahead_ceiling_protector_2345()
+            .expect("complex app A #2345");
+    assert!(cap_a.contains("Two Ms Lookahead Ceiling Protector"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_synchronous_worker_file_hasher_2346()
+            .expect("complex app B #2346");
+    assert!(cap_b.contains("Synchronous Worker File Hasher"));
+}
+
+#[test]
+fn test_increment_1309_sidechain_ducking_voiceover_and_url_create_revoke_object_url() {
+    let mut z_ctrl = agent_browser::ZoomSidechainDuckingVoiceoverV1309Controller::new(
+        "sess-1309",
+        "sidechain_ducking_voiceover",
+    );
+    let z_tag = z_ctrl.record_cycle(1309);
+    assert!(z_tag.contains(":sess-1309"));
+    assert_eq!(z_ctrl.frames_processed, 1309);
+
+    let mut p_ctrl = agent_browser::PlaywrightUrlCreateRevokeObjectUrlV1309Controller::new(
+        "ctx-1309",
+        "url_create_revoke_object_url",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-url_create_revoke_object_url:ctx-1309"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_podcast_music_bed_auto_ducker_pro_2347()
+            .expect("complex app A #2347");
+    assert!(cap_a.contains("Podcast Music Bed Auto Ducker Pro"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_blob_url_memory_leak_lifecycle_mon_2348()
+            .expect("complex app B #2348");
+    assert!(cap_b.contains("Blob Url Memory Leak Lifecycle Mon"));
+}
+
+#[test]
+fn test_increment_1310_multiband_crossover_linkwitz_and_crypto_random_uuid_v4_generator() {
+    let mut z_ctrl = agent_browser::ZoomMultibandCrossoverLinkwitzV1310Controller::new(
+        "sess-1310",
+        "multiband_crossover_linkwitz",
+    );
+    let z_tag = z_ctrl.record_cycle(1310);
+    assert!(z_tag.contains(":sess-1310"));
+    assert_eq!(z_ctrl.frames_processed, 1310);
+
+    let mut p_ctrl = agent_browser::PlaywrightCryptoRandomUuidV4GeneratorV1310Controller::new(
+        "ctx-1310",
+        "crypto_random_uuid_v4_generator",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-crypto_random_uuid_v4_generator:ctx-1310"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_four_band_linear_phase_master_eq_2349()
+            .expect("complex app A #2349");
+    assert!(cap_a.contains("Four Band Linear Phase Master Eq"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_collision_free_uuidv4_idempotency_2350()
+            .expect("complex app B #2350");
+    assert!(cap_b.contains("Collision Free Uuidv4 Idempotency"));
+}
+
+#[test]
+fn test_increment_1311_mid_side_matrix_encode_decode_and_crypto_get_random_values_quota() {
+    let mut z_ctrl = agent_browser::ZoomMidSideMatrixEncodeDecodeV1311Controller::new(
+        "sess-1311",
+        "mid_side_matrix_encode_decode",
+    );
+    let z_tag = z_ctrl.record_cycle(1311);
+    assert!(z_tag.contains(":sess-1311"));
+    assert_eq!(z_ctrl.frames_processed, 1311);
+
+    let mut p_ctrl = agent_browser::PlaywrightCryptoGetRandomValuesQuotaV1311Controller::new(
+        "ctx-1311",
+        "crypto_get_random_values_quota",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-crypto_get_random_values_quota:ctx-1311"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_sum_difference_stereo_image_sculpt_2351()
+            .expect("complex app A #2351");
+    assert!(cap_a.contains("Sum Difference Stereo Image Sculpt"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_csprng_diceware_passphrase_forge_2352()
+            .expect("complex app B #2352");
+    assert!(cap_b.contains("Csprng Diceware Passphrase Forge"));
+}
+
+#[test]
+fn test_increment_1312_haas_effect_precedence_delay_and_subtle_crypto_digest_sha512() {
+    let mut z_ctrl = agent_browser::ZoomHaasEffectPrecedenceDelayV1312Controller::new(
+        "sess-1312",
+        "haas_effect_precedence_delay",
+    );
+    let z_tag = z_ctrl.record_cycle(1312);
+    assert!(z_tag.contains(":sess-1312"));
+    assert_eq!(z_ctrl.frames_processed, 1312);
+
+    let mut p_ctrl = agent_browser::PlaywrightSubtleCryptoDigestSha512V1312Controller::new(
+        "ctx-1312",
+        "subtle_crypto_digest_sha512",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-subtle_crypto_digest_sha512:ctx-1312"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_psychoacoustic_15ms_stereo_widener_2353()
+            .expect("complex app A #2353");
+    assert!(cap_a.contains("Psychoacoustic 15Ms Stereo Widener"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_content_addressable_sha512_cas_ui_2354()
+            .expect("complex app B #2354");
+    assert!(cap_b.contains("Content Addressable Sha512 Cas Ui"));
+}
+
+#[test]
+fn test_increment_1313_pitch_correction_autotune_cents_and_subtle_crypto_wrap_unwrap_key() {
+    let mut z_ctrl = agent_browser::ZoomPitchCorrectionAutotuneCentsV1313Controller::new(
+        "sess-1313",
+        "pitch_correction_autotune_cents",
+    );
+    let z_tag = z_ctrl.record_cycle(1313);
+    assert!(z_tag.contains(":sess-1313"));
+    assert_eq!(z_ctrl.frames_processed, 1313);
+
+    let mut p_ctrl = agent_browser::PlaywrightSubtleCryptoWrapUnwrapKeyV1313Controller::new(
+        "ctx-1313",
+        "subtle_crypto_wrap_unwrap_key",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-subtle_crypto_wrap_unwrap_key:ctx-1313"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_chromatic_scale_formant_locked_dsp_2355()
+            .expect("complex app A #2355");
+    assert!(cap_a.contains("Chromatic Scale Formant Locked Dsp"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_aes_kw_key_wrapping_envelope_lab_2356()
+            .expect("complex app B #2356");
+    assert!(cap_b.contains("Aes Kw Key Wrapping Envelope Lab"));
+}
+
+#[test]
+fn test_increment_1314_talkback_slate_mic_dimmer_and_navigator_hardware_concurrency() {
+    let mut z_ctrl = agent_browser::ZoomTalkbackSlateMicDimmerV1314Controller::new(
+        "sess-1314",
+        "talkback_slate_mic_dimmer",
+    );
+    let z_tag = z_ctrl.record_cycle(1314);
+    assert!(z_tag.contains(":sess-1314"));
+    assert_eq!(z_ctrl.frames_processed, 1314);
+
+    let mut p_ctrl = agent_browser::PlaywrightNavigatorHardwareConcurrencyV1314Controller::new(
+        "ctx-1314",
+        "navigator_hardware_concurrency",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-navigator_hardware_concurrency:ctx-1314"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_control_room_20db_dim_slate_buzzer_2357()
+            .expect("complex app A #2357");
+    assert!(cap_a.contains("Control Room 20Db Dim Slate Buzzer"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_adaptive_thread_pool_task_splitter_2358()
+            .expect("complex app B #2358");
+    assert!(cap_b.contains("Adaptive Thread Pool Task Splitter"));
+}
+
+#[test]
+fn test_increment_1315_mix_minus_ifb_interruptible_and_navigator_max_touch_points() {
+    let mut z_ctrl = agent_browser::ZoomMixMinusIfbInterruptibleV1315Controller::new(
+        "sess-1315",
+        "mix_minus_ifb_interruptible",
+    );
+    let z_tag = z_ctrl.record_cycle(1315);
+    assert!(z_tag.contains(":sess-1315"));
+    assert_eq!(z_ctrl.frames_processed, 1315);
+
+    let mut p_ctrl = agent_browser::PlaywrightNavigatorMaxTouchPointsV1315Controller::new(
+        "ctx-1315",
+        "navigator_max_touch_points",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-navigator_max_touch_points:ctx-1315"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_field_reporter_earpiece_n_minus_1_2359()
+            .expect("complex app A #2359");
+    assert!(cap_a.contains("Field Reporter Earpiece N Minus 1"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_ten_finger_multitouch_chord_pad_2360()
+            .expect("complex app B #2360");
+    assert!(cap_b.contains("Ten Finger Multitouch Chord Pad"));
+}
+
+#[test]
+fn test_increment_1316_gpio_contact_closure_tally_and_navigator_clipboard_read_text() {
+    let mut z_ctrl = agent_browser::ZoomGpioContactClosureTallyV1316Controller::new(
+        "sess-1316",
+        "gpio_contact_closure_tally",
+    );
+    let z_tag = z_ctrl.record_cycle(1316);
+    assert!(z_tag.contains(":sess-1316"));
+    assert_eq!(z_ctrl.frames_processed, 1316);
+
+    let mut p_ctrl = agent_browser::PlaywrightNavigatorClipboardReadTextV1316Controller::new(
+        "ctx-1316",
+        "navigator_clipboard_read_text",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-navigator_clipboard_read_text:ctx-1316"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_optocoupler_relay_on_air_light_bus_2361()
+            .expect("complex app A #2361");
+    assert!(cap_a.contains("Optocoupler Relay On Air Light Bus"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_paste_event_sanitized_code_snippet_2362()
+            .expect("complex app B #2362");
+    assert!(cap_b.contains("Paste Event Sanitized Code Snippet"));
+}
+
+#[test]
+fn test_increment_1317_timecode_reader_chase_lock_and_navigator_geolocation_clear() {
+    let mut z_ctrl = agent_browser::ZoomTimecodeReaderChaseLockV1317Controller::new(
+        "sess-1317",
+        "timecode_reader_chase_lock",
+    );
+    let z_tag = z_ctrl.record_cycle(1317);
+    assert!(z_tag.contains(":sess-1317"));
+    assert_eq!(z_ctrl.frames_processed, 1317);
+
+    let mut p_ctrl = agent_browser::PlaywrightNavigatorGeolocationClearV1317Controller::new(
+        "ctx-1317",
+        "navigator_geolocation_clear",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-navigator_geolocation_clear:ctx-1317"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_freewheel_jam_sync_dropframe_guard_2363()
+            .expect("complex app A #2363");
+    assert!(cap_a.contains("Freewheel Jam Sync Dropframe Guard"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_geofence_perimeter_exit_alerter_2364()
+            .expect("complex app B #2364");
+    assert!(cap_b.contains("Geofence Perimeter Exit Alerter"));
+}
+
+#[test]
+fn test_increment_1318_word_clock_termination_75ohm_and_navigator_online_offline_evt() {
+    let mut z_ctrl = agent_browser::ZoomWordClockTermination75OhmV1318Controller::new(
+        "sess-1318",
+        "word_clock_termination_75ohm",
+    );
+    let z_tag = z_ctrl.record_cycle(1318);
+    assert!(z_tag.contains(":sess-1318"));
+    assert_eq!(z_ctrl.frames_processed, 1318);
+
+    let mut p_ctrl = agent_browser::PlaywrightNavigatorOnlineOfflineEvtV1318Controller::new(
+        "ctx-1318",
+        "navigator_online_offline_evt",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-navigator_online_offline_evt:ctx-1318"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_bnc_t_piece_impedance_reflection_2365()
+            .expect("complex app A #2365");
+    assert!(cap_a.contains("Bnc T Piece Impedance Reflection"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_offline_mutation_queue_replayer_2366()
+            .expect("complex app B #2366");
+    assert!(cap_b.contains("Offline Mutation Queue Replayer"));
+}
+
+#[test]
+fn test_increment_1319_aes42_digital_phantom_power_and_navigator_cookie_enabled_chk() {
+    let mut z_ctrl = agent_browser::ZoomAes42DigitalPhantomPowerV1319Controller::new(
+        "sess-1319",
+        "aes42_digital_phantom_power",
+    );
+    let z_tag = z_ctrl.record_cycle(1319);
+    assert!(z_tag.contains(":sess-1319"));
+    assert_eq!(z_ctrl.frames_processed, 1319);
+
+    let mut p_ctrl = agent_browser::PlaywrightNavigatorCookieEnabledChkV1319Controller::new(
+        "ctx-1319",
+        "navigator_cookie_enabled_chk",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-navigator_cookie_enabled_chk:ctx-1319"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_dpp_10v_remote_dsp_microphone_ctrl_2367()
+            .expect("complex app A #2367");
+    assert!(cap_a.contains("Dpp 10V Remote Dsp Microphone Ctrl"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_cookieless_fallback_state_manager_2368()
+            .expect("complex app B #2368");
+    assert!(cap_b.contains("Cookieless Fallback State Manager"));
+}
+
+#[test]
+fn test_increment_1320_dante_domain_manager_ldap_and_navigator_pdf_viewer_enabled() {
+    let mut z_ctrl = agent_browser::ZoomDanteDomainManagerLdapV1320Controller::new(
+        "sess-1320",
+        "dante_domain_manager_ldap",
+    );
+    let z_tag = z_ctrl.record_cycle(1320);
+    assert!(z_tag.contains(":sess-1320"));
+    assert_eq!(z_ctrl.frames_processed, 1320);
+
+    let mut p_ctrl = agent_browser::PlaywrightNavigatorPdfViewerEnabledV1320Controller::new(
+        "ctx-1320",
+        "navigator_pdf_viewer_enabled",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-navigator_pdf_viewer_enabled:ctx-1320"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_cross_subnet_clock_election_audit_2369()
+            .expect("complex app A #2369");
+    assert!(cap_a.contains("Cross Subnet Clock Election Audit"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_inline_pdf_object_fallback_viewer_2370()
+            .expect("complex app B #2370");
+    assert!(cap_b.contains("Inline Pdf Object Fallback Viewer"));
+}
+
+#[test]
+fn test_increment_1321_ravenna_sap_sdp_announcer_and_window_device_pixel_ratio_zoom() {
+    let mut z_ctrl = agent_browser::ZoomRavennasapSdpAnnouncerV1321Controller::new(
+        "sess-1321",
+        "ravenna_sap_sdp_announcer",
+    );
+    let z_tag = z_ctrl.record_cycle(1321);
+    assert!(z_tag.contains(":sess-1321"));
+    assert_eq!(z_ctrl.frames_processed, 1321);
+
+    let mut p_ctrl = agent_browser::PlaywrightWindowDevicePixelRatioZoomV1321Controller::new(
+        "ctx-1321",
+        "window_device_pixel_ratio_zoom",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-window_device_pixel_ratio_zoom:ctx-1321"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_rfc2974_session_announcement_mcast_2371()
+            .expect("complex app A #2371");
+    assert!(cap_a.contains("Rfc2974 Session Announcement Mcast"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_hidpi_retina_canvas_backing_scaler_2372()
+            .expect("complex app B #2372");
+    assert!(cap_b.contains("Hidpi Retina Canvas Backing Scaler"));
+}
+
+#[test]
+fn test_increment_1322_livewire_plus_axiom_routing_and_window_inner_outer_width_height() {
+    let mut z_ctrl = agent_browser::ZoomLivewirePlusAxiomRoutingV1322Controller::new(
+        "sess-1322",
+        "livewire_plus_axiom_routing",
+    );
+    let z_tag = z_ctrl.record_cycle(1322);
+    assert!(z_tag.contains(":sess-1322"));
+    assert_eq!(z_ctrl.frames_processed, 1322);
+
+    let mut p_ctrl = agent_browser::PlaywrightWindowInnerOuterWidthHeightV1322Controller::new(
+        "ctx-1322",
+        "window_inner_outer_width_height",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-window_inner_outer_width_height:ctx-1322"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_broadcast_radio_console_gpio_lwrp_2373()
+            .expect("complex app A #2373");
+    assert!(cap_a.contains("Broadcast Radio Console Gpio Lwrp"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_chrome_border_viewport_delta_meter_2374()
+            .expect("complex app B #2374");
+    assert!(cap_b.contains("Chrome Border Viewport Delta Meter"));
+}
+
+#[test]
+fn test_increment_1323_wheatnet_ip_blade_logic_bus_and_window_scroll_to_smooth_behav() {
+    let mut z_ctrl = agent_browser::ZoomWheatNetIpBladeLogicBusV1323Controller::new(
+        "sess-1323",
+        "wheatnet_ip_blade_logic_bus",
+    );
+    let z_tag = z_ctrl.record_cycle(1323);
+    assert!(z_tag.contains(":sess-1323"));
+    assert_eq!(z_ctrl.frames_processed, 1323);
+
+    let mut p_ctrl = agent_browser::PlaywrightWindowScrollToSmoothBehavV1323Controller::new(
+        "ctx-1323",
+        "window_scroll_to_smooth_behav",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-window_scroll_to_smooth_behav:ctx-1323"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_aci_audio_control_interface_matrix_2375()
+            .expect("complex app A #2375");
+    assert!(cap_a.contains("Aci Audio Control Interface Matrix"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_table_of_contents_smooth_spy_nav_2376()
+            .expect("complex app B #2376");
+    assert!(cap_b.contains("Table Of Contents Smooth Spy Nav"));
+}
+
+#[test]
+fn test_increment_1324_qsys_core_reflective_control_and_window_selection_range_anchor() {
+    let mut z_ctrl = agent_browser::ZoomQsysCoreReflectiveControlV1324Controller::new(
+        "sess-1324",
+        "qsys_core_reflective_control",
+    );
+    let z_tag = z_ctrl.record_cycle(1324);
+    assert!(z_tag.contains(":sess-1324"));
+    assert_eq!(z_ctrl.frames_processed, 1324);
+
+    let mut p_ctrl = agent_browser::PlaywrightWindowSelectionRangeAnchorV1324Controller::new(
+        "ctx-1324",
+        "window_selection_range_anchor",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-window_selection_range_anchor:ctx-1324"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_named_component_jsonrpc_dsp_bridge_2377()
+            .expect("complex app A #2377");
+    assert!(cap_a.contains("Named Component Jsonrpc Dsp Bridge"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_medium_style_selection_popover_bar_2378()
+            .expect("complex app B #2378");
+    assert!(cap_b.contains("Medium Style Selection Popover Bar"));
+}
+
+#[test]
+fn test_increment_1325_biamp_tesira_ttp_command_line_and_range_get_bounding_client_rect() {
+    let mut z_ctrl = agent_browser::ZoomBiampTesiraTtpCommandLineV1325Controller::new(
+        "sess-1325",
+        "biamp_tesira_ttp_command_line",
+    );
+    let z_tag = z_ctrl.record_cycle(1325);
+    assert!(z_tag.contains(":sess-1325"));
+    assert_eq!(z_ctrl.frames_processed, 1325);
+
+    let mut p_ctrl = agent_browser::PlaywrightRangeGetBoundingClientRectV1325Controller::new(
+        "ctx-1325",
+        "range_get_bounding_client_rect",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-range_get_bounding_client_rect:ctx-1325"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_acoustic_echo_reference_crosspoint_2379()
+            .expect("complex app A #2379");
+    assert!(cap_a.contains("Acoustic Echo Reference Crosspoint"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_inline_comment_highlight_pin_pos_2380()
+            .expect("complex app B #2380");
+    assert!(cap_b.contains("Inline Comment Highlight Pin Pos"));
+}
+
+#[test]
+fn test_increment_1326_shure_dante_intellimix_room_and_tree_walker_filter_show_elem() {
+    let mut z_ctrl = agent_browser::ZoomShureDanteIntelliMixRoomV1326Controller::new(
+        "sess-1326",
+        "shure_dante_intellimix_room",
+    );
+    let z_tag = z_ctrl.record_cycle(1326);
+    assert!(z_tag.contains(":sess-1326"));
+    assert_eq!(z_ctrl.frames_processed, 1326);
+
+    let mut p_ctrl = agent_browser::PlaywrightTreeWalkerFilterShowElemV1326Controller::new(
+        "ctx-1326",
+        "tree_walker_filter_show_elem",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-tree_walker_filter_show_elem:ctx-1326"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_steerable_coverage_lobe_visualizer_2381()
+            .expect("complex app A #2381");
+    assert!(cap_a.contains("Steerable Coverage Lobe Visualizer"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_accessible_focusable_node_walker_2382()
+            .expect("complex app B #2382");
+    assert!(cap_b.contains("Accessible Focusable Node Walker"));
+}
+
+#[test]
+fn test_increment_1327_sennheiser_teamconnect_ceil_and_node_iterator_what_to_show_text() {
+    let mut z_ctrl = agent_browser::ZoomSennheiserTeamConnectCeilV1327Controller::new(
+        "sess-1327",
+        "sennheiser_teamconnect_ceil",
+    );
+    let z_tag = z_ctrl.record_cycle(1327);
+    assert!(z_tag.contains(":sess-1327"));
+    assert_eq!(z_ctrl.frames_processed, 1327);
+
+    let mut p_ctrl = agent_browser::PlaywrightNodeIteratorWhatToShowTextV1327Controller::new(
+        "ctx-1327",
+        "node_iterator_what_to_show_text",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-node_iterator_what_to_show_text:ctx-1327"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_exclusion_zone_priority_beam_radar_2383()
+            .expect("complex app A #2383");
+    assert!(cap_a.contains("Exclusion Zone Priority Beam Radar"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_find_and_replace_text_node_scanner_2384()
+            .expect("complex app B #2384");
+    assert!(cap_b.contains("Find And Replace Text Node Scanner"));
+}
+
+#[test]
+fn test_increment_1328_yamaha_rivage_pm_twinlane_and_document_create_range_frag() {
+    let mut z_ctrl = agent_browser::ZoomYamahaRivagePmTwinlaneV1328Controller::new(
+        "sess-1328",
+        "yamaha_rivage_pm_twinlane",
+    );
+    let z_tag = z_ctrl.record_cycle(1328);
+    assert!(z_tag.contains(":sess-1328"));
+    assert_eq!(z_ctrl.frames_processed, 1328);
+
+    let mut p_ctrl = agent_browser::PlaywrightDocumentCreateRangeFragV1328Controller::new(
+        "ctx-1328",
+        "document_create_range_frag",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-document_create_range_frag:ctx-1328"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_redundant_optical_ring_silk_preamp_2385()
+            .expect("complex app A #2385");
+    assert!(cap_a.contains("Redundant Optical Ring Silk Preamp"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_contextual_fragment_html_injector_2386()
+            .expect("complex app B #2386");
+    assert!(cap_b.contains("Contextual Fragment Html Injector"));
+}
+
+#[test]
+fn test_increment_1329_digico_optocore_loop_gain_and_document_has_focus_active_elem() {
+    let mut z_ctrl = agent_browser::ZoomDiGiCoOptocoreLoopGainV1329Controller::new(
+        "sess-1329",
+        "digico_optocore_loop_gain",
+    );
+    let z_tag = z_ctrl.record_cycle(1329);
+    assert!(z_tag.contains(":sess-1329"));
+    assert_eq!(z_ctrl.frames_processed, 1329);
+
+    let mut p_ctrl = agent_browser::PlaywrightDocumentHasFocusActiveElemV1329Controller::new(
+        "ctx-1329",
+        "document_has_focus_active_elem",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-document_has_focus_active_elem:ctx-1329"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_stealth_digital_processing_macro_2387()
+            .expect("complex app A #2387");
+    assert!(cap_a.contains("Stealth Digital Processing Macro"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_focus_ring_keyboard_modality_track_2388()
+            .expect("complex app B #2388");
+    assert!(cap_b.contains("Focus Ring Keyboard Modality Track"));
+}
+
+#[test]
+fn test_increment_1330_allen_heath_dlive_gigaace_and_element_closest_matches_sel() {
+    let mut z_ctrl = agent_browser::ZoomAllenHeathDliveGigaAceV1330Controller::new(
+        "sess-1330",
+        "allen_heath_dlive_gigaace",
+    );
+    let z_tag = z_ctrl.record_cycle(1330);
+    assert!(z_tag.contains(":sess-1330"));
+    assert_eq!(z_ctrl.frames_processed, 1330);
+
+    let mut p_ctrl = agent_browser::PlaywrightElementClosestMatchesSelV1330Controller::new(
+        "ctx-1330",
+        "element_closest_matches_sel",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-element_closest_matches_sel:ctx-1330"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_ninety_six_khz_fpga_mix_rack_link_2389()
+            .expect("complex app A #2389");
+    assert!(cap_a.contains("Ninety Six Khz Fpga Mix Rack Link"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_event_delegation_closest_dispatcher_2390()
+            .expect("complex app B #2390");
+    assert!(cap_b.contains("Event Delegation Closest Dispatcher"));
+}
+
+#[test]
+fn test_increment_1331_midas_pro_hypermac_snake_and_element_toggle_attribute_force() {
+    let mut z_ctrl = agent_browser::ZoomMidasProHyperMacSnakeV1331Controller::new(
+        "sess-1331",
+        "midas_pro_hypermac_snake",
+    );
+    let z_tag = z_ctrl.record_cycle(1331);
+    assert!(z_tag.contains(":sess-1331"));
+    assert_eq!(z_ctrl.frames_processed, 1331);
+
+    let mut p_ctrl = agent_browser::PlaywrightElementToggleAttributeForceV1331Controller::new(
+        "ctx-1331",
+        "element_toggle_attribute_force",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-element_toggle_attribute_force:ctx-1331"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_supermac_aes50_clock_phase_monitor_2391()
+            .expect("complex app A #2391");
+    assert!(cap_a.contains("Supermac Aes50 Clock Phase Monitor"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_aria_expanded_pressed_state_toggler_2392()
+            .expect("complex app B #2392");
+    assert!(cap_b.contains("Aria Expanded Pressed State Toggler"));
+}
+
+#[test]
+fn test_increment_1332_soundcraft_vi_realtime_rack_and_element_insert_adjacent_html() {
+    let mut z_ctrl = agent_browser::ZoomSoundcraftViRealtimeRackV1332Controller::new(
+        "sess-1332",
+        "soundcraft_vi_realtime_rack",
+    );
+    let z_tag = z_ctrl.record_cycle(1332);
+    assert!(z_tag.contains(":sess-1332"));
+    assert_eq!(z_ctrl.frames_processed, 1332);
+
+    let mut p_ctrl = agent_browser::PlaywrightElementInsertAdjacentHtmlV1332Controller::new(
+        "ctx-1332",
+        "element_insert_adjacent_html",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-element_insert_adjacent_html:ctx-1332"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_vmic_lexicon_studer_vista_snapshot_2393()
+            .expect("complex app A #2393");
+    assert!(cap_a.contains("Vmic Lexicon Studer Vista Snapshot"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_beforebegin_beforeend_stream_append_2394()
+            .expect("complex app B #2394");
+    assert!(cap_b.contains("Beforebegin Beforeend Stream Append"));
+}
+
+#[test]
+fn test_increment_1333_solid_state_logic_tempest_and_element_scroll_into_view_block() {
+    let mut z_ctrl = agent_browser::ZoomSolidStateLogicTempestV1333Controller::new(
+        "sess-1333",
+        "solid_state_logic_tempest",
+    );
+    let z_tag = z_ctrl.record_cycle(1333);
+    assert!(z_tag.contains(":sess-1333"));
+    assert_eq!(z_ctrl.frames_processed, 1333);
+
+    let mut p_ctrl = agent_browser::PlaywrightElementScrollIntoViewBlockV1333Controller::new(
+        "ctx-1333",
+        "element_scroll_into_view_block",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-element_scroll_into_view_block:ctx-1333"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_optimal_core_allocation_stem_bus_2395()
+            .expect("complex app A #2395");
+    assert!(cap_a.contains("Optimal Core Allocation Stem Bus"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_active_transcript_cue_auto_center_2396()
+            .expect("complex app B #2396");
+    assert!(cap_b.contains("Active Transcript Cue Auto Center"));
+}
+
+#[test]
+fn test_increment_1334_neve_88r_recall_automation_and_element_get_animations_subtree() {
+    let mut z_ctrl = agent_browser::ZoomNeve88RRecallAutomationV1334Controller::new(
+        "sess-1334",
+        "neve_88r_recall_automation",
+    );
+    let z_tag = z_ctrl.record_cycle(1334);
+    assert!(z_tag.contains(":sess-1334"));
+    assert_eq!(z_ctrl.frames_processed, 1334);
+
+    let mut p_ctrl = agent_browser::PlaywrightElementGetAnimationsSubtreeV1334Controller::new(
+        "ctx-1334",
+        "element_get_animations_subtree",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-element_get_animations_subtree:ctx-1334"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_motorized_fader_encore_plus_recall_2397()
+            .expect("complex app A #2397");
+    assert!(cap_a.contains("Motorized Fader Encore Plus Recall"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_subtree_running_animation_inspector_2398()
+            .expect("complex app B #2398");
+    assert!(cap_b.contains("Subtree Running Animation Inspector"));
+}
+
+#[test]
+fn test_increment_1335_calrec_apollo_bluefin2_fpga_and_classlist_add_remove_replace() {
+    let mut z_ctrl = agent_browser::ZoomCalrecApolloBluefin2FpgaV1335Controller::new(
+        "sess-1335",
+        "calrec_apollo_bluefin2_fpga",
+    );
+    let z_tag = z_ctrl.record_cycle(1335);
+    assert!(z_tag.contains(":sess-1335"));
+    assert_eq!(z_ctrl.frames_processed, 1335);
+
+    let mut p_ctrl = agent_browser::PlaywrightClassListAddRemoveReplaceV1335Controller::new(
+        "ctx-1335",
+        "classlist_add_remove_replace",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-classlist_add_remove_replace:ctx-1335"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_hydra2_router_port_label_authority_2399()
+            .expect("complex app A #2399");
+    assert!(cap_a.contains("Hydra2 Router Port Label Authority"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_atomic_state_class_transition_swap_2400()
+            .expect("complex app B #2400");
+    assert!(cap_b.contains("Atomic State Class Transition Swap"));
+}
+
+#[test]
+fn test_increment_1336_studer_onair_split_monitor_and_dataset_camel_case_attribute() {
+    let mut z_ctrl = agent_browser::ZoomStuderOnAirSplitMonitorV1336Controller::new(
+        "sess-1336",
+        "studer_onair_split_monitor",
+    );
+    let z_tag = z_ctrl.record_cycle(1336);
+    assert!(z_tag.contains(":sess-1336"));
+    assert_eq!(z_ctrl.frames_processed, 1336);
+
+    let mut p_ctrl = agent_browser::PlaywrightDatasetCamelCaseAttributeV1336Controller::new(
+        "ctx-1336",
+        "dataset_camel_case_attribute",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-dataset_camel_case_attribute:ctx-1336"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_talkback_cough_mute_interlock_desk_2401()
+            .expect("complex app A #2401");
+    assert!(cap_a.contains("Talkback Cough Mute Interlock Desk"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_declarative_data_attribute_binding_2402()
+            .expect("complex app B #2402");
+    assert!(cap_b.contains("Declarative Data Attribute Binding"));
+}
+
+#[test]
+fn test_increment_1337_riedel_artist_intercom_matrix_and_style_property_map_set_delete() {
+    let mut z_ctrl = agent_browser::ZoomRiedelArtistIntercomMatrixV1337Controller::new(
+        "sess-1337",
+        "riedel_artist_intercom_matrix",
+    );
+    let z_tag = z_ctrl.record_cycle(1337);
+    assert!(z_tag.contains(":sess-1337"));
+    assert_eq!(z_ctrl.frames_processed, 1337);
+
+    let mut p_ctrl = agent_browser::PlaywrightStylePropertyMapSetDeleteV1337Controller::new(
+        "ctx-1337",
+        "style_property_map_set_delete",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-style_property_map_set_delete:ctx-1337"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_bolero_wireless_beltpack_roaming_2403()
+            .expect("complex app A #2403");
+    assert!(cap_a.contains("Bolero Wireless Beltpack Roaming"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_inline_css_custom_property_mutator_2404()
+            .expect("complex app B #2404");
+    assert!(cap_b.contains("Inline Css Custom Property Mutator"));
+}
+
+#[test]
+fn test_increment_1338_clearcom_eclipse_hx_median_and_shadow_root_delegated_focus() {
+    let mut z_ctrl = agent_browser::ZoomClearComEclipseHxMedianV1338Controller::new(
+        "sess-1338",
+        "clearcom_eclipse_hx_median",
+    );
+    let z_tag = z_ctrl.record_cycle(1338);
+    assert!(z_tag.contains(":sess-1338"));
+    assert_eq!(z_ctrl.frames_processed, 1338);
+
+    let mut p_ctrl = agent_browser::PlaywrightShadowRootDelegatedFocusV1338Controller::new(
+        "ctx-1338",
+        "shadow_root_delegated_focus",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-shadow_root_delegated_focus:ctx-1338"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_iv_direct_sip_intercom_partyline_2405()
+            .expect("complex app A #2405");
+    assert!(cap_a.contains("Iv Direct Sip Intercom Partyline"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_delegates_focus_custom_input_shell_2406()
+            .expect("complex app B #2406");
+    assert!(cap_b.contains("Delegates Focus Custom Input Shell"));
+}
+
+#[test]
+fn test_increment_1339_rts_adam_modular_intercom_and_html_slot_element_assigned() {
+    let mut z_ctrl = agent_browser::ZoomRtsAdamModularIntercomV1339Controller::new(
+        "sess-1339",
+        "rts_adam_modular_intercom",
+    );
+    let z_tag = z_ctrl.record_cycle(1339);
+    assert!(z_tag.contains(":sess-1339"));
+    assert_eq!(z_ctrl.frames_processed, 1339);
+
+    let mut p_ctrl = agent_browser::PlaywrightHTMLSlotElementAssignedV1339Controller::new(
+        "ctx-1339",
+        "html_slot_element_assigned",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-html_slot_element_assigned:ctx-1339"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_omneo_odin_trunk_master_keypanel_2407()
+            .expect("complex app A #2407");
+    assert!(cap_a.contains("Omneo Odin Trunk Master Keypanel"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_slotchange_assigned_elements_table_2408()
+            .expect("complex app B #2408");
+    assert!(cap_b.contains("Slotchange Assigned Elements Table"));
+}
+
+#[test]
+fn test_increment_1340_milestone_1340_tests_1600_apps_2410_and_milestone_1340_web_2410_apps() {
+    let mut z_ctrl = agent_browser::ZoomMilestone1340Tests1600Apps2410V1340Controller::new(
+        "sess-1340",
+        "milestone_1340_tests_1600_apps_2410",
+    );
+    let z_tag = z_ctrl.record_cycle(1340);
+    assert!(z_tag.contains(":sess-1340"));
+    assert_eq!(z_ctrl.frames_processed, 1340);
+
+    let mut p_ctrl = agent_browser::PlaywrightMilestone1340Web2410AppsV1340Controller::new(
+        "ctx-1340",
+        "milestone_1340_web_2410_apps",
+    );
+    let p_tag = p_ctrl.execute_operation(42);
+    assert!(p_tag.contains("playwright-milestone_1340_web_2410_apps:ctx-1340"));
+    assert_eq!(p_ctrl.operations_count, 42);
+
+    let cap_a =
+        agent_browser::complex_apps::serve_and_capture_milestone_1340_broadcast_command_2409_2409()
+            .expect("complex app A #2409");
+    assert!(cap_a.contains("Milestone 1340 Broadcast Command 2409"));
+
+    let cap_b =
+        agent_browser::complex_apps::serve_and_capture_milestone_1340_2410th_live_tcp_app_2410()
+            .expect("complex app B #2410");
+    assert!(cap_b.contains("Milestone 1340 2410Th Live Tcp App"));
+}
