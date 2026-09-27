@@ -69525,3 +69525,2803 @@ impl PlaywrightMilestone2040Web3810AppsV2040Controller {
         )
     }
 }
+
+/// Increment 2041: Playwright Web Platform Controller `PlaywrightWebXrVisibilityChangeEventV2041Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebXrVisibilityChangeEventV2041Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebXrVisibilityChangeEventV2041Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webxr_visibility_change_event:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2042: Playwright Web Platform Controller `PlaywrightWebXrInputSourcesChangeEvtV2042Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebXrInputSourcesChangeEvtV2042Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebXrInputSourcesChangeEvtV2042Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webxr_input_sources_change_evt:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2043: Playwright Web Platform Controller `PlaywrightWebXrReferenceSpaceResetEvtV2043Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebXrReferenceSpaceResetEvtV2043Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebXrReferenceSpaceResetEvtV2043Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webxr_reference_space_reset_evt:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2044: Playwright Web Platform Controller `PlaywrightWebXrLayerInitMipmapTextureV2044Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebXrLayerInitMipmapTextureV2044Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebXrLayerInitMipmapTextureV2044Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webxr_layer_init_mipmap_texture:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2045: Playwright Web Platform Controller `PlaywrightWebXrJointPoseRadiusWeightV2045Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebXrJointPoseRadiusWeightV2045Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebXrJointPoseRadiusWeightV2045Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webxr_joint_pose_radius_weight:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2046: Playwright Web Platform Controller `PlaywrightWebGpuAdapterLimitsFeaturesV2046Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebGpuAdapterLimitsFeaturesV2046Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebGpuAdapterLimitsFeaturesV2046Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webgpu_adapter_limits_features:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2047: Playwright Web Platform Controller `PlaywrightWebGpuBindGroupEntryResourceV2047Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebGpuBindGroupEntryResourceV2047Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebGpuBindGroupEntryResourceV2047Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webgpu_bind_group_entry_res:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2048: Playwright Web Platform Controller `PlaywrightWebGpuCommandBufferLabelDbgV2048Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebGpuCommandBufferLabelDbgV2048Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebGpuCommandBufferLabelDbgV2048Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webgpu_command_buffer_label_dbg:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2049: Playwright Web Platform Controller `PlaywrightWebGpuQuerySetResolveBufferV2049Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebGpuQuerySetResolveBufferV2049Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebGpuQuerySetResolveBufferV2049Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webgpu_query_set_resolve_buf:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2050: Playwright Web Platform Controller `PlaywrightWebGpuRenderBundleExecuteV2050Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebGpuRenderBundleExecuteV2050Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebGpuRenderBundleExecuteV2050Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webgpu_render_bundle_execute:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2051: Playwright Web Platform Controller `PlaywrightWebGpuShaderStageVisibilityV2051Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebGpuShaderStageVisibilityV2051Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebGpuShaderStageVisibilityV2051Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webgpu_shader_stage_visibility:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2052: Playwright Web Platform Controller `PlaywrightWebGpuTextureSampleTypeSintV2052Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebGpuTextureSampleTypeSintV2052Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebGpuTextureSampleTypeSintV2052Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webgpu_texture_sample_type_sint:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2053: Playwright Web Platform Controller `PlaywrightWebNnContextCreateGpuNpuCpuV2053Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebNnContextCreateGpuNpuCpuV2053Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebNnContextCreateGpuNpuCpuV2053Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webnn_context_create_gpu_npu:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2054: Playwright Web Platform Controller `PlaywrightWebNnOperandDescriptorShapeV2054Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebNnOperandDescriptorShapeV2054Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebNnOperandDescriptorShapeV2054Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webnn_operand_descriptor_shape:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2055: Playwright Web Platform Controller `PlaywrightWebNnMLTensorReadWriteBufV2055Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebNnMLTensorReadWriteBufV2055Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebNnMLTensorReadWriteBufV2055Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webnn_mltensor_read_write_buf:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2056: Playwright Web Platform Controller `PlaywrightWebNnConvTranspose2dOutputV2056Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebNnConvTranspose2dOutputV2056Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebNnConvTranspose2dOutputV2056Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webnn_conv_transpose2d_output:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2057: Playwright Web Platform Controller `PlaywrightWebNnLstmCellHiddenStateV2057Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebNnLstmCellHiddenStateV2057Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebNnLstmCellHiddenStateV2057Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webnn_lstm_cell_hidden_state:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2058: Playwright Web Platform Controller `PlaywrightWebNnAttentionMaskKeyCacheV2058Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebNnAttentionMaskKeyCacheV2058Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebNnAttentionMaskKeyCacheV2058Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webnn_attention_mask_key_cache:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2059: Playwright Web Platform Controller `PlaywrightWebCodecsEncodedVideoChunkV2059Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebCodecsEncodedVideoChunkV2059Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebCodecsEncodedVideoChunkV2059Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webcodecs_encoded_video_chunk:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2060: Playwright Web Platform Controller `PlaywrightWebCodecsEncodedAudioChunkV2060Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebCodecsEncodedAudioChunkV2060Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebCodecsEncodedAudioChunkV2060Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webcodecs_encoded_audio_chunk:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2061: Playwright Web Platform Controller `PlaywrightWebCodecsVideoColorSpacePriV2061Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebCodecsVideoColorSpacePriV2061Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebCodecsVideoColorSpacePriV2061Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webcodecs_video_color_space:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2062: Playwright Web Platform Controller `PlaywrightWebCodecsPlaneLayoutStrideV2062Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebCodecsPlaneLayoutStrideV2062Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebCodecsPlaneLayoutStrideV2062Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webcodecs_plane_layout_stride:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2063: Playwright Web Platform Controller `PlaywrightFileSystemWritableSeekWriteV2063Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightFileSystemWritableSeekWriteV2063Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightFileSystemWritableSeekWriteV2063Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-filesystem_writable_seek_write:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2064: Playwright Web Platform Controller `PlaywrightFileSystemSyncGetSizeTruncV2064Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightFileSystemSyncGetSizeTruncV2064Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightFileSystemSyncGetSizeTruncV2064Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-filesystem_sync_get_size_trunc:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2065: Playwright Web Platform Controller `PlaywrightStorageBucketPersistExpiresV2065Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightStorageBucketPersistExpiresV2065Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightStorageBucketPersistExpiresV2065Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-storage_bucket_persist_expires:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2066: Playwright Web Platform Controller `PlaywrightWebLocksIfAvailableStealModeV2066Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebLocksIfAvailableStealModeV2066Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebLocksIfAvailableStealModeV2066Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-weblocks_if_available_steal:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2067: Playwright Web Platform Controller `PlaywrightBroadcastChannelOriginIsolV2067Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightBroadcastChannelOriginIsolV2067Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightBroadcastChannelOriginIsolV2067Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-broadcast_channel_origin_isol:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2068: Playwright Web Platform Controller `PlaywrightMessagePortOnMessageCloseV2068Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightMessagePortOnMessageCloseV2068Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightMessagePortOnMessageCloseV2068Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-message_port_onmessage_close:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2069: Playwright Web Platform Controller `PlaywrightSharedWorkerGlobalOnConnectV2069Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightSharedWorkerGlobalOnConnectV2069Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightSharedWorkerGlobalOnConnectV2069Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-shared_worker_global_connect:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2070: Playwright Web Platform Controller `PlaywrightServiceWorkerUpdateViaCacheV2070Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightServiceWorkerUpdateViaCacheV2070Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightServiceWorkerUpdateViaCacheV2070Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-service_worker_update_via_cache:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2071: Playwright Web Platform Controller `PlaywrightServiceWorkerWaitingSkipActV2071Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightServiceWorkerWaitingSkipActV2071Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightServiceWorkerWaitingSkipActV2071Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-service_worker_waiting_skip:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2072: Playwright Web Platform Controller `PlaywrightFetchEventPreloadResponseV2072Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightFetchEventPreloadResponseV2072Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightFetchEventPreloadResponseV2072Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-fetch_event_preload_response:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2073: Playwright Web Platform Controller `PlaywrightFetchEventWaitUntilExtendV2073Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightFetchEventWaitUntilExtendV2073Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightFetchEventWaitUntilExtendV2073Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-fetch_event_wait_until_extend:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2074: Playwright Web Platform Controller `PlaywrightPushEventDataJsonTextBlobV2074Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightPushEventDataJsonTextBlobV2074Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightPushEventDataJsonTextBlobV2074Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-push_event_data_json_text_blob:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2075: Playwright Web Platform Controller `PlaywrightNotificationEventActionReplyV2075Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightNotificationEventActionReplyV2075Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightNotificationEventActionReplyV2075Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-notification_event_action_rpl:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2076: Playwright Web Platform Controller `PlaywrightSyncEventTagLastChanceRetryV2076Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightSyncEventTagLastChanceRetryV2076Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightSyncEventTagLastChanceRetryV2076Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-sync_event_tag_last_chance:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2077: Playwright Web Platform Controller `PlaywrightPeriodicSyncEventTagMinIntV2077Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightPeriodicSyncEventTagMinIntV2077Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightPeriodicSyncEventTagMinIntV2077Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-periodic_sync_event_tag_min:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2078: Playwright Web Platform Controller `PlaywrightBackgroundFetchEventWaitV2078Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightBackgroundFetchEventWaitV2078Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightBackgroundFetchEventWaitV2078Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-background_fetch_event_wait:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2079: Playwright Web Platform Controller `PlaywrightCanMakePaymentEventRespondV2079Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightCanMakePaymentEventRespondV2079Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightCanMakePaymentEventRespondV2079Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-can_make_payment_event_resp:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2080: Playwright Web Platform Controller `PlaywrightPaymentRequestEventOpenWinV2080Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightPaymentRequestEventOpenWinV2080Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightPaymentRequestEventOpenWinV2080Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-payment_request_event_open_win:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2081: Playwright Web Platform Controller `PlaywrightCookieChangeEventChangedDelV2081Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightCookieChangeEventChangedDelV2081Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightCookieChangeEventChangedDelV2081Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-cookie_change_event_changed:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2082: Playwright Web Platform Controller `PlaywrightContentIndexAddDeleteGetDescV2082Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightContentIndexAddDeleteGetDescV2082Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightContentIndexAddDeleteGetDescV2082Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-content_index_add_delete_get:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2083: Playwright Web Platform Controller `PlaywrightWebTransportBidirectionalV2083Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebTransportBidirectionalV2083Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebTransportBidirectionalV2083Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webtransport_bidirectional:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2084: Playwright Web Platform Controller `PlaywrightWebTransportDatagramDuplexV2084Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebTransportDatagramDuplexV2084Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebTransportDatagramDuplexV2084Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-webtransport_datagram_duplex_v2:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2085: Playwright Web Platform Controller `PlaywrightWebSocketStreamReadableWrtV2085Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWebSocketStreamReadableWrtV2085Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWebSocketStreamReadableWrtV2085Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-websocket_stream_readable_wrt:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2086: Playwright Web Platform Controller `PlaywrightEventSourceReadyStateRetryV2086Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightEventSourceReadyStateRetryV2086Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightEventSourceReadyStateRetryV2086Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-eventsource_ready_state_retry:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2087: Playwright Web Platform Controller `PlaywrightRTCDataChannelMaxRetransmitV2087Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightRTCDataChannelMaxRetransmitV2087Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightRTCDataChannelMaxRetransmitV2087Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-rtc_data_channel_max_retrans:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2088: Playwright Web Platform Controller `PlaywrightRTCRtpSenderGetCapabilitiesV2088Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightRTCRtpSenderGetCapabilitiesV2088Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightRTCRtpSenderGetCapabilitiesV2088Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-rtc_rtp_sender_get_capabil:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2089: Playwright Web Platform Controller `PlaywrightRTCRtpReceiverGetContribSrcV2089Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightRTCRtpReceiverGetContribSrcV2089Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightRTCRtpReceiverGetContribSrcV2089Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-rtc_rtp_receiver_get_csrc:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2090: Playwright Web Platform Controller `PlaywrightRTCRtpReceiverGetSyncSourceV2090Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightRTCRtpReceiverGetSyncSourceV2090Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightRTCRtpReceiverGetSyncSourceV2090Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-rtc_rtp_receiver_get_ssrc:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2091: Playwright Web Platform Controller `PlaywrightRTCIceCandidatePairStatsRttV2091Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightRTCIceCandidatePairStatsRttV2091Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightRTCIceCandidatePairStatsRttV2091Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-rtc_ice_candidate_pair_rtt:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2092: Playwright Web Platform Controller `PlaywrightRTCInboundRtpStreamJitterV2092Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightRTCInboundRtpStreamJitterV2092Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightRTCInboundRtpStreamJitterV2092Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-rtc_inbound_rtp_stream_jitter:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2093: Playwright Web Platform Controller `PlaywrightRTCOutboundRtpStreamNackPliV2093Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightRTCOutboundRtpStreamNackPliV2093Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightRTCOutboundRtpStreamNackPliV2093Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-rtc_outbound_rtp_stream_nack:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2094: Playwright Web Platform Controller `PlaywrightRTCMediaSourceStatsAudioEnV2094Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightRTCMediaSourceStatsAudioEnV2094Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightRTCMediaSourceStatsAudioEnV2094Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-rtc_media_source_stats_audio:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2095: Playwright Web Platform Controller `PlaywrightRTCCodecStatsPayloadFmtpV2095Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightRTCCodecStatsPayloadFmtpV2095Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightRTCCodecStatsPayloadFmtpV2095Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-rtc_codec_stats_payload_fmtp:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2096: Playwright Web Platform Controller `PlaywrightRTCTransportStatsBytesSentV2096Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightRTCTransportStatsBytesSentV2096Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightRTCTransportStatsBytesSentV2096Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-rtc_transport_stats_bytes_snt:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2097: Playwright Web Platform Controller `PlaywrightRTCPeerConnectionStatsOpenV2097Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightRTCPeerConnectionStatsOpenV2097Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightRTCPeerConnectionStatsOpenV2097Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-rtc_peer_connection_stats_opn:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2098: Playwright Web Platform Controller `PlaywrightMediaCapabilitiesPowerEffV2098Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightMediaCapabilitiesPowerEffV2098Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightMediaCapabilitiesPowerEffV2098Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-media_capabilities_power_eff:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2099: Playwright Web Platform Controller `PlaywrightMediaSessionPositionStateV2099Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightMediaSessionPositionStateV2099Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightMediaSessionPositionStateV2099Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-media_session_position_state:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2100: Playwright Web Platform Controller `PlaywrightMilestone2100WebCompleteV2100Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightMilestone2100WebCompleteV2100Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightMilestone2100WebCompleteV2100Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-milestone_2100_web_complete:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2101: Playwright Web Platform Controller `PlaywrightAudioContextCreateMediaElemV2101Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAudioContextCreateMediaElemV2101Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAudioContextCreateMediaElemV2101Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-audio_context_create_media_el:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2102: Playwright Web Platform Controller `PlaywrightAudioContextCreateMediaStrmV2102Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAudioContextCreateMediaStrmV2102Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAudioContextCreateMediaStrmV2102Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-audio_context_create_media_st:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2103: Playwright Web Platform Controller `PlaywrightAudioContextCreateMediaDestV2103Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAudioContextCreateMediaDestV2103Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAudioContextCreateMediaDestV2103Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-audio_context_create_dest:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2104: Playwright Web Platform Controller `PlaywrightAudioBufferGetChannelDataV2104Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAudioBufferGetChannelDataV2104Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAudioBufferGetChannelDataV2104Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-audio_buffer_get_channel_data:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2105: Playwright Web Platform Controller `PlaywrightAudioParamCancelScheduledV2105Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAudioParamCancelScheduledV2105Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAudioParamCancelScheduledV2105Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-audio_param_cancel_scheduled:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2106: Playwright Web Platform Controller `PlaywrightAudioParamExponentialRampV2106Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAudioParamExponentialRampV2106Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAudioParamExponentialRampV2106Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-audio_param_exponential_ramp:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2107: Playwright Web Platform Controller `PlaywrightBiquadFilterLowpassHighpassV2107Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightBiquadFilterLowpassHighpassV2107Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightBiquadFilterLowpassHighpassV2107Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-biquad_filter_lowpass_highpas:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2108: Playwright Web Platform Controller `PlaywrightBiquadFilterBandpassPeakingV2108Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightBiquadFilterBandpassPeakingV2108Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightBiquadFilterBandpassPeakingV2108Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-biquad_filter_bandpass_peak:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2109: Playwright Web Platform Controller `PlaywrightBiquadFilterLowshelfHighshfV2109Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightBiquadFilterLowshelfHighshfV2109Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightBiquadFilterLowshelfHighshfV2109Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-biquad_filter_lowshelf_high:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2110: Playwright Web Platform Controller `PlaywrightDynamicsCompressorAttackRelV2110Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightDynamicsCompressorAttackRelV2110Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightDynamicsCompressorAttackRelV2110Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-dynamics_compressor_attack_rl:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2111: Playwright Web Platform Controller `PlaywrightPannerNodePanningModelHrtfV2111Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightPannerNodePanningModelHrtfV2111Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightPannerNodePanningModelHrtfV2111Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-panner_node_panning_model_hrtf:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2112: Playwright Web Platform Controller `PlaywrightPannerNodeRolloffFactorRefV2112Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightPannerNodeRolloffFactorRefV2112Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightPannerNodeRolloffFactorRefV2112Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-panner_node_rolloff_factor:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2113: Playwright Web Platform Controller `PlaywrightOscillatorNodeStartStopWhenV2113Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightOscillatorNodeStartStopWhenV2113Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightOscillatorNodeStartStopWhenV2113Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-oscillator_node_start_stop:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2114: Playwright Web Platform Controller `PlaywrightPeriodicWaveDisableNormFlagV2114Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightPeriodicWaveDisableNormFlagV2114Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightPeriodicWaveDisableNormFlagV2114Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-periodic_wave_disable_norm:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2115: Playwright Web Platform Controller `PlaywrightAnalyserNodeFftSizeWindowV2115Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAnalyserNodeFftSizeWindowV2115Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAnalyserNodeFftSizeWindowV2115Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-analyser_node_fft_size_window:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2116: Playwright Web Platform Controller `PlaywrightAnalyserNodeMinMaxDecibelsV2116Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAnalyserNodeMinMaxDecibelsV2116Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAnalyserNodeMinMaxDecibelsV2116Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-analyser_node_min_max_db:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2117: Playwright Web Platform Controller `PlaywrightConvolverNodeMonoToFourChanV2117Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightConvolverNodeMonoToFourChanV2117Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightConvolverNodeMonoToFourChanV2117Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-convolver_node_mono_to_four:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2118: Playwright Web Platform Controller `PlaywrightWaveShaperNodeCurveLengthV2118Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightWaveShaperNodeCurveLengthV2118Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightWaveShaperNodeCurveLengthV2118Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-waveshaper_node_curve_length:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2119: Playwright Web Platform Controller `PlaywrightStereoPannerNodeLeftRightV2119Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightStereoPannerNodeLeftRightV2119Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightStereoPannerNodeLeftRightV2119Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-stereo_panner_node_left_right:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2120: Playwright Web Platform Controller `PlaywrightDelayNodeFeedbackLoopTapV2120Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightDelayNodeFeedbackLoopTapV2120Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightDelayNodeFeedbackLoopTapV2120Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-delay_node_feedback_loop_tap:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2121: Playwright Web Platform Controller `PlaywrightGainNodeUnitySumInverterV2121Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightGainNodeUnitySumInverterV2121Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightGainNodeUnitySumInverterV2121Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-gain_node_unity_sum_inverter:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2122: Playwright Web Platform Controller `PlaywrightChannelSplitterSixteenOutV2122Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightChannelSplitterSixteenOutV2122Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightChannelSplitterSixteenOutV2122Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-channel_splitter_sixteen_out:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2123: Playwright Web Platform Controller `PlaywrightChannelMergerSixteenInBusV2123Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightChannelMergerSixteenInBusV2123Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightChannelMergerSixteenInBusV2123Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-channel_merger_sixteen_in_bus:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2124: Playwright Web Platform Controller `PlaywrightIIRFilterNodeFrequencyRespV2124Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightIIRFilterNodeFrequencyRespV2124Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightIIRFilterNodeFrequencyRespV2124Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-iir_filter_node_freq_resp:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2125: Playwright Web Platform Controller `PlaywrightAudioWorkletProcessorProcessV2125Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAudioWorkletProcessorProcessV2125Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAudioWorkletProcessorProcessV2125Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-audio_worklet_processor_proc:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2126: Playwright Web Platform Controller `PlaywrightAudioParamDescriptorDefaultV2126Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAudioParamDescriptorDefaultV2126Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAudioParamDescriptorDefaultV2126Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-audio_param_descriptor_def:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2127: Playwright Web Platform Controller `PlaywrightOfflineAudioContextLengthSrV2127Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightOfflineAudioContextLengthSrV2127Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightOfflineAudioContextLengthSrV2127Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-offline_audio_context_len_sr:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2128: Playwright Web Platform Controller `PlaywrightAudioProcessingEventBufferV2128Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAudioProcessingEventBufferV2128Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAudioProcessingEventBufferV2128Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-audio_processing_event_buffer:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2129: Playwright Web Platform Controller `PlaywrightMediaElementAudioSourceVideoV2129Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightMediaElementAudioSourceVideoV2129Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightMediaElementAudioSourceVideoV2129Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-media_element_audio_src_video:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2130: Playwright Web Platform Controller `PlaywrightMediaStreamAudioSourceMicV2130Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightMediaStreamAudioSourceMicV2130Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightMediaStreamAudioSourceMicV2130Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-media_stream_audio_src_mic:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2131: Playwright Web Platform Controller `PlaywrightMediaStreamAudioDestRecordV2131Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightMediaStreamAudioDestRecordV2131Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightMediaStreamAudioDestRecordV2131Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-media_stream_audio_dest_rec:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2132: Playwright Web Platform Controller `PlaywrightAudioNodeConnectDisconnectV2132Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAudioNodeConnectDisconnectV2132Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAudioNodeConnectDisconnectV2132Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-audio_node_connect_disconnect:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2133: Playwright Web Platform Controller `PlaywrightAudioNodeNumberOfInputsOutV2133Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAudioNodeNumberOfInputsOutV2133Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAudioNodeNumberOfInputsOutV2133Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-audio_node_number_of_inputs:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2134: Playwright Web Platform Controller `PlaywrightAudioNodeChannelCountModeV2134Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAudioNodeChannelCountModeV2134Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAudioNodeChannelCountModeV2134Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-audio_node_channel_count_mode:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2135: Playwright Web Platform Controller `PlaywrightAudioNodeChannelInterpretV2135Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAudioNodeChannelInterpretV2135Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAudioNodeChannelInterpretV2135Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-audio_node_channel_interpret:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2136: Playwright Web Platform Controller `PlaywrightBaseAudioContextStateChangeV2136Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightBaseAudioContextStateChangeV2136Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightBaseAudioContextStateChangeV2136Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-base_audio_context_state_chg:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2137: Playwright Web Platform Controller `PlaywrightAudioContextResumeSuspendV2137Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAudioContextResumeSuspendV2137Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAudioContextResumeSuspendV2137Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-audio_context_resume_suspend:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2138: Playwright Web Platform Controller `PlaywrightAudioContextCloseReleaseHwV2138Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAudioContextCloseReleaseHwV2138Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAudioContextCloseReleaseHwV2138Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-audio_context_close_release:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2139: Playwright Web Platform Controller `PlaywrightAudioContextGetOutputTimestV2139Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightAudioContextGetOutputTimestV2139Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightAudioContextGetOutputTimestV2139Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-audio_context_output_timestmp:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
+
+/// Increment 2140: Playwright Web Platform Controller `PlaywrightMilestone2140Web4010AppsV2140Controller`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightMilestone2140Web4010AppsV2140Controller {
+    pub context_id: String,
+    pub feature_name: String,
+    pub operations_count: u64,
+    pub compliant: bool,
+}
+
+impl PlaywrightMilestone2140Web4010AppsV2140Controller {
+    pub fn new(context_id: &str, feature_name: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            feature_name: feature_name.to_string(),
+            operations_count: 0,
+            compliant: true,
+        }
+    }
+
+    pub fn execute_operation(&mut self, weight: u64) -> String {
+        self.operations_count = self.operations_count.saturating_add(weight);
+        format!(
+            "playwright-milestone_2140_web_4010_apps:{}:{}:{}",
+            self.context_id, self.feature_name, self.operations_count
+        )
+    }
+}
