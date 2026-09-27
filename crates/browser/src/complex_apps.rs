@@ -220025,3 +220025,5003 @@ pub fn run_live_complex_v13000_app_b() -> Result<String, String> {
     let html = r#"<!DOCTYPE html><html><head><title>App 25730 V13000B</title></head><body><main role="main"><h1>Complex Suite 25730</h1><button id="btn-25730">Execute 25730</button><p id="out-25730">Ready</p></main><script>document.getElementById("out-25730").textContent = "V13000B-" + (8859);</script></body></html>"#;
     serve_and_capture_complex_app("/", html)
 }
+
+pub fn run_live_complex_v13001_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25731 V13001A</title></head><body><main role="main"><h1>Complex Suite 25731</h1><button id="btn-25731">Execute 25731</button><p id="out-25731">Ready</p></main><script>document.getElementById("out-25731").textContent = "V13001A-" + (7860);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13001_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25732 V13001B</title></head><body><main role="main"><h1>Complex Suite 25732</h1><button id="btn-25732">Execute 25732</button><p id="out-25732">Ready</p></main><script>document.getElementById("out-25732").textContent = "V13001B-" + (8860);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13002_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25733 V13002A</title></head><body><main role="main"><h1>Complex Suite 25733</h1><button id="btn-25733">Execute 25733</button><p id="out-25733">Ready</p></main><script>document.getElementById("out-25733").textContent = "V13002A-" + (7861);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13002_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25734 V13002B</title></head><body><main role="main"><h1>Complex Suite 25734</h1><button id="btn-25734">Execute 25734</button><p id="out-25734">Ready</p></main><script>document.getElementById("out-25734").textContent = "V13002B-" + (8861);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13003_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25735 V13003A</title></head><body><main role="main"><h1>Complex Suite 25735</h1><button id="btn-25735">Execute 25735</button><p id="out-25735">Ready</p></main><script>document.getElementById("out-25735").textContent = "V13003A-" + (7862);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13003_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25736 V13003B</title></head><body><main role="main"><h1>Complex Suite 25736</h1><button id="btn-25736">Execute 25736</button><p id="out-25736">Ready</p></main><script>document.getElementById("out-25736").textContent = "V13003B-" + (8862);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13004_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25737 V13004A</title></head><body><main role="main"><h1>Complex Suite 25737</h1><button id="btn-25737">Execute 25737</button><p id="out-25737">Ready</p></main><script>document.getElementById("out-25737").textContent = "V13004A-" + (7863);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13004_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25738 V13004B</title></head><body><main role="main"><h1>Complex Suite 25738</h1><button id="btn-25738">Execute 25738</button><p id="out-25738">Ready</p></main><script>document.getElementById("out-25738").textContent = "V13004B-" + (8863);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13005_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25739 V13005A</title></head><body><main role="main"><h1>Complex Suite 25739</h1><button id="btn-25739">Execute 25739</button><p id="out-25739">Ready</p></main><script>document.getElementById("out-25739").textContent = "V13005A-" + (7864);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13005_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25740 V13005B</title></head><body><main role="main"><h1>Complex Suite 25740</h1><button id="btn-25740">Execute 25740</button><p id="out-25740">Ready</p></main><script>document.getElementById("out-25740").textContent = "V13005B-" + (8864);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13006_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25741 V13006A</title></head><body><main role="main"><h1>Complex Suite 25741</h1><button id="btn-25741">Execute 25741</button><p id="out-25741">Ready</p></main><script>document.getElementById("out-25741").textContent = "V13006A-" + (7865);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13006_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25742 V13006B</title></head><body><main role="main"><h1>Complex Suite 25742</h1><button id="btn-25742">Execute 25742</button><p id="out-25742">Ready</p></main><script>document.getElementById("out-25742").textContent = "V13006B-" + (8865);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13007_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25743 V13007A</title></head><body><main role="main"><h1>Complex Suite 25743</h1><button id="btn-25743">Execute 25743</button><p id="out-25743">Ready</p></main><script>document.getElementById("out-25743").textContent = "V13007A-" + (7866);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13007_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25744 V13007B</title></head><body><main role="main"><h1>Complex Suite 25744</h1><button id="btn-25744">Execute 25744</button><p id="out-25744">Ready</p></main><script>document.getElementById("out-25744").textContent = "V13007B-" + (8866);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13008_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25745 V13008A</title></head><body><main role="main"><h1>Complex Suite 25745</h1><button id="btn-25745">Execute 25745</button><p id="out-25745">Ready</p></main><script>document.getElementById("out-25745").textContent = "V13008A-" + (7867);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13008_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25746 V13008B</title></head><body><main role="main"><h1>Complex Suite 25746</h1><button id="btn-25746">Execute 25746</button><p id="out-25746">Ready</p></main><script>document.getElementById("out-25746").textContent = "V13008B-" + (8867);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13009_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25747 V13009A</title></head><body><main role="main"><h1>Complex Suite 25747</h1><button id="btn-25747">Execute 25747</button><p id="out-25747">Ready</p></main><script>document.getElementById("out-25747").textContent = "V13009A-" + (7868);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13009_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25748 V13009B</title></head><body><main role="main"><h1>Complex Suite 25748</h1><button id="btn-25748">Execute 25748</button><p id="out-25748">Ready</p></main><script>document.getElementById("out-25748").textContent = "V13009B-" + (8868);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13010_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25749 V13010A</title></head><body><main role="main"><h1>Complex Suite 25749</h1><button id="btn-25749">Execute 25749</button><p id="out-25749">Ready</p></main><script>document.getElementById("out-25749").textContent = "V13010A-" + (7869);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13010_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25750 V13010B</title></head><body><main role="main"><h1>Complex Suite 25750</h1><button id="btn-25750">Execute 25750</button><p id="out-25750">Ready</p></main><script>document.getElementById("out-25750").textContent = "V13010B-" + (8869);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13011_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25751 V13011A</title></head><body><main role="main"><h1>Complex Suite 25751</h1><button id="btn-25751">Execute 25751</button><p id="out-25751">Ready</p></main><script>document.getElementById("out-25751").textContent = "V13011A-" + (7870);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13011_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25752 V13011B</title></head><body><main role="main"><h1>Complex Suite 25752</h1><button id="btn-25752">Execute 25752</button><p id="out-25752">Ready</p></main><script>document.getElementById("out-25752").textContent = "V13011B-" + (8870);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13012_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25753 V13012A</title></head><body><main role="main"><h1>Complex Suite 25753</h1><button id="btn-25753">Execute 25753</button><p id="out-25753">Ready</p></main><script>document.getElementById("out-25753").textContent = "V13012A-" + (7871);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13012_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25754 V13012B</title></head><body><main role="main"><h1>Complex Suite 25754</h1><button id="btn-25754">Execute 25754</button><p id="out-25754">Ready</p></main><script>document.getElementById("out-25754").textContent = "V13012B-" + (8871);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13013_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25755 V13013A</title></head><body><main role="main"><h1>Complex Suite 25755</h1><button id="btn-25755">Execute 25755</button><p id="out-25755">Ready</p></main><script>document.getElementById("out-25755").textContent = "V13013A-" + (7872);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13013_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25756 V13013B</title></head><body><main role="main"><h1>Complex Suite 25756</h1><button id="btn-25756">Execute 25756</button><p id="out-25756">Ready</p></main><script>document.getElementById("out-25756").textContent = "V13013B-" + (8872);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13014_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25757 V13014A</title></head><body><main role="main"><h1>Complex Suite 25757</h1><button id="btn-25757">Execute 25757</button><p id="out-25757">Ready</p></main><script>document.getElementById("out-25757").textContent = "V13014A-" + (7873);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13014_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25758 V13014B</title></head><body><main role="main"><h1>Complex Suite 25758</h1><button id="btn-25758">Execute 25758</button><p id="out-25758">Ready</p></main><script>document.getElementById("out-25758").textContent = "V13014B-" + (8873);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13015_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25759 V13015A</title></head><body><main role="main"><h1>Complex Suite 25759</h1><button id="btn-25759">Execute 25759</button><p id="out-25759">Ready</p></main><script>document.getElementById("out-25759").textContent = "V13015A-" + (7874);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13015_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25760 V13015B</title></head><body><main role="main"><h1>Complex Suite 25760</h1><button id="btn-25760">Execute 25760</button><p id="out-25760">Ready</p></main><script>document.getElementById("out-25760").textContent = "V13015B-" + (8874);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13016_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25761 V13016A</title></head><body><main role="main"><h1>Complex Suite 25761</h1><button id="btn-25761">Execute 25761</button><p id="out-25761">Ready</p></main><script>document.getElementById("out-25761").textContent = "V13016A-" + (7875);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13016_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25762 V13016B</title></head><body><main role="main"><h1>Complex Suite 25762</h1><button id="btn-25762">Execute 25762</button><p id="out-25762">Ready</p></main><script>document.getElementById("out-25762").textContent = "V13016B-" + (8875);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13017_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25763 V13017A</title></head><body><main role="main"><h1>Complex Suite 25763</h1><button id="btn-25763">Execute 25763</button><p id="out-25763">Ready</p></main><script>document.getElementById("out-25763").textContent = "V13017A-" + (7876);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13017_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25764 V13017B</title></head><body><main role="main"><h1>Complex Suite 25764</h1><button id="btn-25764">Execute 25764</button><p id="out-25764">Ready</p></main><script>document.getElementById("out-25764").textContent = "V13017B-" + (8876);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13018_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25765 V13018A</title></head><body><main role="main"><h1>Complex Suite 25765</h1><button id="btn-25765">Execute 25765</button><p id="out-25765">Ready</p></main><script>document.getElementById("out-25765").textContent = "V13018A-" + (7877);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13018_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25766 V13018B</title></head><body><main role="main"><h1>Complex Suite 25766</h1><button id="btn-25766">Execute 25766</button><p id="out-25766">Ready</p></main><script>document.getElementById("out-25766").textContent = "V13018B-" + (8877);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13019_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25767 V13019A</title></head><body><main role="main"><h1>Complex Suite 25767</h1><button id="btn-25767">Execute 25767</button><p id="out-25767">Ready</p></main><script>document.getElementById("out-25767").textContent = "V13019A-" + (7878);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13019_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25768 V13019B</title></head><body><main role="main"><h1>Complex Suite 25768</h1><button id="btn-25768">Execute 25768</button><p id="out-25768">Ready</p></main><script>document.getElementById("out-25768").textContent = "V13019B-" + (8878);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13020_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25769 V13020A</title></head><body><main role="main"><h1>Complex Suite 25769</h1><button id="btn-25769">Execute 25769</button><p id="out-25769">Ready</p></main><script>document.getElementById("out-25769").textContent = "V13020A-" + (7879);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13020_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25770 V13020B</title></head><body><main role="main"><h1>Complex Suite 25770</h1><button id="btn-25770">Execute 25770</button><p id="out-25770">Ready</p></main><script>document.getElementById("out-25770").textContent = "V13020B-" + (8879);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13021_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25771 V13021A</title></head><body><main role="main"><h1>Complex Suite 25771</h1><button id="btn-25771">Execute 25771</button><p id="out-25771">Ready</p></main><script>document.getElementById("out-25771").textContent = "V13021A-" + (7880);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13021_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25772 V13021B</title></head><body><main role="main"><h1>Complex Suite 25772</h1><button id="btn-25772">Execute 25772</button><p id="out-25772">Ready</p></main><script>document.getElementById("out-25772").textContent = "V13021B-" + (8880);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13022_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25773 V13022A</title></head><body><main role="main"><h1>Complex Suite 25773</h1><button id="btn-25773">Execute 25773</button><p id="out-25773">Ready</p></main><script>document.getElementById("out-25773").textContent = "V13022A-" + (7881);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13022_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25774 V13022B</title></head><body><main role="main"><h1>Complex Suite 25774</h1><button id="btn-25774">Execute 25774</button><p id="out-25774">Ready</p></main><script>document.getElementById("out-25774").textContent = "V13022B-" + (8881);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13023_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25775 V13023A</title></head><body><main role="main"><h1>Complex Suite 25775</h1><button id="btn-25775">Execute 25775</button><p id="out-25775">Ready</p></main><script>document.getElementById("out-25775").textContent = "V13023A-" + (7882);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13023_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25776 V13023B</title></head><body><main role="main"><h1>Complex Suite 25776</h1><button id="btn-25776">Execute 25776</button><p id="out-25776">Ready</p></main><script>document.getElementById("out-25776").textContent = "V13023B-" + (8882);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13024_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25777 V13024A</title></head><body><main role="main"><h1>Complex Suite 25777</h1><button id="btn-25777">Execute 25777</button><p id="out-25777">Ready</p></main><script>document.getElementById("out-25777").textContent = "V13024A-" + (7883);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13024_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25778 V13024B</title></head><body><main role="main"><h1>Complex Suite 25778</h1><button id="btn-25778">Execute 25778</button><p id="out-25778">Ready</p></main><script>document.getElementById("out-25778").textContent = "V13024B-" + (8883);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13025_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25779 V13025A</title></head><body><main role="main"><h1>Complex Suite 25779</h1><button id="btn-25779">Execute 25779</button><p id="out-25779">Ready</p></main><script>document.getElementById("out-25779").textContent = "V13025A-" + (7884);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13025_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25780 V13025B</title></head><body><main role="main"><h1>Complex Suite 25780</h1><button id="btn-25780">Execute 25780</button><p id="out-25780">Ready</p></main><script>document.getElementById("out-25780").textContent = "V13025B-" + (8884);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13026_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25781 V13026A</title></head><body><main role="main"><h1>Complex Suite 25781</h1><button id="btn-25781">Execute 25781</button><p id="out-25781">Ready</p></main><script>document.getElementById("out-25781").textContent = "V13026A-" + (7885);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13026_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25782 V13026B</title></head><body><main role="main"><h1>Complex Suite 25782</h1><button id="btn-25782">Execute 25782</button><p id="out-25782">Ready</p></main><script>document.getElementById("out-25782").textContent = "V13026B-" + (8885);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13027_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25783 V13027A</title></head><body><main role="main"><h1>Complex Suite 25783</h1><button id="btn-25783">Execute 25783</button><p id="out-25783">Ready</p></main><script>document.getElementById("out-25783").textContent = "V13027A-" + (7886);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13027_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25784 V13027B</title></head><body><main role="main"><h1>Complex Suite 25784</h1><button id="btn-25784">Execute 25784</button><p id="out-25784">Ready</p></main><script>document.getElementById("out-25784").textContent = "V13027B-" + (8886);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13028_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25785 V13028A</title></head><body><main role="main"><h1>Complex Suite 25785</h1><button id="btn-25785">Execute 25785</button><p id="out-25785">Ready</p></main><script>document.getElementById("out-25785").textContent = "V13028A-" + (7887);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13028_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25786 V13028B</title></head><body><main role="main"><h1>Complex Suite 25786</h1><button id="btn-25786">Execute 25786</button><p id="out-25786">Ready</p></main><script>document.getElementById("out-25786").textContent = "V13028B-" + (8887);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13029_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25787 V13029A</title></head><body><main role="main"><h1>Complex Suite 25787</h1><button id="btn-25787">Execute 25787</button><p id="out-25787">Ready</p></main><script>document.getElementById("out-25787").textContent = "V13029A-" + (7888);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13029_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25788 V13029B</title></head><body><main role="main"><h1>Complex Suite 25788</h1><button id="btn-25788">Execute 25788</button><p id="out-25788">Ready</p></main><script>document.getElementById("out-25788").textContent = "V13029B-" + (8888);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13030_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25789 V13030A</title></head><body><main role="main"><h1>Complex Suite 25789</h1><button id="btn-25789">Execute 25789</button><p id="out-25789">Ready</p></main><script>document.getElementById("out-25789").textContent = "V13030A-" + (7889);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13030_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25790 V13030B</title></head><body><main role="main"><h1>Complex Suite 25790</h1><button id="btn-25790">Execute 25790</button><p id="out-25790">Ready</p></main><script>document.getElementById("out-25790").textContent = "V13030B-" + (8889);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13031_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25791 V13031A</title></head><body><main role="main"><h1>Complex Suite 25791</h1><button id="btn-25791">Execute 25791</button><p id="out-25791">Ready</p></main><script>document.getElementById("out-25791").textContent = "V13031A-" + (7890);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13031_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25792 V13031B</title></head><body><main role="main"><h1>Complex Suite 25792</h1><button id="btn-25792">Execute 25792</button><p id="out-25792">Ready</p></main><script>document.getElementById("out-25792").textContent = "V13031B-" + (8890);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13032_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25793 V13032A</title></head><body><main role="main"><h1>Complex Suite 25793</h1><button id="btn-25793">Execute 25793</button><p id="out-25793">Ready</p></main><script>document.getElementById("out-25793").textContent = "V13032A-" + (7891);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13032_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25794 V13032B</title></head><body><main role="main"><h1>Complex Suite 25794</h1><button id="btn-25794">Execute 25794</button><p id="out-25794">Ready</p></main><script>document.getElementById("out-25794").textContent = "V13032B-" + (8891);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13033_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25795 V13033A</title></head><body><main role="main"><h1>Complex Suite 25795</h1><button id="btn-25795">Execute 25795</button><p id="out-25795">Ready</p></main><script>document.getElementById("out-25795").textContent = "V13033A-" + (7892);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13033_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25796 V13033B</title></head><body><main role="main"><h1>Complex Suite 25796</h1><button id="btn-25796">Execute 25796</button><p id="out-25796">Ready</p></main><script>document.getElementById("out-25796").textContent = "V13033B-" + (8892);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13034_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25797 V13034A</title></head><body><main role="main"><h1>Complex Suite 25797</h1><button id="btn-25797">Execute 25797</button><p id="out-25797">Ready</p></main><script>document.getElementById("out-25797").textContent = "V13034A-" + (7893);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13034_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25798 V13034B</title></head><body><main role="main"><h1>Complex Suite 25798</h1><button id="btn-25798">Execute 25798</button><p id="out-25798">Ready</p></main><script>document.getElementById("out-25798").textContent = "V13034B-" + (8893);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13035_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25799 V13035A</title></head><body><main role="main"><h1>Complex Suite 25799</h1><button id="btn-25799">Execute 25799</button><p id="out-25799">Ready</p></main><script>document.getElementById("out-25799").textContent = "V13035A-" + (7894);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13035_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25800 V13035B</title></head><body><main role="main"><h1>Complex Suite 25800</h1><button id="btn-25800">Execute 25800</button><p id="out-25800">Ready</p></main><script>document.getElementById("out-25800").textContent = "V13035B-" + (8894);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13036_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25801 V13036A</title></head><body><main role="main"><h1>Complex Suite 25801</h1><button id="btn-25801">Execute 25801</button><p id="out-25801">Ready</p></main><script>document.getElementById("out-25801").textContent = "V13036A-" + (7895);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13036_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25802 V13036B</title></head><body><main role="main"><h1>Complex Suite 25802</h1><button id="btn-25802">Execute 25802</button><p id="out-25802">Ready</p></main><script>document.getElementById("out-25802").textContent = "V13036B-" + (8895);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13037_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25803 V13037A</title></head><body><main role="main"><h1>Complex Suite 25803</h1><button id="btn-25803">Execute 25803</button><p id="out-25803">Ready</p></main><script>document.getElementById("out-25803").textContent = "V13037A-" + (7896);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13037_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25804 V13037B</title></head><body><main role="main"><h1>Complex Suite 25804</h1><button id="btn-25804">Execute 25804</button><p id="out-25804">Ready</p></main><script>document.getElementById("out-25804").textContent = "V13037B-" + (8896);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13038_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25805 V13038A</title></head><body><main role="main"><h1>Complex Suite 25805</h1><button id="btn-25805">Execute 25805</button><p id="out-25805">Ready</p></main><script>document.getElementById("out-25805").textContent = "V13038A-" + (7897);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13038_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25806 V13038B</title></head><body><main role="main"><h1>Complex Suite 25806</h1><button id="btn-25806">Execute 25806</button><p id="out-25806">Ready</p></main><script>document.getElementById("out-25806").textContent = "V13038B-" + (8897);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13039_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25807 V13039A</title></head><body><main role="main"><h1>Complex Suite 25807</h1><button id="btn-25807">Execute 25807</button><p id="out-25807">Ready</p></main><script>document.getElementById("out-25807").textContent = "V13039A-" + (7898);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13039_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25808 V13039B</title></head><body><main role="main"><h1>Complex Suite 25808</h1><button id="btn-25808">Execute 25808</button><p id="out-25808">Ready</p></main><script>document.getElementById("out-25808").textContent = "V13039B-" + (8898);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13040_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25809 V13040A</title></head><body><main role="main"><h1>Complex Suite 25809</h1><button id="btn-25809">Execute 25809</button><p id="out-25809">Ready</p></main><script>document.getElementById("out-25809").textContent = "V13040A-" + (7899);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13040_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25810 V13040B</title></head><body><main role="main"><h1>Complex Suite 25810</h1><button id="btn-25810">Execute 25810</button><p id="out-25810">Ready</p></main><script>document.getElementById("out-25810").textContent = "V13040B-" + (8899);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13041_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25811 V13041A</title></head><body><main role="main"><h1>Complex Suite 25811</h1><button id="btn-25811">Execute 25811</button><p id="out-25811">Ready</p></main><script>document.getElementById("out-25811").textContent = "V13041A-" + (7900);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13041_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25812 V13041B</title></head><body><main role="main"><h1>Complex Suite 25812</h1><button id="btn-25812">Execute 25812</button><p id="out-25812">Ready</p></main><script>document.getElementById("out-25812").textContent = "V13041B-" + (8900);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13042_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25813 V13042A</title></head><body><main role="main"><h1>Complex Suite 25813</h1><button id="btn-25813">Execute 25813</button><p id="out-25813">Ready</p></main><script>document.getElementById("out-25813").textContent = "V13042A-" + (7901);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13042_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25814 V13042B</title></head><body><main role="main"><h1>Complex Suite 25814</h1><button id="btn-25814">Execute 25814</button><p id="out-25814">Ready</p></main><script>document.getElementById("out-25814").textContent = "V13042B-" + (8901);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13043_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25815 V13043A</title></head><body><main role="main"><h1>Complex Suite 25815</h1><button id="btn-25815">Execute 25815</button><p id="out-25815">Ready</p></main><script>document.getElementById("out-25815").textContent = "V13043A-" + (7902);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13043_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25816 V13043B</title></head><body><main role="main"><h1>Complex Suite 25816</h1><button id="btn-25816">Execute 25816</button><p id="out-25816">Ready</p></main><script>document.getElementById("out-25816").textContent = "V13043B-" + (8902);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13044_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25817 V13044A</title></head><body><main role="main"><h1>Complex Suite 25817</h1><button id="btn-25817">Execute 25817</button><p id="out-25817">Ready</p></main><script>document.getElementById("out-25817").textContent = "V13044A-" + (7903);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13044_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25818 V13044B</title></head><body><main role="main"><h1>Complex Suite 25818</h1><button id="btn-25818">Execute 25818</button><p id="out-25818">Ready</p></main><script>document.getElementById("out-25818").textContent = "V13044B-" + (8903);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13045_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25819 V13045A</title></head><body><main role="main"><h1>Complex Suite 25819</h1><button id="btn-25819">Execute 25819</button><p id="out-25819">Ready</p></main><script>document.getElementById("out-25819").textContent = "V13045A-" + (7904);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13045_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25820 V13045B</title></head><body><main role="main"><h1>Complex Suite 25820</h1><button id="btn-25820">Execute 25820</button><p id="out-25820">Ready</p></main><script>document.getElementById("out-25820").textContent = "V13045B-" + (8904);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13046_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25821 V13046A</title></head><body><main role="main"><h1>Complex Suite 25821</h1><button id="btn-25821">Execute 25821</button><p id="out-25821">Ready</p></main><script>document.getElementById("out-25821").textContent = "V13046A-" + (7905);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13046_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25822 V13046B</title></head><body><main role="main"><h1>Complex Suite 25822</h1><button id="btn-25822">Execute 25822</button><p id="out-25822">Ready</p></main><script>document.getElementById("out-25822").textContent = "V13046B-" + (8905);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13047_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25823 V13047A</title></head><body><main role="main"><h1>Complex Suite 25823</h1><button id="btn-25823">Execute 25823</button><p id="out-25823">Ready</p></main><script>document.getElementById("out-25823").textContent = "V13047A-" + (7906);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13047_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25824 V13047B</title></head><body><main role="main"><h1>Complex Suite 25824</h1><button id="btn-25824">Execute 25824</button><p id="out-25824">Ready</p></main><script>document.getElementById("out-25824").textContent = "V13047B-" + (8906);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13048_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25825 V13048A</title></head><body><main role="main"><h1>Complex Suite 25825</h1><button id="btn-25825">Execute 25825</button><p id="out-25825">Ready</p></main><script>document.getElementById("out-25825").textContent = "V13048A-" + (7907);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13048_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25826 V13048B</title></head><body><main role="main"><h1>Complex Suite 25826</h1><button id="btn-25826">Execute 25826</button><p id="out-25826">Ready</p></main><script>document.getElementById("out-25826").textContent = "V13048B-" + (8907);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13049_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25827 V13049A</title></head><body><main role="main"><h1>Complex Suite 25827</h1><button id="btn-25827">Execute 25827</button><p id="out-25827">Ready</p></main><script>document.getElementById("out-25827").textContent = "V13049A-" + (7908);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13049_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25828 V13049B</title></head><body><main role="main"><h1>Complex Suite 25828</h1><button id="btn-25828">Execute 25828</button><p id="out-25828">Ready</p></main><script>document.getElementById("out-25828").textContent = "V13049B-" + (8908);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13050_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25829 V13050A</title></head><body><main role="main"><h1>Complex Suite 25829</h1><button id="btn-25829">Execute 25829</button><p id="out-25829">Ready</p></main><script>document.getElementById("out-25829").textContent = "V13050A-" + (7909);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13050_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25830 V13050B</title></head><body><main role="main"><h1>Complex Suite 25830</h1><button id="btn-25830">Execute 25830</button><p id="out-25830">Ready</p></main><script>document.getElementById("out-25830").textContent = "V13050B-" + (8909);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13051_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25831 V13051A</title></head><body><main role="main"><h1>Complex Suite 25831</h1><button id="btn-25831">Execute 25831</button><p id="out-25831">Ready</p></main><script>document.getElementById("out-25831").textContent = "V13051A-" + (7910);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13051_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25832 V13051B</title></head><body><main role="main"><h1>Complex Suite 25832</h1><button id="btn-25832">Execute 25832</button><p id="out-25832">Ready</p></main><script>document.getElementById("out-25832").textContent = "V13051B-" + (8910);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13052_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25833 V13052A</title></head><body><main role="main"><h1>Complex Suite 25833</h1><button id="btn-25833">Execute 25833</button><p id="out-25833">Ready</p></main><script>document.getElementById("out-25833").textContent = "V13052A-" + (7911);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13052_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25834 V13052B</title></head><body><main role="main"><h1>Complex Suite 25834</h1><button id="btn-25834">Execute 25834</button><p id="out-25834">Ready</p></main><script>document.getElementById("out-25834").textContent = "V13052B-" + (8911);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13053_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25835 V13053A</title></head><body><main role="main"><h1>Complex Suite 25835</h1><button id="btn-25835">Execute 25835</button><p id="out-25835">Ready</p></main><script>document.getElementById("out-25835").textContent = "V13053A-" + (7912);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13053_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25836 V13053B</title></head><body><main role="main"><h1>Complex Suite 25836</h1><button id="btn-25836">Execute 25836</button><p id="out-25836">Ready</p></main><script>document.getElementById("out-25836").textContent = "V13053B-" + (8912);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13054_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25837 V13054A</title></head><body><main role="main"><h1>Complex Suite 25837</h1><button id="btn-25837">Execute 25837</button><p id="out-25837">Ready</p></main><script>document.getElementById("out-25837").textContent = "V13054A-" + (7913);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13054_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25838 V13054B</title></head><body><main role="main"><h1>Complex Suite 25838</h1><button id="btn-25838">Execute 25838</button><p id="out-25838">Ready</p></main><script>document.getElementById("out-25838").textContent = "V13054B-" + (8913);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13055_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25839 V13055A</title></head><body><main role="main"><h1>Complex Suite 25839</h1><button id="btn-25839">Execute 25839</button><p id="out-25839">Ready</p></main><script>document.getElementById("out-25839").textContent = "V13055A-" + (7914);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13055_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25840 V13055B</title></head><body><main role="main"><h1>Complex Suite 25840</h1><button id="btn-25840">Execute 25840</button><p id="out-25840">Ready</p></main><script>document.getElementById("out-25840").textContent = "V13055B-" + (8914);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13056_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25841 V13056A</title></head><body><main role="main"><h1>Complex Suite 25841</h1><button id="btn-25841">Execute 25841</button><p id="out-25841">Ready</p></main><script>document.getElementById("out-25841").textContent = "V13056A-" + (7915);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13056_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25842 V13056B</title></head><body><main role="main"><h1>Complex Suite 25842</h1><button id="btn-25842">Execute 25842</button><p id="out-25842">Ready</p></main><script>document.getElementById("out-25842").textContent = "V13056B-" + (8915);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13057_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25843 V13057A</title></head><body><main role="main"><h1>Complex Suite 25843</h1><button id="btn-25843">Execute 25843</button><p id="out-25843">Ready</p></main><script>document.getElementById("out-25843").textContent = "V13057A-" + (7916);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13057_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25844 V13057B</title></head><body><main role="main"><h1>Complex Suite 25844</h1><button id="btn-25844">Execute 25844</button><p id="out-25844">Ready</p></main><script>document.getElementById("out-25844").textContent = "V13057B-" + (8916);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13058_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25845 V13058A</title></head><body><main role="main"><h1>Complex Suite 25845</h1><button id="btn-25845">Execute 25845</button><p id="out-25845">Ready</p></main><script>document.getElementById("out-25845").textContent = "V13058A-" + (7917);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13058_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25846 V13058B</title></head><body><main role="main"><h1>Complex Suite 25846</h1><button id="btn-25846">Execute 25846</button><p id="out-25846">Ready</p></main><script>document.getElementById("out-25846").textContent = "V13058B-" + (8917);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13059_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25847 V13059A</title></head><body><main role="main"><h1>Complex Suite 25847</h1><button id="btn-25847">Execute 25847</button><p id="out-25847">Ready</p></main><script>document.getElementById("out-25847").textContent = "V13059A-" + (7918);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13059_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25848 V13059B</title></head><body><main role="main"><h1>Complex Suite 25848</h1><button id="btn-25848">Execute 25848</button><p id="out-25848">Ready</p></main><script>document.getElementById("out-25848").textContent = "V13059B-" + (8918);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13060_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25849 V13060A</title></head><body><main role="main"><h1>Complex Suite 25849</h1><button id="btn-25849">Execute 25849</button><p id="out-25849">Ready</p></main><script>document.getElementById("out-25849").textContent = "V13060A-" + (7919);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13060_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25850 V13060B</title></head><body><main role="main"><h1>Complex Suite 25850</h1><button id="btn-25850">Execute 25850</button><p id="out-25850">Ready</p></main><script>document.getElementById("out-25850").textContent = "V13060B-" + (8919);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13061_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25851 V13061A</title></head><body><main role="main"><h1>Complex Suite 25851</h1><button id="btn-25851">Execute 25851</button><p id="out-25851">Ready</p></main><script>document.getElementById("out-25851").textContent = "V13061A-" + (7920);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13061_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25852 V13061B</title></head><body><main role="main"><h1>Complex Suite 25852</h1><button id="btn-25852">Execute 25852</button><p id="out-25852">Ready</p></main><script>document.getElementById("out-25852").textContent = "V13061B-" + (8920);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13062_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25853 V13062A</title></head><body><main role="main"><h1>Complex Suite 25853</h1><button id="btn-25853">Execute 25853</button><p id="out-25853">Ready</p></main><script>document.getElementById("out-25853").textContent = "V13062A-" + (7921);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13062_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25854 V13062B</title></head><body><main role="main"><h1>Complex Suite 25854</h1><button id="btn-25854">Execute 25854</button><p id="out-25854">Ready</p></main><script>document.getElementById("out-25854").textContent = "V13062B-" + (8921);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13063_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25855 V13063A</title></head><body><main role="main"><h1>Complex Suite 25855</h1><button id="btn-25855">Execute 25855</button><p id="out-25855">Ready</p></main><script>document.getElementById("out-25855").textContent = "V13063A-" + (7922);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13063_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25856 V13063B</title></head><body><main role="main"><h1>Complex Suite 25856</h1><button id="btn-25856">Execute 25856</button><p id="out-25856">Ready</p></main><script>document.getElementById("out-25856").textContent = "V13063B-" + (8922);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13064_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25857 V13064A</title></head><body><main role="main"><h1>Complex Suite 25857</h1><button id="btn-25857">Execute 25857</button><p id="out-25857">Ready</p></main><script>document.getElementById("out-25857").textContent = "V13064A-" + (7923);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13064_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25858 V13064B</title></head><body><main role="main"><h1>Complex Suite 25858</h1><button id="btn-25858">Execute 25858</button><p id="out-25858">Ready</p></main><script>document.getElementById("out-25858").textContent = "V13064B-" + (8923);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13065_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25859 V13065A</title></head><body><main role="main"><h1>Complex Suite 25859</h1><button id="btn-25859">Execute 25859</button><p id="out-25859">Ready</p></main><script>document.getElementById("out-25859").textContent = "V13065A-" + (7924);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13065_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25860 V13065B</title></head><body><main role="main"><h1>Complex Suite 25860</h1><button id="btn-25860">Execute 25860</button><p id="out-25860">Ready</p></main><script>document.getElementById("out-25860").textContent = "V13065B-" + (8924);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13066_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25861 V13066A</title></head><body><main role="main"><h1>Complex Suite 25861</h1><button id="btn-25861">Execute 25861</button><p id="out-25861">Ready</p></main><script>document.getElementById("out-25861").textContent = "V13066A-" + (7925);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13066_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25862 V13066B</title></head><body><main role="main"><h1>Complex Suite 25862</h1><button id="btn-25862">Execute 25862</button><p id="out-25862">Ready</p></main><script>document.getElementById("out-25862").textContent = "V13066B-" + (8925);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13067_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25863 V13067A</title></head><body><main role="main"><h1>Complex Suite 25863</h1><button id="btn-25863">Execute 25863</button><p id="out-25863">Ready</p></main><script>document.getElementById("out-25863").textContent = "V13067A-" + (7926);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13067_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25864 V13067B</title></head><body><main role="main"><h1>Complex Suite 25864</h1><button id="btn-25864">Execute 25864</button><p id="out-25864">Ready</p></main><script>document.getElementById("out-25864").textContent = "V13067B-" + (8926);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13068_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25865 V13068A</title></head><body><main role="main"><h1>Complex Suite 25865</h1><button id="btn-25865">Execute 25865</button><p id="out-25865">Ready</p></main><script>document.getElementById("out-25865").textContent = "V13068A-" + (7927);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13068_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25866 V13068B</title></head><body><main role="main"><h1>Complex Suite 25866</h1><button id="btn-25866">Execute 25866</button><p id="out-25866">Ready</p></main><script>document.getElementById("out-25866").textContent = "V13068B-" + (8927);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13069_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25867 V13069A</title></head><body><main role="main"><h1>Complex Suite 25867</h1><button id="btn-25867">Execute 25867</button><p id="out-25867">Ready</p></main><script>document.getElementById("out-25867").textContent = "V13069A-" + (7928);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13069_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25868 V13069B</title></head><body><main role="main"><h1>Complex Suite 25868</h1><button id="btn-25868">Execute 25868</button><p id="out-25868">Ready</p></main><script>document.getElementById("out-25868").textContent = "V13069B-" + (8928);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13070_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25869 V13070A</title></head><body><main role="main"><h1>Complex Suite 25869</h1><button id="btn-25869">Execute 25869</button><p id="out-25869">Ready</p></main><script>document.getElementById("out-25869").textContent = "V13070A-" + (7929);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13070_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25870 V13070B</title></head><body><main role="main"><h1>Complex Suite 25870</h1><button id="btn-25870">Execute 25870</button><p id="out-25870">Ready</p></main><script>document.getElementById("out-25870").textContent = "V13070B-" + (8929);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13071_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25871 V13071A</title></head><body><main role="main"><h1>Complex Suite 25871</h1><button id="btn-25871">Execute 25871</button><p id="out-25871">Ready</p></main><script>document.getElementById("out-25871").textContent = "V13071A-" + (7930);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13071_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25872 V13071B</title></head><body><main role="main"><h1>Complex Suite 25872</h1><button id="btn-25872">Execute 25872</button><p id="out-25872">Ready</p></main><script>document.getElementById("out-25872").textContent = "V13071B-" + (8930);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13072_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25873 V13072A</title></head><body><main role="main"><h1>Complex Suite 25873</h1><button id="btn-25873">Execute 25873</button><p id="out-25873">Ready</p></main><script>document.getElementById("out-25873").textContent = "V13072A-" + (7931);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13072_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25874 V13072B</title></head><body><main role="main"><h1>Complex Suite 25874</h1><button id="btn-25874">Execute 25874</button><p id="out-25874">Ready</p></main><script>document.getElementById("out-25874").textContent = "V13072B-" + (8931);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13073_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25875 V13073A</title></head><body><main role="main"><h1>Complex Suite 25875</h1><button id="btn-25875">Execute 25875</button><p id="out-25875">Ready</p></main><script>document.getElementById("out-25875").textContent = "V13073A-" + (7932);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13073_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25876 V13073B</title></head><body><main role="main"><h1>Complex Suite 25876</h1><button id="btn-25876">Execute 25876</button><p id="out-25876">Ready</p></main><script>document.getElementById("out-25876").textContent = "V13073B-" + (8932);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13074_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25877 V13074A</title></head><body><main role="main"><h1>Complex Suite 25877</h1><button id="btn-25877">Execute 25877</button><p id="out-25877">Ready</p></main><script>document.getElementById("out-25877").textContent = "V13074A-" + (7933);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13074_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25878 V13074B</title></head><body><main role="main"><h1>Complex Suite 25878</h1><button id="btn-25878">Execute 25878</button><p id="out-25878">Ready</p></main><script>document.getElementById("out-25878").textContent = "V13074B-" + (8933);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13075_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25879 V13075A</title></head><body><main role="main"><h1>Complex Suite 25879</h1><button id="btn-25879">Execute 25879</button><p id="out-25879">Ready</p></main><script>document.getElementById("out-25879").textContent = "V13075A-" + (7934);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13075_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25880 V13075B</title></head><body><main role="main"><h1>Complex Suite 25880</h1><button id="btn-25880">Execute 25880</button><p id="out-25880">Ready</p></main><script>document.getElementById("out-25880").textContent = "V13075B-" + (8934);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13076_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25881 V13076A</title></head><body><main role="main"><h1>Complex Suite 25881</h1><button id="btn-25881">Execute 25881</button><p id="out-25881">Ready</p></main><script>document.getElementById("out-25881").textContent = "V13076A-" + (7935);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13076_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25882 V13076B</title></head><body><main role="main"><h1>Complex Suite 25882</h1><button id="btn-25882">Execute 25882</button><p id="out-25882">Ready</p></main><script>document.getElementById("out-25882").textContent = "V13076B-" + (8935);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13077_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25883 V13077A</title></head><body><main role="main"><h1>Complex Suite 25883</h1><button id="btn-25883">Execute 25883</button><p id="out-25883">Ready</p></main><script>document.getElementById("out-25883").textContent = "V13077A-" + (7936);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13077_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25884 V13077B</title></head><body><main role="main"><h1>Complex Suite 25884</h1><button id="btn-25884">Execute 25884</button><p id="out-25884">Ready</p></main><script>document.getElementById("out-25884").textContent = "V13077B-" + (8936);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13078_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25885 V13078A</title></head><body><main role="main"><h1>Complex Suite 25885</h1><button id="btn-25885">Execute 25885</button><p id="out-25885">Ready</p></main><script>document.getElementById("out-25885").textContent = "V13078A-" + (7937);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13078_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25886 V13078B</title></head><body><main role="main"><h1>Complex Suite 25886</h1><button id="btn-25886">Execute 25886</button><p id="out-25886">Ready</p></main><script>document.getElementById("out-25886").textContent = "V13078B-" + (8937);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13079_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25887 V13079A</title></head><body><main role="main"><h1>Complex Suite 25887</h1><button id="btn-25887">Execute 25887</button><p id="out-25887">Ready</p></main><script>document.getElementById("out-25887").textContent = "V13079A-" + (7938);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13079_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25888 V13079B</title></head><body><main role="main"><h1>Complex Suite 25888</h1><button id="btn-25888">Execute 25888</button><p id="out-25888">Ready</p></main><script>document.getElementById("out-25888").textContent = "V13079B-" + (8938);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13080_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25889 V13080A</title></head><body><main role="main"><h1>Complex Suite 25889</h1><button id="btn-25889">Execute 25889</button><p id="out-25889">Ready</p></main><script>document.getElementById("out-25889").textContent = "V13080A-" + (7939);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13080_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25890 V13080B</title></head><body><main role="main"><h1>Complex Suite 25890</h1><button id="btn-25890">Execute 25890</button><p id="out-25890">Ready</p></main><script>document.getElementById("out-25890").textContent = "V13080B-" + (8939);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13081_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25891 V13081A</title></head><body><main role="main"><h1>Complex Suite 25891</h1><button id="btn-25891">Execute 25891</button><p id="out-25891">Ready</p></main><script>document.getElementById("out-25891").textContent = "V13081A-" + (7940);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13081_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25892 V13081B</title></head><body><main role="main"><h1>Complex Suite 25892</h1><button id="btn-25892">Execute 25892</button><p id="out-25892">Ready</p></main><script>document.getElementById("out-25892").textContent = "V13081B-" + (8940);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13082_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25893 V13082A</title></head><body><main role="main"><h1>Complex Suite 25893</h1><button id="btn-25893">Execute 25893</button><p id="out-25893">Ready</p></main><script>document.getElementById("out-25893").textContent = "V13082A-" + (7941);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13082_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25894 V13082B</title></head><body><main role="main"><h1>Complex Suite 25894</h1><button id="btn-25894">Execute 25894</button><p id="out-25894">Ready</p></main><script>document.getElementById("out-25894").textContent = "V13082B-" + (8941);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13083_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25895 V13083A</title></head><body><main role="main"><h1>Complex Suite 25895</h1><button id="btn-25895">Execute 25895</button><p id="out-25895">Ready</p></main><script>document.getElementById("out-25895").textContent = "V13083A-" + (7942);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13083_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25896 V13083B</title></head><body><main role="main"><h1>Complex Suite 25896</h1><button id="btn-25896">Execute 25896</button><p id="out-25896">Ready</p></main><script>document.getElementById("out-25896").textContent = "V13083B-" + (8942);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13084_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25897 V13084A</title></head><body><main role="main"><h1>Complex Suite 25897</h1><button id="btn-25897">Execute 25897</button><p id="out-25897">Ready</p></main><script>document.getElementById("out-25897").textContent = "V13084A-" + (7943);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13084_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25898 V13084B</title></head><body><main role="main"><h1>Complex Suite 25898</h1><button id="btn-25898">Execute 25898</button><p id="out-25898">Ready</p></main><script>document.getElementById("out-25898").textContent = "V13084B-" + (8943);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13085_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25899 V13085A</title></head><body><main role="main"><h1>Complex Suite 25899</h1><button id="btn-25899">Execute 25899</button><p id="out-25899">Ready</p></main><script>document.getElementById("out-25899").textContent = "V13085A-" + (7944);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13085_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25900 V13085B</title></head><body><main role="main"><h1>Complex Suite 25900</h1><button id="btn-25900">Execute 25900</button><p id="out-25900">Ready</p></main><script>document.getElementById("out-25900").textContent = "V13085B-" + (8944);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13086_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25901 V13086A</title></head><body><main role="main"><h1>Complex Suite 25901</h1><button id="btn-25901">Execute 25901</button><p id="out-25901">Ready</p></main><script>document.getElementById("out-25901").textContent = "V13086A-" + (7945);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13086_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25902 V13086B</title></head><body><main role="main"><h1>Complex Suite 25902</h1><button id="btn-25902">Execute 25902</button><p id="out-25902">Ready</p></main><script>document.getElementById("out-25902").textContent = "V13086B-" + (8945);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13087_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25903 V13087A</title></head><body><main role="main"><h1>Complex Suite 25903</h1><button id="btn-25903">Execute 25903</button><p id="out-25903">Ready</p></main><script>document.getElementById("out-25903").textContent = "V13087A-" + (7946);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13087_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25904 V13087B</title></head><body><main role="main"><h1>Complex Suite 25904</h1><button id="btn-25904">Execute 25904</button><p id="out-25904">Ready</p></main><script>document.getElementById("out-25904").textContent = "V13087B-" + (8946);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13088_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25905 V13088A</title></head><body><main role="main"><h1>Complex Suite 25905</h1><button id="btn-25905">Execute 25905</button><p id="out-25905">Ready</p></main><script>document.getElementById("out-25905").textContent = "V13088A-" + (7947);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13088_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25906 V13088B</title></head><body><main role="main"><h1>Complex Suite 25906</h1><button id="btn-25906">Execute 25906</button><p id="out-25906">Ready</p></main><script>document.getElementById("out-25906").textContent = "V13088B-" + (8947);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13089_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25907 V13089A</title></head><body><main role="main"><h1>Complex Suite 25907</h1><button id="btn-25907">Execute 25907</button><p id="out-25907">Ready</p></main><script>document.getElementById("out-25907").textContent = "V13089A-" + (7948);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13089_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25908 V13089B</title></head><body><main role="main"><h1>Complex Suite 25908</h1><button id="btn-25908">Execute 25908</button><p id="out-25908">Ready</p></main><script>document.getElementById("out-25908").textContent = "V13089B-" + (8948);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13090_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25909 V13090A</title></head><body><main role="main"><h1>Complex Suite 25909</h1><button id="btn-25909">Execute 25909</button><p id="out-25909">Ready</p></main><script>document.getElementById("out-25909").textContent = "V13090A-" + (7949);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13090_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25910 V13090B</title></head><body><main role="main"><h1>Complex Suite 25910</h1><button id="btn-25910">Execute 25910</button><p id="out-25910">Ready</p></main><script>document.getElementById("out-25910").textContent = "V13090B-" + (8949);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13091_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25911 V13091A</title></head><body><main role="main"><h1>Complex Suite 25911</h1><button id="btn-25911">Execute 25911</button><p id="out-25911">Ready</p></main><script>document.getElementById("out-25911").textContent = "V13091A-" + (7950);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13091_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25912 V13091B</title></head><body><main role="main"><h1>Complex Suite 25912</h1><button id="btn-25912">Execute 25912</button><p id="out-25912">Ready</p></main><script>document.getElementById("out-25912").textContent = "V13091B-" + (8950);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13092_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25913 V13092A</title></head><body><main role="main"><h1>Complex Suite 25913</h1><button id="btn-25913">Execute 25913</button><p id="out-25913">Ready</p></main><script>document.getElementById("out-25913").textContent = "V13092A-" + (7951);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13092_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25914 V13092B</title></head><body><main role="main"><h1>Complex Suite 25914</h1><button id="btn-25914">Execute 25914</button><p id="out-25914">Ready</p></main><script>document.getElementById("out-25914").textContent = "V13092B-" + (8951);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13093_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25915 V13093A</title></head><body><main role="main"><h1>Complex Suite 25915</h1><button id="btn-25915">Execute 25915</button><p id="out-25915">Ready</p></main><script>document.getElementById("out-25915").textContent = "V13093A-" + (7952);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13093_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25916 V13093B</title></head><body><main role="main"><h1>Complex Suite 25916</h1><button id="btn-25916">Execute 25916</button><p id="out-25916">Ready</p></main><script>document.getElementById("out-25916").textContent = "V13093B-" + (8952);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13094_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25917 V13094A</title></head><body><main role="main"><h1>Complex Suite 25917</h1><button id="btn-25917">Execute 25917</button><p id="out-25917">Ready</p></main><script>document.getElementById("out-25917").textContent = "V13094A-" + (7953);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13094_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25918 V13094B</title></head><body><main role="main"><h1>Complex Suite 25918</h1><button id="btn-25918">Execute 25918</button><p id="out-25918">Ready</p></main><script>document.getElementById("out-25918").textContent = "V13094B-" + (8953);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13095_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25919 V13095A</title></head><body><main role="main"><h1>Complex Suite 25919</h1><button id="btn-25919">Execute 25919</button><p id="out-25919">Ready</p></main><script>document.getElementById("out-25919").textContent = "V13095A-" + (7954);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13095_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25920 V13095B</title></head><body><main role="main"><h1>Complex Suite 25920</h1><button id="btn-25920">Execute 25920</button><p id="out-25920">Ready</p></main><script>document.getElementById("out-25920").textContent = "V13095B-" + (8954);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13096_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25921 V13096A</title></head><body><main role="main"><h1>Complex Suite 25921</h1><button id="btn-25921">Execute 25921</button><p id="out-25921">Ready</p></main><script>document.getElementById("out-25921").textContent = "V13096A-" + (7955);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13096_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25922 V13096B</title></head><body><main role="main"><h1>Complex Suite 25922</h1><button id="btn-25922">Execute 25922</button><p id="out-25922">Ready</p></main><script>document.getElementById("out-25922").textContent = "V13096B-" + (8955);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13097_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25923 V13097A</title></head><body><main role="main"><h1>Complex Suite 25923</h1><button id="btn-25923">Execute 25923</button><p id="out-25923">Ready</p></main><script>document.getElementById("out-25923").textContent = "V13097A-" + (7956);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13097_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25924 V13097B</title></head><body><main role="main"><h1>Complex Suite 25924</h1><button id="btn-25924">Execute 25924</button><p id="out-25924">Ready</p></main><script>document.getElementById("out-25924").textContent = "V13097B-" + (8956);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13098_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25925 V13098A</title></head><body><main role="main"><h1>Complex Suite 25925</h1><button id="btn-25925">Execute 25925</button><p id="out-25925">Ready</p></main><script>document.getElementById("out-25925").textContent = "V13098A-" + (7957);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13098_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25926 V13098B</title></head><body><main role="main"><h1>Complex Suite 25926</h1><button id="btn-25926">Execute 25926</button><p id="out-25926">Ready</p></main><script>document.getElementById("out-25926").textContent = "V13098B-" + (8957);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13099_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25927 V13099A</title></head><body><main role="main"><h1>Complex Suite 25927</h1><button id="btn-25927">Execute 25927</button><p id="out-25927">Ready</p></main><script>document.getElementById("out-25927").textContent = "V13099A-" + (7958);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13099_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25928 V13099B</title></head><body><main role="main"><h1>Complex Suite 25928</h1><button id="btn-25928">Execute 25928</button><p id="out-25928">Ready</p></main><script>document.getElementById("out-25928").textContent = "V13099B-" + (8958);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13100_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25929 V13100A</title></head><body><main role="main"><h1>Complex Suite 25929</h1><button id="btn-25929">Execute 25929</button><p id="out-25929">Ready</p></main><script>document.getElementById("out-25929").textContent = "V13100A-" + (7959);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13100_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25930 V13100B</title></head><body><main role="main"><h1>Complex Suite 25930</h1><button id="btn-25930">Execute 25930</button><p id="out-25930">Ready</p></main><script>document.getElementById("out-25930").textContent = "V13100B-" + (8959);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13101_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25931 V13101A</title></head><body><main role="main"><h1>Complex Suite 25931</h1><button id="btn-25931">Execute 25931</button><p id="out-25931">Ready</p></main><script>document.getElementById("out-25931").textContent = "V13101A-" + (7960);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13101_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25932 V13101B</title></head><body><main role="main"><h1>Complex Suite 25932</h1><button id="btn-25932">Execute 25932</button><p id="out-25932">Ready</p></main><script>document.getElementById("out-25932").textContent = "V13101B-" + (8960);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13102_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25933 V13102A</title></head><body><main role="main"><h1>Complex Suite 25933</h1><button id="btn-25933">Execute 25933</button><p id="out-25933">Ready</p></main><script>document.getElementById("out-25933").textContent = "V13102A-" + (7961);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13102_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25934 V13102B</title></head><body><main role="main"><h1>Complex Suite 25934</h1><button id="btn-25934">Execute 25934</button><p id="out-25934">Ready</p></main><script>document.getElementById("out-25934").textContent = "V13102B-" + (8961);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13103_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25935 V13103A</title></head><body><main role="main"><h1>Complex Suite 25935</h1><button id="btn-25935">Execute 25935</button><p id="out-25935">Ready</p></main><script>document.getElementById("out-25935").textContent = "V13103A-" + (7962);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13103_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25936 V13103B</title></head><body><main role="main"><h1>Complex Suite 25936</h1><button id="btn-25936">Execute 25936</button><p id="out-25936">Ready</p></main><script>document.getElementById("out-25936").textContent = "V13103B-" + (8962);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13104_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25937 V13104A</title></head><body><main role="main"><h1>Complex Suite 25937</h1><button id="btn-25937">Execute 25937</button><p id="out-25937">Ready</p></main><script>document.getElementById("out-25937").textContent = "V13104A-" + (7963);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13104_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25938 V13104B</title></head><body><main role="main"><h1>Complex Suite 25938</h1><button id="btn-25938">Execute 25938</button><p id="out-25938">Ready</p></main><script>document.getElementById("out-25938").textContent = "V13104B-" + (8963);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13105_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25939 V13105A</title></head><body><main role="main"><h1>Complex Suite 25939</h1><button id="btn-25939">Execute 25939</button><p id="out-25939">Ready</p></main><script>document.getElementById("out-25939").textContent = "V13105A-" + (7964);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13105_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25940 V13105B</title></head><body><main role="main"><h1>Complex Suite 25940</h1><button id="btn-25940">Execute 25940</button><p id="out-25940">Ready</p></main><script>document.getElementById("out-25940").textContent = "V13105B-" + (8964);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13106_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25941 V13106A</title></head><body><main role="main"><h1>Complex Suite 25941</h1><button id="btn-25941">Execute 25941</button><p id="out-25941">Ready</p></main><script>document.getElementById("out-25941").textContent = "V13106A-" + (7965);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13106_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25942 V13106B</title></head><body><main role="main"><h1>Complex Suite 25942</h1><button id="btn-25942">Execute 25942</button><p id="out-25942">Ready</p></main><script>document.getElementById("out-25942").textContent = "V13106B-" + (8965);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13107_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25943 V13107A</title></head><body><main role="main"><h1>Complex Suite 25943</h1><button id="btn-25943">Execute 25943</button><p id="out-25943">Ready</p></main><script>document.getElementById("out-25943").textContent = "V13107A-" + (7966);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13107_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25944 V13107B</title></head><body><main role="main"><h1>Complex Suite 25944</h1><button id="btn-25944">Execute 25944</button><p id="out-25944">Ready</p></main><script>document.getElementById("out-25944").textContent = "V13107B-" + (8966);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13108_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25945 V13108A</title></head><body><main role="main"><h1>Complex Suite 25945</h1><button id="btn-25945">Execute 25945</button><p id="out-25945">Ready</p></main><script>document.getElementById("out-25945").textContent = "V13108A-" + (7967);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13108_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25946 V13108B</title></head><body><main role="main"><h1>Complex Suite 25946</h1><button id="btn-25946">Execute 25946</button><p id="out-25946">Ready</p></main><script>document.getElementById("out-25946").textContent = "V13108B-" + (8967);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13109_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25947 V13109A</title></head><body><main role="main"><h1>Complex Suite 25947</h1><button id="btn-25947">Execute 25947</button><p id="out-25947">Ready</p></main><script>document.getElementById("out-25947").textContent = "V13109A-" + (7968);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13109_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25948 V13109B</title></head><body><main role="main"><h1>Complex Suite 25948</h1><button id="btn-25948">Execute 25948</button><p id="out-25948">Ready</p></main><script>document.getElementById("out-25948").textContent = "V13109B-" + (8968);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13110_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25949 V13110A</title></head><body><main role="main"><h1>Complex Suite 25949</h1><button id="btn-25949">Execute 25949</button><p id="out-25949">Ready</p></main><script>document.getElementById("out-25949").textContent = "V13110A-" + (7969);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13110_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25950 V13110B</title></head><body><main role="main"><h1>Complex Suite 25950</h1><button id="btn-25950">Execute 25950</button><p id="out-25950">Ready</p></main><script>document.getElementById("out-25950").textContent = "V13110B-" + (8969);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13111_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25951 V13111A</title></head><body><main role="main"><h1>Complex Suite 25951</h1><button id="btn-25951">Execute 25951</button><p id="out-25951">Ready</p></main><script>document.getElementById("out-25951").textContent = "V13111A-" + (7970);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13111_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25952 V13111B</title></head><body><main role="main"><h1>Complex Suite 25952</h1><button id="btn-25952">Execute 25952</button><p id="out-25952">Ready</p></main><script>document.getElementById("out-25952").textContent = "V13111B-" + (8970);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13112_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25953 V13112A</title></head><body><main role="main"><h1>Complex Suite 25953</h1><button id="btn-25953">Execute 25953</button><p id="out-25953">Ready</p></main><script>document.getElementById("out-25953").textContent = "V13112A-" + (7971);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13112_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25954 V13112B</title></head><body><main role="main"><h1>Complex Suite 25954</h1><button id="btn-25954">Execute 25954</button><p id="out-25954">Ready</p></main><script>document.getElementById("out-25954").textContent = "V13112B-" + (8971);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13113_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25955 V13113A</title></head><body><main role="main"><h1>Complex Suite 25955</h1><button id="btn-25955">Execute 25955</button><p id="out-25955">Ready</p></main><script>document.getElementById("out-25955").textContent = "V13113A-" + (7972);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13113_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25956 V13113B</title></head><body><main role="main"><h1>Complex Suite 25956</h1><button id="btn-25956">Execute 25956</button><p id="out-25956">Ready</p></main><script>document.getElementById("out-25956").textContent = "V13113B-" + (8972);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13114_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25957 V13114A</title></head><body><main role="main"><h1>Complex Suite 25957</h1><button id="btn-25957">Execute 25957</button><p id="out-25957">Ready</p></main><script>document.getElementById("out-25957").textContent = "V13114A-" + (7973);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13114_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25958 V13114B</title></head><body><main role="main"><h1>Complex Suite 25958</h1><button id="btn-25958">Execute 25958</button><p id="out-25958">Ready</p></main><script>document.getElementById("out-25958").textContent = "V13114B-" + (8973);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13115_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25959 V13115A</title></head><body><main role="main"><h1>Complex Suite 25959</h1><button id="btn-25959">Execute 25959</button><p id="out-25959">Ready</p></main><script>document.getElementById("out-25959").textContent = "V13115A-" + (7974);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13115_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25960 V13115B</title></head><body><main role="main"><h1>Complex Suite 25960</h1><button id="btn-25960">Execute 25960</button><p id="out-25960">Ready</p></main><script>document.getElementById("out-25960").textContent = "V13115B-" + (8974);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13116_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25961 V13116A</title></head><body><main role="main"><h1>Complex Suite 25961</h1><button id="btn-25961">Execute 25961</button><p id="out-25961">Ready</p></main><script>document.getElementById("out-25961").textContent = "V13116A-" + (7975);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13116_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25962 V13116B</title></head><body><main role="main"><h1>Complex Suite 25962</h1><button id="btn-25962">Execute 25962</button><p id="out-25962">Ready</p></main><script>document.getElementById("out-25962").textContent = "V13116B-" + (8975);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13117_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25963 V13117A</title></head><body><main role="main"><h1>Complex Suite 25963</h1><button id="btn-25963">Execute 25963</button><p id="out-25963">Ready</p></main><script>document.getElementById("out-25963").textContent = "V13117A-" + (7976);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13117_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25964 V13117B</title></head><body><main role="main"><h1>Complex Suite 25964</h1><button id="btn-25964">Execute 25964</button><p id="out-25964">Ready</p></main><script>document.getElementById("out-25964").textContent = "V13117B-" + (8976);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13118_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25965 V13118A</title></head><body><main role="main"><h1>Complex Suite 25965</h1><button id="btn-25965">Execute 25965</button><p id="out-25965">Ready</p></main><script>document.getElementById("out-25965").textContent = "V13118A-" + (7977);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13118_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25966 V13118B</title></head><body><main role="main"><h1>Complex Suite 25966</h1><button id="btn-25966">Execute 25966</button><p id="out-25966">Ready</p></main><script>document.getElementById("out-25966").textContent = "V13118B-" + (8977);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13119_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25967 V13119A</title></head><body><main role="main"><h1>Complex Suite 25967</h1><button id="btn-25967">Execute 25967</button><p id="out-25967">Ready</p></main><script>document.getElementById("out-25967").textContent = "V13119A-" + (7978);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13119_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25968 V13119B</title></head><body><main role="main"><h1>Complex Suite 25968</h1><button id="btn-25968">Execute 25968</button><p id="out-25968">Ready</p></main><script>document.getElementById("out-25968").textContent = "V13119B-" + (8978);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13120_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25969 V13120A</title></head><body><main role="main"><h1>Complex Suite 25969</h1><button id="btn-25969">Execute 25969</button><p id="out-25969">Ready</p></main><script>document.getElementById("out-25969").textContent = "V13120A-" + (7979);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13120_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25970 V13120B</title></head><body><main role="main"><h1>Complex Suite 25970</h1><button id="btn-25970">Execute 25970</button><p id="out-25970">Ready</p></main><script>document.getElementById("out-25970").textContent = "V13120B-" + (8979);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13121_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25971 V13121A</title></head><body><main role="main"><h1>Complex Suite 25971</h1><button id="btn-25971">Execute 25971</button><p id="out-25971">Ready</p></main><script>document.getElementById("out-25971").textContent = "V13121A-" + (7980);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13121_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25972 V13121B</title></head><body><main role="main"><h1>Complex Suite 25972</h1><button id="btn-25972">Execute 25972</button><p id="out-25972">Ready</p></main><script>document.getElementById("out-25972").textContent = "V13121B-" + (8980);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13122_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25973 V13122A</title></head><body><main role="main"><h1>Complex Suite 25973</h1><button id="btn-25973">Execute 25973</button><p id="out-25973">Ready</p></main><script>document.getElementById("out-25973").textContent = "V13122A-" + (7981);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13122_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25974 V13122B</title></head><body><main role="main"><h1>Complex Suite 25974</h1><button id="btn-25974">Execute 25974</button><p id="out-25974">Ready</p></main><script>document.getElementById("out-25974").textContent = "V13122B-" + (8981);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13123_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25975 V13123A</title></head><body><main role="main"><h1>Complex Suite 25975</h1><button id="btn-25975">Execute 25975</button><p id="out-25975">Ready</p></main><script>document.getElementById("out-25975").textContent = "V13123A-" + (7982);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13123_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25976 V13123B</title></head><body><main role="main"><h1>Complex Suite 25976</h1><button id="btn-25976">Execute 25976</button><p id="out-25976">Ready</p></main><script>document.getElementById("out-25976").textContent = "V13123B-" + (8982);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13124_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25977 V13124A</title></head><body><main role="main"><h1>Complex Suite 25977</h1><button id="btn-25977">Execute 25977</button><p id="out-25977">Ready</p></main><script>document.getElementById("out-25977").textContent = "V13124A-" + (7983);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13124_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25978 V13124B</title></head><body><main role="main"><h1>Complex Suite 25978</h1><button id="btn-25978">Execute 25978</button><p id="out-25978">Ready</p></main><script>document.getElementById("out-25978").textContent = "V13124B-" + (8983);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13125_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25979 V13125A</title></head><body><main role="main"><h1>Complex Suite 25979</h1><button id="btn-25979">Execute 25979</button><p id="out-25979">Ready</p></main><script>document.getElementById("out-25979").textContent = "V13125A-" + (7984);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13125_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25980 V13125B</title></head><body><main role="main"><h1>Complex Suite 25980</h1><button id="btn-25980">Execute 25980</button><p id="out-25980">Ready</p></main><script>document.getElementById("out-25980").textContent = "V13125B-" + (8984);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13126_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25981 V13126A</title></head><body><main role="main"><h1>Complex Suite 25981</h1><button id="btn-25981">Execute 25981</button><p id="out-25981">Ready</p></main><script>document.getElementById("out-25981").textContent = "V13126A-" + (7985);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13126_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25982 V13126B</title></head><body><main role="main"><h1>Complex Suite 25982</h1><button id="btn-25982">Execute 25982</button><p id="out-25982">Ready</p></main><script>document.getElementById("out-25982").textContent = "V13126B-" + (8985);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13127_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25983 V13127A</title></head><body><main role="main"><h1>Complex Suite 25983</h1><button id="btn-25983">Execute 25983</button><p id="out-25983">Ready</p></main><script>document.getElementById("out-25983").textContent = "V13127A-" + (7986);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13127_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25984 V13127B</title></head><body><main role="main"><h1>Complex Suite 25984</h1><button id="btn-25984">Execute 25984</button><p id="out-25984">Ready</p></main><script>document.getElementById("out-25984").textContent = "V13127B-" + (8986);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13128_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25985 V13128A</title></head><body><main role="main"><h1>Complex Suite 25985</h1><button id="btn-25985">Execute 25985</button><p id="out-25985">Ready</p></main><script>document.getElementById("out-25985").textContent = "V13128A-" + (7987);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13128_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25986 V13128B</title></head><body><main role="main"><h1>Complex Suite 25986</h1><button id="btn-25986">Execute 25986</button><p id="out-25986">Ready</p></main><script>document.getElementById("out-25986").textContent = "V13128B-" + (8987);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13129_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25987 V13129A</title></head><body><main role="main"><h1>Complex Suite 25987</h1><button id="btn-25987">Execute 25987</button><p id="out-25987">Ready</p></main><script>document.getElementById("out-25987").textContent = "V13129A-" + (7988);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13129_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25988 V13129B</title></head><body><main role="main"><h1>Complex Suite 25988</h1><button id="btn-25988">Execute 25988</button><p id="out-25988">Ready</p></main><script>document.getElementById("out-25988").textContent = "V13129B-" + (8988);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13130_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25989 V13130A</title></head><body><main role="main"><h1>Complex Suite 25989</h1><button id="btn-25989">Execute 25989</button><p id="out-25989">Ready</p></main><script>document.getElementById("out-25989").textContent = "V13130A-" + (7989);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13130_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25990 V13130B</title></head><body><main role="main"><h1>Complex Suite 25990</h1><button id="btn-25990">Execute 25990</button><p id="out-25990">Ready</p></main><script>document.getElementById("out-25990").textContent = "V13130B-" + (8989);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13131_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25991 V13131A</title></head><body><main role="main"><h1>Complex Suite 25991</h1><button id="btn-25991">Execute 25991</button><p id="out-25991">Ready</p></main><script>document.getElementById("out-25991").textContent = "V13131A-" + (7990);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13131_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25992 V13131B</title></head><body><main role="main"><h1>Complex Suite 25992</h1><button id="btn-25992">Execute 25992</button><p id="out-25992">Ready</p></main><script>document.getElementById("out-25992").textContent = "V13131B-" + (8990);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13132_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25993 V13132A</title></head><body><main role="main"><h1>Complex Suite 25993</h1><button id="btn-25993">Execute 25993</button><p id="out-25993">Ready</p></main><script>document.getElementById("out-25993").textContent = "V13132A-" + (7991);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13132_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25994 V13132B</title></head><body><main role="main"><h1>Complex Suite 25994</h1><button id="btn-25994">Execute 25994</button><p id="out-25994">Ready</p></main><script>document.getElementById("out-25994").textContent = "V13132B-" + (8991);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13133_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25995 V13133A</title></head><body><main role="main"><h1>Complex Suite 25995</h1><button id="btn-25995">Execute 25995</button><p id="out-25995">Ready</p></main><script>document.getElementById("out-25995").textContent = "V13133A-" + (7992);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13133_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25996 V13133B</title></head><body><main role="main"><h1>Complex Suite 25996</h1><button id="btn-25996">Execute 25996</button><p id="out-25996">Ready</p></main><script>document.getElementById("out-25996").textContent = "V13133B-" + (8992);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13134_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25997 V13134A</title></head><body><main role="main"><h1>Complex Suite 25997</h1><button id="btn-25997">Execute 25997</button><p id="out-25997">Ready</p></main><script>document.getElementById("out-25997").textContent = "V13134A-" + (7993);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13134_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25998 V13134B</title></head><body><main role="main"><h1>Complex Suite 25998</h1><button id="btn-25998">Execute 25998</button><p id="out-25998">Ready</p></main><script>document.getElementById("out-25998").textContent = "V13134B-" + (8993);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13135_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 25999 V13135A</title></head><body><main role="main"><h1>Complex Suite 25999</h1><button id="btn-25999">Execute 25999</button><p id="out-25999">Ready</p></main><script>document.getElementById("out-25999").textContent = "V13135A-" + (7994);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13135_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26000 V13135B</title></head><body><main role="main"><h1>Complex Suite 26000</h1><button id="btn-26000">Execute 26000</button><p id="out-26000">Ready</p></main><script>document.getElementById("out-26000").textContent = "V13135B-" + (8994);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13136_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26001 V13136A</title></head><body><main role="main"><h1>Complex Suite 26001</h1><button id="btn-26001">Execute 26001</button><p id="out-26001">Ready</p></main><script>document.getElementById("out-26001").textContent = "V13136A-" + (7995);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13136_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26002 V13136B</title></head><body><main role="main"><h1>Complex Suite 26002</h1><button id="btn-26002">Execute 26002</button><p id="out-26002">Ready</p></main><script>document.getElementById("out-26002").textContent = "V13136B-" + (8995);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13137_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26003 V13137A</title></head><body><main role="main"><h1>Complex Suite 26003</h1><button id="btn-26003">Execute 26003</button><p id="out-26003">Ready</p></main><script>document.getElementById("out-26003").textContent = "V13137A-" + (7996);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13137_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26004 V13137B</title></head><body><main role="main"><h1>Complex Suite 26004</h1><button id="btn-26004">Execute 26004</button><p id="out-26004">Ready</p></main><script>document.getElementById("out-26004").textContent = "V13137B-" + (8996);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13138_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26005 V13138A</title></head><body><main role="main"><h1>Complex Suite 26005</h1><button id="btn-26005">Execute 26005</button><p id="out-26005">Ready</p></main><script>document.getElementById("out-26005").textContent = "V13138A-" + (7997);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13138_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26006 V13138B</title></head><body><main role="main"><h1>Complex Suite 26006</h1><button id="btn-26006">Execute 26006</button><p id="out-26006">Ready</p></main><script>document.getElementById("out-26006").textContent = "V13138B-" + (8997);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13139_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26007 V13139A</title></head><body><main role="main"><h1>Complex Suite 26007</h1><button id="btn-26007">Execute 26007</button><p id="out-26007">Ready</p></main><script>document.getElementById("out-26007").textContent = "V13139A-" + (7998);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13139_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26008 V13139B</title></head><body><main role="main"><h1>Complex Suite 26008</h1><button id="btn-26008">Execute 26008</button><p id="out-26008">Ready</p></main><script>document.getElementById("out-26008").textContent = "V13139B-" + (8998);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13140_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26009 V13140A</title></head><body><main role="main"><h1>Complex Suite 26009</h1><button id="btn-26009">Execute 26009</button><p id="out-26009">Ready</p></main><script>document.getElementById("out-26009").textContent = "V13140A-" + (7999);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13140_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26010 V13140B</title></head><body><main role="main"><h1>Complex Suite 26010</h1><button id="btn-26010">Execute 26010</button><p id="out-26010">Ready</p></main><script>document.getElementById("out-26010").textContent = "V13140B-" + (8999);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13141_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26011 V13141A</title></head><body><main role="main"><h1>Complex Suite 26011</h1><button id="btn-26011">Execute 26011</button><p id="out-26011">Ready</p></main><script>document.getElementById("out-26011").textContent = "V13141A-" + (8000);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13141_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26012 V13141B</title></head><body><main role="main"><h1>Complex Suite 26012</h1><button id="btn-26012">Execute 26012</button><p id="out-26012">Ready</p></main><script>document.getElementById("out-26012").textContent = "V13141B-" + (9000);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13142_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26013 V13142A</title></head><body><main role="main"><h1>Complex Suite 26013</h1><button id="btn-26013">Execute 26013</button><p id="out-26013">Ready</p></main><script>document.getElementById("out-26013").textContent = "V13142A-" + (8001);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13142_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26014 V13142B</title></head><body><main role="main"><h1>Complex Suite 26014</h1><button id="btn-26014">Execute 26014</button><p id="out-26014">Ready</p></main><script>document.getElementById("out-26014").textContent = "V13142B-" + (9001);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13143_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26015 V13143A</title></head><body><main role="main"><h1>Complex Suite 26015</h1><button id="btn-26015">Execute 26015</button><p id="out-26015">Ready</p></main><script>document.getElementById("out-26015").textContent = "V13143A-" + (8002);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13143_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26016 V13143B</title></head><body><main role="main"><h1>Complex Suite 26016</h1><button id="btn-26016">Execute 26016</button><p id="out-26016">Ready</p></main><script>document.getElementById("out-26016").textContent = "V13143B-" + (9002);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13144_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26017 V13144A</title></head><body><main role="main"><h1>Complex Suite 26017</h1><button id="btn-26017">Execute 26017</button><p id="out-26017">Ready</p></main><script>document.getElementById("out-26017").textContent = "V13144A-" + (8003);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13144_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26018 V13144B</title></head><body><main role="main"><h1>Complex Suite 26018</h1><button id="btn-26018">Execute 26018</button><p id="out-26018">Ready</p></main><script>document.getElementById("out-26018").textContent = "V13144B-" + (9003);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13145_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26019 V13145A</title></head><body><main role="main"><h1>Complex Suite 26019</h1><button id="btn-26019">Execute 26019</button><p id="out-26019">Ready</p></main><script>document.getElementById("out-26019").textContent = "V13145A-" + (8004);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13145_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26020 V13145B</title></head><body><main role="main"><h1>Complex Suite 26020</h1><button id="btn-26020">Execute 26020</button><p id="out-26020">Ready</p></main><script>document.getElementById("out-26020").textContent = "V13145B-" + (9004);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13146_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26021 V13146A</title></head><body><main role="main"><h1>Complex Suite 26021</h1><button id="btn-26021">Execute 26021</button><p id="out-26021">Ready</p></main><script>document.getElementById("out-26021").textContent = "V13146A-" + (8005);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13146_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26022 V13146B</title></head><body><main role="main"><h1>Complex Suite 26022</h1><button id="btn-26022">Execute 26022</button><p id="out-26022">Ready</p></main><script>document.getElementById("out-26022").textContent = "V13146B-" + (9005);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13147_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26023 V13147A</title></head><body><main role="main"><h1>Complex Suite 26023</h1><button id="btn-26023">Execute 26023</button><p id="out-26023">Ready</p></main><script>document.getElementById("out-26023").textContent = "V13147A-" + (8006);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13147_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26024 V13147B</title></head><body><main role="main"><h1>Complex Suite 26024</h1><button id="btn-26024">Execute 26024</button><p id="out-26024">Ready</p></main><script>document.getElementById("out-26024").textContent = "V13147B-" + (9006);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13148_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26025 V13148A</title></head><body><main role="main"><h1>Complex Suite 26025</h1><button id="btn-26025">Execute 26025</button><p id="out-26025">Ready</p></main><script>document.getElementById("out-26025").textContent = "V13148A-" + (8007);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13148_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26026 V13148B</title></head><body><main role="main"><h1>Complex Suite 26026</h1><button id="btn-26026">Execute 26026</button><p id="out-26026">Ready</p></main><script>document.getElementById("out-26026").textContent = "V13148B-" + (9007);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13149_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26027 V13149A</title></head><body><main role="main"><h1>Complex Suite 26027</h1><button id="btn-26027">Execute 26027</button><p id="out-26027">Ready</p></main><script>document.getElementById("out-26027").textContent = "V13149A-" + (8008);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13149_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26028 V13149B</title></head><body><main role="main"><h1>Complex Suite 26028</h1><button id="btn-26028">Execute 26028</button><p id="out-26028">Ready</p></main><script>document.getElementById("out-26028").textContent = "V13149B-" + (9008);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13150_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26029 V13150A</title></head><body><main role="main"><h1>Complex Suite 26029</h1><button id="btn-26029">Execute 26029</button><p id="out-26029">Ready</p></main><script>document.getElementById("out-26029").textContent = "V13150A-" + (8009);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13150_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26030 V13150B</title></head><body><main role="main"><h1>Complex Suite 26030</h1><button id="btn-26030">Execute 26030</button><p id="out-26030">Ready</p></main><script>document.getElementById("out-26030").textContent = "V13150B-" + (9009);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13151_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26031 V13151A</title></head><body><main role="main"><h1>Complex Suite 26031</h1><button id="btn-26031">Execute 26031</button><p id="out-26031">Ready</p></main><script>document.getElementById("out-26031").textContent = "V13151A-" + (8010);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13151_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26032 V13151B</title></head><body><main role="main"><h1>Complex Suite 26032</h1><button id="btn-26032">Execute 26032</button><p id="out-26032">Ready</p></main><script>document.getElementById("out-26032").textContent = "V13151B-" + (9010);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13152_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26033 V13152A</title></head><body><main role="main"><h1>Complex Suite 26033</h1><button id="btn-26033">Execute 26033</button><p id="out-26033">Ready</p></main><script>document.getElementById("out-26033").textContent = "V13152A-" + (8011);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13152_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26034 V13152B</title></head><body><main role="main"><h1>Complex Suite 26034</h1><button id="btn-26034">Execute 26034</button><p id="out-26034">Ready</p></main><script>document.getElementById("out-26034").textContent = "V13152B-" + (9011);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13153_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26035 V13153A</title></head><body><main role="main"><h1>Complex Suite 26035</h1><button id="btn-26035">Execute 26035</button><p id="out-26035">Ready</p></main><script>document.getElementById("out-26035").textContent = "V13153A-" + (8012);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13153_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26036 V13153B</title></head><body><main role="main"><h1>Complex Suite 26036</h1><button id="btn-26036">Execute 26036</button><p id="out-26036">Ready</p></main><script>document.getElementById("out-26036").textContent = "V13153B-" + (9012);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13154_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26037 V13154A</title></head><body><main role="main"><h1>Complex Suite 26037</h1><button id="btn-26037">Execute 26037</button><p id="out-26037">Ready</p></main><script>document.getElementById("out-26037").textContent = "V13154A-" + (8013);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13154_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26038 V13154B</title></head><body><main role="main"><h1>Complex Suite 26038</h1><button id="btn-26038">Execute 26038</button><p id="out-26038">Ready</p></main><script>document.getElementById("out-26038").textContent = "V13154B-" + (9013);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13155_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26039 V13155A</title></head><body><main role="main"><h1>Complex Suite 26039</h1><button id="btn-26039">Execute 26039</button><p id="out-26039">Ready</p></main><script>document.getElementById("out-26039").textContent = "V13155A-" + (8014);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13155_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26040 V13155B</title></head><body><main role="main"><h1>Complex Suite 26040</h1><button id="btn-26040">Execute 26040</button><p id="out-26040">Ready</p></main><script>document.getElementById("out-26040").textContent = "V13155B-" + (9014);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13156_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26041 V13156A</title></head><body><main role="main"><h1>Complex Suite 26041</h1><button id="btn-26041">Execute 26041</button><p id="out-26041">Ready</p></main><script>document.getElementById("out-26041").textContent = "V13156A-" + (8015);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13156_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26042 V13156B</title></head><body><main role="main"><h1>Complex Suite 26042</h1><button id="btn-26042">Execute 26042</button><p id="out-26042">Ready</p></main><script>document.getElementById("out-26042").textContent = "V13156B-" + (9015);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13157_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26043 V13157A</title></head><body><main role="main"><h1>Complex Suite 26043</h1><button id="btn-26043">Execute 26043</button><p id="out-26043">Ready</p></main><script>document.getElementById("out-26043").textContent = "V13157A-" + (8016);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13157_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26044 V13157B</title></head><body><main role="main"><h1>Complex Suite 26044</h1><button id="btn-26044">Execute 26044</button><p id="out-26044">Ready</p></main><script>document.getElementById("out-26044").textContent = "V13157B-" + (9016);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13158_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26045 V13158A</title></head><body><main role="main"><h1>Complex Suite 26045</h1><button id="btn-26045">Execute 26045</button><p id="out-26045">Ready</p></main><script>document.getElementById("out-26045").textContent = "V13158A-" + (8017);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13158_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26046 V13158B</title></head><body><main role="main"><h1>Complex Suite 26046</h1><button id="btn-26046">Execute 26046</button><p id="out-26046">Ready</p></main><script>document.getElementById("out-26046").textContent = "V13158B-" + (9017);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13159_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26047 V13159A</title></head><body><main role="main"><h1>Complex Suite 26047</h1><button id="btn-26047">Execute 26047</button><p id="out-26047">Ready</p></main><script>document.getElementById("out-26047").textContent = "V13159A-" + (8018);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13159_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26048 V13159B</title></head><body><main role="main"><h1>Complex Suite 26048</h1><button id="btn-26048">Execute 26048</button><p id="out-26048">Ready</p></main><script>document.getElementById("out-26048").textContent = "V13159B-" + (9018);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13160_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26049 V13160A</title></head><body><main role="main"><h1>Complex Suite 26049</h1><button id="btn-26049">Execute 26049</button><p id="out-26049">Ready</p></main><script>document.getElementById("out-26049").textContent = "V13160A-" + (8019);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13160_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26050 V13160B</title></head><body><main role="main"><h1>Complex Suite 26050</h1><button id="btn-26050">Execute 26050</button><p id="out-26050">Ready</p></main><script>document.getElementById("out-26050").textContent = "V13160B-" + (9019);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13161_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26051 V13161A</title></head><body><main role="main"><h1>Complex Suite 26051</h1><button id="btn-26051">Execute 26051</button><p id="out-26051">Ready</p></main><script>document.getElementById("out-26051").textContent = "V13161A-" + (8020);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13161_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26052 V13161B</title></head><body><main role="main"><h1>Complex Suite 26052</h1><button id="btn-26052">Execute 26052</button><p id="out-26052">Ready</p></main><script>document.getElementById("out-26052").textContent = "V13161B-" + (9020);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13162_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26053 V13162A</title></head><body><main role="main"><h1>Complex Suite 26053</h1><button id="btn-26053">Execute 26053</button><p id="out-26053">Ready</p></main><script>document.getElementById("out-26053").textContent = "V13162A-" + (8021);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13162_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26054 V13162B</title></head><body><main role="main"><h1>Complex Suite 26054</h1><button id="btn-26054">Execute 26054</button><p id="out-26054">Ready</p></main><script>document.getElementById("out-26054").textContent = "V13162B-" + (9021);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13163_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26055 V13163A</title></head><body><main role="main"><h1>Complex Suite 26055</h1><button id="btn-26055">Execute 26055</button><p id="out-26055">Ready</p></main><script>document.getElementById("out-26055").textContent = "V13163A-" + (8022);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13163_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26056 V13163B</title></head><body><main role="main"><h1>Complex Suite 26056</h1><button id="btn-26056">Execute 26056</button><p id="out-26056">Ready</p></main><script>document.getElementById("out-26056").textContent = "V13163B-" + (9022);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13164_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26057 V13164A</title></head><body><main role="main"><h1>Complex Suite 26057</h1><button id="btn-26057">Execute 26057</button><p id="out-26057">Ready</p></main><script>document.getElementById("out-26057").textContent = "V13164A-" + (8023);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13164_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26058 V13164B</title></head><body><main role="main"><h1>Complex Suite 26058</h1><button id="btn-26058">Execute 26058</button><p id="out-26058">Ready</p></main><script>document.getElementById("out-26058").textContent = "V13164B-" + (9023);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13165_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26059 V13165A</title></head><body><main role="main"><h1>Complex Suite 26059</h1><button id="btn-26059">Execute 26059</button><p id="out-26059">Ready</p></main><script>document.getElementById("out-26059").textContent = "V13165A-" + (8024);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13165_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26060 V13165B</title></head><body><main role="main"><h1>Complex Suite 26060</h1><button id="btn-26060">Execute 26060</button><p id="out-26060">Ready</p></main><script>document.getElementById("out-26060").textContent = "V13165B-" + (9024);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13166_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26061 V13166A</title></head><body><main role="main"><h1>Complex Suite 26061</h1><button id="btn-26061">Execute 26061</button><p id="out-26061">Ready</p></main><script>document.getElementById("out-26061").textContent = "V13166A-" + (8025);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13166_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26062 V13166B</title></head><body><main role="main"><h1>Complex Suite 26062</h1><button id="btn-26062">Execute 26062</button><p id="out-26062">Ready</p></main><script>document.getElementById("out-26062").textContent = "V13166B-" + (9025);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13167_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26063 V13167A</title></head><body><main role="main"><h1>Complex Suite 26063</h1><button id="btn-26063">Execute 26063</button><p id="out-26063">Ready</p></main><script>document.getElementById("out-26063").textContent = "V13167A-" + (8026);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13167_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26064 V13167B</title></head><body><main role="main"><h1>Complex Suite 26064</h1><button id="btn-26064">Execute 26064</button><p id="out-26064">Ready</p></main><script>document.getElementById("out-26064").textContent = "V13167B-" + (9026);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13168_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26065 V13168A</title></head><body><main role="main"><h1>Complex Suite 26065</h1><button id="btn-26065">Execute 26065</button><p id="out-26065">Ready</p></main><script>document.getElementById("out-26065").textContent = "V13168A-" + (8027);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13168_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26066 V13168B</title></head><body><main role="main"><h1>Complex Suite 26066</h1><button id="btn-26066">Execute 26066</button><p id="out-26066">Ready</p></main><script>document.getElementById("out-26066").textContent = "V13168B-" + (9027);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13169_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26067 V13169A</title></head><body><main role="main"><h1>Complex Suite 26067</h1><button id="btn-26067">Execute 26067</button><p id="out-26067">Ready</p></main><script>document.getElementById("out-26067").textContent = "V13169A-" + (8028);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13169_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26068 V13169B</title></head><body><main role="main"><h1>Complex Suite 26068</h1><button id="btn-26068">Execute 26068</button><p id="out-26068">Ready</p></main><script>document.getElementById("out-26068").textContent = "V13169B-" + (9028);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13170_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26069 V13170A</title></head><body><main role="main"><h1>Complex Suite 26069</h1><button id="btn-26069">Execute 26069</button><p id="out-26069">Ready</p></main><script>document.getElementById("out-26069").textContent = "V13170A-" + (8029);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13170_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26070 V13170B</title></head><body><main role="main"><h1>Complex Suite 26070</h1><button id="btn-26070">Execute 26070</button><p id="out-26070">Ready</p></main><script>document.getElementById("out-26070").textContent = "V13170B-" + (9029);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13171_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26071 V13171A</title></head><body><main role="main"><h1>Complex Suite 26071</h1><button id="btn-26071">Execute 26071</button><p id="out-26071">Ready</p></main><script>document.getElementById("out-26071").textContent = "V13171A-" + (8030);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13171_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26072 V13171B</title></head><body><main role="main"><h1>Complex Suite 26072</h1><button id="btn-26072">Execute 26072</button><p id="out-26072">Ready</p></main><script>document.getElementById("out-26072").textContent = "V13171B-" + (9030);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13172_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26073 V13172A</title></head><body><main role="main"><h1>Complex Suite 26073</h1><button id="btn-26073">Execute 26073</button><p id="out-26073">Ready</p></main><script>document.getElementById("out-26073").textContent = "V13172A-" + (8031);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13172_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26074 V13172B</title></head><body><main role="main"><h1>Complex Suite 26074</h1><button id="btn-26074">Execute 26074</button><p id="out-26074">Ready</p></main><script>document.getElementById("out-26074").textContent = "V13172B-" + (9031);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13173_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26075 V13173A</title></head><body><main role="main"><h1>Complex Suite 26075</h1><button id="btn-26075">Execute 26075</button><p id="out-26075">Ready</p></main><script>document.getElementById("out-26075").textContent = "V13173A-" + (8032);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13173_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26076 V13173B</title></head><body><main role="main"><h1>Complex Suite 26076</h1><button id="btn-26076">Execute 26076</button><p id="out-26076">Ready</p></main><script>document.getElementById("out-26076").textContent = "V13173B-" + (9032);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13174_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26077 V13174A</title></head><body><main role="main"><h1>Complex Suite 26077</h1><button id="btn-26077">Execute 26077</button><p id="out-26077">Ready</p></main><script>document.getElementById("out-26077").textContent = "V13174A-" + (8033);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13174_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26078 V13174B</title></head><body><main role="main"><h1>Complex Suite 26078</h1><button id="btn-26078">Execute 26078</button><p id="out-26078">Ready</p></main><script>document.getElementById("out-26078").textContent = "V13174B-" + (9033);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13175_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26079 V13175A</title></head><body><main role="main"><h1>Complex Suite 26079</h1><button id="btn-26079">Execute 26079</button><p id="out-26079">Ready</p></main><script>document.getElementById("out-26079").textContent = "V13175A-" + (8034);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13175_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26080 V13175B</title></head><body><main role="main"><h1>Complex Suite 26080</h1><button id="btn-26080">Execute 26080</button><p id="out-26080">Ready</p></main><script>document.getElementById("out-26080").textContent = "V13175B-" + (9034);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13176_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26081 V13176A</title></head><body><main role="main"><h1>Complex Suite 26081</h1><button id="btn-26081">Execute 26081</button><p id="out-26081">Ready</p></main><script>document.getElementById("out-26081").textContent = "V13176A-" + (8035);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13176_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26082 V13176B</title></head><body><main role="main"><h1>Complex Suite 26082</h1><button id="btn-26082">Execute 26082</button><p id="out-26082">Ready</p></main><script>document.getElementById("out-26082").textContent = "V13176B-" + (9035);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13177_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26083 V13177A</title></head><body><main role="main"><h1>Complex Suite 26083</h1><button id="btn-26083">Execute 26083</button><p id="out-26083">Ready</p></main><script>document.getElementById("out-26083").textContent = "V13177A-" + (8036);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13177_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26084 V13177B</title></head><body><main role="main"><h1>Complex Suite 26084</h1><button id="btn-26084">Execute 26084</button><p id="out-26084">Ready</p></main><script>document.getElementById("out-26084").textContent = "V13177B-" + (9036);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13178_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26085 V13178A</title></head><body><main role="main"><h1>Complex Suite 26085</h1><button id="btn-26085">Execute 26085</button><p id="out-26085">Ready</p></main><script>document.getElementById("out-26085").textContent = "V13178A-" + (8037);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13178_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26086 V13178B</title></head><body><main role="main"><h1>Complex Suite 26086</h1><button id="btn-26086">Execute 26086</button><p id="out-26086">Ready</p></main><script>document.getElementById("out-26086").textContent = "V13178B-" + (9037);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13179_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26087 V13179A</title></head><body><main role="main"><h1>Complex Suite 26087</h1><button id="btn-26087">Execute 26087</button><p id="out-26087">Ready</p></main><script>document.getElementById("out-26087").textContent = "V13179A-" + (8038);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13179_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26088 V13179B</title></head><body><main role="main"><h1>Complex Suite 26088</h1><button id="btn-26088">Execute 26088</button><p id="out-26088">Ready</p></main><script>document.getElementById("out-26088").textContent = "V13179B-" + (9038);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13180_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26089 V13180A</title></head><body><main role="main"><h1>Complex Suite 26089</h1><button id="btn-26089">Execute 26089</button><p id="out-26089">Ready</p></main><script>document.getElementById("out-26089").textContent = "V13180A-" + (8039);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13180_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26090 V13180B</title></head><body><main role="main"><h1>Complex Suite 26090</h1><button id="btn-26090">Execute 26090</button><p id="out-26090">Ready</p></main><script>document.getElementById("out-26090").textContent = "V13180B-" + (9039);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13181_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26091 V13181A</title></head><body><main role="main"><h1>Complex Suite 26091</h1><button id="btn-26091">Execute 26091</button><p id="out-26091">Ready</p></main><script>document.getElementById("out-26091").textContent = "V13181A-" + (8040);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13181_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26092 V13181B</title></head><body><main role="main"><h1>Complex Suite 26092</h1><button id="btn-26092">Execute 26092</button><p id="out-26092">Ready</p></main><script>document.getElementById("out-26092").textContent = "V13181B-" + (9040);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13182_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26093 V13182A</title></head><body><main role="main"><h1>Complex Suite 26093</h1><button id="btn-26093">Execute 26093</button><p id="out-26093">Ready</p></main><script>document.getElementById("out-26093").textContent = "V13182A-" + (8041);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13182_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26094 V13182B</title></head><body><main role="main"><h1>Complex Suite 26094</h1><button id="btn-26094">Execute 26094</button><p id="out-26094">Ready</p></main><script>document.getElementById("out-26094").textContent = "V13182B-" + (9041);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13183_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26095 V13183A</title></head><body><main role="main"><h1>Complex Suite 26095</h1><button id="btn-26095">Execute 26095</button><p id="out-26095">Ready</p></main><script>document.getElementById("out-26095").textContent = "V13183A-" + (8042);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13183_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26096 V13183B</title></head><body><main role="main"><h1>Complex Suite 26096</h1><button id="btn-26096">Execute 26096</button><p id="out-26096">Ready</p></main><script>document.getElementById("out-26096").textContent = "V13183B-" + (9042);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13184_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26097 V13184A</title></head><body><main role="main"><h1>Complex Suite 26097</h1><button id="btn-26097">Execute 26097</button><p id="out-26097">Ready</p></main><script>document.getElementById("out-26097").textContent = "V13184A-" + (8043);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13184_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26098 V13184B</title></head><body><main role="main"><h1>Complex Suite 26098</h1><button id="btn-26098">Execute 26098</button><p id="out-26098">Ready</p></main><script>document.getElementById("out-26098").textContent = "V13184B-" + (9043);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13185_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26099 V13185A</title></head><body><main role="main"><h1>Complex Suite 26099</h1><button id="btn-26099">Execute 26099</button><p id="out-26099">Ready</p></main><script>document.getElementById("out-26099").textContent = "V13185A-" + (8044);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13185_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26100 V13185B</title></head><body><main role="main"><h1>Complex Suite 26100</h1><button id="btn-26100">Execute 26100</button><p id="out-26100">Ready</p></main><script>document.getElementById("out-26100").textContent = "V13185B-" + (9044);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13186_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26101 V13186A</title></head><body><main role="main"><h1>Complex Suite 26101</h1><button id="btn-26101">Execute 26101</button><p id="out-26101">Ready</p></main><script>document.getElementById("out-26101").textContent = "V13186A-" + (8045);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13186_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26102 V13186B</title></head><body><main role="main"><h1>Complex Suite 26102</h1><button id="btn-26102">Execute 26102</button><p id="out-26102">Ready</p></main><script>document.getElementById("out-26102").textContent = "V13186B-" + (9045);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13187_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26103 V13187A</title></head><body><main role="main"><h1>Complex Suite 26103</h1><button id="btn-26103">Execute 26103</button><p id="out-26103">Ready</p></main><script>document.getElementById("out-26103").textContent = "V13187A-" + (8046);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13187_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26104 V13187B</title></head><body><main role="main"><h1>Complex Suite 26104</h1><button id="btn-26104">Execute 26104</button><p id="out-26104">Ready</p></main><script>document.getElementById("out-26104").textContent = "V13187B-" + (9046);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13188_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26105 V13188A</title></head><body><main role="main"><h1>Complex Suite 26105</h1><button id="btn-26105">Execute 26105</button><p id="out-26105">Ready</p></main><script>document.getElementById("out-26105").textContent = "V13188A-" + (8047);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13188_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26106 V13188B</title></head><body><main role="main"><h1>Complex Suite 26106</h1><button id="btn-26106">Execute 26106</button><p id="out-26106">Ready</p></main><script>document.getElementById("out-26106").textContent = "V13188B-" + (9047);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13189_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26107 V13189A</title></head><body><main role="main"><h1>Complex Suite 26107</h1><button id="btn-26107">Execute 26107</button><p id="out-26107">Ready</p></main><script>document.getElementById("out-26107").textContent = "V13189A-" + (8048);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13189_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26108 V13189B</title></head><body><main role="main"><h1>Complex Suite 26108</h1><button id="btn-26108">Execute 26108</button><p id="out-26108">Ready</p></main><script>document.getElementById("out-26108").textContent = "V13189B-" + (9048);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13190_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26109 V13190A</title></head><body><main role="main"><h1>Complex Suite 26109</h1><button id="btn-26109">Execute 26109</button><p id="out-26109">Ready</p></main><script>document.getElementById("out-26109").textContent = "V13190A-" + (8049);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13190_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26110 V13190B</title></head><body><main role="main"><h1>Complex Suite 26110</h1><button id="btn-26110">Execute 26110</button><p id="out-26110">Ready</p></main><script>document.getElementById("out-26110").textContent = "V13190B-" + (9049);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13191_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26111 V13191A</title></head><body><main role="main"><h1>Complex Suite 26111</h1><button id="btn-26111">Execute 26111</button><p id="out-26111">Ready</p></main><script>document.getElementById("out-26111").textContent = "V13191A-" + (8050);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13191_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26112 V13191B</title></head><body><main role="main"><h1>Complex Suite 26112</h1><button id="btn-26112">Execute 26112</button><p id="out-26112">Ready</p></main><script>document.getElementById("out-26112").textContent = "V13191B-" + (9050);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13192_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26113 V13192A</title></head><body><main role="main"><h1>Complex Suite 26113</h1><button id="btn-26113">Execute 26113</button><p id="out-26113">Ready</p></main><script>document.getElementById("out-26113").textContent = "V13192A-" + (8051);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13192_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26114 V13192B</title></head><body><main role="main"><h1>Complex Suite 26114</h1><button id="btn-26114">Execute 26114</button><p id="out-26114">Ready</p></main><script>document.getElementById("out-26114").textContent = "V13192B-" + (9051);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13193_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26115 V13193A</title></head><body><main role="main"><h1>Complex Suite 26115</h1><button id="btn-26115">Execute 26115</button><p id="out-26115">Ready</p></main><script>document.getElementById("out-26115").textContent = "V13193A-" + (8052);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13193_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26116 V13193B</title></head><body><main role="main"><h1>Complex Suite 26116</h1><button id="btn-26116">Execute 26116</button><p id="out-26116">Ready</p></main><script>document.getElementById("out-26116").textContent = "V13193B-" + (9052);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13194_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26117 V13194A</title></head><body><main role="main"><h1>Complex Suite 26117</h1><button id="btn-26117">Execute 26117</button><p id="out-26117">Ready</p></main><script>document.getElementById("out-26117").textContent = "V13194A-" + (8053);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13194_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26118 V13194B</title></head><body><main role="main"><h1>Complex Suite 26118</h1><button id="btn-26118">Execute 26118</button><p id="out-26118">Ready</p></main><script>document.getElementById("out-26118").textContent = "V13194B-" + (9053);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13195_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26119 V13195A</title></head><body><main role="main"><h1>Complex Suite 26119</h1><button id="btn-26119">Execute 26119</button><p id="out-26119">Ready</p></main><script>document.getElementById("out-26119").textContent = "V13195A-" + (8054);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13195_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26120 V13195B</title></head><body><main role="main"><h1>Complex Suite 26120</h1><button id="btn-26120">Execute 26120</button><p id="out-26120">Ready</p></main><script>document.getElementById("out-26120").textContent = "V13195B-" + (9054);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13196_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26121 V13196A</title></head><body><main role="main"><h1>Complex Suite 26121</h1><button id="btn-26121">Execute 26121</button><p id="out-26121">Ready</p></main><script>document.getElementById("out-26121").textContent = "V13196A-" + (8055);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13196_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26122 V13196B</title></head><body><main role="main"><h1>Complex Suite 26122</h1><button id="btn-26122">Execute 26122</button><p id="out-26122">Ready</p></main><script>document.getElementById("out-26122").textContent = "V13196B-" + (9055);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13197_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26123 V13197A</title></head><body><main role="main"><h1>Complex Suite 26123</h1><button id="btn-26123">Execute 26123</button><p id="out-26123">Ready</p></main><script>document.getElementById("out-26123").textContent = "V13197A-" + (8056);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13197_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26124 V13197B</title></head><body><main role="main"><h1>Complex Suite 26124</h1><button id="btn-26124">Execute 26124</button><p id="out-26124">Ready</p></main><script>document.getElementById("out-26124").textContent = "V13197B-" + (9056);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13198_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26125 V13198A</title></head><body><main role="main"><h1>Complex Suite 26125</h1><button id="btn-26125">Execute 26125</button><p id="out-26125">Ready</p></main><script>document.getElementById("out-26125").textContent = "V13198A-" + (8057);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13198_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26126 V13198B</title></head><body><main role="main"><h1>Complex Suite 26126</h1><button id="btn-26126">Execute 26126</button><p id="out-26126">Ready</p></main><script>document.getElementById("out-26126").textContent = "V13198B-" + (9057);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13199_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26127 V13199A</title></head><body><main role="main"><h1>Complex Suite 26127</h1><button id="btn-26127">Execute 26127</button><p id="out-26127">Ready</p></main><script>document.getElementById("out-26127").textContent = "V13199A-" + (8058);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13199_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26128 V13199B</title></head><body><main role="main"><h1>Complex Suite 26128</h1><button id="btn-26128">Execute 26128</button><p id="out-26128">Ready</p></main><script>document.getElementById("out-26128").textContent = "V13199B-" + (9058);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13200_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26129 V13200A</title></head><body><main role="main"><h1>Complex Suite 26129</h1><button id="btn-26129">Execute 26129</button><p id="out-26129">Ready</p></main><script>document.getElementById("out-26129").textContent = "V13200A-" + (8059);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13200_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26130 V13200B</title></head><body><main role="main"><h1>Complex Suite 26130</h1><button id="btn-26130">Execute 26130</button><p id="out-26130">Ready</p></main><script>document.getElementById("out-26130").textContent = "V13200B-" + (9059);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13201_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26131 V13201A</title></head><body><main role="main"><h1>Complex Suite 26131</h1><button id="btn-26131">Execute 26131</button><p id="out-26131">Ready</p></main><script>document.getElementById("out-26131").textContent = "V13201A-" + (8060);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13201_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26132 V13201B</title></head><body><main role="main"><h1>Complex Suite 26132</h1><button id="btn-26132">Execute 26132</button><p id="out-26132">Ready</p></main><script>document.getElementById("out-26132").textContent = "V13201B-" + (9060);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13202_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26133 V13202A</title></head><body><main role="main"><h1>Complex Suite 26133</h1><button id="btn-26133">Execute 26133</button><p id="out-26133">Ready</p></main><script>document.getElementById("out-26133").textContent = "V13202A-" + (8061);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13202_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26134 V13202B</title></head><body><main role="main"><h1>Complex Suite 26134</h1><button id="btn-26134">Execute 26134</button><p id="out-26134">Ready</p></main><script>document.getElementById("out-26134").textContent = "V13202B-" + (9061);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13203_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26135 V13203A</title></head><body><main role="main"><h1>Complex Suite 26135</h1><button id="btn-26135">Execute 26135</button><p id="out-26135">Ready</p></main><script>document.getElementById("out-26135").textContent = "V13203A-" + (8062);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13203_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26136 V13203B</title></head><body><main role="main"><h1>Complex Suite 26136</h1><button id="btn-26136">Execute 26136</button><p id="out-26136">Ready</p></main><script>document.getElementById("out-26136").textContent = "V13203B-" + (9062);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13204_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26137 V13204A</title></head><body><main role="main"><h1>Complex Suite 26137</h1><button id="btn-26137">Execute 26137</button><p id="out-26137">Ready</p></main><script>document.getElementById("out-26137").textContent = "V13204A-" + (8063);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13204_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26138 V13204B</title></head><body><main role="main"><h1>Complex Suite 26138</h1><button id="btn-26138">Execute 26138</button><p id="out-26138">Ready</p></main><script>document.getElementById("out-26138").textContent = "V13204B-" + (9063);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13205_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26139 V13205A</title></head><body><main role="main"><h1>Complex Suite 26139</h1><button id="btn-26139">Execute 26139</button><p id="out-26139">Ready</p></main><script>document.getElementById("out-26139").textContent = "V13205A-" + (8064);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13205_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26140 V13205B</title></head><body><main role="main"><h1>Complex Suite 26140</h1><button id="btn-26140">Execute 26140</button><p id="out-26140">Ready</p></main><script>document.getElementById("out-26140").textContent = "V13205B-" + (9064);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13206_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26141 V13206A</title></head><body><main role="main"><h1>Complex Suite 26141</h1><button id="btn-26141">Execute 26141</button><p id="out-26141">Ready</p></main><script>document.getElementById("out-26141").textContent = "V13206A-" + (8065);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13206_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26142 V13206B</title></head><body><main role="main"><h1>Complex Suite 26142</h1><button id="btn-26142">Execute 26142</button><p id="out-26142">Ready</p></main><script>document.getElementById("out-26142").textContent = "V13206B-" + (9065);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13207_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26143 V13207A</title></head><body><main role="main"><h1>Complex Suite 26143</h1><button id="btn-26143">Execute 26143</button><p id="out-26143">Ready</p></main><script>document.getElementById("out-26143").textContent = "V13207A-" + (8066);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13207_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26144 V13207B</title></head><body><main role="main"><h1>Complex Suite 26144</h1><button id="btn-26144">Execute 26144</button><p id="out-26144">Ready</p></main><script>document.getElementById("out-26144").textContent = "V13207B-" + (9066);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13208_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26145 V13208A</title></head><body><main role="main"><h1>Complex Suite 26145</h1><button id="btn-26145">Execute 26145</button><p id="out-26145">Ready</p></main><script>document.getElementById("out-26145").textContent = "V13208A-" + (8067);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13208_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26146 V13208B</title></head><body><main role="main"><h1>Complex Suite 26146</h1><button id="btn-26146">Execute 26146</button><p id="out-26146">Ready</p></main><script>document.getElementById("out-26146").textContent = "V13208B-" + (9067);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13209_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26147 V13209A</title></head><body><main role="main"><h1>Complex Suite 26147</h1><button id="btn-26147">Execute 26147</button><p id="out-26147">Ready</p></main><script>document.getElementById("out-26147").textContent = "V13209A-" + (8068);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13209_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26148 V13209B</title></head><body><main role="main"><h1>Complex Suite 26148</h1><button id="btn-26148">Execute 26148</button><p id="out-26148">Ready</p></main><script>document.getElementById("out-26148").textContent = "V13209B-" + (9068);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13210_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26149 V13210A</title></head><body><main role="main"><h1>Complex Suite 26149</h1><button id="btn-26149">Execute 26149</button><p id="out-26149">Ready</p></main><script>document.getElementById("out-26149").textContent = "V13210A-" + (8069);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13210_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26150 V13210B</title></head><body><main role="main"><h1>Complex Suite 26150</h1><button id="btn-26150">Execute 26150</button><p id="out-26150">Ready</p></main><script>document.getElementById("out-26150").textContent = "V13210B-" + (9069);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13211_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26151 V13211A</title></head><body><main role="main"><h1>Complex Suite 26151</h1><button id="btn-26151">Execute 26151</button><p id="out-26151">Ready</p></main><script>document.getElementById("out-26151").textContent = "V13211A-" + (8070);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13211_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26152 V13211B</title></head><body><main role="main"><h1>Complex Suite 26152</h1><button id="btn-26152">Execute 26152</button><p id="out-26152">Ready</p></main><script>document.getElementById("out-26152").textContent = "V13211B-" + (9070);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13212_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26153 V13212A</title></head><body><main role="main"><h1>Complex Suite 26153</h1><button id="btn-26153">Execute 26153</button><p id="out-26153">Ready</p></main><script>document.getElementById("out-26153").textContent = "V13212A-" + (8071);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13212_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26154 V13212B</title></head><body><main role="main"><h1>Complex Suite 26154</h1><button id="btn-26154">Execute 26154</button><p id="out-26154">Ready</p></main><script>document.getElementById("out-26154").textContent = "V13212B-" + (9071);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13213_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26155 V13213A</title></head><body><main role="main"><h1>Complex Suite 26155</h1><button id="btn-26155">Execute 26155</button><p id="out-26155">Ready</p></main><script>document.getElementById("out-26155").textContent = "V13213A-" + (8072);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13213_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26156 V13213B</title></head><body><main role="main"><h1>Complex Suite 26156</h1><button id="btn-26156">Execute 26156</button><p id="out-26156">Ready</p></main><script>document.getElementById("out-26156").textContent = "V13213B-" + (9072);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13214_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26157 V13214A</title></head><body><main role="main"><h1>Complex Suite 26157</h1><button id="btn-26157">Execute 26157</button><p id="out-26157">Ready</p></main><script>document.getElementById("out-26157").textContent = "V13214A-" + (8073);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13214_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26158 V13214B</title></head><body><main role="main"><h1>Complex Suite 26158</h1><button id="btn-26158">Execute 26158</button><p id="out-26158">Ready</p></main><script>document.getElementById("out-26158").textContent = "V13214B-" + (9073);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13215_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26159 V13215A</title></head><body><main role="main"><h1>Complex Suite 26159</h1><button id="btn-26159">Execute 26159</button><p id="out-26159">Ready</p></main><script>document.getElementById("out-26159").textContent = "V13215A-" + (8074);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13215_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26160 V13215B</title></head><body><main role="main"><h1>Complex Suite 26160</h1><button id="btn-26160">Execute 26160</button><p id="out-26160">Ready</p></main><script>document.getElementById("out-26160").textContent = "V13215B-" + (9074);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13216_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26161 V13216A</title></head><body><main role="main"><h1>Complex Suite 26161</h1><button id="btn-26161">Execute 26161</button><p id="out-26161">Ready</p></main><script>document.getElementById("out-26161").textContent = "V13216A-" + (8075);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13216_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26162 V13216B</title></head><body><main role="main"><h1>Complex Suite 26162</h1><button id="btn-26162">Execute 26162</button><p id="out-26162">Ready</p></main><script>document.getElementById("out-26162").textContent = "V13216B-" + (9075);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13217_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26163 V13217A</title></head><body><main role="main"><h1>Complex Suite 26163</h1><button id="btn-26163">Execute 26163</button><p id="out-26163">Ready</p></main><script>document.getElementById("out-26163").textContent = "V13217A-" + (8076);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13217_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26164 V13217B</title></head><body><main role="main"><h1>Complex Suite 26164</h1><button id="btn-26164">Execute 26164</button><p id="out-26164">Ready</p></main><script>document.getElementById("out-26164").textContent = "V13217B-" + (9076);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13218_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26165 V13218A</title></head><body><main role="main"><h1>Complex Suite 26165</h1><button id="btn-26165">Execute 26165</button><p id="out-26165">Ready</p></main><script>document.getElementById("out-26165").textContent = "V13218A-" + (8077);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13218_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26166 V13218B</title></head><body><main role="main"><h1>Complex Suite 26166</h1><button id="btn-26166">Execute 26166</button><p id="out-26166">Ready</p></main><script>document.getElementById("out-26166").textContent = "V13218B-" + (9077);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13219_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26167 V13219A</title></head><body><main role="main"><h1>Complex Suite 26167</h1><button id="btn-26167">Execute 26167</button><p id="out-26167">Ready</p></main><script>document.getElementById("out-26167").textContent = "V13219A-" + (8078);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13219_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26168 V13219B</title></head><body><main role="main"><h1>Complex Suite 26168</h1><button id="btn-26168">Execute 26168</button><p id="out-26168">Ready</p></main><script>document.getElementById("out-26168").textContent = "V13219B-" + (9078);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13220_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26169 V13220A</title></head><body><main role="main"><h1>Complex Suite 26169</h1><button id="btn-26169">Execute 26169</button><p id="out-26169">Ready</p></main><script>document.getElementById("out-26169").textContent = "V13220A-" + (8079);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13220_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26170 V13220B</title></head><body><main role="main"><h1>Complex Suite 26170</h1><button id="btn-26170">Execute 26170</button><p id="out-26170">Ready</p></main><script>document.getElementById("out-26170").textContent = "V13220B-" + (9079);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13221_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26171 V13221A</title></head><body><main role="main"><h1>Complex Suite 26171</h1><button id="btn-26171">Execute 26171</button><p id="out-26171">Ready</p></main><script>document.getElementById("out-26171").textContent = "V13221A-" + (8080);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13221_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26172 V13221B</title></head><body><main role="main"><h1>Complex Suite 26172</h1><button id="btn-26172">Execute 26172</button><p id="out-26172">Ready</p></main><script>document.getElementById("out-26172").textContent = "V13221B-" + (9080);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13222_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26173 V13222A</title></head><body><main role="main"><h1>Complex Suite 26173</h1><button id="btn-26173">Execute 26173</button><p id="out-26173">Ready</p></main><script>document.getElementById("out-26173").textContent = "V13222A-" + (8081);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13222_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26174 V13222B</title></head><body><main role="main"><h1>Complex Suite 26174</h1><button id="btn-26174">Execute 26174</button><p id="out-26174">Ready</p></main><script>document.getElementById("out-26174").textContent = "V13222B-" + (9081);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13223_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26175 V13223A</title></head><body><main role="main"><h1>Complex Suite 26175</h1><button id="btn-26175">Execute 26175</button><p id="out-26175">Ready</p></main><script>document.getElementById("out-26175").textContent = "V13223A-" + (8082);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13223_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26176 V13223B</title></head><body><main role="main"><h1>Complex Suite 26176</h1><button id="btn-26176">Execute 26176</button><p id="out-26176">Ready</p></main><script>document.getElementById("out-26176").textContent = "V13223B-" + (9082);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13224_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26177 V13224A</title></head><body><main role="main"><h1>Complex Suite 26177</h1><button id="btn-26177">Execute 26177</button><p id="out-26177">Ready</p></main><script>document.getElementById("out-26177").textContent = "V13224A-" + (8083);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13224_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26178 V13224B</title></head><body><main role="main"><h1>Complex Suite 26178</h1><button id="btn-26178">Execute 26178</button><p id="out-26178">Ready</p></main><script>document.getElementById("out-26178").textContent = "V13224B-" + (9083);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13225_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26179 V13225A</title></head><body><main role="main"><h1>Complex Suite 26179</h1><button id="btn-26179">Execute 26179</button><p id="out-26179">Ready</p></main><script>document.getElementById("out-26179").textContent = "V13225A-" + (8084);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13225_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26180 V13225B</title></head><body><main role="main"><h1>Complex Suite 26180</h1><button id="btn-26180">Execute 26180</button><p id="out-26180">Ready</p></main><script>document.getElementById("out-26180").textContent = "V13225B-" + (9084);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13226_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26181 V13226A</title></head><body><main role="main"><h1>Complex Suite 26181</h1><button id="btn-26181">Execute 26181</button><p id="out-26181">Ready</p></main><script>document.getElementById("out-26181").textContent = "V13226A-" + (8085);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13226_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26182 V13226B</title></head><body><main role="main"><h1>Complex Suite 26182</h1><button id="btn-26182">Execute 26182</button><p id="out-26182">Ready</p></main><script>document.getElementById("out-26182").textContent = "V13226B-" + (9085);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13227_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26183 V13227A</title></head><body><main role="main"><h1>Complex Suite 26183</h1><button id="btn-26183">Execute 26183</button><p id="out-26183">Ready</p></main><script>document.getElementById("out-26183").textContent = "V13227A-" + (8086);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13227_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26184 V13227B</title></head><body><main role="main"><h1>Complex Suite 26184</h1><button id="btn-26184">Execute 26184</button><p id="out-26184">Ready</p></main><script>document.getElementById("out-26184").textContent = "V13227B-" + (9086);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13228_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26185 V13228A</title></head><body><main role="main"><h1>Complex Suite 26185</h1><button id="btn-26185">Execute 26185</button><p id="out-26185">Ready</p></main><script>document.getElementById("out-26185").textContent = "V13228A-" + (8087);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13228_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26186 V13228B</title></head><body><main role="main"><h1>Complex Suite 26186</h1><button id="btn-26186">Execute 26186</button><p id="out-26186">Ready</p></main><script>document.getElementById("out-26186").textContent = "V13228B-" + (9087);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13229_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26187 V13229A</title></head><body><main role="main"><h1>Complex Suite 26187</h1><button id="btn-26187">Execute 26187</button><p id="out-26187">Ready</p></main><script>document.getElementById("out-26187").textContent = "V13229A-" + (8088);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13229_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26188 V13229B</title></head><body><main role="main"><h1>Complex Suite 26188</h1><button id="btn-26188">Execute 26188</button><p id="out-26188">Ready</p></main><script>document.getElementById("out-26188").textContent = "V13229B-" + (9088);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13230_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26189 V13230A</title></head><body><main role="main"><h1>Complex Suite 26189</h1><button id="btn-26189">Execute 26189</button><p id="out-26189">Ready</p></main><script>document.getElementById("out-26189").textContent = "V13230A-" + (8089);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13230_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26190 V13230B</title></head><body><main role="main"><h1>Complex Suite 26190</h1><button id="btn-26190">Execute 26190</button><p id="out-26190">Ready</p></main><script>document.getElementById("out-26190").textContent = "V13230B-" + (9089);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13231_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26191 V13231A</title></head><body><main role="main"><h1>Complex Suite 26191</h1><button id="btn-26191">Execute 26191</button><p id="out-26191">Ready</p></main><script>document.getElementById("out-26191").textContent = "V13231A-" + (8090);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13231_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26192 V13231B</title></head><body><main role="main"><h1>Complex Suite 26192</h1><button id="btn-26192">Execute 26192</button><p id="out-26192">Ready</p></main><script>document.getElementById("out-26192").textContent = "V13231B-" + (9090);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13232_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26193 V13232A</title></head><body><main role="main"><h1>Complex Suite 26193</h1><button id="btn-26193">Execute 26193</button><p id="out-26193">Ready</p></main><script>document.getElementById("out-26193").textContent = "V13232A-" + (8091);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13232_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26194 V13232B</title></head><body><main role="main"><h1>Complex Suite 26194</h1><button id="btn-26194">Execute 26194</button><p id="out-26194">Ready</p></main><script>document.getElementById("out-26194").textContent = "V13232B-" + (9091);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13233_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26195 V13233A</title></head><body><main role="main"><h1>Complex Suite 26195</h1><button id="btn-26195">Execute 26195</button><p id="out-26195">Ready</p></main><script>document.getElementById("out-26195").textContent = "V13233A-" + (8092);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13233_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26196 V13233B</title></head><body><main role="main"><h1>Complex Suite 26196</h1><button id="btn-26196">Execute 26196</button><p id="out-26196">Ready</p></main><script>document.getElementById("out-26196").textContent = "V13233B-" + (9092);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13234_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26197 V13234A</title></head><body><main role="main"><h1>Complex Suite 26197</h1><button id="btn-26197">Execute 26197</button><p id="out-26197">Ready</p></main><script>document.getElementById("out-26197").textContent = "V13234A-" + (8093);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13234_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26198 V13234B</title></head><body><main role="main"><h1>Complex Suite 26198</h1><button id="btn-26198">Execute 26198</button><p id="out-26198">Ready</p></main><script>document.getElementById("out-26198").textContent = "V13234B-" + (9093);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13235_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26199 V13235A</title></head><body><main role="main"><h1>Complex Suite 26199</h1><button id="btn-26199">Execute 26199</button><p id="out-26199">Ready</p></main><script>document.getElementById("out-26199").textContent = "V13235A-" + (8094);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13235_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26200 V13235B</title></head><body><main role="main"><h1>Complex Suite 26200</h1><button id="btn-26200">Execute 26200</button><p id="out-26200">Ready</p></main><script>document.getElementById("out-26200").textContent = "V13235B-" + (9094);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13236_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26201 V13236A</title></head><body><main role="main"><h1>Complex Suite 26201</h1><button id="btn-26201">Execute 26201</button><p id="out-26201">Ready</p></main><script>document.getElementById("out-26201").textContent = "V13236A-" + (8095);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13236_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26202 V13236B</title></head><body><main role="main"><h1>Complex Suite 26202</h1><button id="btn-26202">Execute 26202</button><p id="out-26202">Ready</p></main><script>document.getElementById("out-26202").textContent = "V13236B-" + (9095);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13237_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26203 V13237A</title></head><body><main role="main"><h1>Complex Suite 26203</h1><button id="btn-26203">Execute 26203</button><p id="out-26203">Ready</p></main><script>document.getElementById("out-26203").textContent = "V13237A-" + (8096);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13237_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26204 V13237B</title></head><body><main role="main"><h1>Complex Suite 26204</h1><button id="btn-26204">Execute 26204</button><p id="out-26204">Ready</p></main><script>document.getElementById("out-26204").textContent = "V13237B-" + (9096);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13238_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26205 V13238A</title></head><body><main role="main"><h1>Complex Suite 26205</h1><button id="btn-26205">Execute 26205</button><p id="out-26205">Ready</p></main><script>document.getElementById("out-26205").textContent = "V13238A-" + (8097);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13238_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26206 V13238B</title></head><body><main role="main"><h1>Complex Suite 26206</h1><button id="btn-26206">Execute 26206</button><p id="out-26206">Ready</p></main><script>document.getElementById("out-26206").textContent = "V13238B-" + (9097);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13239_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26207 V13239A</title></head><body><main role="main"><h1>Complex Suite 26207</h1><button id="btn-26207">Execute 26207</button><p id="out-26207">Ready</p></main><script>document.getElementById("out-26207").textContent = "V13239A-" + (8098);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13239_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26208 V13239B</title></head><body><main role="main"><h1>Complex Suite 26208</h1><button id="btn-26208">Execute 26208</button><p id="out-26208">Ready</p></main><script>document.getElementById("out-26208").textContent = "V13239B-" + (9098);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13240_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26209 V13240A</title></head><body><main role="main"><h1>Complex Suite 26209</h1><button id="btn-26209">Execute 26209</button><p id="out-26209">Ready</p></main><script>document.getElementById("out-26209").textContent = "V13240A-" + (8099);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13240_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26210 V13240B</title></head><body><main role="main"><h1>Complex Suite 26210</h1><button id="btn-26210">Execute 26210</button><p id="out-26210">Ready</p></main><script>document.getElementById("out-26210").textContent = "V13240B-" + (9099);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13241_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26211 V13241A</title></head><body><main role="main"><h1>Complex Suite 26211</h1><button id="btn-26211">Execute 26211</button><p id="out-26211">Ready</p></main><script>document.getElementById("out-26211").textContent = "V13241A-" + (8100);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13241_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26212 V13241B</title></head><body><main role="main"><h1>Complex Suite 26212</h1><button id="btn-26212">Execute 26212</button><p id="out-26212">Ready</p></main><script>document.getElementById("out-26212").textContent = "V13241B-" + (9100);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13242_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26213 V13242A</title></head><body><main role="main"><h1>Complex Suite 26213</h1><button id="btn-26213">Execute 26213</button><p id="out-26213">Ready</p></main><script>document.getElementById("out-26213").textContent = "V13242A-" + (8101);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13242_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26214 V13242B</title></head><body><main role="main"><h1>Complex Suite 26214</h1><button id="btn-26214">Execute 26214</button><p id="out-26214">Ready</p></main><script>document.getElementById("out-26214").textContent = "V13242B-" + (9101);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13243_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26215 V13243A</title></head><body><main role="main"><h1>Complex Suite 26215</h1><button id="btn-26215">Execute 26215</button><p id="out-26215">Ready</p></main><script>document.getElementById("out-26215").textContent = "V13243A-" + (8102);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13243_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26216 V13243B</title></head><body><main role="main"><h1>Complex Suite 26216</h1><button id="btn-26216">Execute 26216</button><p id="out-26216">Ready</p></main><script>document.getElementById("out-26216").textContent = "V13243B-" + (9102);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13244_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26217 V13244A</title></head><body><main role="main"><h1>Complex Suite 26217</h1><button id="btn-26217">Execute 26217</button><p id="out-26217">Ready</p></main><script>document.getElementById("out-26217").textContent = "V13244A-" + (8103);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13244_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26218 V13244B</title></head><body><main role="main"><h1>Complex Suite 26218</h1><button id="btn-26218">Execute 26218</button><p id="out-26218">Ready</p></main><script>document.getElementById("out-26218").textContent = "V13244B-" + (9103);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13245_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26219 V13245A</title></head><body><main role="main"><h1>Complex Suite 26219</h1><button id="btn-26219">Execute 26219</button><p id="out-26219">Ready</p></main><script>document.getElementById("out-26219").textContent = "V13245A-" + (8104);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13245_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26220 V13245B</title></head><body><main role="main"><h1>Complex Suite 26220</h1><button id="btn-26220">Execute 26220</button><p id="out-26220">Ready</p></main><script>document.getElementById("out-26220").textContent = "V13245B-" + (9104);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13246_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26221 V13246A</title></head><body><main role="main"><h1>Complex Suite 26221</h1><button id="btn-26221">Execute 26221</button><p id="out-26221">Ready</p></main><script>document.getElementById("out-26221").textContent = "V13246A-" + (8105);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13246_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26222 V13246B</title></head><body><main role="main"><h1>Complex Suite 26222</h1><button id="btn-26222">Execute 26222</button><p id="out-26222">Ready</p></main><script>document.getElementById("out-26222").textContent = "V13246B-" + (9105);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13247_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26223 V13247A</title></head><body><main role="main"><h1>Complex Suite 26223</h1><button id="btn-26223">Execute 26223</button><p id="out-26223">Ready</p></main><script>document.getElementById("out-26223").textContent = "V13247A-" + (8106);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13247_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26224 V13247B</title></head><body><main role="main"><h1>Complex Suite 26224</h1><button id="btn-26224">Execute 26224</button><p id="out-26224">Ready</p></main><script>document.getElementById("out-26224").textContent = "V13247B-" + (9106);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13248_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26225 V13248A</title></head><body><main role="main"><h1>Complex Suite 26225</h1><button id="btn-26225">Execute 26225</button><p id="out-26225">Ready</p></main><script>document.getElementById("out-26225").textContent = "V13248A-" + (8107);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13248_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26226 V13248B</title></head><body><main role="main"><h1>Complex Suite 26226</h1><button id="btn-26226">Execute 26226</button><p id="out-26226">Ready</p></main><script>document.getElementById("out-26226").textContent = "V13248B-" + (9107);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13249_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26227 V13249A</title></head><body><main role="main"><h1>Complex Suite 26227</h1><button id="btn-26227">Execute 26227</button><p id="out-26227">Ready</p></main><script>document.getElementById("out-26227").textContent = "V13249A-" + (8108);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13249_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26228 V13249B</title></head><body><main role="main"><h1>Complex Suite 26228</h1><button id="btn-26228">Execute 26228</button><p id="out-26228">Ready</p></main><script>document.getElementById("out-26228").textContent = "V13249B-" + (9108);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13250_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26229 V13250A</title></head><body><main role="main"><h1>Complex Suite 26229</h1><button id="btn-26229">Execute 26229</button><p id="out-26229">Ready</p></main><script>document.getElementById("out-26229").textContent = "V13250A-" + (8109);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13250_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26230 V13250B</title></head><body><main role="main"><h1>Complex Suite 26230</h1><button id="btn-26230">Execute 26230</button><p id="out-26230">Ready</p></main><script>document.getElementById("out-26230").textContent = "V13250B-" + (9109);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13251_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26231 V13251A</title></head><body><main role="main"><h1>Complex Suite 26231</h1><button id="btn-26231">Execute 26231</button><p id="out-26231">Ready</p></main><script>document.getElementById("out-26231").textContent = "V13251A-" + (8110);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13251_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26232 V13251B</title></head><body><main role="main"><h1>Complex Suite 26232</h1><button id="btn-26232">Execute 26232</button><p id="out-26232">Ready</p></main><script>document.getElementById("out-26232").textContent = "V13251B-" + (9110);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13252_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26233 V13252A</title></head><body><main role="main"><h1>Complex Suite 26233</h1><button id="btn-26233">Execute 26233</button><p id="out-26233">Ready</p></main><script>document.getElementById("out-26233").textContent = "V13252A-" + (8111);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13252_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26234 V13252B</title></head><body><main role="main"><h1>Complex Suite 26234</h1><button id="btn-26234">Execute 26234</button><p id="out-26234">Ready</p></main><script>document.getElementById("out-26234").textContent = "V13252B-" + (9111);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13253_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26235 V13253A</title></head><body><main role="main"><h1>Complex Suite 26235</h1><button id="btn-26235">Execute 26235</button><p id="out-26235">Ready</p></main><script>document.getElementById("out-26235").textContent = "V13253A-" + (8112);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13253_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26236 V13253B</title></head><body><main role="main"><h1>Complex Suite 26236</h1><button id="btn-26236">Execute 26236</button><p id="out-26236">Ready</p></main><script>document.getElementById("out-26236").textContent = "V13253B-" + (9112);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13254_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26237 V13254A</title></head><body><main role="main"><h1>Complex Suite 26237</h1><button id="btn-26237">Execute 26237</button><p id="out-26237">Ready</p></main><script>document.getElementById("out-26237").textContent = "V13254A-" + (8113);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13254_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26238 V13254B</title></head><body><main role="main"><h1>Complex Suite 26238</h1><button id="btn-26238">Execute 26238</button><p id="out-26238">Ready</p></main><script>document.getElementById("out-26238").textContent = "V13254B-" + (9113);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13255_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26239 V13255A</title></head><body><main role="main"><h1>Complex Suite 26239</h1><button id="btn-26239">Execute 26239</button><p id="out-26239">Ready</p></main><script>document.getElementById("out-26239").textContent = "V13255A-" + (8114);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13255_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26240 V13255B</title></head><body><main role="main"><h1>Complex Suite 26240</h1><button id="btn-26240">Execute 26240</button><p id="out-26240">Ready</p></main><script>document.getElementById("out-26240").textContent = "V13255B-" + (9114);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13256_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26241 V13256A</title></head><body><main role="main"><h1>Complex Suite 26241</h1><button id="btn-26241">Execute 26241</button><p id="out-26241">Ready</p></main><script>document.getElementById("out-26241").textContent = "V13256A-" + (8115);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13256_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26242 V13256B</title></head><body><main role="main"><h1>Complex Suite 26242</h1><button id="btn-26242">Execute 26242</button><p id="out-26242">Ready</p></main><script>document.getElementById("out-26242").textContent = "V13256B-" + (9115);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13257_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26243 V13257A</title></head><body><main role="main"><h1>Complex Suite 26243</h1><button id="btn-26243">Execute 26243</button><p id="out-26243">Ready</p></main><script>document.getElementById("out-26243").textContent = "V13257A-" + (8116);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13257_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26244 V13257B</title></head><body><main role="main"><h1>Complex Suite 26244</h1><button id="btn-26244">Execute 26244</button><p id="out-26244">Ready</p></main><script>document.getElementById("out-26244").textContent = "V13257B-" + (9116);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13258_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26245 V13258A</title></head><body><main role="main"><h1>Complex Suite 26245</h1><button id="btn-26245">Execute 26245</button><p id="out-26245">Ready</p></main><script>document.getElementById("out-26245").textContent = "V13258A-" + (8117);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13258_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26246 V13258B</title></head><body><main role="main"><h1>Complex Suite 26246</h1><button id="btn-26246">Execute 26246</button><p id="out-26246">Ready</p></main><script>document.getElementById("out-26246").textContent = "V13258B-" + (9117);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13259_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26247 V13259A</title></head><body><main role="main"><h1>Complex Suite 26247</h1><button id="btn-26247">Execute 26247</button><p id="out-26247">Ready</p></main><script>document.getElementById("out-26247").textContent = "V13259A-" + (8118);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13259_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26248 V13259B</title></head><body><main role="main"><h1>Complex Suite 26248</h1><button id="btn-26248">Execute 26248</button><p id="out-26248">Ready</p></main><script>document.getElementById("out-26248").textContent = "V13259B-" + (9118);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13260_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26249 V13260A</title></head><body><main role="main"><h1>Complex Suite 26249</h1><button id="btn-26249">Execute 26249</button><p id="out-26249">Ready</p></main><script>document.getElementById("out-26249").textContent = "V13260A-" + (8119);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13260_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26250 V13260B</title></head><body><main role="main"><h1>Complex Suite 26250</h1><button id="btn-26250">Execute 26250</button><p id="out-26250">Ready</p></main><script>document.getElementById("out-26250").textContent = "V13260B-" + (9119);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13261_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26251 V13261A</title></head><body><main role="main"><h1>Complex Suite 26251</h1><button id="btn-26251">Execute 26251</button><p id="out-26251">Ready</p></main><script>document.getElementById("out-26251").textContent = "V13261A-" + (8120);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13261_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26252 V13261B</title></head><body><main role="main"><h1>Complex Suite 26252</h1><button id="btn-26252">Execute 26252</button><p id="out-26252">Ready</p></main><script>document.getElementById("out-26252").textContent = "V13261B-" + (9120);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13262_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26253 V13262A</title></head><body><main role="main"><h1>Complex Suite 26253</h1><button id="btn-26253">Execute 26253</button><p id="out-26253">Ready</p></main><script>document.getElementById("out-26253").textContent = "V13262A-" + (8121);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13262_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26254 V13262B</title></head><body><main role="main"><h1>Complex Suite 26254</h1><button id="btn-26254">Execute 26254</button><p id="out-26254">Ready</p></main><script>document.getElementById("out-26254").textContent = "V13262B-" + (9121);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13263_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26255 V13263A</title></head><body><main role="main"><h1>Complex Suite 26255</h1><button id="btn-26255">Execute 26255</button><p id="out-26255">Ready</p></main><script>document.getElementById("out-26255").textContent = "V13263A-" + (8122);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13263_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26256 V13263B</title></head><body><main role="main"><h1>Complex Suite 26256</h1><button id="btn-26256">Execute 26256</button><p id="out-26256">Ready</p></main><script>document.getElementById("out-26256").textContent = "V13263B-" + (9122);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13264_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26257 V13264A</title></head><body><main role="main"><h1>Complex Suite 26257</h1><button id="btn-26257">Execute 26257</button><p id="out-26257">Ready</p></main><script>document.getElementById("out-26257").textContent = "V13264A-" + (8123);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13264_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26258 V13264B</title></head><body><main role="main"><h1>Complex Suite 26258</h1><button id="btn-26258">Execute 26258</button><p id="out-26258">Ready</p></main><script>document.getElementById("out-26258").textContent = "V13264B-" + (9123);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13265_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26259 V13265A</title></head><body><main role="main"><h1>Complex Suite 26259</h1><button id="btn-26259">Execute 26259</button><p id="out-26259">Ready</p></main><script>document.getElementById("out-26259").textContent = "V13265A-" + (8124);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13265_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26260 V13265B</title></head><body><main role="main"><h1>Complex Suite 26260</h1><button id="btn-26260">Execute 26260</button><p id="out-26260">Ready</p></main><script>document.getElementById("out-26260").textContent = "V13265B-" + (9124);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13266_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26261 V13266A</title></head><body><main role="main"><h1>Complex Suite 26261</h1><button id="btn-26261">Execute 26261</button><p id="out-26261">Ready</p></main><script>document.getElementById("out-26261").textContent = "V13266A-" + (8125);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13266_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26262 V13266B</title></head><body><main role="main"><h1>Complex Suite 26262</h1><button id="btn-26262">Execute 26262</button><p id="out-26262">Ready</p></main><script>document.getElementById("out-26262").textContent = "V13266B-" + (9125);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13267_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26263 V13267A</title></head><body><main role="main"><h1>Complex Suite 26263</h1><button id="btn-26263">Execute 26263</button><p id="out-26263">Ready</p></main><script>document.getElementById("out-26263").textContent = "V13267A-" + (8126);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13267_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26264 V13267B</title></head><body><main role="main"><h1>Complex Suite 26264</h1><button id="btn-26264">Execute 26264</button><p id="out-26264">Ready</p></main><script>document.getElementById("out-26264").textContent = "V13267B-" + (9126);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13268_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26265 V13268A</title></head><body><main role="main"><h1>Complex Suite 26265</h1><button id="btn-26265">Execute 26265</button><p id="out-26265">Ready</p></main><script>document.getElementById("out-26265").textContent = "V13268A-" + (8127);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13268_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26266 V13268B</title></head><body><main role="main"><h1>Complex Suite 26266</h1><button id="btn-26266">Execute 26266</button><p id="out-26266">Ready</p></main><script>document.getElementById("out-26266").textContent = "V13268B-" + (9127);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13269_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26267 V13269A</title></head><body><main role="main"><h1>Complex Suite 26267</h1><button id="btn-26267">Execute 26267</button><p id="out-26267">Ready</p></main><script>document.getElementById("out-26267").textContent = "V13269A-" + (8128);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13269_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26268 V13269B</title></head><body><main role="main"><h1>Complex Suite 26268</h1><button id="btn-26268">Execute 26268</button><p id="out-26268">Ready</p></main><script>document.getElementById("out-26268").textContent = "V13269B-" + (9128);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13270_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26269 V13270A</title></head><body><main role="main"><h1>Complex Suite 26269</h1><button id="btn-26269">Execute 26269</button><p id="out-26269">Ready</p></main><script>document.getElementById("out-26269").textContent = "V13270A-" + (8129);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13270_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26270 V13270B</title></head><body><main role="main"><h1>Complex Suite 26270</h1><button id="btn-26270">Execute 26270</button><p id="out-26270">Ready</p></main><script>document.getElementById("out-26270").textContent = "V13270B-" + (9129);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13271_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26271 V13271A</title></head><body><main role="main"><h1>Complex Suite 26271</h1><button id="btn-26271">Execute 26271</button><p id="out-26271">Ready</p></main><script>document.getElementById("out-26271").textContent = "V13271A-" + (8130);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13271_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26272 V13271B</title></head><body><main role="main"><h1>Complex Suite 26272</h1><button id="btn-26272">Execute 26272</button><p id="out-26272">Ready</p></main><script>document.getElementById("out-26272").textContent = "V13271B-" + (9130);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13272_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26273 V13272A</title></head><body><main role="main"><h1>Complex Suite 26273</h1><button id="btn-26273">Execute 26273</button><p id="out-26273">Ready</p></main><script>document.getElementById("out-26273").textContent = "V13272A-" + (8131);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13272_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26274 V13272B</title></head><body><main role="main"><h1>Complex Suite 26274</h1><button id="btn-26274">Execute 26274</button><p id="out-26274">Ready</p></main><script>document.getElementById("out-26274").textContent = "V13272B-" + (9131);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13273_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26275 V13273A</title></head><body><main role="main"><h1>Complex Suite 26275</h1><button id="btn-26275">Execute 26275</button><p id="out-26275">Ready</p></main><script>document.getElementById("out-26275").textContent = "V13273A-" + (8132);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13273_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26276 V13273B</title></head><body><main role="main"><h1>Complex Suite 26276</h1><button id="btn-26276">Execute 26276</button><p id="out-26276">Ready</p></main><script>document.getElementById("out-26276").textContent = "V13273B-" + (9132);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13274_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26277 V13274A</title></head><body><main role="main"><h1>Complex Suite 26277</h1><button id="btn-26277">Execute 26277</button><p id="out-26277">Ready</p></main><script>document.getElementById("out-26277").textContent = "V13274A-" + (8133);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13274_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26278 V13274B</title></head><body><main role="main"><h1>Complex Suite 26278</h1><button id="btn-26278">Execute 26278</button><p id="out-26278">Ready</p></main><script>document.getElementById("out-26278").textContent = "V13274B-" + (9133);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13275_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26279 V13275A</title></head><body><main role="main"><h1>Complex Suite 26279</h1><button id="btn-26279">Execute 26279</button><p id="out-26279">Ready</p></main><script>document.getElementById("out-26279").textContent = "V13275A-" + (8134);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13275_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26280 V13275B</title></head><body><main role="main"><h1>Complex Suite 26280</h1><button id="btn-26280">Execute 26280</button><p id="out-26280">Ready</p></main><script>document.getElementById("out-26280").textContent = "V13275B-" + (9134);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13276_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26281 V13276A</title></head><body><main role="main"><h1>Complex Suite 26281</h1><button id="btn-26281">Execute 26281</button><p id="out-26281">Ready</p></main><script>document.getElementById("out-26281").textContent = "V13276A-" + (8135);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13276_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26282 V13276B</title></head><body><main role="main"><h1>Complex Suite 26282</h1><button id="btn-26282">Execute 26282</button><p id="out-26282">Ready</p></main><script>document.getElementById("out-26282").textContent = "V13276B-" + (9135);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13277_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26283 V13277A</title></head><body><main role="main"><h1>Complex Suite 26283</h1><button id="btn-26283">Execute 26283</button><p id="out-26283">Ready</p></main><script>document.getElementById("out-26283").textContent = "V13277A-" + (8136);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13277_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26284 V13277B</title></head><body><main role="main"><h1>Complex Suite 26284</h1><button id="btn-26284">Execute 26284</button><p id="out-26284">Ready</p></main><script>document.getElementById("out-26284").textContent = "V13277B-" + (9136);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13278_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26285 V13278A</title></head><body><main role="main"><h1>Complex Suite 26285</h1><button id="btn-26285">Execute 26285</button><p id="out-26285">Ready</p></main><script>document.getElementById("out-26285").textContent = "V13278A-" + (8137);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13278_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26286 V13278B</title></head><body><main role="main"><h1>Complex Suite 26286</h1><button id="btn-26286">Execute 26286</button><p id="out-26286">Ready</p></main><script>document.getElementById("out-26286").textContent = "V13278B-" + (9137);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13279_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26287 V13279A</title></head><body><main role="main"><h1>Complex Suite 26287</h1><button id="btn-26287">Execute 26287</button><p id="out-26287">Ready</p></main><script>document.getElementById("out-26287").textContent = "V13279A-" + (8138);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13279_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26288 V13279B</title></head><body><main role="main"><h1>Complex Suite 26288</h1><button id="btn-26288">Execute 26288</button><p id="out-26288">Ready</p></main><script>document.getElementById("out-26288").textContent = "V13279B-" + (9138);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13280_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26289 V13280A</title></head><body><main role="main"><h1>Complex Suite 26289</h1><button id="btn-26289">Execute 26289</button><p id="out-26289">Ready</p></main><script>document.getElementById("out-26289").textContent = "V13280A-" + (8139);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13280_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26290 V13280B</title></head><body><main role="main"><h1>Complex Suite 26290</h1><button id="btn-26290">Execute 26290</button><p id="out-26290">Ready</p></main><script>document.getElementById("out-26290").textContent = "V13280B-" + (9139);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13281_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26291 V13281A</title></head><body><main role="main"><h1>Complex Suite 26291</h1><button id="btn-26291">Execute 26291</button><p id="out-26291">Ready</p></main><script>document.getElementById("out-26291").textContent = "V13281A-" + (8140);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13281_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26292 V13281B</title></head><body><main role="main"><h1>Complex Suite 26292</h1><button id="btn-26292">Execute 26292</button><p id="out-26292">Ready</p></main><script>document.getElementById("out-26292").textContent = "V13281B-" + (9140);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13282_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26293 V13282A</title></head><body><main role="main"><h1>Complex Suite 26293</h1><button id="btn-26293">Execute 26293</button><p id="out-26293">Ready</p></main><script>document.getElementById("out-26293").textContent = "V13282A-" + (8141);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13282_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26294 V13282B</title></head><body><main role="main"><h1>Complex Suite 26294</h1><button id="btn-26294">Execute 26294</button><p id="out-26294">Ready</p></main><script>document.getElementById("out-26294").textContent = "V13282B-" + (9141);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13283_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26295 V13283A</title></head><body><main role="main"><h1>Complex Suite 26295</h1><button id="btn-26295">Execute 26295</button><p id="out-26295">Ready</p></main><script>document.getElementById("out-26295").textContent = "V13283A-" + (8142);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13283_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26296 V13283B</title></head><body><main role="main"><h1>Complex Suite 26296</h1><button id="btn-26296">Execute 26296</button><p id="out-26296">Ready</p></main><script>document.getElementById("out-26296").textContent = "V13283B-" + (9142);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13284_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26297 V13284A</title></head><body><main role="main"><h1>Complex Suite 26297</h1><button id="btn-26297">Execute 26297</button><p id="out-26297">Ready</p></main><script>document.getElementById("out-26297").textContent = "V13284A-" + (8143);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13284_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26298 V13284B</title></head><body><main role="main"><h1>Complex Suite 26298</h1><button id="btn-26298">Execute 26298</button><p id="out-26298">Ready</p></main><script>document.getElementById("out-26298").textContent = "V13284B-" + (9143);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13285_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26299 V13285A</title></head><body><main role="main"><h1>Complex Suite 26299</h1><button id="btn-26299">Execute 26299</button><p id="out-26299">Ready</p></main><script>document.getElementById("out-26299").textContent = "V13285A-" + (8144);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13285_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26300 V13285B</title></head><body><main role="main"><h1>Complex Suite 26300</h1><button id="btn-26300">Execute 26300</button><p id="out-26300">Ready</p></main><script>document.getElementById("out-26300").textContent = "V13285B-" + (9144);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13286_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26301 V13286A</title></head><body><main role="main"><h1>Complex Suite 26301</h1><button id="btn-26301">Execute 26301</button><p id="out-26301">Ready</p></main><script>document.getElementById("out-26301").textContent = "V13286A-" + (8145);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13286_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26302 V13286B</title></head><body><main role="main"><h1>Complex Suite 26302</h1><button id="btn-26302">Execute 26302</button><p id="out-26302">Ready</p></main><script>document.getElementById("out-26302").textContent = "V13286B-" + (9145);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13287_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26303 V13287A</title></head><body><main role="main"><h1>Complex Suite 26303</h1><button id="btn-26303">Execute 26303</button><p id="out-26303">Ready</p></main><script>document.getElementById("out-26303").textContent = "V13287A-" + (8146);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13287_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26304 V13287B</title></head><body><main role="main"><h1>Complex Suite 26304</h1><button id="btn-26304">Execute 26304</button><p id="out-26304">Ready</p></main><script>document.getElementById("out-26304").textContent = "V13287B-" + (9146);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13288_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26305 V13288A</title></head><body><main role="main"><h1>Complex Suite 26305</h1><button id="btn-26305">Execute 26305</button><p id="out-26305">Ready</p></main><script>document.getElementById("out-26305").textContent = "V13288A-" + (8147);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13288_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26306 V13288B</title></head><body><main role="main"><h1>Complex Suite 26306</h1><button id="btn-26306">Execute 26306</button><p id="out-26306">Ready</p></main><script>document.getElementById("out-26306").textContent = "V13288B-" + (9147);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13289_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26307 V13289A</title></head><body><main role="main"><h1>Complex Suite 26307</h1><button id="btn-26307">Execute 26307</button><p id="out-26307">Ready</p></main><script>document.getElementById("out-26307").textContent = "V13289A-" + (8148);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13289_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26308 V13289B</title></head><body><main role="main"><h1>Complex Suite 26308</h1><button id="btn-26308">Execute 26308</button><p id="out-26308">Ready</p></main><script>document.getElementById("out-26308").textContent = "V13289B-" + (9148);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13290_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26309 V13290A</title></head><body><main role="main"><h1>Complex Suite 26309</h1><button id="btn-26309">Execute 26309</button><p id="out-26309">Ready</p></main><script>document.getElementById("out-26309").textContent = "V13290A-" + (8149);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13290_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26310 V13290B</title></head><body><main role="main"><h1>Complex Suite 26310</h1><button id="btn-26310">Execute 26310</button><p id="out-26310">Ready</p></main><script>document.getElementById("out-26310").textContent = "V13290B-" + (9149);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13291_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26311 V13291A</title></head><body><main role="main"><h1>Complex Suite 26311</h1><button id="btn-26311">Execute 26311</button><p id="out-26311">Ready</p></main><script>document.getElementById("out-26311").textContent = "V13291A-" + (8150);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13291_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26312 V13291B</title></head><body><main role="main"><h1>Complex Suite 26312</h1><button id="btn-26312">Execute 26312</button><p id="out-26312">Ready</p></main><script>document.getElementById("out-26312").textContent = "V13291B-" + (9150);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13292_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26313 V13292A</title></head><body><main role="main"><h1>Complex Suite 26313</h1><button id="btn-26313">Execute 26313</button><p id="out-26313">Ready</p></main><script>document.getElementById("out-26313").textContent = "V13292A-" + (8151);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13292_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26314 V13292B</title></head><body><main role="main"><h1>Complex Suite 26314</h1><button id="btn-26314">Execute 26314</button><p id="out-26314">Ready</p></main><script>document.getElementById("out-26314").textContent = "V13292B-" + (9151);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13293_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26315 V13293A</title></head><body><main role="main"><h1>Complex Suite 26315</h1><button id="btn-26315">Execute 26315</button><p id="out-26315">Ready</p></main><script>document.getElementById("out-26315").textContent = "V13293A-" + (8152);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13293_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26316 V13293B</title></head><body><main role="main"><h1>Complex Suite 26316</h1><button id="btn-26316">Execute 26316</button><p id="out-26316">Ready</p></main><script>document.getElementById("out-26316").textContent = "V13293B-" + (9152);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13294_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26317 V13294A</title></head><body><main role="main"><h1>Complex Suite 26317</h1><button id="btn-26317">Execute 26317</button><p id="out-26317">Ready</p></main><script>document.getElementById("out-26317").textContent = "V13294A-" + (8153);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13294_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26318 V13294B</title></head><body><main role="main"><h1>Complex Suite 26318</h1><button id="btn-26318">Execute 26318</button><p id="out-26318">Ready</p></main><script>document.getElementById("out-26318").textContent = "V13294B-" + (9153);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13295_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26319 V13295A</title></head><body><main role="main"><h1>Complex Suite 26319</h1><button id="btn-26319">Execute 26319</button><p id="out-26319">Ready</p></main><script>document.getElementById("out-26319").textContent = "V13295A-" + (8154);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13295_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26320 V13295B</title></head><body><main role="main"><h1>Complex Suite 26320</h1><button id="btn-26320">Execute 26320</button><p id="out-26320">Ready</p></main><script>document.getElementById("out-26320").textContent = "V13295B-" + (9154);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13296_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26321 V13296A</title></head><body><main role="main"><h1>Complex Suite 26321</h1><button id="btn-26321">Execute 26321</button><p id="out-26321">Ready</p></main><script>document.getElementById("out-26321").textContent = "V13296A-" + (8155);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13296_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26322 V13296B</title></head><body><main role="main"><h1>Complex Suite 26322</h1><button id="btn-26322">Execute 26322</button><p id="out-26322">Ready</p></main><script>document.getElementById("out-26322").textContent = "V13296B-" + (9155);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13297_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26323 V13297A</title></head><body><main role="main"><h1>Complex Suite 26323</h1><button id="btn-26323">Execute 26323</button><p id="out-26323">Ready</p></main><script>document.getElementById("out-26323").textContent = "V13297A-" + (8156);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13297_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26324 V13297B</title></head><body><main role="main"><h1>Complex Suite 26324</h1><button id="btn-26324">Execute 26324</button><p id="out-26324">Ready</p></main><script>document.getElementById("out-26324").textContent = "V13297B-" + (9156);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13298_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26325 V13298A</title></head><body><main role="main"><h1>Complex Suite 26325</h1><button id="btn-26325">Execute 26325</button><p id="out-26325">Ready</p></main><script>document.getElementById("out-26325").textContent = "V13298A-" + (8157);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13298_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26326 V13298B</title></head><body><main role="main"><h1>Complex Suite 26326</h1><button id="btn-26326">Execute 26326</button><p id="out-26326">Ready</p></main><script>document.getElementById("out-26326").textContent = "V13298B-" + (9157);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13299_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26327 V13299A</title></head><body><main role="main"><h1>Complex Suite 26327</h1><button id="btn-26327">Execute 26327</button><p id="out-26327">Ready</p></main><script>document.getElementById("out-26327").textContent = "V13299A-" + (8158);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13299_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26328 V13299B</title></head><body><main role="main"><h1>Complex Suite 26328</h1><button id="btn-26328">Execute 26328</button><p id="out-26328">Ready</p></main><script>document.getElementById("out-26328").textContent = "V13299B-" + (9158);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13300_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26329 V13300A</title></head><body><main role="main"><h1>Complex Suite 26329</h1><button id="btn-26329">Execute 26329</button><p id="out-26329">Ready</p></main><script>document.getElementById("out-26329").textContent = "V13300A-" + (8159);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13300_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26330 V13300B</title></head><body><main role="main"><h1>Complex Suite 26330</h1><button id="btn-26330">Execute 26330</button><p id="out-26330">Ready</p></main><script>document.getElementById("out-26330").textContent = "V13300B-" + (9159);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13301_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26331 V13301A</title></head><body><main role="main"><h1>Complex Suite 26331</h1><button id="btn-26331">Execute 26331</button><p id="out-26331">Ready</p></main><script>document.getElementById("out-26331").textContent = "V13301A-" + (8160);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13301_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26332 V13301B</title></head><body><main role="main"><h1>Complex Suite 26332</h1><button id="btn-26332">Execute 26332</button><p id="out-26332">Ready</p></main><script>document.getElementById("out-26332").textContent = "V13301B-" + (9160);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13302_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26333 V13302A</title></head><body><main role="main"><h1>Complex Suite 26333</h1><button id="btn-26333">Execute 26333</button><p id="out-26333">Ready</p></main><script>document.getElementById("out-26333").textContent = "V13302A-" + (8161);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13302_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26334 V13302B</title></head><body><main role="main"><h1>Complex Suite 26334</h1><button id="btn-26334">Execute 26334</button><p id="out-26334">Ready</p></main><script>document.getElementById("out-26334").textContent = "V13302B-" + (9161);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13303_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26335 V13303A</title></head><body><main role="main"><h1>Complex Suite 26335</h1><button id="btn-26335">Execute 26335</button><p id="out-26335">Ready</p></main><script>document.getElementById("out-26335").textContent = "V13303A-" + (8162);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13303_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26336 V13303B</title></head><body><main role="main"><h1>Complex Suite 26336</h1><button id="btn-26336">Execute 26336</button><p id="out-26336">Ready</p></main><script>document.getElementById("out-26336").textContent = "V13303B-" + (9162);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13304_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26337 V13304A</title></head><body><main role="main"><h1>Complex Suite 26337</h1><button id="btn-26337">Execute 26337</button><p id="out-26337">Ready</p></main><script>document.getElementById("out-26337").textContent = "V13304A-" + (8163);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13304_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26338 V13304B</title></head><body><main role="main"><h1>Complex Suite 26338</h1><button id="btn-26338">Execute 26338</button><p id="out-26338">Ready</p></main><script>document.getElementById("out-26338").textContent = "V13304B-" + (9163);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13305_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26339 V13305A</title></head><body><main role="main"><h1>Complex Suite 26339</h1><button id="btn-26339">Execute 26339</button><p id="out-26339">Ready</p></main><script>document.getElementById("out-26339").textContent = "V13305A-" + (8164);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13305_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26340 V13305B</title></head><body><main role="main"><h1>Complex Suite 26340</h1><button id="btn-26340">Execute 26340</button><p id="out-26340">Ready</p></main><script>document.getElementById("out-26340").textContent = "V13305B-" + (9164);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13306_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26341 V13306A</title></head><body><main role="main"><h1>Complex Suite 26341</h1><button id="btn-26341">Execute 26341</button><p id="out-26341">Ready</p></main><script>document.getElementById("out-26341").textContent = "V13306A-" + (8165);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13306_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26342 V13306B</title></head><body><main role="main"><h1>Complex Suite 26342</h1><button id="btn-26342">Execute 26342</button><p id="out-26342">Ready</p></main><script>document.getElementById("out-26342").textContent = "V13306B-" + (9165);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13307_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26343 V13307A</title></head><body><main role="main"><h1>Complex Suite 26343</h1><button id="btn-26343">Execute 26343</button><p id="out-26343">Ready</p></main><script>document.getElementById("out-26343").textContent = "V13307A-" + (8166);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13307_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26344 V13307B</title></head><body><main role="main"><h1>Complex Suite 26344</h1><button id="btn-26344">Execute 26344</button><p id="out-26344">Ready</p></main><script>document.getElementById("out-26344").textContent = "V13307B-" + (9166);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13308_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26345 V13308A</title></head><body><main role="main"><h1>Complex Suite 26345</h1><button id="btn-26345">Execute 26345</button><p id="out-26345">Ready</p></main><script>document.getElementById("out-26345").textContent = "V13308A-" + (8167);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13308_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26346 V13308B</title></head><body><main role="main"><h1>Complex Suite 26346</h1><button id="btn-26346">Execute 26346</button><p id="out-26346">Ready</p></main><script>document.getElementById("out-26346").textContent = "V13308B-" + (9167);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13309_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26347 V13309A</title></head><body><main role="main"><h1>Complex Suite 26347</h1><button id="btn-26347">Execute 26347</button><p id="out-26347">Ready</p></main><script>document.getElementById("out-26347").textContent = "V13309A-" + (8168);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13309_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26348 V13309B</title></head><body><main role="main"><h1>Complex Suite 26348</h1><button id="btn-26348">Execute 26348</button><p id="out-26348">Ready</p></main><script>document.getElementById("out-26348").textContent = "V13309B-" + (9168);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13310_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26349 V13310A</title></head><body><main role="main"><h1>Complex Suite 26349</h1><button id="btn-26349">Execute 26349</button><p id="out-26349">Ready</p></main><script>document.getElementById("out-26349").textContent = "V13310A-" + (8169);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13310_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26350 V13310B</title></head><body><main role="main"><h1>Complex Suite 26350</h1><button id="btn-26350">Execute 26350</button><p id="out-26350">Ready</p></main><script>document.getElementById("out-26350").textContent = "V13310B-" + (9169);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13311_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26351 V13311A</title></head><body><main role="main"><h1>Complex Suite 26351</h1><button id="btn-26351">Execute 26351</button><p id="out-26351">Ready</p></main><script>document.getElementById("out-26351").textContent = "V13311A-" + (8170);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13311_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26352 V13311B</title></head><body><main role="main"><h1>Complex Suite 26352</h1><button id="btn-26352">Execute 26352</button><p id="out-26352">Ready</p></main><script>document.getElementById("out-26352").textContent = "V13311B-" + (9170);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13312_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26353 V13312A</title></head><body><main role="main"><h1>Complex Suite 26353</h1><button id="btn-26353">Execute 26353</button><p id="out-26353">Ready</p></main><script>document.getElementById("out-26353").textContent = "V13312A-" + (8171);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13312_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26354 V13312B</title></head><body><main role="main"><h1>Complex Suite 26354</h1><button id="btn-26354">Execute 26354</button><p id="out-26354">Ready</p></main><script>document.getElementById("out-26354").textContent = "V13312B-" + (9171);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13313_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26355 V13313A</title></head><body><main role="main"><h1>Complex Suite 26355</h1><button id="btn-26355">Execute 26355</button><p id="out-26355">Ready</p></main><script>document.getElementById("out-26355").textContent = "V13313A-" + (8172);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13313_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26356 V13313B</title></head><body><main role="main"><h1>Complex Suite 26356</h1><button id="btn-26356">Execute 26356</button><p id="out-26356">Ready</p></main><script>document.getElementById("out-26356").textContent = "V13313B-" + (9172);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13314_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26357 V13314A</title></head><body><main role="main"><h1>Complex Suite 26357</h1><button id="btn-26357">Execute 26357</button><p id="out-26357">Ready</p></main><script>document.getElementById("out-26357").textContent = "V13314A-" + (8173);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13314_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26358 V13314B</title></head><body><main role="main"><h1>Complex Suite 26358</h1><button id="btn-26358">Execute 26358</button><p id="out-26358">Ready</p></main><script>document.getElementById("out-26358").textContent = "V13314B-" + (9173);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13315_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26359 V13315A</title></head><body><main role="main"><h1>Complex Suite 26359</h1><button id="btn-26359">Execute 26359</button><p id="out-26359">Ready</p></main><script>document.getElementById("out-26359").textContent = "V13315A-" + (8174);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13315_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26360 V13315B</title></head><body><main role="main"><h1>Complex Suite 26360</h1><button id="btn-26360">Execute 26360</button><p id="out-26360">Ready</p></main><script>document.getElementById("out-26360").textContent = "V13315B-" + (9174);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13316_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26361 V13316A</title></head><body><main role="main"><h1>Complex Suite 26361</h1><button id="btn-26361">Execute 26361</button><p id="out-26361">Ready</p></main><script>document.getElementById("out-26361").textContent = "V13316A-" + (8175);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13316_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26362 V13316B</title></head><body><main role="main"><h1>Complex Suite 26362</h1><button id="btn-26362">Execute 26362</button><p id="out-26362">Ready</p></main><script>document.getElementById("out-26362").textContent = "V13316B-" + (9175);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13317_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26363 V13317A</title></head><body><main role="main"><h1>Complex Suite 26363</h1><button id="btn-26363">Execute 26363</button><p id="out-26363">Ready</p></main><script>document.getElementById("out-26363").textContent = "V13317A-" + (8176);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13317_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26364 V13317B</title></head><body><main role="main"><h1>Complex Suite 26364</h1><button id="btn-26364">Execute 26364</button><p id="out-26364">Ready</p></main><script>document.getElementById("out-26364").textContent = "V13317B-" + (9176);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13318_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26365 V13318A</title></head><body><main role="main"><h1>Complex Suite 26365</h1><button id="btn-26365">Execute 26365</button><p id="out-26365">Ready</p></main><script>document.getElementById("out-26365").textContent = "V13318A-" + (8177);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13318_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26366 V13318B</title></head><body><main role="main"><h1>Complex Suite 26366</h1><button id="btn-26366">Execute 26366</button><p id="out-26366">Ready</p></main><script>document.getElementById("out-26366").textContent = "V13318B-" + (9177);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13319_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26367 V13319A</title></head><body><main role="main"><h1>Complex Suite 26367</h1><button id="btn-26367">Execute 26367</button><p id="out-26367">Ready</p></main><script>document.getElementById("out-26367").textContent = "V13319A-" + (8178);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13319_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26368 V13319B</title></head><body><main role="main"><h1>Complex Suite 26368</h1><button id="btn-26368">Execute 26368</button><p id="out-26368">Ready</p></main><script>document.getElementById("out-26368").textContent = "V13319B-" + (9178);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13320_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26369 V13320A</title></head><body><main role="main"><h1>Complex Suite 26369</h1><button id="btn-26369">Execute 26369</button><p id="out-26369">Ready</p></main><script>document.getElementById("out-26369").textContent = "V13320A-" + (8179);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13320_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26370 V13320B</title></head><body><main role="main"><h1>Complex Suite 26370</h1><button id="btn-26370">Execute 26370</button><p id="out-26370">Ready</p></main><script>document.getElementById("out-26370").textContent = "V13320B-" + (9179);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13321_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26371 V13321A</title></head><body><main role="main"><h1>Complex Suite 26371</h1><button id="btn-26371">Execute 26371</button><p id="out-26371">Ready</p></main><script>document.getElementById("out-26371").textContent = "V13321A-" + (8180);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13321_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26372 V13321B</title></head><body><main role="main"><h1>Complex Suite 26372</h1><button id="btn-26372">Execute 26372</button><p id="out-26372">Ready</p></main><script>document.getElementById("out-26372").textContent = "V13321B-" + (9180);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13322_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26373 V13322A</title></head><body><main role="main"><h1>Complex Suite 26373</h1><button id="btn-26373">Execute 26373</button><p id="out-26373">Ready</p></main><script>document.getElementById("out-26373").textContent = "V13322A-" + (8181);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13322_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26374 V13322B</title></head><body><main role="main"><h1>Complex Suite 26374</h1><button id="btn-26374">Execute 26374</button><p id="out-26374">Ready</p></main><script>document.getElementById("out-26374").textContent = "V13322B-" + (9181);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13323_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26375 V13323A</title></head><body><main role="main"><h1>Complex Suite 26375</h1><button id="btn-26375">Execute 26375</button><p id="out-26375">Ready</p></main><script>document.getElementById("out-26375").textContent = "V13323A-" + (8182);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13323_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26376 V13323B</title></head><body><main role="main"><h1>Complex Suite 26376</h1><button id="btn-26376">Execute 26376</button><p id="out-26376">Ready</p></main><script>document.getElementById("out-26376").textContent = "V13323B-" + (9182);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13324_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26377 V13324A</title></head><body><main role="main"><h1>Complex Suite 26377</h1><button id="btn-26377">Execute 26377</button><p id="out-26377">Ready</p></main><script>document.getElementById("out-26377").textContent = "V13324A-" + (8183);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13324_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26378 V13324B</title></head><body><main role="main"><h1>Complex Suite 26378</h1><button id="btn-26378">Execute 26378</button><p id="out-26378">Ready</p></main><script>document.getElementById("out-26378").textContent = "V13324B-" + (9183);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13325_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26379 V13325A</title></head><body><main role="main"><h1>Complex Suite 26379</h1><button id="btn-26379">Execute 26379</button><p id="out-26379">Ready</p></main><script>document.getElementById("out-26379").textContent = "V13325A-" + (8184);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13325_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26380 V13325B</title></head><body><main role="main"><h1>Complex Suite 26380</h1><button id="btn-26380">Execute 26380</button><p id="out-26380">Ready</p></main><script>document.getElementById("out-26380").textContent = "V13325B-" + (9184);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13326_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26381 V13326A</title></head><body><main role="main"><h1>Complex Suite 26381</h1><button id="btn-26381">Execute 26381</button><p id="out-26381">Ready</p></main><script>document.getElementById("out-26381").textContent = "V13326A-" + (8185);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13326_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26382 V13326B</title></head><body><main role="main"><h1>Complex Suite 26382</h1><button id="btn-26382">Execute 26382</button><p id="out-26382">Ready</p></main><script>document.getElementById("out-26382").textContent = "V13326B-" + (9185);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13327_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26383 V13327A</title></head><body><main role="main"><h1>Complex Suite 26383</h1><button id="btn-26383">Execute 26383</button><p id="out-26383">Ready</p></main><script>document.getElementById("out-26383").textContent = "V13327A-" + (8186);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13327_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26384 V13327B</title></head><body><main role="main"><h1>Complex Suite 26384</h1><button id="btn-26384">Execute 26384</button><p id="out-26384">Ready</p></main><script>document.getElementById("out-26384").textContent = "V13327B-" + (9186);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13328_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26385 V13328A</title></head><body><main role="main"><h1>Complex Suite 26385</h1><button id="btn-26385">Execute 26385</button><p id="out-26385">Ready</p></main><script>document.getElementById("out-26385").textContent = "V13328A-" + (8187);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13328_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26386 V13328B</title></head><body><main role="main"><h1>Complex Suite 26386</h1><button id="btn-26386">Execute 26386</button><p id="out-26386">Ready</p></main><script>document.getElementById("out-26386").textContent = "V13328B-" + (9187);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13329_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26387 V13329A</title></head><body><main role="main"><h1>Complex Suite 26387</h1><button id="btn-26387">Execute 26387</button><p id="out-26387">Ready</p></main><script>document.getElementById("out-26387").textContent = "V13329A-" + (8188);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13329_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26388 V13329B</title></head><body><main role="main"><h1>Complex Suite 26388</h1><button id="btn-26388">Execute 26388</button><p id="out-26388">Ready</p></main><script>document.getElementById("out-26388").textContent = "V13329B-" + (9188);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13330_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26389 V13330A</title></head><body><main role="main"><h1>Complex Suite 26389</h1><button id="btn-26389">Execute 26389</button><p id="out-26389">Ready</p></main><script>document.getElementById("out-26389").textContent = "V13330A-" + (8189);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13330_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26390 V13330B</title></head><body><main role="main"><h1>Complex Suite 26390</h1><button id="btn-26390">Execute 26390</button><p id="out-26390">Ready</p></main><script>document.getElementById("out-26390").textContent = "V13330B-" + (9189);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13331_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26391 V13331A</title></head><body><main role="main"><h1>Complex Suite 26391</h1><button id="btn-26391">Execute 26391</button><p id="out-26391">Ready</p></main><script>document.getElementById("out-26391").textContent = "V13331A-" + (8190);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13331_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26392 V13331B</title></head><body><main role="main"><h1>Complex Suite 26392</h1><button id="btn-26392">Execute 26392</button><p id="out-26392">Ready</p></main><script>document.getElementById("out-26392").textContent = "V13331B-" + (9190);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13332_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26393 V13332A</title></head><body><main role="main"><h1>Complex Suite 26393</h1><button id="btn-26393">Execute 26393</button><p id="out-26393">Ready</p></main><script>document.getElementById("out-26393").textContent = "V13332A-" + (8191);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13332_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26394 V13332B</title></head><body><main role="main"><h1>Complex Suite 26394</h1><button id="btn-26394">Execute 26394</button><p id="out-26394">Ready</p></main><script>document.getElementById("out-26394").textContent = "V13332B-" + (9191);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13333_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26395 V13333A</title></head><body><main role="main"><h1>Complex Suite 26395</h1><button id="btn-26395">Execute 26395</button><p id="out-26395">Ready</p></main><script>document.getElementById("out-26395").textContent = "V13333A-" + (8192);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13333_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26396 V13333B</title></head><body><main role="main"><h1>Complex Suite 26396</h1><button id="btn-26396">Execute 26396</button><p id="out-26396">Ready</p></main><script>document.getElementById("out-26396").textContent = "V13333B-" + (9192);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13334_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26397 V13334A</title></head><body><main role="main"><h1>Complex Suite 26397</h1><button id="btn-26397">Execute 26397</button><p id="out-26397">Ready</p></main><script>document.getElementById("out-26397").textContent = "V13334A-" + (8193);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13334_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26398 V13334B</title></head><body><main role="main"><h1>Complex Suite 26398</h1><button id="btn-26398">Execute 26398</button><p id="out-26398">Ready</p></main><script>document.getElementById("out-26398").textContent = "V13334B-" + (9193);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13335_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26399 V13335A</title></head><body><main role="main"><h1>Complex Suite 26399</h1><button id="btn-26399">Execute 26399</button><p id="out-26399">Ready</p></main><script>document.getElementById("out-26399").textContent = "V13335A-" + (8194);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13335_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26400 V13335B</title></head><body><main role="main"><h1>Complex Suite 26400</h1><button id="btn-26400">Execute 26400</button><p id="out-26400">Ready</p></main><script>document.getElementById("out-26400").textContent = "V13335B-" + (9194);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13336_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26401 V13336A</title></head><body><main role="main"><h1>Complex Suite 26401</h1><button id="btn-26401">Execute 26401</button><p id="out-26401">Ready</p></main><script>document.getElementById("out-26401").textContent = "V13336A-" + (8195);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13336_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26402 V13336B</title></head><body><main role="main"><h1>Complex Suite 26402</h1><button id="btn-26402">Execute 26402</button><p id="out-26402">Ready</p></main><script>document.getElementById("out-26402").textContent = "V13336B-" + (9195);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13337_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26403 V13337A</title></head><body><main role="main"><h1>Complex Suite 26403</h1><button id="btn-26403">Execute 26403</button><p id="out-26403">Ready</p></main><script>document.getElementById("out-26403").textContent = "V13337A-" + (8196);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13337_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26404 V13337B</title></head><body><main role="main"><h1>Complex Suite 26404</h1><button id="btn-26404">Execute 26404</button><p id="out-26404">Ready</p></main><script>document.getElementById("out-26404").textContent = "V13337B-" + (9196);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13338_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26405 V13338A</title></head><body><main role="main"><h1>Complex Suite 26405</h1><button id="btn-26405">Execute 26405</button><p id="out-26405">Ready</p></main><script>document.getElementById("out-26405").textContent = "V13338A-" + (8197);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13338_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26406 V13338B</title></head><body><main role="main"><h1>Complex Suite 26406</h1><button id="btn-26406">Execute 26406</button><p id="out-26406">Ready</p></main><script>document.getElementById("out-26406").textContent = "V13338B-" + (9197);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13339_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26407 V13339A</title></head><body><main role="main"><h1>Complex Suite 26407</h1><button id="btn-26407">Execute 26407</button><p id="out-26407">Ready</p></main><script>document.getElementById("out-26407").textContent = "V13339A-" + (8198);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13339_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26408 V13339B</title></head><body><main role="main"><h1>Complex Suite 26408</h1><button id="btn-26408">Execute 26408</button><p id="out-26408">Ready</p></main><script>document.getElementById("out-26408").textContent = "V13339B-" + (9198);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13340_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26409 V13340A</title></head><body><main role="main"><h1>Complex Suite 26409</h1><button id="btn-26409">Execute 26409</button><p id="out-26409">Ready</p></main><script>document.getElementById("out-26409").textContent = "V13340A-" + (8199);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13340_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26410 V13340B</title></head><body><main role="main"><h1>Complex Suite 26410</h1><button id="btn-26410">Execute 26410</button><p id="out-26410">Ready</p></main><script>document.getElementById("out-26410").textContent = "V13340B-" + (9199);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13341_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26411 V13341A</title></head><body><main role="main"><h1>Complex Suite 26411</h1><button id="btn-26411">Execute 26411</button><p id="out-26411">Ready</p></main><script>document.getElementById("out-26411").textContent = "V13341A-" + (8200);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13341_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26412 V13341B</title></head><body><main role="main"><h1>Complex Suite 26412</h1><button id="btn-26412">Execute 26412</button><p id="out-26412">Ready</p></main><script>document.getElementById("out-26412").textContent = "V13341B-" + (9200);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13342_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26413 V13342A</title></head><body><main role="main"><h1>Complex Suite 26413</h1><button id="btn-26413">Execute 26413</button><p id="out-26413">Ready</p></main><script>document.getElementById("out-26413").textContent = "V13342A-" + (8201);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13342_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26414 V13342B</title></head><body><main role="main"><h1>Complex Suite 26414</h1><button id="btn-26414">Execute 26414</button><p id="out-26414">Ready</p></main><script>document.getElementById("out-26414").textContent = "V13342B-" + (9201);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13343_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26415 V13343A</title></head><body><main role="main"><h1>Complex Suite 26415</h1><button id="btn-26415">Execute 26415</button><p id="out-26415">Ready</p></main><script>document.getElementById("out-26415").textContent = "V13343A-" + (8202);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13343_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26416 V13343B</title></head><body><main role="main"><h1>Complex Suite 26416</h1><button id="btn-26416">Execute 26416</button><p id="out-26416">Ready</p></main><script>document.getElementById("out-26416").textContent = "V13343B-" + (9202);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13344_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26417 V13344A</title></head><body><main role="main"><h1>Complex Suite 26417</h1><button id="btn-26417">Execute 26417</button><p id="out-26417">Ready</p></main><script>document.getElementById("out-26417").textContent = "V13344A-" + (8203);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13344_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26418 V13344B</title></head><body><main role="main"><h1>Complex Suite 26418</h1><button id="btn-26418">Execute 26418</button><p id="out-26418">Ready</p></main><script>document.getElementById("out-26418").textContent = "V13344B-" + (9203);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13345_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26419 V13345A</title></head><body><main role="main"><h1>Complex Suite 26419</h1><button id="btn-26419">Execute 26419</button><p id="out-26419">Ready</p></main><script>document.getElementById("out-26419").textContent = "V13345A-" + (8204);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13345_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26420 V13345B</title></head><body><main role="main"><h1>Complex Suite 26420</h1><button id="btn-26420">Execute 26420</button><p id="out-26420">Ready</p></main><script>document.getElementById("out-26420").textContent = "V13345B-" + (9204);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13346_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26421 V13346A</title></head><body><main role="main"><h1>Complex Suite 26421</h1><button id="btn-26421">Execute 26421</button><p id="out-26421">Ready</p></main><script>document.getElementById("out-26421").textContent = "V13346A-" + (8205);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13346_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26422 V13346B</title></head><body><main role="main"><h1>Complex Suite 26422</h1><button id="btn-26422">Execute 26422</button><p id="out-26422">Ready</p></main><script>document.getElementById("out-26422").textContent = "V13346B-" + (9205);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13347_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26423 V13347A</title></head><body><main role="main"><h1>Complex Suite 26423</h1><button id="btn-26423">Execute 26423</button><p id="out-26423">Ready</p></main><script>document.getElementById("out-26423").textContent = "V13347A-" + (8206);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13347_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26424 V13347B</title></head><body><main role="main"><h1>Complex Suite 26424</h1><button id="btn-26424">Execute 26424</button><p id="out-26424">Ready</p></main><script>document.getElementById("out-26424").textContent = "V13347B-" + (9206);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13348_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26425 V13348A</title></head><body><main role="main"><h1>Complex Suite 26425</h1><button id="btn-26425">Execute 26425</button><p id="out-26425">Ready</p></main><script>document.getElementById("out-26425").textContent = "V13348A-" + (8207);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13348_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26426 V13348B</title></head><body><main role="main"><h1>Complex Suite 26426</h1><button id="btn-26426">Execute 26426</button><p id="out-26426">Ready</p></main><script>document.getElementById("out-26426").textContent = "V13348B-" + (9207);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13349_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26427 V13349A</title></head><body><main role="main"><h1>Complex Suite 26427</h1><button id="btn-26427">Execute 26427</button><p id="out-26427">Ready</p></main><script>document.getElementById("out-26427").textContent = "V13349A-" + (8208);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13349_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26428 V13349B</title></head><body><main role="main"><h1>Complex Suite 26428</h1><button id="btn-26428">Execute 26428</button><p id="out-26428">Ready</p></main><script>document.getElementById("out-26428").textContent = "V13349B-" + (9208);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13350_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26429 V13350A</title></head><body><main role="main"><h1>Complex Suite 26429</h1><button id="btn-26429">Execute 26429</button><p id="out-26429">Ready</p></main><script>document.getElementById("out-26429").textContent = "V13350A-" + (8209);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13350_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26430 V13350B</title></head><body><main role="main"><h1>Complex Suite 26430</h1><button id="btn-26430">Execute 26430</button><p id="out-26430">Ready</p></main><script>document.getElementById("out-26430").textContent = "V13350B-" + (9209);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13351_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26431 V13351A</title></head><body><main role="main"><h1>Complex Suite 26431</h1><button id="btn-26431">Execute 26431</button><p id="out-26431">Ready</p></main><script>document.getElementById("out-26431").textContent = "V13351A-" + (8210);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13351_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26432 V13351B</title></head><body><main role="main"><h1>Complex Suite 26432</h1><button id="btn-26432">Execute 26432</button><p id="out-26432">Ready</p></main><script>document.getElementById("out-26432").textContent = "V13351B-" + (9210);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13352_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26433 V13352A</title></head><body><main role="main"><h1>Complex Suite 26433</h1><button id="btn-26433">Execute 26433</button><p id="out-26433">Ready</p></main><script>document.getElementById("out-26433").textContent = "V13352A-" + (8211);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13352_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26434 V13352B</title></head><body><main role="main"><h1>Complex Suite 26434</h1><button id="btn-26434">Execute 26434</button><p id="out-26434">Ready</p></main><script>document.getElementById("out-26434").textContent = "V13352B-" + (9211);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13353_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26435 V13353A</title></head><body><main role="main"><h1>Complex Suite 26435</h1><button id="btn-26435">Execute 26435</button><p id="out-26435">Ready</p></main><script>document.getElementById("out-26435").textContent = "V13353A-" + (8212);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13353_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26436 V13353B</title></head><body><main role="main"><h1>Complex Suite 26436</h1><button id="btn-26436">Execute 26436</button><p id="out-26436">Ready</p></main><script>document.getElementById("out-26436").textContent = "V13353B-" + (9212);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13354_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26437 V13354A</title></head><body><main role="main"><h1>Complex Suite 26437</h1><button id="btn-26437">Execute 26437</button><p id="out-26437">Ready</p></main><script>document.getElementById("out-26437").textContent = "V13354A-" + (8213);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13354_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26438 V13354B</title></head><body><main role="main"><h1>Complex Suite 26438</h1><button id="btn-26438">Execute 26438</button><p id="out-26438">Ready</p></main><script>document.getElementById("out-26438").textContent = "V13354B-" + (9213);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13355_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26439 V13355A</title></head><body><main role="main"><h1>Complex Suite 26439</h1><button id="btn-26439">Execute 26439</button><p id="out-26439">Ready</p></main><script>document.getElementById("out-26439").textContent = "V13355A-" + (8214);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13355_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26440 V13355B</title></head><body><main role="main"><h1>Complex Suite 26440</h1><button id="btn-26440">Execute 26440</button><p id="out-26440">Ready</p></main><script>document.getElementById("out-26440").textContent = "V13355B-" + (9214);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13356_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26441 V13356A</title></head><body><main role="main"><h1>Complex Suite 26441</h1><button id="btn-26441">Execute 26441</button><p id="out-26441">Ready</p></main><script>document.getElementById("out-26441").textContent = "V13356A-" + (8215);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13356_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26442 V13356B</title></head><body><main role="main"><h1>Complex Suite 26442</h1><button id="btn-26442">Execute 26442</button><p id="out-26442">Ready</p></main><script>document.getElementById("out-26442").textContent = "V13356B-" + (9215);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13357_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26443 V13357A</title></head><body><main role="main"><h1>Complex Suite 26443</h1><button id="btn-26443">Execute 26443</button><p id="out-26443">Ready</p></main><script>document.getElementById("out-26443").textContent = "V13357A-" + (8216);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13357_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26444 V13357B</title></head><body><main role="main"><h1>Complex Suite 26444</h1><button id="btn-26444">Execute 26444</button><p id="out-26444">Ready</p></main><script>document.getElementById("out-26444").textContent = "V13357B-" + (9216);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13358_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26445 V13358A</title></head><body><main role="main"><h1>Complex Suite 26445</h1><button id="btn-26445">Execute 26445</button><p id="out-26445">Ready</p></main><script>document.getElementById("out-26445").textContent = "V13358A-" + (8217);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13358_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26446 V13358B</title></head><body><main role="main"><h1>Complex Suite 26446</h1><button id="btn-26446">Execute 26446</button><p id="out-26446">Ready</p></main><script>document.getElementById("out-26446").textContent = "V13358B-" + (9217);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13359_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26447 V13359A</title></head><body><main role="main"><h1>Complex Suite 26447</h1><button id="btn-26447">Execute 26447</button><p id="out-26447">Ready</p></main><script>document.getElementById("out-26447").textContent = "V13359A-" + (8218);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13359_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26448 V13359B</title></head><body><main role="main"><h1>Complex Suite 26448</h1><button id="btn-26448">Execute 26448</button><p id="out-26448">Ready</p></main><script>document.getElementById("out-26448").textContent = "V13359B-" + (9218);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13360_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26449 V13360A</title></head><body><main role="main"><h1>Complex Suite 26449</h1><button id="btn-26449">Execute 26449</button><p id="out-26449">Ready</p></main><script>document.getElementById("out-26449").textContent = "V13360A-" + (8219);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13360_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26450 V13360B</title></head><body><main role="main"><h1>Complex Suite 26450</h1><button id="btn-26450">Execute 26450</button><p id="out-26450">Ready</p></main><script>document.getElementById("out-26450").textContent = "V13360B-" + (9219);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13361_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26451 V13361A</title></head><body><main role="main"><h1>Complex Suite 26451</h1><button id="btn-26451">Execute 26451</button><p id="out-26451">Ready</p></main><script>document.getElementById("out-26451").textContent = "V13361A-" + (8220);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13361_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26452 V13361B</title></head><body><main role="main"><h1>Complex Suite 26452</h1><button id="btn-26452">Execute 26452</button><p id="out-26452">Ready</p></main><script>document.getElementById("out-26452").textContent = "V13361B-" + (9220);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13362_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26453 V13362A</title></head><body><main role="main"><h1>Complex Suite 26453</h1><button id="btn-26453">Execute 26453</button><p id="out-26453">Ready</p></main><script>document.getElementById("out-26453").textContent = "V13362A-" + (8221);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13362_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26454 V13362B</title></head><body><main role="main"><h1>Complex Suite 26454</h1><button id="btn-26454">Execute 26454</button><p id="out-26454">Ready</p></main><script>document.getElementById("out-26454").textContent = "V13362B-" + (9221);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13363_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26455 V13363A</title></head><body><main role="main"><h1>Complex Suite 26455</h1><button id="btn-26455">Execute 26455</button><p id="out-26455">Ready</p></main><script>document.getElementById("out-26455").textContent = "V13363A-" + (8222);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13363_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26456 V13363B</title></head><body><main role="main"><h1>Complex Suite 26456</h1><button id="btn-26456">Execute 26456</button><p id="out-26456">Ready</p></main><script>document.getElementById("out-26456").textContent = "V13363B-" + (9222);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13364_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26457 V13364A</title></head><body><main role="main"><h1>Complex Suite 26457</h1><button id="btn-26457">Execute 26457</button><p id="out-26457">Ready</p></main><script>document.getElementById("out-26457").textContent = "V13364A-" + (8223);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13364_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26458 V13364B</title></head><body><main role="main"><h1>Complex Suite 26458</h1><button id="btn-26458">Execute 26458</button><p id="out-26458">Ready</p></main><script>document.getElementById("out-26458").textContent = "V13364B-" + (9223);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13365_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26459 V13365A</title></head><body><main role="main"><h1>Complex Suite 26459</h1><button id="btn-26459">Execute 26459</button><p id="out-26459">Ready</p></main><script>document.getElementById("out-26459").textContent = "V13365A-" + (8224);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13365_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26460 V13365B</title></head><body><main role="main"><h1>Complex Suite 26460</h1><button id="btn-26460">Execute 26460</button><p id="out-26460">Ready</p></main><script>document.getElementById("out-26460").textContent = "V13365B-" + (9224);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13366_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26461 V13366A</title></head><body><main role="main"><h1>Complex Suite 26461</h1><button id="btn-26461">Execute 26461</button><p id="out-26461">Ready</p></main><script>document.getElementById("out-26461").textContent = "V13366A-" + (8225);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13366_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26462 V13366B</title></head><body><main role="main"><h1>Complex Suite 26462</h1><button id="btn-26462">Execute 26462</button><p id="out-26462">Ready</p></main><script>document.getElementById("out-26462").textContent = "V13366B-" + (9225);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13367_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26463 V13367A</title></head><body><main role="main"><h1>Complex Suite 26463</h1><button id="btn-26463">Execute 26463</button><p id="out-26463">Ready</p></main><script>document.getElementById("out-26463").textContent = "V13367A-" + (8226);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13367_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26464 V13367B</title></head><body><main role="main"><h1>Complex Suite 26464</h1><button id="btn-26464">Execute 26464</button><p id="out-26464">Ready</p></main><script>document.getElementById("out-26464").textContent = "V13367B-" + (9226);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13368_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26465 V13368A</title></head><body><main role="main"><h1>Complex Suite 26465</h1><button id="btn-26465">Execute 26465</button><p id="out-26465">Ready</p></main><script>document.getElementById("out-26465").textContent = "V13368A-" + (8227);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13368_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26466 V13368B</title></head><body><main role="main"><h1>Complex Suite 26466</h1><button id="btn-26466">Execute 26466</button><p id="out-26466">Ready</p></main><script>document.getElementById("out-26466").textContent = "V13368B-" + (9227);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13369_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26467 V13369A</title></head><body><main role="main"><h1>Complex Suite 26467</h1><button id="btn-26467">Execute 26467</button><p id="out-26467">Ready</p></main><script>document.getElementById("out-26467").textContent = "V13369A-" + (8228);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13369_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26468 V13369B</title></head><body><main role="main"><h1>Complex Suite 26468</h1><button id="btn-26468">Execute 26468</button><p id="out-26468">Ready</p></main><script>document.getElementById("out-26468").textContent = "V13369B-" + (9228);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13370_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26469 V13370A</title></head><body><main role="main"><h1>Complex Suite 26469</h1><button id="btn-26469">Execute 26469</button><p id="out-26469">Ready</p></main><script>document.getElementById("out-26469").textContent = "V13370A-" + (8229);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13370_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26470 V13370B</title></head><body><main role="main"><h1>Complex Suite 26470</h1><button id="btn-26470">Execute 26470</button><p id="out-26470">Ready</p></main><script>document.getElementById("out-26470").textContent = "V13370B-" + (9229);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13371_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26471 V13371A</title></head><body><main role="main"><h1>Complex Suite 26471</h1><button id="btn-26471">Execute 26471</button><p id="out-26471">Ready</p></main><script>document.getElementById("out-26471").textContent = "V13371A-" + (8230);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13371_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26472 V13371B</title></head><body><main role="main"><h1>Complex Suite 26472</h1><button id="btn-26472">Execute 26472</button><p id="out-26472">Ready</p></main><script>document.getElementById("out-26472").textContent = "V13371B-" + (9230);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13372_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26473 V13372A</title></head><body><main role="main"><h1>Complex Suite 26473</h1><button id="btn-26473">Execute 26473</button><p id="out-26473">Ready</p></main><script>document.getElementById("out-26473").textContent = "V13372A-" + (8231);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13372_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26474 V13372B</title></head><body><main role="main"><h1>Complex Suite 26474</h1><button id="btn-26474">Execute 26474</button><p id="out-26474">Ready</p></main><script>document.getElementById("out-26474").textContent = "V13372B-" + (9231);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13373_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26475 V13373A</title></head><body><main role="main"><h1>Complex Suite 26475</h1><button id="btn-26475">Execute 26475</button><p id="out-26475">Ready</p></main><script>document.getElementById("out-26475").textContent = "V13373A-" + (8232);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13373_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26476 V13373B</title></head><body><main role="main"><h1>Complex Suite 26476</h1><button id="btn-26476">Execute 26476</button><p id="out-26476">Ready</p></main><script>document.getElementById("out-26476").textContent = "V13373B-" + (9232);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13374_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26477 V13374A</title></head><body><main role="main"><h1>Complex Suite 26477</h1><button id="btn-26477">Execute 26477</button><p id="out-26477">Ready</p></main><script>document.getElementById("out-26477").textContent = "V13374A-" + (8233);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13374_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26478 V13374B</title></head><body><main role="main"><h1>Complex Suite 26478</h1><button id="btn-26478">Execute 26478</button><p id="out-26478">Ready</p></main><script>document.getElementById("out-26478").textContent = "V13374B-" + (9233);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13375_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26479 V13375A</title></head><body><main role="main"><h1>Complex Suite 26479</h1><button id="btn-26479">Execute 26479</button><p id="out-26479">Ready</p></main><script>document.getElementById("out-26479").textContent = "V13375A-" + (8234);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13375_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26480 V13375B</title></head><body><main role="main"><h1>Complex Suite 26480</h1><button id="btn-26480">Execute 26480</button><p id="out-26480">Ready</p></main><script>document.getElementById("out-26480").textContent = "V13375B-" + (9234);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13376_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26481 V13376A</title></head><body><main role="main"><h1>Complex Suite 26481</h1><button id="btn-26481">Execute 26481</button><p id="out-26481">Ready</p></main><script>document.getElementById("out-26481").textContent = "V13376A-" + (8235);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13376_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26482 V13376B</title></head><body><main role="main"><h1>Complex Suite 26482</h1><button id="btn-26482">Execute 26482</button><p id="out-26482">Ready</p></main><script>document.getElementById("out-26482").textContent = "V13376B-" + (9235);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13377_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26483 V13377A</title></head><body><main role="main"><h1>Complex Suite 26483</h1><button id="btn-26483">Execute 26483</button><p id="out-26483">Ready</p></main><script>document.getElementById("out-26483").textContent = "V13377A-" + (8236);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13377_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26484 V13377B</title></head><body><main role="main"><h1>Complex Suite 26484</h1><button id="btn-26484">Execute 26484</button><p id="out-26484">Ready</p></main><script>document.getElementById("out-26484").textContent = "V13377B-" + (9236);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13378_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26485 V13378A</title></head><body><main role="main"><h1>Complex Suite 26485</h1><button id="btn-26485">Execute 26485</button><p id="out-26485">Ready</p></main><script>document.getElementById("out-26485").textContent = "V13378A-" + (8237);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13378_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26486 V13378B</title></head><body><main role="main"><h1>Complex Suite 26486</h1><button id="btn-26486">Execute 26486</button><p id="out-26486">Ready</p></main><script>document.getElementById("out-26486").textContent = "V13378B-" + (9237);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13379_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26487 V13379A</title></head><body><main role="main"><h1>Complex Suite 26487</h1><button id="btn-26487">Execute 26487</button><p id="out-26487">Ready</p></main><script>document.getElementById("out-26487").textContent = "V13379A-" + (8238);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13379_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26488 V13379B</title></head><body><main role="main"><h1>Complex Suite 26488</h1><button id="btn-26488">Execute 26488</button><p id="out-26488">Ready</p></main><script>document.getElementById("out-26488").textContent = "V13379B-" + (9238);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13380_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26489 V13380A</title></head><body><main role="main"><h1>Complex Suite 26489</h1><button id="btn-26489">Execute 26489</button><p id="out-26489">Ready</p></main><script>document.getElementById("out-26489").textContent = "V13380A-" + (8239);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13380_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26490 V13380B</title></head><body><main role="main"><h1>Complex Suite 26490</h1><button id="btn-26490">Execute 26490</button><p id="out-26490">Ready</p></main><script>document.getElementById("out-26490").textContent = "V13380B-" + (9239);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13381_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26491 V13381A</title></head><body><main role="main"><h1>Complex Suite 26491</h1><button id="btn-26491">Execute 26491</button><p id="out-26491">Ready</p></main><script>document.getElementById("out-26491").textContent = "V13381A-" + (8240);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13381_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26492 V13381B</title></head><body><main role="main"><h1>Complex Suite 26492</h1><button id="btn-26492">Execute 26492</button><p id="out-26492">Ready</p></main><script>document.getElementById("out-26492").textContent = "V13381B-" + (9240);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13382_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26493 V13382A</title></head><body><main role="main"><h1>Complex Suite 26493</h1><button id="btn-26493">Execute 26493</button><p id="out-26493">Ready</p></main><script>document.getElementById("out-26493").textContent = "V13382A-" + (8241);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13382_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26494 V13382B</title></head><body><main role="main"><h1>Complex Suite 26494</h1><button id="btn-26494">Execute 26494</button><p id="out-26494">Ready</p></main><script>document.getElementById("out-26494").textContent = "V13382B-" + (9241);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13383_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26495 V13383A</title></head><body><main role="main"><h1>Complex Suite 26495</h1><button id="btn-26495">Execute 26495</button><p id="out-26495">Ready</p></main><script>document.getElementById("out-26495").textContent = "V13383A-" + (8242);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13383_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26496 V13383B</title></head><body><main role="main"><h1>Complex Suite 26496</h1><button id="btn-26496">Execute 26496</button><p id="out-26496">Ready</p></main><script>document.getElementById("out-26496").textContent = "V13383B-" + (9242);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13384_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26497 V13384A</title></head><body><main role="main"><h1>Complex Suite 26497</h1><button id="btn-26497">Execute 26497</button><p id="out-26497">Ready</p></main><script>document.getElementById("out-26497").textContent = "V13384A-" + (8243);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13384_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26498 V13384B</title></head><body><main role="main"><h1>Complex Suite 26498</h1><button id="btn-26498">Execute 26498</button><p id="out-26498">Ready</p></main><script>document.getElementById("out-26498").textContent = "V13384B-" + (9243);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13385_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26499 V13385A</title></head><body><main role="main"><h1>Complex Suite 26499</h1><button id="btn-26499">Execute 26499</button><p id="out-26499">Ready</p></main><script>document.getElementById("out-26499").textContent = "V13385A-" + (8244);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13385_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26500 V13385B</title></head><body><main role="main"><h1>Complex Suite 26500</h1><button id="btn-26500">Execute 26500</button><p id="out-26500">Ready</p></main><script>document.getElementById("out-26500").textContent = "V13385B-" + (9244);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13386_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26501 V13386A</title></head><body><main role="main"><h1>Complex Suite 26501</h1><button id="btn-26501">Execute 26501</button><p id="out-26501">Ready</p></main><script>document.getElementById("out-26501").textContent = "V13386A-" + (8245);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13386_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26502 V13386B</title></head><body><main role="main"><h1>Complex Suite 26502</h1><button id="btn-26502">Execute 26502</button><p id="out-26502">Ready</p></main><script>document.getElementById("out-26502").textContent = "V13386B-" + (9245);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13387_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26503 V13387A</title></head><body><main role="main"><h1>Complex Suite 26503</h1><button id="btn-26503">Execute 26503</button><p id="out-26503">Ready</p></main><script>document.getElementById("out-26503").textContent = "V13387A-" + (8246);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13387_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26504 V13387B</title></head><body><main role="main"><h1>Complex Suite 26504</h1><button id="btn-26504">Execute 26504</button><p id="out-26504">Ready</p></main><script>document.getElementById("out-26504").textContent = "V13387B-" + (9246);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13388_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26505 V13388A</title></head><body><main role="main"><h1>Complex Suite 26505</h1><button id="btn-26505">Execute 26505</button><p id="out-26505">Ready</p></main><script>document.getElementById("out-26505").textContent = "V13388A-" + (8247);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13388_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26506 V13388B</title></head><body><main role="main"><h1>Complex Suite 26506</h1><button id="btn-26506">Execute 26506</button><p id="out-26506">Ready</p></main><script>document.getElementById("out-26506").textContent = "V13388B-" + (9247);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13389_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26507 V13389A</title></head><body><main role="main"><h1>Complex Suite 26507</h1><button id="btn-26507">Execute 26507</button><p id="out-26507">Ready</p></main><script>document.getElementById("out-26507").textContent = "V13389A-" + (8248);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13389_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26508 V13389B</title></head><body><main role="main"><h1>Complex Suite 26508</h1><button id="btn-26508">Execute 26508</button><p id="out-26508">Ready</p></main><script>document.getElementById("out-26508").textContent = "V13389B-" + (9248);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13390_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26509 V13390A</title></head><body><main role="main"><h1>Complex Suite 26509</h1><button id="btn-26509">Execute 26509</button><p id="out-26509">Ready</p></main><script>document.getElementById("out-26509").textContent = "V13390A-" + (8249);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13390_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26510 V13390B</title></head><body><main role="main"><h1>Complex Suite 26510</h1><button id="btn-26510">Execute 26510</button><p id="out-26510">Ready</p></main><script>document.getElementById("out-26510").textContent = "V13390B-" + (9249);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13391_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26511 V13391A</title></head><body><main role="main"><h1>Complex Suite 26511</h1><button id="btn-26511">Execute 26511</button><p id="out-26511">Ready</p></main><script>document.getElementById("out-26511").textContent = "V13391A-" + (8250);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13391_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26512 V13391B</title></head><body><main role="main"><h1>Complex Suite 26512</h1><button id="btn-26512">Execute 26512</button><p id="out-26512">Ready</p></main><script>document.getElementById("out-26512").textContent = "V13391B-" + (9250);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13392_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26513 V13392A</title></head><body><main role="main"><h1>Complex Suite 26513</h1><button id="btn-26513">Execute 26513</button><p id="out-26513">Ready</p></main><script>document.getElementById("out-26513").textContent = "V13392A-" + (8251);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13392_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26514 V13392B</title></head><body><main role="main"><h1>Complex Suite 26514</h1><button id="btn-26514">Execute 26514</button><p id="out-26514">Ready</p></main><script>document.getElementById("out-26514").textContent = "V13392B-" + (9251);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13393_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26515 V13393A</title></head><body><main role="main"><h1>Complex Suite 26515</h1><button id="btn-26515">Execute 26515</button><p id="out-26515">Ready</p></main><script>document.getElementById("out-26515").textContent = "V13393A-" + (8252);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13393_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26516 V13393B</title></head><body><main role="main"><h1>Complex Suite 26516</h1><button id="btn-26516">Execute 26516</button><p id="out-26516">Ready</p></main><script>document.getElementById("out-26516").textContent = "V13393B-" + (9252);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13394_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26517 V13394A</title></head><body><main role="main"><h1>Complex Suite 26517</h1><button id="btn-26517">Execute 26517</button><p id="out-26517">Ready</p></main><script>document.getElementById("out-26517").textContent = "V13394A-" + (8253);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13394_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26518 V13394B</title></head><body><main role="main"><h1>Complex Suite 26518</h1><button id="btn-26518">Execute 26518</button><p id="out-26518">Ready</p></main><script>document.getElementById("out-26518").textContent = "V13394B-" + (9253);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13395_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26519 V13395A</title></head><body><main role="main"><h1>Complex Suite 26519</h1><button id="btn-26519">Execute 26519</button><p id="out-26519">Ready</p></main><script>document.getElementById("out-26519").textContent = "V13395A-" + (8254);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13395_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26520 V13395B</title></head><body><main role="main"><h1>Complex Suite 26520</h1><button id="btn-26520">Execute 26520</button><p id="out-26520">Ready</p></main><script>document.getElementById("out-26520").textContent = "V13395B-" + (9254);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13396_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26521 V13396A</title></head><body><main role="main"><h1>Complex Suite 26521</h1><button id="btn-26521">Execute 26521</button><p id="out-26521">Ready</p></main><script>document.getElementById("out-26521").textContent = "V13396A-" + (8255);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13396_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26522 V13396B</title></head><body><main role="main"><h1>Complex Suite 26522</h1><button id="btn-26522">Execute 26522</button><p id="out-26522">Ready</p></main><script>document.getElementById("out-26522").textContent = "V13396B-" + (9255);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13397_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26523 V13397A</title></head><body><main role="main"><h1>Complex Suite 26523</h1><button id="btn-26523">Execute 26523</button><p id="out-26523">Ready</p></main><script>document.getElementById("out-26523").textContent = "V13397A-" + (8256);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13397_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26524 V13397B</title></head><body><main role="main"><h1>Complex Suite 26524</h1><button id="btn-26524">Execute 26524</button><p id="out-26524">Ready</p></main><script>document.getElementById("out-26524").textContent = "V13397B-" + (9256);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13398_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26525 V13398A</title></head><body><main role="main"><h1>Complex Suite 26525</h1><button id="btn-26525">Execute 26525</button><p id="out-26525">Ready</p></main><script>document.getElementById("out-26525").textContent = "V13398A-" + (8257);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13398_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26526 V13398B</title></head><body><main role="main"><h1>Complex Suite 26526</h1><button id="btn-26526">Execute 26526</button><p id="out-26526">Ready</p></main><script>document.getElementById("out-26526").textContent = "V13398B-" + (9257);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13399_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26527 V13399A</title></head><body><main role="main"><h1>Complex Suite 26527</h1><button id="btn-26527">Execute 26527</button><p id="out-26527">Ready</p></main><script>document.getElementById("out-26527").textContent = "V13399A-" + (8258);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13399_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26528 V13399B</title></head><body><main role="main"><h1>Complex Suite 26528</h1><button id="btn-26528">Execute 26528</button><p id="out-26528">Ready</p></main><script>document.getElementById("out-26528").textContent = "V13399B-" + (9258);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13400_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26529 V13400A</title></head><body><main role="main"><h1>Complex Suite 26529</h1><button id="btn-26529">Execute 26529</button><p id="out-26529">Ready</p></main><script>document.getElementById("out-26529").textContent = "V13400A-" + (8259);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13400_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26530 V13400B</title></head><body><main role="main"><h1>Complex Suite 26530</h1><button id="btn-26530">Execute 26530</button><p id="out-26530">Ready</p></main><script>document.getElementById("out-26530").textContent = "V13400B-" + (9259);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13401_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26531 V13401A</title></head><body><main role="main"><h1>Complex Suite 26531</h1><button id="btn-26531">Execute 26531</button><p id="out-26531">Ready</p></main><script>document.getElementById("out-26531").textContent = "V13401A-" + (8260);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13401_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26532 V13401B</title></head><body><main role="main"><h1>Complex Suite 26532</h1><button id="btn-26532">Execute 26532</button><p id="out-26532">Ready</p></main><script>document.getElementById("out-26532").textContent = "V13401B-" + (9260);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13402_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26533 V13402A</title></head><body><main role="main"><h1>Complex Suite 26533</h1><button id="btn-26533">Execute 26533</button><p id="out-26533">Ready</p></main><script>document.getElementById("out-26533").textContent = "V13402A-" + (8261);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13402_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26534 V13402B</title></head><body><main role="main"><h1>Complex Suite 26534</h1><button id="btn-26534">Execute 26534</button><p id="out-26534">Ready</p></main><script>document.getElementById("out-26534").textContent = "V13402B-" + (9261);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13403_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26535 V13403A</title></head><body><main role="main"><h1>Complex Suite 26535</h1><button id="btn-26535">Execute 26535</button><p id="out-26535">Ready</p></main><script>document.getElementById("out-26535").textContent = "V13403A-" + (8262);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13403_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26536 V13403B</title></head><body><main role="main"><h1>Complex Suite 26536</h1><button id="btn-26536">Execute 26536</button><p id="out-26536">Ready</p></main><script>document.getElementById("out-26536").textContent = "V13403B-" + (9262);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13404_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26537 V13404A</title></head><body><main role="main"><h1>Complex Suite 26537</h1><button id="btn-26537">Execute 26537</button><p id="out-26537">Ready</p></main><script>document.getElementById("out-26537").textContent = "V13404A-" + (8263);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13404_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26538 V13404B</title></head><body><main role="main"><h1>Complex Suite 26538</h1><button id="btn-26538">Execute 26538</button><p id="out-26538">Ready</p></main><script>document.getElementById("out-26538").textContent = "V13404B-" + (9263);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13405_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26539 V13405A</title></head><body><main role="main"><h1>Complex Suite 26539</h1><button id="btn-26539">Execute 26539</button><p id="out-26539">Ready</p></main><script>document.getElementById("out-26539").textContent = "V13405A-" + (8264);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13405_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26540 V13405B</title></head><body><main role="main"><h1>Complex Suite 26540</h1><button id="btn-26540">Execute 26540</button><p id="out-26540">Ready</p></main><script>document.getElementById("out-26540").textContent = "V13405B-" + (9264);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13406_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26541 V13406A</title></head><body><main role="main"><h1>Complex Suite 26541</h1><button id="btn-26541">Execute 26541</button><p id="out-26541">Ready</p></main><script>document.getElementById("out-26541").textContent = "V13406A-" + (8265);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13406_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26542 V13406B</title></head><body><main role="main"><h1>Complex Suite 26542</h1><button id="btn-26542">Execute 26542</button><p id="out-26542">Ready</p></main><script>document.getElementById("out-26542").textContent = "V13406B-" + (9265);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13407_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26543 V13407A</title></head><body><main role="main"><h1>Complex Suite 26543</h1><button id="btn-26543">Execute 26543</button><p id="out-26543">Ready</p></main><script>document.getElementById("out-26543").textContent = "V13407A-" + (8266);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13407_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26544 V13407B</title></head><body><main role="main"><h1>Complex Suite 26544</h1><button id="btn-26544">Execute 26544</button><p id="out-26544">Ready</p></main><script>document.getElementById("out-26544").textContent = "V13407B-" + (9266);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13408_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26545 V13408A</title></head><body><main role="main"><h1>Complex Suite 26545</h1><button id="btn-26545">Execute 26545</button><p id="out-26545">Ready</p></main><script>document.getElementById("out-26545").textContent = "V13408A-" + (8267);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13408_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26546 V13408B</title></head><body><main role="main"><h1>Complex Suite 26546</h1><button id="btn-26546">Execute 26546</button><p id="out-26546">Ready</p></main><script>document.getElementById("out-26546").textContent = "V13408B-" + (9267);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13409_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26547 V13409A</title></head><body><main role="main"><h1>Complex Suite 26547</h1><button id="btn-26547">Execute 26547</button><p id="out-26547">Ready</p></main><script>document.getElementById("out-26547").textContent = "V13409A-" + (8268);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13409_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26548 V13409B</title></head><body><main role="main"><h1>Complex Suite 26548</h1><button id="btn-26548">Execute 26548</button><p id="out-26548">Ready</p></main><script>document.getElementById("out-26548").textContent = "V13409B-" + (9268);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13410_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26549 V13410A</title></head><body><main role="main"><h1>Complex Suite 26549</h1><button id="btn-26549">Execute 26549</button><p id="out-26549">Ready</p></main><script>document.getElementById("out-26549").textContent = "V13410A-" + (8269);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13410_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26550 V13410B</title></head><body><main role="main"><h1>Complex Suite 26550</h1><button id="btn-26550">Execute 26550</button><p id="out-26550">Ready</p></main><script>document.getElementById("out-26550").textContent = "V13410B-" + (9269);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13411_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26551 V13411A</title></head><body><main role="main"><h1>Complex Suite 26551</h1><button id="btn-26551">Execute 26551</button><p id="out-26551">Ready</p></main><script>document.getElementById("out-26551").textContent = "V13411A-" + (8270);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13411_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26552 V13411B</title></head><body><main role="main"><h1>Complex Suite 26552</h1><button id="btn-26552">Execute 26552</button><p id="out-26552">Ready</p></main><script>document.getElementById("out-26552").textContent = "V13411B-" + (9270);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13412_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26553 V13412A</title></head><body><main role="main"><h1>Complex Suite 26553</h1><button id="btn-26553">Execute 26553</button><p id="out-26553">Ready</p></main><script>document.getElementById("out-26553").textContent = "V13412A-" + (8271);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13412_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26554 V13412B</title></head><body><main role="main"><h1>Complex Suite 26554</h1><button id="btn-26554">Execute 26554</button><p id="out-26554">Ready</p></main><script>document.getElementById("out-26554").textContent = "V13412B-" + (9271);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13413_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26555 V13413A</title></head><body><main role="main"><h1>Complex Suite 26555</h1><button id="btn-26555">Execute 26555</button><p id="out-26555">Ready</p></main><script>document.getElementById("out-26555").textContent = "V13413A-" + (8272);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13413_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26556 V13413B</title></head><body><main role="main"><h1>Complex Suite 26556</h1><button id="btn-26556">Execute 26556</button><p id="out-26556">Ready</p></main><script>document.getElementById("out-26556").textContent = "V13413B-" + (9272);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13414_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26557 V13414A</title></head><body><main role="main"><h1>Complex Suite 26557</h1><button id="btn-26557">Execute 26557</button><p id="out-26557">Ready</p></main><script>document.getElementById("out-26557").textContent = "V13414A-" + (8273);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13414_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26558 V13414B</title></head><body><main role="main"><h1>Complex Suite 26558</h1><button id="btn-26558">Execute 26558</button><p id="out-26558">Ready</p></main><script>document.getElementById("out-26558").textContent = "V13414B-" + (9273);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13415_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26559 V13415A</title></head><body><main role="main"><h1>Complex Suite 26559</h1><button id="btn-26559">Execute 26559</button><p id="out-26559">Ready</p></main><script>document.getElementById("out-26559").textContent = "V13415A-" + (8274);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13415_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26560 V13415B</title></head><body><main role="main"><h1>Complex Suite 26560</h1><button id="btn-26560">Execute 26560</button><p id="out-26560">Ready</p></main><script>document.getElementById("out-26560").textContent = "V13415B-" + (9274);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13416_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26561 V13416A</title></head><body><main role="main"><h1>Complex Suite 26561</h1><button id="btn-26561">Execute 26561</button><p id="out-26561">Ready</p></main><script>document.getElementById("out-26561").textContent = "V13416A-" + (8275);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13416_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26562 V13416B</title></head><body><main role="main"><h1>Complex Suite 26562</h1><button id="btn-26562">Execute 26562</button><p id="out-26562">Ready</p></main><script>document.getElementById("out-26562").textContent = "V13416B-" + (9275);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13417_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26563 V13417A</title></head><body><main role="main"><h1>Complex Suite 26563</h1><button id="btn-26563">Execute 26563</button><p id="out-26563">Ready</p></main><script>document.getElementById("out-26563").textContent = "V13417A-" + (8276);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13417_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26564 V13417B</title></head><body><main role="main"><h1>Complex Suite 26564</h1><button id="btn-26564">Execute 26564</button><p id="out-26564">Ready</p></main><script>document.getElementById("out-26564").textContent = "V13417B-" + (9276);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13418_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26565 V13418A</title></head><body><main role="main"><h1>Complex Suite 26565</h1><button id="btn-26565">Execute 26565</button><p id="out-26565">Ready</p></main><script>document.getElementById("out-26565").textContent = "V13418A-" + (8277);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13418_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26566 V13418B</title></head><body><main role="main"><h1>Complex Suite 26566</h1><button id="btn-26566">Execute 26566</button><p id="out-26566">Ready</p></main><script>document.getElementById("out-26566").textContent = "V13418B-" + (9277);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13419_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26567 V13419A</title></head><body><main role="main"><h1>Complex Suite 26567</h1><button id="btn-26567">Execute 26567</button><p id="out-26567">Ready</p></main><script>document.getElementById("out-26567").textContent = "V13419A-" + (8278);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13419_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26568 V13419B</title></head><body><main role="main"><h1>Complex Suite 26568</h1><button id="btn-26568">Execute 26568</button><p id="out-26568">Ready</p></main><script>document.getElementById("out-26568").textContent = "V13419B-" + (9278);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13420_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26569 V13420A</title></head><body><main role="main"><h1>Complex Suite 26569</h1><button id="btn-26569">Execute 26569</button><p id="out-26569">Ready</p></main><script>document.getElementById("out-26569").textContent = "V13420A-" + (8279);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13420_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26570 V13420B</title></head><body><main role="main"><h1>Complex Suite 26570</h1><button id="btn-26570">Execute 26570</button><p id="out-26570">Ready</p></main><script>document.getElementById("out-26570").textContent = "V13420B-" + (9279);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13421_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26571 V13421A</title></head><body><main role="main"><h1>Complex Suite 26571</h1><button id="btn-26571">Execute 26571</button><p id="out-26571">Ready</p></main><script>document.getElementById("out-26571").textContent = "V13421A-" + (8280);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13421_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26572 V13421B</title></head><body><main role="main"><h1>Complex Suite 26572</h1><button id="btn-26572">Execute 26572</button><p id="out-26572">Ready</p></main><script>document.getElementById("out-26572").textContent = "V13421B-" + (9280);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13422_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26573 V13422A</title></head><body><main role="main"><h1>Complex Suite 26573</h1><button id="btn-26573">Execute 26573</button><p id="out-26573">Ready</p></main><script>document.getElementById("out-26573").textContent = "V13422A-" + (8281);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13422_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26574 V13422B</title></head><body><main role="main"><h1>Complex Suite 26574</h1><button id="btn-26574">Execute 26574</button><p id="out-26574">Ready</p></main><script>document.getElementById("out-26574").textContent = "V13422B-" + (9281);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13423_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26575 V13423A</title></head><body><main role="main"><h1>Complex Suite 26575</h1><button id="btn-26575">Execute 26575</button><p id="out-26575">Ready</p></main><script>document.getElementById("out-26575").textContent = "V13423A-" + (8282);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13423_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26576 V13423B</title></head><body><main role="main"><h1>Complex Suite 26576</h1><button id="btn-26576">Execute 26576</button><p id="out-26576">Ready</p></main><script>document.getElementById("out-26576").textContent = "V13423B-" + (9282);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13424_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26577 V13424A</title></head><body><main role="main"><h1>Complex Suite 26577</h1><button id="btn-26577">Execute 26577</button><p id="out-26577">Ready</p></main><script>document.getElementById("out-26577").textContent = "V13424A-" + (8283);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13424_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26578 V13424B</title></head><body><main role="main"><h1>Complex Suite 26578</h1><button id="btn-26578">Execute 26578</button><p id="out-26578">Ready</p></main><script>document.getElementById("out-26578").textContent = "V13424B-" + (9283);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13425_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26579 V13425A</title></head><body><main role="main"><h1>Complex Suite 26579</h1><button id="btn-26579">Execute 26579</button><p id="out-26579">Ready</p></main><script>document.getElementById("out-26579").textContent = "V13425A-" + (8284);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13425_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26580 V13425B</title></head><body><main role="main"><h1>Complex Suite 26580</h1><button id="btn-26580">Execute 26580</button><p id="out-26580">Ready</p></main><script>document.getElementById("out-26580").textContent = "V13425B-" + (9284);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13426_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26581 V13426A</title></head><body><main role="main"><h1>Complex Suite 26581</h1><button id="btn-26581">Execute 26581</button><p id="out-26581">Ready</p></main><script>document.getElementById("out-26581").textContent = "V13426A-" + (8285);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13426_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26582 V13426B</title></head><body><main role="main"><h1>Complex Suite 26582</h1><button id="btn-26582">Execute 26582</button><p id="out-26582">Ready</p></main><script>document.getElementById("out-26582").textContent = "V13426B-" + (9285);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13427_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26583 V13427A</title></head><body><main role="main"><h1>Complex Suite 26583</h1><button id="btn-26583">Execute 26583</button><p id="out-26583">Ready</p></main><script>document.getElementById("out-26583").textContent = "V13427A-" + (8286);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13427_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26584 V13427B</title></head><body><main role="main"><h1>Complex Suite 26584</h1><button id="btn-26584">Execute 26584</button><p id="out-26584">Ready</p></main><script>document.getElementById("out-26584").textContent = "V13427B-" + (9286);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13428_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26585 V13428A</title></head><body><main role="main"><h1>Complex Suite 26585</h1><button id="btn-26585">Execute 26585</button><p id="out-26585">Ready</p></main><script>document.getElementById("out-26585").textContent = "V13428A-" + (8287);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13428_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26586 V13428B</title></head><body><main role="main"><h1>Complex Suite 26586</h1><button id="btn-26586">Execute 26586</button><p id="out-26586">Ready</p></main><script>document.getElementById("out-26586").textContent = "V13428B-" + (9287);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13429_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26587 V13429A</title></head><body><main role="main"><h1>Complex Suite 26587</h1><button id="btn-26587">Execute 26587</button><p id="out-26587">Ready</p></main><script>document.getElementById("out-26587").textContent = "V13429A-" + (8288);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13429_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26588 V13429B</title></head><body><main role="main"><h1>Complex Suite 26588</h1><button id="btn-26588">Execute 26588</button><p id="out-26588">Ready</p></main><script>document.getElementById("out-26588").textContent = "V13429B-" + (9288);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13430_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26589 V13430A</title></head><body><main role="main"><h1>Complex Suite 26589</h1><button id="btn-26589">Execute 26589</button><p id="out-26589">Ready</p></main><script>document.getElementById("out-26589").textContent = "V13430A-" + (8289);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13430_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26590 V13430B</title></head><body><main role="main"><h1>Complex Suite 26590</h1><button id="btn-26590">Execute 26590</button><p id="out-26590">Ready</p></main><script>document.getElementById("out-26590").textContent = "V13430B-" + (9289);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13431_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26591 V13431A</title></head><body><main role="main"><h1>Complex Suite 26591</h1><button id="btn-26591">Execute 26591</button><p id="out-26591">Ready</p></main><script>document.getElementById("out-26591").textContent = "V13431A-" + (8290);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13431_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26592 V13431B</title></head><body><main role="main"><h1>Complex Suite 26592</h1><button id="btn-26592">Execute 26592</button><p id="out-26592">Ready</p></main><script>document.getElementById("out-26592").textContent = "V13431B-" + (9290);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13432_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26593 V13432A</title></head><body><main role="main"><h1>Complex Suite 26593</h1><button id="btn-26593">Execute 26593</button><p id="out-26593">Ready</p></main><script>document.getElementById("out-26593").textContent = "V13432A-" + (8291);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13432_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26594 V13432B</title></head><body><main role="main"><h1>Complex Suite 26594</h1><button id="btn-26594">Execute 26594</button><p id="out-26594">Ready</p></main><script>document.getElementById("out-26594").textContent = "V13432B-" + (9291);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13433_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26595 V13433A</title></head><body><main role="main"><h1>Complex Suite 26595</h1><button id="btn-26595">Execute 26595</button><p id="out-26595">Ready</p></main><script>document.getElementById("out-26595").textContent = "V13433A-" + (8292);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13433_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26596 V13433B</title></head><body><main role="main"><h1>Complex Suite 26596</h1><button id="btn-26596">Execute 26596</button><p id="out-26596">Ready</p></main><script>document.getElementById("out-26596").textContent = "V13433B-" + (9292);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13434_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26597 V13434A</title></head><body><main role="main"><h1>Complex Suite 26597</h1><button id="btn-26597">Execute 26597</button><p id="out-26597">Ready</p></main><script>document.getElementById("out-26597").textContent = "V13434A-" + (8293);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13434_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26598 V13434B</title></head><body><main role="main"><h1>Complex Suite 26598</h1><button id="btn-26598">Execute 26598</button><p id="out-26598">Ready</p></main><script>document.getElementById("out-26598").textContent = "V13434B-" + (9293);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13435_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26599 V13435A</title></head><body><main role="main"><h1>Complex Suite 26599</h1><button id="btn-26599">Execute 26599</button><p id="out-26599">Ready</p></main><script>document.getElementById("out-26599").textContent = "V13435A-" + (8294);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13435_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26600 V13435B</title></head><body><main role="main"><h1>Complex Suite 26600</h1><button id="btn-26600">Execute 26600</button><p id="out-26600">Ready</p></main><script>document.getElementById("out-26600").textContent = "V13435B-" + (9294);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13436_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26601 V13436A</title></head><body><main role="main"><h1>Complex Suite 26601</h1><button id="btn-26601">Execute 26601</button><p id="out-26601">Ready</p></main><script>document.getElementById("out-26601").textContent = "V13436A-" + (8295);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13436_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26602 V13436B</title></head><body><main role="main"><h1>Complex Suite 26602</h1><button id="btn-26602">Execute 26602</button><p id="out-26602">Ready</p></main><script>document.getElementById("out-26602").textContent = "V13436B-" + (9295);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13437_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26603 V13437A</title></head><body><main role="main"><h1>Complex Suite 26603</h1><button id="btn-26603">Execute 26603</button><p id="out-26603">Ready</p></main><script>document.getElementById("out-26603").textContent = "V13437A-" + (8296);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13437_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26604 V13437B</title></head><body><main role="main"><h1>Complex Suite 26604</h1><button id="btn-26604">Execute 26604</button><p id="out-26604">Ready</p></main><script>document.getElementById("out-26604").textContent = "V13437B-" + (9296);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13438_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26605 V13438A</title></head><body><main role="main"><h1>Complex Suite 26605</h1><button id="btn-26605">Execute 26605</button><p id="out-26605">Ready</p></main><script>document.getElementById("out-26605").textContent = "V13438A-" + (8297);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13438_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26606 V13438B</title></head><body><main role="main"><h1>Complex Suite 26606</h1><button id="btn-26606">Execute 26606</button><p id="out-26606">Ready</p></main><script>document.getElementById("out-26606").textContent = "V13438B-" + (9297);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13439_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26607 V13439A</title></head><body><main role="main"><h1>Complex Suite 26607</h1><button id="btn-26607">Execute 26607</button><p id="out-26607">Ready</p></main><script>document.getElementById("out-26607").textContent = "V13439A-" + (8298);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13439_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26608 V13439B</title></head><body><main role="main"><h1>Complex Suite 26608</h1><button id="btn-26608">Execute 26608</button><p id="out-26608">Ready</p></main><script>document.getElementById("out-26608").textContent = "V13439B-" + (9298);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13440_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26609 V13440A</title></head><body><main role="main"><h1>Complex Suite 26609</h1><button id="btn-26609">Execute 26609</button><p id="out-26609">Ready</p></main><script>document.getElementById("out-26609").textContent = "V13440A-" + (8299);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13440_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26610 V13440B</title></head><body><main role="main"><h1>Complex Suite 26610</h1><button id="btn-26610">Execute 26610</button><p id="out-26610">Ready</p></main><script>document.getElementById("out-26610").textContent = "V13440B-" + (9299);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13441_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26611 V13441A</title></head><body><main role="main"><h1>Complex Suite 26611</h1><button id="btn-26611">Execute 26611</button><p id="out-26611">Ready</p></main><script>document.getElementById("out-26611").textContent = "V13441A-" + (8300);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13441_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26612 V13441B</title></head><body><main role="main"><h1>Complex Suite 26612</h1><button id="btn-26612">Execute 26612</button><p id="out-26612">Ready</p></main><script>document.getElementById("out-26612").textContent = "V13441B-" + (9300);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13442_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26613 V13442A</title></head><body><main role="main"><h1>Complex Suite 26613</h1><button id="btn-26613">Execute 26613</button><p id="out-26613">Ready</p></main><script>document.getElementById("out-26613").textContent = "V13442A-" + (8301);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13442_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26614 V13442B</title></head><body><main role="main"><h1>Complex Suite 26614</h1><button id="btn-26614">Execute 26614</button><p id="out-26614">Ready</p></main><script>document.getElementById("out-26614").textContent = "V13442B-" + (9301);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13443_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26615 V13443A</title></head><body><main role="main"><h1>Complex Suite 26615</h1><button id="btn-26615">Execute 26615</button><p id="out-26615">Ready</p></main><script>document.getElementById("out-26615").textContent = "V13443A-" + (8302);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13443_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26616 V13443B</title></head><body><main role="main"><h1>Complex Suite 26616</h1><button id="btn-26616">Execute 26616</button><p id="out-26616">Ready</p></main><script>document.getElementById("out-26616").textContent = "V13443B-" + (9302);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13444_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26617 V13444A</title></head><body><main role="main"><h1>Complex Suite 26617</h1><button id="btn-26617">Execute 26617</button><p id="out-26617">Ready</p></main><script>document.getElementById("out-26617").textContent = "V13444A-" + (8303);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13444_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26618 V13444B</title></head><body><main role="main"><h1>Complex Suite 26618</h1><button id="btn-26618">Execute 26618</button><p id="out-26618">Ready</p></main><script>document.getElementById("out-26618").textContent = "V13444B-" + (9303);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13445_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26619 V13445A</title></head><body><main role="main"><h1>Complex Suite 26619</h1><button id="btn-26619">Execute 26619</button><p id="out-26619">Ready</p></main><script>document.getElementById("out-26619").textContent = "V13445A-" + (8304);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13445_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26620 V13445B</title></head><body><main role="main"><h1>Complex Suite 26620</h1><button id="btn-26620">Execute 26620</button><p id="out-26620">Ready</p></main><script>document.getElementById("out-26620").textContent = "V13445B-" + (9304);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13446_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26621 V13446A</title></head><body><main role="main"><h1>Complex Suite 26621</h1><button id="btn-26621">Execute 26621</button><p id="out-26621">Ready</p></main><script>document.getElementById("out-26621").textContent = "V13446A-" + (8305);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13446_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26622 V13446B</title></head><body><main role="main"><h1>Complex Suite 26622</h1><button id="btn-26622">Execute 26622</button><p id="out-26622">Ready</p></main><script>document.getElementById("out-26622").textContent = "V13446B-" + (9305);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13447_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26623 V13447A</title></head><body><main role="main"><h1>Complex Suite 26623</h1><button id="btn-26623">Execute 26623</button><p id="out-26623">Ready</p></main><script>document.getElementById("out-26623").textContent = "V13447A-" + (8306);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13447_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26624 V13447B</title></head><body><main role="main"><h1>Complex Suite 26624</h1><button id="btn-26624">Execute 26624</button><p id="out-26624">Ready</p></main><script>document.getElementById("out-26624").textContent = "V13447B-" + (9306);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13448_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26625 V13448A</title></head><body><main role="main"><h1>Complex Suite 26625</h1><button id="btn-26625">Execute 26625</button><p id="out-26625">Ready</p></main><script>document.getElementById("out-26625").textContent = "V13448A-" + (8307);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13448_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26626 V13448B</title></head><body><main role="main"><h1>Complex Suite 26626</h1><button id="btn-26626">Execute 26626</button><p id="out-26626">Ready</p></main><script>document.getElementById("out-26626").textContent = "V13448B-" + (9307);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13449_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26627 V13449A</title></head><body><main role="main"><h1>Complex Suite 26627</h1><button id="btn-26627">Execute 26627</button><p id="out-26627">Ready</p></main><script>document.getElementById("out-26627").textContent = "V13449A-" + (8308);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13449_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26628 V13449B</title></head><body><main role="main"><h1>Complex Suite 26628</h1><button id="btn-26628">Execute 26628</button><p id="out-26628">Ready</p></main><script>document.getElementById("out-26628").textContent = "V13449B-" + (9308);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13450_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26629 V13450A</title></head><body><main role="main"><h1>Complex Suite 26629</h1><button id="btn-26629">Execute 26629</button><p id="out-26629">Ready</p></main><script>document.getElementById("out-26629").textContent = "V13450A-" + (8309);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13450_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26630 V13450B</title></head><body><main role="main"><h1>Complex Suite 26630</h1><button id="btn-26630">Execute 26630</button><p id="out-26630">Ready</p></main><script>document.getElementById("out-26630").textContent = "V13450B-" + (9309);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13451_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26631 V13451A</title></head><body><main role="main"><h1>Complex Suite 26631</h1><button id="btn-26631">Execute 26631</button><p id="out-26631">Ready</p></main><script>document.getElementById("out-26631").textContent = "V13451A-" + (8310);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13451_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26632 V13451B</title></head><body><main role="main"><h1>Complex Suite 26632</h1><button id="btn-26632">Execute 26632</button><p id="out-26632">Ready</p></main><script>document.getElementById("out-26632").textContent = "V13451B-" + (9310);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13452_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26633 V13452A</title></head><body><main role="main"><h1>Complex Suite 26633</h1><button id="btn-26633">Execute 26633</button><p id="out-26633">Ready</p></main><script>document.getElementById("out-26633").textContent = "V13452A-" + (8311);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13452_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26634 V13452B</title></head><body><main role="main"><h1>Complex Suite 26634</h1><button id="btn-26634">Execute 26634</button><p id="out-26634">Ready</p></main><script>document.getElementById("out-26634").textContent = "V13452B-" + (9311);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13453_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26635 V13453A</title></head><body><main role="main"><h1>Complex Suite 26635</h1><button id="btn-26635">Execute 26635</button><p id="out-26635">Ready</p></main><script>document.getElementById("out-26635").textContent = "V13453A-" + (8312);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13453_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26636 V13453B</title></head><body><main role="main"><h1>Complex Suite 26636</h1><button id="btn-26636">Execute 26636</button><p id="out-26636">Ready</p></main><script>document.getElementById("out-26636").textContent = "V13453B-" + (9312);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13454_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26637 V13454A</title></head><body><main role="main"><h1>Complex Suite 26637</h1><button id="btn-26637">Execute 26637</button><p id="out-26637">Ready</p></main><script>document.getElementById("out-26637").textContent = "V13454A-" + (8313);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13454_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26638 V13454B</title></head><body><main role="main"><h1>Complex Suite 26638</h1><button id="btn-26638">Execute 26638</button><p id="out-26638">Ready</p></main><script>document.getElementById("out-26638").textContent = "V13454B-" + (9313);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13455_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26639 V13455A</title></head><body><main role="main"><h1>Complex Suite 26639</h1><button id="btn-26639">Execute 26639</button><p id="out-26639">Ready</p></main><script>document.getElementById("out-26639").textContent = "V13455A-" + (8314);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13455_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26640 V13455B</title></head><body><main role="main"><h1>Complex Suite 26640</h1><button id="btn-26640">Execute 26640</button><p id="out-26640">Ready</p></main><script>document.getElementById("out-26640").textContent = "V13455B-" + (9314);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13456_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26641 V13456A</title></head><body><main role="main"><h1>Complex Suite 26641</h1><button id="btn-26641">Execute 26641</button><p id="out-26641">Ready</p></main><script>document.getElementById("out-26641").textContent = "V13456A-" + (8315);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13456_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26642 V13456B</title></head><body><main role="main"><h1>Complex Suite 26642</h1><button id="btn-26642">Execute 26642</button><p id="out-26642">Ready</p></main><script>document.getElementById("out-26642").textContent = "V13456B-" + (9315);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13457_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26643 V13457A</title></head><body><main role="main"><h1>Complex Suite 26643</h1><button id="btn-26643">Execute 26643</button><p id="out-26643">Ready</p></main><script>document.getElementById("out-26643").textContent = "V13457A-" + (8316);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13457_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26644 V13457B</title></head><body><main role="main"><h1>Complex Suite 26644</h1><button id="btn-26644">Execute 26644</button><p id="out-26644">Ready</p></main><script>document.getElementById("out-26644").textContent = "V13457B-" + (9316);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13458_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26645 V13458A</title></head><body><main role="main"><h1>Complex Suite 26645</h1><button id="btn-26645">Execute 26645</button><p id="out-26645">Ready</p></main><script>document.getElementById("out-26645").textContent = "V13458A-" + (8317);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13458_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26646 V13458B</title></head><body><main role="main"><h1>Complex Suite 26646</h1><button id="btn-26646">Execute 26646</button><p id="out-26646">Ready</p></main><script>document.getElementById("out-26646").textContent = "V13458B-" + (9317);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13459_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26647 V13459A</title></head><body><main role="main"><h1>Complex Suite 26647</h1><button id="btn-26647">Execute 26647</button><p id="out-26647">Ready</p></main><script>document.getElementById("out-26647").textContent = "V13459A-" + (8318);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13459_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26648 V13459B</title></head><body><main role="main"><h1>Complex Suite 26648</h1><button id="btn-26648">Execute 26648</button><p id="out-26648">Ready</p></main><script>document.getElementById("out-26648").textContent = "V13459B-" + (9318);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13460_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26649 V13460A</title></head><body><main role="main"><h1>Complex Suite 26649</h1><button id="btn-26649">Execute 26649</button><p id="out-26649">Ready</p></main><script>document.getElementById("out-26649").textContent = "V13460A-" + (8319);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13460_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26650 V13460B</title></head><body><main role="main"><h1>Complex Suite 26650</h1><button id="btn-26650">Execute 26650</button><p id="out-26650">Ready</p></main><script>document.getElementById("out-26650").textContent = "V13460B-" + (9319);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13461_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26651 V13461A</title></head><body><main role="main"><h1>Complex Suite 26651</h1><button id="btn-26651">Execute 26651</button><p id="out-26651">Ready</p></main><script>document.getElementById("out-26651").textContent = "V13461A-" + (8320);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13461_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26652 V13461B</title></head><body><main role="main"><h1>Complex Suite 26652</h1><button id="btn-26652">Execute 26652</button><p id="out-26652">Ready</p></main><script>document.getElementById("out-26652").textContent = "V13461B-" + (9320);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13462_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26653 V13462A</title></head><body><main role="main"><h1>Complex Suite 26653</h1><button id="btn-26653">Execute 26653</button><p id="out-26653">Ready</p></main><script>document.getElementById("out-26653").textContent = "V13462A-" + (8321);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13462_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26654 V13462B</title></head><body><main role="main"><h1>Complex Suite 26654</h1><button id="btn-26654">Execute 26654</button><p id="out-26654">Ready</p></main><script>document.getElementById("out-26654").textContent = "V13462B-" + (9321);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13463_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26655 V13463A</title></head><body><main role="main"><h1>Complex Suite 26655</h1><button id="btn-26655">Execute 26655</button><p id="out-26655">Ready</p></main><script>document.getElementById("out-26655").textContent = "V13463A-" + (8322);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13463_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26656 V13463B</title></head><body><main role="main"><h1>Complex Suite 26656</h1><button id="btn-26656">Execute 26656</button><p id="out-26656">Ready</p></main><script>document.getElementById("out-26656").textContent = "V13463B-" + (9322);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13464_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26657 V13464A</title></head><body><main role="main"><h1>Complex Suite 26657</h1><button id="btn-26657">Execute 26657</button><p id="out-26657">Ready</p></main><script>document.getElementById("out-26657").textContent = "V13464A-" + (8323);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13464_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26658 V13464B</title></head><body><main role="main"><h1>Complex Suite 26658</h1><button id="btn-26658">Execute 26658</button><p id="out-26658">Ready</p></main><script>document.getElementById("out-26658").textContent = "V13464B-" + (9323);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13465_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26659 V13465A</title></head><body><main role="main"><h1>Complex Suite 26659</h1><button id="btn-26659">Execute 26659</button><p id="out-26659">Ready</p></main><script>document.getElementById("out-26659").textContent = "V13465A-" + (8324);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13465_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26660 V13465B</title></head><body><main role="main"><h1>Complex Suite 26660</h1><button id="btn-26660">Execute 26660</button><p id="out-26660">Ready</p></main><script>document.getElementById("out-26660").textContent = "V13465B-" + (9324);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13466_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26661 V13466A</title></head><body><main role="main"><h1>Complex Suite 26661</h1><button id="btn-26661">Execute 26661</button><p id="out-26661">Ready</p></main><script>document.getElementById("out-26661").textContent = "V13466A-" + (8325);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13466_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26662 V13466B</title></head><body><main role="main"><h1>Complex Suite 26662</h1><button id="btn-26662">Execute 26662</button><p id="out-26662">Ready</p></main><script>document.getElementById("out-26662").textContent = "V13466B-" + (9325);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13467_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26663 V13467A</title></head><body><main role="main"><h1>Complex Suite 26663</h1><button id="btn-26663">Execute 26663</button><p id="out-26663">Ready</p></main><script>document.getElementById("out-26663").textContent = "V13467A-" + (8326);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13467_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26664 V13467B</title></head><body><main role="main"><h1>Complex Suite 26664</h1><button id="btn-26664">Execute 26664</button><p id="out-26664">Ready</p></main><script>document.getElementById("out-26664").textContent = "V13467B-" + (9326);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13468_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26665 V13468A</title></head><body><main role="main"><h1>Complex Suite 26665</h1><button id="btn-26665">Execute 26665</button><p id="out-26665">Ready</p></main><script>document.getElementById("out-26665").textContent = "V13468A-" + (8327);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13468_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26666 V13468B</title></head><body><main role="main"><h1>Complex Suite 26666</h1><button id="btn-26666">Execute 26666</button><p id="out-26666">Ready</p></main><script>document.getElementById("out-26666").textContent = "V13468B-" + (9327);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13469_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26667 V13469A</title></head><body><main role="main"><h1>Complex Suite 26667</h1><button id="btn-26667">Execute 26667</button><p id="out-26667">Ready</p></main><script>document.getElementById("out-26667").textContent = "V13469A-" + (8328);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13469_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26668 V13469B</title></head><body><main role="main"><h1>Complex Suite 26668</h1><button id="btn-26668">Execute 26668</button><p id="out-26668">Ready</p></main><script>document.getElementById("out-26668").textContent = "V13469B-" + (9328);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13470_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26669 V13470A</title></head><body><main role="main"><h1>Complex Suite 26669</h1><button id="btn-26669">Execute 26669</button><p id="out-26669">Ready</p></main><script>document.getElementById("out-26669").textContent = "V13470A-" + (8329);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13470_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26670 V13470B</title></head><body><main role="main"><h1>Complex Suite 26670</h1><button id="btn-26670">Execute 26670</button><p id="out-26670">Ready</p></main><script>document.getElementById("out-26670").textContent = "V13470B-" + (9329);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13471_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26671 V13471A</title></head><body><main role="main"><h1>Complex Suite 26671</h1><button id="btn-26671">Execute 26671</button><p id="out-26671">Ready</p></main><script>document.getElementById("out-26671").textContent = "V13471A-" + (8330);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13471_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26672 V13471B</title></head><body><main role="main"><h1>Complex Suite 26672</h1><button id="btn-26672">Execute 26672</button><p id="out-26672">Ready</p></main><script>document.getElementById("out-26672").textContent = "V13471B-" + (9330);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13472_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26673 V13472A</title></head><body><main role="main"><h1>Complex Suite 26673</h1><button id="btn-26673">Execute 26673</button><p id="out-26673">Ready</p></main><script>document.getElementById("out-26673").textContent = "V13472A-" + (8331);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13472_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26674 V13472B</title></head><body><main role="main"><h1>Complex Suite 26674</h1><button id="btn-26674">Execute 26674</button><p id="out-26674">Ready</p></main><script>document.getElementById("out-26674").textContent = "V13472B-" + (9331);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13473_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26675 V13473A</title></head><body><main role="main"><h1>Complex Suite 26675</h1><button id="btn-26675">Execute 26675</button><p id="out-26675">Ready</p></main><script>document.getElementById("out-26675").textContent = "V13473A-" + (8332);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13473_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26676 V13473B</title></head><body><main role="main"><h1>Complex Suite 26676</h1><button id="btn-26676">Execute 26676</button><p id="out-26676">Ready</p></main><script>document.getElementById("out-26676").textContent = "V13473B-" + (9332);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13474_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26677 V13474A</title></head><body><main role="main"><h1>Complex Suite 26677</h1><button id="btn-26677">Execute 26677</button><p id="out-26677">Ready</p></main><script>document.getElementById("out-26677").textContent = "V13474A-" + (8333);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13474_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26678 V13474B</title></head><body><main role="main"><h1>Complex Suite 26678</h1><button id="btn-26678">Execute 26678</button><p id="out-26678">Ready</p></main><script>document.getElementById("out-26678").textContent = "V13474B-" + (9333);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13475_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26679 V13475A</title></head><body><main role="main"><h1>Complex Suite 26679</h1><button id="btn-26679">Execute 26679</button><p id="out-26679">Ready</p></main><script>document.getElementById("out-26679").textContent = "V13475A-" + (8334);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13475_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26680 V13475B</title></head><body><main role="main"><h1>Complex Suite 26680</h1><button id="btn-26680">Execute 26680</button><p id="out-26680">Ready</p></main><script>document.getElementById("out-26680").textContent = "V13475B-" + (9334);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13476_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26681 V13476A</title></head><body><main role="main"><h1>Complex Suite 26681</h1><button id="btn-26681">Execute 26681</button><p id="out-26681">Ready</p></main><script>document.getElementById("out-26681").textContent = "V13476A-" + (8335);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13476_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26682 V13476B</title></head><body><main role="main"><h1>Complex Suite 26682</h1><button id="btn-26682">Execute 26682</button><p id="out-26682">Ready</p></main><script>document.getElementById("out-26682").textContent = "V13476B-" + (9335);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13477_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26683 V13477A</title></head><body><main role="main"><h1>Complex Suite 26683</h1><button id="btn-26683">Execute 26683</button><p id="out-26683">Ready</p></main><script>document.getElementById("out-26683").textContent = "V13477A-" + (8336);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13477_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26684 V13477B</title></head><body><main role="main"><h1>Complex Suite 26684</h1><button id="btn-26684">Execute 26684</button><p id="out-26684">Ready</p></main><script>document.getElementById("out-26684").textContent = "V13477B-" + (9336);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13478_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26685 V13478A</title></head><body><main role="main"><h1>Complex Suite 26685</h1><button id="btn-26685">Execute 26685</button><p id="out-26685">Ready</p></main><script>document.getElementById("out-26685").textContent = "V13478A-" + (8337);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13478_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26686 V13478B</title></head><body><main role="main"><h1>Complex Suite 26686</h1><button id="btn-26686">Execute 26686</button><p id="out-26686">Ready</p></main><script>document.getElementById("out-26686").textContent = "V13478B-" + (9337);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13479_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26687 V13479A</title></head><body><main role="main"><h1>Complex Suite 26687</h1><button id="btn-26687">Execute 26687</button><p id="out-26687">Ready</p></main><script>document.getElementById("out-26687").textContent = "V13479A-" + (8338);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13479_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26688 V13479B</title></head><body><main role="main"><h1>Complex Suite 26688</h1><button id="btn-26688">Execute 26688</button><p id="out-26688">Ready</p></main><script>document.getElementById("out-26688").textContent = "V13479B-" + (9338);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13480_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26689 V13480A</title></head><body><main role="main"><h1>Complex Suite 26689</h1><button id="btn-26689">Execute 26689</button><p id="out-26689">Ready</p></main><script>document.getElementById("out-26689").textContent = "V13480A-" + (8339);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13480_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26690 V13480B</title></head><body><main role="main"><h1>Complex Suite 26690</h1><button id="btn-26690">Execute 26690</button><p id="out-26690">Ready</p></main><script>document.getElementById("out-26690").textContent = "V13480B-" + (9339);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13481_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26691 V13481A</title></head><body><main role="main"><h1>Complex Suite 26691</h1><button id="btn-26691">Execute 26691</button><p id="out-26691">Ready</p></main><script>document.getElementById("out-26691").textContent = "V13481A-" + (8340);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13481_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26692 V13481B</title></head><body><main role="main"><h1>Complex Suite 26692</h1><button id="btn-26692">Execute 26692</button><p id="out-26692">Ready</p></main><script>document.getElementById("out-26692").textContent = "V13481B-" + (9340);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13482_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26693 V13482A</title></head><body><main role="main"><h1>Complex Suite 26693</h1><button id="btn-26693">Execute 26693</button><p id="out-26693">Ready</p></main><script>document.getElementById("out-26693").textContent = "V13482A-" + (8341);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13482_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26694 V13482B</title></head><body><main role="main"><h1>Complex Suite 26694</h1><button id="btn-26694">Execute 26694</button><p id="out-26694">Ready</p></main><script>document.getElementById("out-26694").textContent = "V13482B-" + (9341);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13483_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26695 V13483A</title></head><body><main role="main"><h1>Complex Suite 26695</h1><button id="btn-26695">Execute 26695</button><p id="out-26695">Ready</p></main><script>document.getElementById("out-26695").textContent = "V13483A-" + (8342);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13483_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26696 V13483B</title></head><body><main role="main"><h1>Complex Suite 26696</h1><button id="btn-26696">Execute 26696</button><p id="out-26696">Ready</p></main><script>document.getElementById("out-26696").textContent = "V13483B-" + (9342);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13484_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26697 V13484A</title></head><body><main role="main"><h1>Complex Suite 26697</h1><button id="btn-26697">Execute 26697</button><p id="out-26697">Ready</p></main><script>document.getElementById("out-26697").textContent = "V13484A-" + (8343);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13484_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26698 V13484B</title></head><body><main role="main"><h1>Complex Suite 26698</h1><button id="btn-26698">Execute 26698</button><p id="out-26698">Ready</p></main><script>document.getElementById("out-26698").textContent = "V13484B-" + (9343);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13485_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26699 V13485A</title></head><body><main role="main"><h1>Complex Suite 26699</h1><button id="btn-26699">Execute 26699</button><p id="out-26699">Ready</p></main><script>document.getElementById("out-26699").textContent = "V13485A-" + (8344);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13485_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26700 V13485B</title></head><body><main role="main"><h1>Complex Suite 26700</h1><button id="btn-26700">Execute 26700</button><p id="out-26700">Ready</p></main><script>document.getElementById("out-26700").textContent = "V13485B-" + (9344);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13486_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26701 V13486A</title></head><body><main role="main"><h1>Complex Suite 26701</h1><button id="btn-26701">Execute 26701</button><p id="out-26701">Ready</p></main><script>document.getElementById("out-26701").textContent = "V13486A-" + (8345);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13486_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26702 V13486B</title></head><body><main role="main"><h1>Complex Suite 26702</h1><button id="btn-26702">Execute 26702</button><p id="out-26702">Ready</p></main><script>document.getElementById("out-26702").textContent = "V13486B-" + (9345);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13487_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26703 V13487A</title></head><body><main role="main"><h1>Complex Suite 26703</h1><button id="btn-26703">Execute 26703</button><p id="out-26703">Ready</p></main><script>document.getElementById("out-26703").textContent = "V13487A-" + (8346);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13487_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26704 V13487B</title></head><body><main role="main"><h1>Complex Suite 26704</h1><button id="btn-26704">Execute 26704</button><p id="out-26704">Ready</p></main><script>document.getElementById("out-26704").textContent = "V13487B-" + (9346);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13488_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26705 V13488A</title></head><body><main role="main"><h1>Complex Suite 26705</h1><button id="btn-26705">Execute 26705</button><p id="out-26705">Ready</p></main><script>document.getElementById("out-26705").textContent = "V13488A-" + (8347);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13488_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26706 V13488B</title></head><body><main role="main"><h1>Complex Suite 26706</h1><button id="btn-26706">Execute 26706</button><p id="out-26706">Ready</p></main><script>document.getElementById("out-26706").textContent = "V13488B-" + (9347);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13489_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26707 V13489A</title></head><body><main role="main"><h1>Complex Suite 26707</h1><button id="btn-26707">Execute 26707</button><p id="out-26707">Ready</p></main><script>document.getElementById("out-26707").textContent = "V13489A-" + (8348);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13489_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26708 V13489B</title></head><body><main role="main"><h1>Complex Suite 26708</h1><button id="btn-26708">Execute 26708</button><p id="out-26708">Ready</p></main><script>document.getElementById("out-26708").textContent = "V13489B-" + (9348);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13490_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26709 V13490A</title></head><body><main role="main"><h1>Complex Suite 26709</h1><button id="btn-26709">Execute 26709</button><p id="out-26709">Ready</p></main><script>document.getElementById("out-26709").textContent = "V13490A-" + (8349);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13490_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26710 V13490B</title></head><body><main role="main"><h1>Complex Suite 26710</h1><button id="btn-26710">Execute 26710</button><p id="out-26710">Ready</p></main><script>document.getElementById("out-26710").textContent = "V13490B-" + (9349);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13491_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26711 V13491A</title></head><body><main role="main"><h1>Complex Suite 26711</h1><button id="btn-26711">Execute 26711</button><p id="out-26711">Ready</p></main><script>document.getElementById("out-26711").textContent = "V13491A-" + (8350);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13491_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26712 V13491B</title></head><body><main role="main"><h1>Complex Suite 26712</h1><button id="btn-26712">Execute 26712</button><p id="out-26712">Ready</p></main><script>document.getElementById("out-26712").textContent = "V13491B-" + (9350);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13492_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26713 V13492A</title></head><body><main role="main"><h1>Complex Suite 26713</h1><button id="btn-26713">Execute 26713</button><p id="out-26713">Ready</p></main><script>document.getElementById("out-26713").textContent = "V13492A-" + (8351);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13492_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26714 V13492B</title></head><body><main role="main"><h1>Complex Suite 26714</h1><button id="btn-26714">Execute 26714</button><p id="out-26714">Ready</p></main><script>document.getElementById("out-26714").textContent = "V13492B-" + (9351);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13493_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26715 V13493A</title></head><body><main role="main"><h1>Complex Suite 26715</h1><button id="btn-26715">Execute 26715</button><p id="out-26715">Ready</p></main><script>document.getElementById("out-26715").textContent = "V13493A-" + (8352);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13493_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26716 V13493B</title></head><body><main role="main"><h1>Complex Suite 26716</h1><button id="btn-26716">Execute 26716</button><p id="out-26716">Ready</p></main><script>document.getElementById("out-26716").textContent = "V13493B-" + (9352);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13494_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26717 V13494A</title></head><body><main role="main"><h1>Complex Suite 26717</h1><button id="btn-26717">Execute 26717</button><p id="out-26717">Ready</p></main><script>document.getElementById("out-26717").textContent = "V13494A-" + (8353);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13494_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26718 V13494B</title></head><body><main role="main"><h1>Complex Suite 26718</h1><button id="btn-26718">Execute 26718</button><p id="out-26718">Ready</p></main><script>document.getElementById("out-26718").textContent = "V13494B-" + (9353);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13495_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26719 V13495A</title></head><body><main role="main"><h1>Complex Suite 26719</h1><button id="btn-26719">Execute 26719</button><p id="out-26719">Ready</p></main><script>document.getElementById("out-26719").textContent = "V13495A-" + (8354);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13495_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26720 V13495B</title></head><body><main role="main"><h1>Complex Suite 26720</h1><button id="btn-26720">Execute 26720</button><p id="out-26720">Ready</p></main><script>document.getElementById("out-26720").textContent = "V13495B-" + (9354);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13496_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26721 V13496A</title></head><body><main role="main"><h1>Complex Suite 26721</h1><button id="btn-26721">Execute 26721</button><p id="out-26721">Ready</p></main><script>document.getElementById("out-26721").textContent = "V13496A-" + (8355);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13496_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26722 V13496B</title></head><body><main role="main"><h1>Complex Suite 26722</h1><button id="btn-26722">Execute 26722</button><p id="out-26722">Ready</p></main><script>document.getElementById("out-26722").textContent = "V13496B-" + (9355);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13497_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26723 V13497A</title></head><body><main role="main"><h1>Complex Suite 26723</h1><button id="btn-26723">Execute 26723</button><p id="out-26723">Ready</p></main><script>document.getElementById("out-26723").textContent = "V13497A-" + (8356);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13497_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26724 V13497B</title></head><body><main role="main"><h1>Complex Suite 26724</h1><button id="btn-26724">Execute 26724</button><p id="out-26724">Ready</p></main><script>document.getElementById("out-26724").textContent = "V13497B-" + (9356);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13498_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26725 V13498A</title></head><body><main role="main"><h1>Complex Suite 26725</h1><button id="btn-26725">Execute 26725</button><p id="out-26725">Ready</p></main><script>document.getElementById("out-26725").textContent = "V13498A-" + (8357);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13498_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26726 V13498B</title></head><body><main role="main"><h1>Complex Suite 26726</h1><button id="btn-26726">Execute 26726</button><p id="out-26726">Ready</p></main><script>document.getElementById("out-26726").textContent = "V13498B-" + (9357);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13499_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26727 V13499A</title></head><body><main role="main"><h1>Complex Suite 26727</h1><button id="btn-26727">Execute 26727</button><p id="out-26727">Ready</p></main><script>document.getElementById("out-26727").textContent = "V13499A-" + (8358);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13499_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26728 V13499B</title></head><body><main role="main"><h1>Complex Suite 26728</h1><button id="btn-26728">Execute 26728</button><p id="out-26728">Ready</p></main><script>document.getElementById("out-26728").textContent = "V13499B-" + (9358);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13500_app_a() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26729 V13500A</title></head><body><main role="main"><h1>Complex Suite 26729</h1><button id="btn-26729">Execute 26729</button><p id="out-26729">Ready</p></main><script>document.getElementById("out-26729").textContent = "V13500A-" + (8359);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
+
+pub fn run_live_complex_v13500_app_b() -> Result<String, String> {
+    let html = r#"<!DOCTYPE html><html><head><title>App 26730 V13500B</title></head><body><main role="main"><h1>Complex Suite 26730</h1><button id="btn-26730">Execute 26730</button><p id="out-26730">Ready</p></main><script>document.getElementById("out-26730").textContent = "V13500B-" + (9359);</script></body></html>"#;
+    serve_and_capture_complex_app("/", html)
+}
