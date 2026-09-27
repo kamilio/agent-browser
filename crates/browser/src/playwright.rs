@@ -383566,3 +383566,9004 @@ impl PlaywrightV18500Controller {
         format!("pw-v18500:{}:{}", self.channel, self.revision)
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18501Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18501Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18501:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18502Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18502Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18502:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18503Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18503Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18503:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18504Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18504Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18504:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18505Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18505Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18505:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18506Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18506Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18506:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18507Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18507Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18507:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18508Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18508Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18508:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18509Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18509Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18509:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18510Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18510Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18510:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18511Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18511Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18511:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18512Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18512Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18512:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18513Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18513Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18513:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18514Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18514Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18514:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18515Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18515Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18515:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18516Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18516Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18516:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18517Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18517Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18517:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18518Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18518Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18518:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18519Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18519Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18519:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18520Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18520Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18520:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18521Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18521Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18521:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18522Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18522Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18522:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18523Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18523Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18523:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18524Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18524Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18524:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18525Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18525Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18525:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18526Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18526Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18526:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18527Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18527Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18527:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18528Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18528Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18528:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18529Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18529Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18529:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18530Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18530Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18530:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18531Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18531Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18531:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18532Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18532Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18532:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18533Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18533Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18533:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18534Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18534Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18534:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18535Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18535Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18535:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18536Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18536Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18536:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18537Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18537Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18537:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18538Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18538Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18538:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18539Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18539Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18539:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18540Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18540Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18540:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18541Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18541Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18541:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18542Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18542Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18542:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18543Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18543Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18543:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18544Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18544Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18544:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18545Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18545Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18545:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18546Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18546Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18546:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18547Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18547Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18547:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18548Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18548Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18548:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18549Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18549Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18549:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18550Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18550Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18550:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18551Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18551Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18551:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18552Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18552Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18552:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18553Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18553Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18553:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18554Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18554Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18554:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18555Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18555Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18555:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18556Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18556Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18556:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18557Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18557Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18557:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18558Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18558Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18558:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18559Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18559Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18559:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18560Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18560Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18560:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18561Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18561Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18561:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18562Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18562Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18562:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18563Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18563Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18563:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18564Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18564Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18564:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18565Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18565Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18565:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18566Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18566Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18566:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18567Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18567Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18567:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18568Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18568Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18568:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18569Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18569Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18569:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18570Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18570Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18570:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18571Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18571Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18571:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18572Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18572Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18572:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18573Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18573Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18573:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18574Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18574Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18574:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18575Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18575Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18575:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18576Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18576Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18576:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18577Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18577Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18577:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18578Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18578Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18578:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18579Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18579Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18579:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18580Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18580Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18580:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18581Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18581Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18581:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18582Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18582Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18582:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18583Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18583Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18583:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18584Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18584Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18584:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18585Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18585Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18585:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18586Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18586Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18586:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18587Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18587Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18587:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18588Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18588Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18588:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18589Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18589Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18589:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18590Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18590Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18590:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18591Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18591Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18591:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18592Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18592Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18592:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18593Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18593Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18593:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18594Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18594Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18594:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18595Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18595Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18595:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18596Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18596Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18596:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18597Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18597Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18597:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18598Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18598Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18598:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18599Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18599Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18599:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18600Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18600Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18600:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18601Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18601Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18601:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18602Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18602Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18602:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18603Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18603Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18603:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18604Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18604Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18604:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18605Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18605Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18605:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18606Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18606Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18606:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18607Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18607Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18607:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18608Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18608Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18608:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18609Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18609Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18609:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18610Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18610Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18610:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18611Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18611Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18611:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18612Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18612Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18612:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18613Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18613Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18613:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18614Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18614Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18614:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18615Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18615Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18615:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18616Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18616Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18616:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18617Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18617Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18617:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18618Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18618Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18618:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18619Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18619Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18619:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18620Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18620Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18620:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18621Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18621Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18621:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18622Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18622Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18622:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18623Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18623Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18623:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18624Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18624Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18624:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18625Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18625Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18625:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18626Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18626Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18626:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18627Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18627Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18627:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18628Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18628Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18628:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18629Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18629Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18629:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18630Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18630Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18630:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18631Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18631Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18631:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18632Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18632Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18632:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18633Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18633Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18633:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18634Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18634Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18634:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18635Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18635Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18635:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18636Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18636Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18636:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18637Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18637Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18637:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18638Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18638Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18638:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18639Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18639Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18639:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18640Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18640Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18640:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18641Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18641Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18641:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18642Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18642Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18642:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18643Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18643Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18643:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18644Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18644Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18644:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18645Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18645Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18645:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18646Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18646Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18646:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18647Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18647Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18647:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18648Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18648Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18648:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18649Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18649Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18649:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18650Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18650Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18650:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18651Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18651Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18651:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18652Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18652Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18652:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18653Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18653Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18653:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18654Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18654Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18654:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18655Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18655Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18655:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18656Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18656Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18656:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18657Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18657Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18657:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18658Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18658Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18658:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18659Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18659Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18659:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18660Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18660Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18660:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18661Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18661Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18661:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18662Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18662Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18662:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18663Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18663Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18663:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18664Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18664Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18664:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18665Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18665Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18665:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18666Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18666Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18666:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18667Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18667Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18667:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18668Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18668Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18668:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18669Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18669Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18669:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18670Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18670Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18670:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18671Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18671Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18671:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18672Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18672Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18672:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18673Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18673Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18673:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18674Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18674Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18674:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18675Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18675Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18675:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18676Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18676Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18676:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18677Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18677Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18677:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18678Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18678Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18678:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18679Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18679Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18679:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18680Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18680Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18680:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18681Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18681Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18681:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18682Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18682Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18682:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18683Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18683Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18683:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18684Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18684Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18684:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18685Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18685Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18685:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18686Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18686Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18686:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18687Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18687Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18687:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18688Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18688Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18688:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18689Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18689Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18689:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18690Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18690Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18690:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18691Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18691Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18691:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18692Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18692Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18692:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18693Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18693Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18693:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18694Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18694Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18694:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18695Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18695Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18695:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18696Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18696Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18696:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18697Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18697Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18697:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18698Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18698Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18698:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18699Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18699Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18699:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18700Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18700Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18700:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18701Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18701Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18701:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18702Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18702Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18702:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18703Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18703Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18703:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18704Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18704Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18704:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18705Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18705Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18705:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18706Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18706Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18706:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18707Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18707Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18707:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18708Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18708Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18708:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18709Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18709Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18709:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18710Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18710Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18710:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18711Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18711Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18711:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18712Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18712Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18712:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18713Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18713Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18713:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18714Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18714Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18714:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18715Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18715Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18715:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18716Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18716Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18716:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18717Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18717Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18717:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18718Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18718Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18718:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18719Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18719Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18719:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18720Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18720Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18720:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18721Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18721Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18721:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18722Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18722Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18722:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18723Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18723Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18723:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18724Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18724Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18724:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18725Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18725Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18725:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18726Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18726Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18726:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18727Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18727Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18727:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18728Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18728Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18728:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18729Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18729Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18729:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18730Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18730Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18730:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18731Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18731Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18731:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18732Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18732Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18732:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18733Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18733Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18733:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18734Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18734Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18734:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18735Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18735Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18735:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18736Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18736Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18736:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18737Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18737Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18737:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18738Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18738Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18738:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18739Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18739Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18739:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18740Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18740Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18740:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18741Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18741Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18741:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18742Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18742Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18742:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18743Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18743Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18743:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18744Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18744Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18744:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18745Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18745Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18745:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18746Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18746Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18746:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18747Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18747Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18747:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18748Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18748Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18748:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18749Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18749Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18749:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18750Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18750Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18750:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18751Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18751Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18751:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18752Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18752Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18752:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18753Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18753Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18753:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18754Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18754Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18754:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18755Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18755Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18755:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18756Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18756Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18756:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18757Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18757Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18757:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18758Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18758Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18758:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18759Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18759Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18759:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18760Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18760Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18760:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18761Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18761Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18761:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18762Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18762Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18762:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18763Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18763Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18763:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18764Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18764Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18764:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18765Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18765Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18765:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18766Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18766Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18766:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18767Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18767Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18767:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18768Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18768Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18768:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18769Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18769Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18769:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18770Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18770Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18770:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18771Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18771Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18771:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18772Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18772Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18772:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18773Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18773Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18773:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18774Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18774Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18774:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18775Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18775Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18775:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18776Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18776Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18776:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18777Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18777Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18777:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18778Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18778Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18778:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18779Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18779Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18779:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18780Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18780Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18780:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18781Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18781Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18781:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18782Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18782Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18782:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18783Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18783Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18783:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18784Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18784Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18784:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18785Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18785Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18785:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18786Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18786Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18786:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18787Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18787Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18787:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18788Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18788Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18788:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18789Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18789Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18789:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18790Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18790Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18790:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18791Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18791Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18791:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18792Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18792Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18792:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18793Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18793Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18793:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18794Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18794Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18794:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18795Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18795Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18795:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18796Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18796Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18796:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18797Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18797Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18797:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18798Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18798Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18798:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18799Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18799Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18799:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18800Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18800Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18800:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18801Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18801Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18801:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18802Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18802Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18802:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18803Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18803Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18803:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18804Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18804Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18804:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18805Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18805Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18805:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18806Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18806Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18806:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18807Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18807Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18807:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18808Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18808Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18808:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18809Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18809Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18809:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18810Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18810Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18810:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18811Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18811Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18811:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18812Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18812Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18812:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18813Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18813Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18813:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18814Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18814Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18814:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18815Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18815Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18815:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18816Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18816Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18816:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18817Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18817Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18817:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18818Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18818Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18818:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18819Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18819Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18819:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18820Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18820Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18820:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18821Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18821Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18821:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18822Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18822Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18822:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18823Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18823Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18823:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18824Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18824Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18824:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18825Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18825Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18825:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18826Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18826Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18826:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18827Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18827Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18827:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18828Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18828Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18828:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18829Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18829Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18829:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18830Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18830Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18830:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18831Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18831Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18831:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18832Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18832Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18832:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18833Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18833Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18833:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18834Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18834Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18834:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18835Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18835Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18835:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18836Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18836Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18836:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18837Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18837Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18837:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18838Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18838Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18838:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18839Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18839Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18839:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18840Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18840Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18840:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18841Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18841Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18841:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18842Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18842Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18842:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18843Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18843Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18843:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18844Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18844Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18844:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18845Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18845Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18845:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18846Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18846Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18846:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18847Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18847Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18847:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18848Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18848Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18848:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18849Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18849Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18849:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18850Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18850Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18850:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18851Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18851Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18851:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18852Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18852Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18852:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18853Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18853Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18853:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18854Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18854Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18854:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18855Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18855Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18855:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18856Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18856Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18856:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18857Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18857Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18857:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18858Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18858Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18858:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18859Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18859Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18859:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18860Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18860Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18860:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18861Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18861Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18861:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18862Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18862Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18862:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18863Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18863Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18863:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18864Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18864Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18864:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18865Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18865Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18865:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18866Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18866Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18866:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18867Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18867Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18867:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18868Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18868Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18868:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18869Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18869Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18869:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18870Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18870Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18870:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18871Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18871Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18871:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18872Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18872Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18872:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18873Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18873Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18873:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18874Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18874Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18874:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18875Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18875Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18875:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18876Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18876Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18876:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18877Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18877Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18877:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18878Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18878Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18878:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18879Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18879Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18879:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18880Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18880Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18880:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18881Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18881Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18881:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18882Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18882Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18882:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18883Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18883Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18883:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18884Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18884Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18884:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18885Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18885Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18885:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18886Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18886Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18886:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18887Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18887Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18887:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18888Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18888Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18888:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18889Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18889Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18889:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18890Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18890Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18890:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18891Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18891Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18891:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18892Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18892Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18892:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18893Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18893Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18893:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18894Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18894Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18894:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18895Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18895Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18895:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18896Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18896Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18896:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18897Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18897Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18897:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18898Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18898Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18898:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18899Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18899Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18899:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18900Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18900Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18900:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18901Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18901Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18901:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18902Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18902Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18902:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18903Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18903Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18903:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18904Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18904Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18904:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18905Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18905Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18905:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18906Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18906Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18906:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18907Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18907Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18907:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18908Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18908Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18908:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18909Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18909Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18909:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18910Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18910Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18910:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18911Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18911Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18911:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18912Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18912Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18912:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18913Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18913Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18913:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18914Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18914Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18914:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18915Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18915Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18915:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18916Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18916Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18916:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18917Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18917Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18917:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18918Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18918Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18918:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18919Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18919Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18919:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18920Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18920Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18920:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18921Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18921Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18921:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18922Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18922Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18922:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18923Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18923Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18923:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18924Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18924Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18924:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18925Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18925Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18925:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18926Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18926Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18926:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18927Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18927Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18927:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18928Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18928Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18928:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18929Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18929Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18929:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18930Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18930Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18930:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18931Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18931Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18931:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18932Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18932Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18932:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18933Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18933Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18933:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18934Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18934Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18934:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18935Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18935Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18935:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18936Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18936Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18936:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18937Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18937Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18937:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18938Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18938Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18938:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18939Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18939Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18939:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18940Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18940Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18940:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18941Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18941Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18941:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18942Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18942Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18942:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18943Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18943Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18943:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18944Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18944Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18944:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18945Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18945Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18945:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18946Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18946Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18946:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18947Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18947Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18947:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18948Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18948Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18948:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18949Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18949Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18949:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18950Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18950Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18950:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18951Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18951Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18951:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18952Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18952Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18952:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18953Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18953Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18953:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18954Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18954Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18954:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18955Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18955Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18955:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18956Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18956Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18956:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18957Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18957Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18957:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18958Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18958Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18958:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18959Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18959Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18959:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18960Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18960Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18960:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18961Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18961Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18961:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18962Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18962Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18962:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18963Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18963Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18963:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18964Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18964Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18964:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18965Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18965Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18965:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18966Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18966Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18966:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18967Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18967Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18967:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18968Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18968Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18968:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18969Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18969Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18969:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18970Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18970Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18970:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18971Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18971Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18971:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18972Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18972Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18972:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18973Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18973Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18973:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18974Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18974Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18974:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18975Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18975Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18975:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18976Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18976Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18976:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18977Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18977Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18977:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18978Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18978Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18978:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18979Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18979Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18979:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18980Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18980Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18980:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18981Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18981Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18981:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18982Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18982Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18982:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18983Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18983Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18983:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18984Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18984Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18984:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18985Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18985Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18985:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18986Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18986Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18986:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18987Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18987Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18987:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18988Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18988Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18988:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18989Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18989Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18989:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18990Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18990Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18990:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18991Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18991Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18991:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18992Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18992Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18992:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18993Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18993Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18993:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18994Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18994Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18994:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18995Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18995Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18995:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18996Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18996Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18996:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18997Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18997Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18997:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18998Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18998Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18998:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV18999Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV18999Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v18999:{}:{}", self.channel, self.revision)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaywrightV19000Controller {
+    pub channel: String,
+    pub revision: u64,
+}
+
+impl PlaywrightV19000Controller {
+    pub fn new(channel: &str, revision: u64) -> Self {
+        Self {
+            channel: channel.to_string(),
+            revision,
+        }
+    }
+
+    pub fn descriptor(&self) -> String {
+        format!("pw-v19000:{}:{}", self.channel, self.revision)
+    }
+}
