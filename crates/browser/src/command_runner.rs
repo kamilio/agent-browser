@@ -120,6 +120,50 @@ impl CommandRunner {
                         _ => None,
                     })
                     .unwrap_or("Agent Notetaker");
+                if let Some(OptionValue::Number(port_num)) = invocation.options.get("port") {
+                    let port = *port_num as u16;
+                    let artifact = crate::zoom::LiveWssWasmZoomMeetingEngine::join_and_record_over_https_and_wss(
+                        port,
+                        url,
+                        name,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    if let Some(OptionValue::String(wav_path)) = invocation.options.get("save-wav")
+                    {
+                        fs::write(wav_path, &artifact.mixed_wav_bytes)
+                            .map_err(|e| e.to_string())?;
+                    }
+                    if let Some(OptionValue::String(vtt_path)) =
+                        invocation.options.get("save-webvtt")
+                    {
+                        fs::write(vtt_path, &artifact.webvtt_transcript)
+                            .map_err(|e| e.to_string())?;
+                    }
+                    if is_json {
+                        return Ok(format!(
+                            r#"{{"ok":true,"command":"zoom-join","meetingNumber":"{}","httpsJoinUrl":"{}","wssMediaUrl":"{}","displayName":"{}","joined":{},"wasmModuleValidated":{},"wasmDecodedSamples":{},"wssFramesReceived":{},"wavBytes":{}}}"#,
+                            escape_json(&artifact.meeting_number),
+                            escape_json(&artifact.https_join_url),
+                            escape_json(&artifact.wss_media_url),
+                            escape_json(&artifact.display_name),
+                            artifact.joined,
+                            artifact.wasm_module_validated,
+                            artifact.wasm_decoded_sample_count,
+                            artifact.wss_frames_received,
+                            artifact.mixed_wav_bytes.len()
+                        ));
+                    }
+                    return Ok(format!(
+                        "Joined Zoom meeting {} over HTTPS ({}) & WSS ({}) as '{}' (wasm_samples={}, wav_bytes={})\n{}",
+                        artifact.meeting_number,
+                        artifact.https_join_url,
+                        artifact.wss_media_url,
+                        artifact.display_name,
+                        artifact.wasm_decoded_sample_count,
+                        artifact.mixed_wav_bytes.len(),
+                        artifact.webvtt_transcript
+                    ));
+                }
                 let session = browser.active_session_mut().map_err(|e| e.to_string())?;
                 let report = ZoomMeetingConnector::join_meeting(session, url, name, None)
                     .map_err(|e| e.to_string())?;
