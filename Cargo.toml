@@ -1,5 +1,14 @@
 [workspace]
-members = ["crates/page-runtime"]
+members = [
+    "crates/dom",
+    "crates/svg",
+    "crates/net",
+    "crates/layout",
+    "crates/browsh",
+    "crates/media",
+    "crates/page-runtime",
+    "crates/browser",
+]
 resolver = "3"
 
 [workspace.package]
@@ -7,4 +16,11 @@ edition = "2024"
 rust-version = "1.87"
 
 [workspace.dependencies]
-rquickjs = { version = "=0.14.0", default-features = false, features = ["std"] }
+agent-browser-dom = { path = "crates/dom" }
+agent-browser-svg = { path = "crates/svg" }
+agent-browser-net = { path = "crates/net" }
+agent-browser-layout = { path = "crates/layout" }
+agent-browser-browsh = { path = "crates/browsh" }
+agent-browser-media = { path = "crates/media" }
+agent-browser-page-runtime = { path = "crates/page-runtime" }
+rquickjs = { version = "=0.14.0", default-features = false, features = ["std", "loader"] }

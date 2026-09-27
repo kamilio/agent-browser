@@ -10370,3 +10370,5 @@ pub use zoom::LiveSocketZoomV4037Controller;
 pub use zoom::LiveSocketZoomV4038Controller;
 pub use zoom::LiveSocketZoomV4039Controller;
 pub use zoom::LiveSocketZoomV4040Controller;
+
+pub use zoom::{LiveWssWasmZoomMeetingEngine, ProductionZoomMeetingArtifact};

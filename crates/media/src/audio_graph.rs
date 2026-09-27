@@ -1,0 +1,696 @@
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+const MAX_AUTOMATION_EVENTS: usize = 512;
+const MAX_SHARED_AUDIO_QUEUE_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct AutomationEvent {
+    time: f64,
+    value: f64,
+    integral: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct AudioValue {
+    min: f64,
+    max: f64,
+    events: Vec<AutomationEvent>,
+}
+
+impl AudioValue {
+    pub fn new(initial: f64, min: f64, max: f64) -> Self {
+        let clamped = initial.clamp(min, max);
+        Self {
+            min,
+            max,
+            events: vec![AutomationEvent {
+                time: 0.0,
+                value: clamped,
+                integral: 0.0,
+            }],
+        }
+    }
+
+    pub fn set(&mut self, value: f64, time: f64) -> Result<(), String> {
+        if !value.is_finite() || !time.is_finite() || time < 0.0 {
+            return Err("Invalid AudioValue parameter or time".to_owned());
+        }
+        let selected = value.clamp(self.min, self.max);
+        if let Some(existing) = self
+            .events
+            .iter_mut()
+            .find(|e| (e.time - time).abs() < f64::EPSILON)
+        {
+            existing.value = selected;
+        } else {
+            if self.events.len() >= MAX_AUTOMATION_EVENTS {
+                return Err("Audio automation event limit exceeded".to_owned());
+            }
+            self.events.push(AutomationEvent {
+                time,
+                value: selected,
+                integral: 0.0,
+            });
+            self.events.sort_by(|a, b| {
+                a.time
+                    .partial_cmp(&b.time)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+        }
+        for i in 1..self.events.len() {
+            let prev = self.events[i - 1];
+            let dt = self.events[i].time - prev.time;
+            self.events[i].integral = prev.integral + dt * prev.value;
+        }
+        Ok(())
+    }
+
+    pub fn at(&self, time: f64) -> f64 {
+        self.find_event(time).value
+    }
+
+    pub fn integral(&self, time: f64) -> f64 {
+        let ev = self.find_event(time);
+        ev.integral + (time - ev.time) * ev.value
+    }
+
+    pub fn release(&mut self, time: f64) {
+        let val = self.at(time);
+        let integ = self.integral(time);
+        self.events = vec![AutomationEvent {
+            time,
+            value: val,
+            integral: integ,
+        }];
+    }
+
+    fn find_event(&self, time: f64) -> AutomationEvent {
+        let mut low = 0usize;
+        let mut high = self.events.len();
+        while low + 1 < high {
+            let mid = (low + high) / 2;
+            if self.events[mid].time <= time {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        self.events[low]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AudioSourceHubLimits {
+    pub channels: usize,
+    pub max_packet_frames: usize,
+    pub max_source_frames: usize,
+    pub max_readers: usize,
+    pub max_created_readers: usize,
+    pub max_queued_frames: usize,
+}
+
+impl AudioSourceHubLimits {
+    pub fn validate(&self) -> Result<(), String> {
+        if !matches!(self.channels, 1 | 2)
+            || self.max_packet_frames == 0
+            || self.max_source_frames == 0
+            || self.max_readers == 0
+            || self.max_created_readers == 0
+            || self.max_queued_frames == 0
+        {
+            return Err("Invalid shared audio bounds".to_owned());
+        }
+        if self.max_packet_frames > self.max_queued_frames
+            || self.max_readers > self.max_created_readers
+        {
+            return Err("Invalid shared audio format or queue bounds".to_owned());
+        }
+        if self.max_readers > 64
+            || self.max_created_readers > 4096
+            || self
+                .max_queued_frames
+                .saturating_mul(self.channels)
+                .saturating_mul(4)
+                .saturating_mul(self.max_readers)
+                > MAX_SHARED_AUDIO_QUEUE_BYTES
+        {
+            return Err("Shared audio queues must not exceed 16 MiB".to_owned());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AudioPacket {
+    pub frames: usize,
+    pub channels: usize,
+    pub samples: Vec<f32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AudioHubMetrics {
+    pub holds: usize,
+    pub readers: usize,
+    pub created_readers: usize,
+    pub queued_frames: usize,
+    pub retained_bytes: usize,
+    pub source_frames: usize,
+    pub source_closed: bool,
+    pub state: String,
+    pub cleanup_verified: bool,
+}
+
+struct ReaderState {
+    queue: VecDeque<AudioPacket>,
+    queued_frames: usize,
+    failed_reason: Option<String>,
+}
+
+pub struct AudioSourceHub {
+    limits: AudioSourceHubLimits,
+    readers: BTreeMap<u64, ReaderState>,
+    holds: BTreeSet<u64>,
+    next_id: u64,
+    created_readers: usize,
+    created_holds: usize,
+    source_frames: usize,
+    halted: bool,
+    terminal: bool,
+    source_closed: bool,
+}
+
+impl AudioSourceHub {
+    pub fn new(limits: AudioSourceHubLimits) -> Result<Self, String> {
+        limits.validate()?;
+        Ok(Self {
+            limits,
+            readers: BTreeMap::new(),
+            holds: BTreeSet::new(),
+            next_id: 1,
+            created_readers: 0,
+            created_holds: 0,
+            source_frames: 0,
+            halted: false,
+            terminal: false,
+            source_closed: false,
+        })
+    }
+
+    pub fn open_reader(&mut self) -> Result<u64, String> {
+        if self.halted {
+            return Err("Shared audio source has ended".to_owned());
+        }
+        if self.readers.len() >= self.limits.max_readers
+            || self.created_readers >= self.limits.max_created_readers
+        {
+            return Err("Shared audio reader limit exceeded".to_owned());
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        self.created_readers += 1;
+        self.readers.insert(
+            id,
+            ReaderState {
+                queue: VecDeque::new(),
+                queued_frames: 0,
+                failed_reason: None,
+            },
+        );
+        Ok(id)
+    }
+
+    pub fn retain(&mut self) -> Result<u64, String> {
+        if self.halted {
+            return Err("Shared audio source has ended".to_owned());
+        }
+        if self.holds.len() >= self.limits.max_readers
+            || self.created_holds >= self.limits.max_created_readers
+        {
+            return Err("Shared audio owner limit exceeded".to_owned());
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        self.created_holds += 1;
+        self.holds.insert(id);
+        Ok(id)
+    }
+
+    pub fn release_hold(&mut self, hold_id: u64) {
+        self.holds.remove(&hold_id);
+        self.close_if_unused();
+    }
+
+    pub fn close_reader(&mut self, reader_id: u64) {
+        self.readers.remove(&reader_id);
+        self.close_if_unused();
+    }
+
+    pub fn push_packet(&mut self, frames: usize, samples: Vec<f32>) -> Result<(), String> {
+        if self.halted {
+            return Err("Shared audio source has ended".to_owned());
+        }
+        if frames == 0
+            || frames > self.limits.max_packet_frames
+            || samples.len() != frames * self.limits.channels
+        {
+            return Err("Invalid audio packet dimensions".to_owned());
+        }
+        if self.source_frames + frames > self.limits.max_source_frames {
+            self.close();
+            return Err("Shared audio source frame limit exceeded".to_owned());
+        }
+        self.source_frames += frames;
+
+        let packet = AudioPacket {
+            frames,
+            channels: self.limits.channels,
+            samples,
+        };
+
+        for reader in self.readers.values_mut() {
+            if reader.failed_reason.is_some() {
+                continue;
+            }
+            if reader.queued_frames + frames > self.limits.max_queued_frames {
+                reader.queue.clear();
+                reader.queued_frames = 0;
+                reader.failed_reason = Some("Shared audio reader queue limit exceeded".to_owned());
+            } else {
+                reader.queued_frames += frames;
+                reader.queue.push_back(packet.clone());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn read_reader(&mut self, reader_id: u64) -> Result<Option<AudioPacket>, String> {
+        let Some(reader) = self.readers.get_mut(&reader_id) else {
+            return Ok(None);
+        };
+        if let Some(ref err) = reader.failed_reason {
+            let msg = err.clone();
+            self.readers.remove(&reader_id);
+            self.close_if_unused();
+            return Err(msg);
+        }
+        if let Some(pkt) = reader.queue.pop_front() {
+            reader.queued_frames = reader.queued_frames.saturating_sub(pkt.frames);
+            Ok(Some(pkt))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn close(&mut self) {
+        self.halted = true;
+        self.terminal = true;
+        self.source_closed = true;
+        self.readers.clear();
+        self.holds.clear();
+    }
+
+    fn close_if_unused(&mut self) {
+        if self.readers.is_empty() && self.holds.is_empty() {
+            self.close();
+        }
+    }
+
+    pub fn metrics(&self) -> AudioHubMetrics {
+        let queued_frames: usize = self.readers.values().map(|r| r.queued_frames).sum();
+        let retained_bytes = queued_frames * self.limits.channels * 4;
+        let state = if self.terminal {
+            "closed"
+        } else if self.halted {
+            "closing"
+        } else {
+            "open"
+        }
+        .to_owned();
+        let cleanup_verified = self.terminal && self.source_closed && queued_frames == 0;
+        AudioHubMetrics {
+            holds: self.holds.len(),
+            readers: self.readers.len(),
+            created_readers: self.created_readers,
+            queued_frames,
+            retained_bytes,
+            source_frames: self.source_frames,
+            source_closed: self.source_closed,
+            state,
+            cleanup_verified,
+        }
+    }
+}
+
+pub const AUDIO_QUANTUM_FRAMES: usize = 128;
+const MAX_AUDIO_GRAPH_NODES: usize = 128;
+const MAX_AUDIO_GRAPH_EDGES: usize = 256;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AudioNodeId(pub u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioNodeKind {
+    Oscillator,
+    Gain,
+    Buffer,
+    Destination,
+}
+
+#[derive(Clone, Debug)]
+struct GraphNode {
+    kind: AudioNodeKind,
+    inputs: BTreeSet<AudioNodeId>,
+    parameter: Option<AudioValue>,
+    started: Option<f64>,
+    stopped: f64,
+    offset: f64,
+    natural_end: Option<f64>,
+    buffer_channels: Vec<Vec<f32>>,
+    buffer_sample_rate: u32,
+}
+
+pub struct NativeAudioGraph {
+    pub sample_rate: u32,
+    nodes: BTreeMap<AudioNodeId, GraphNode>,
+    next_id: u64,
+    edges: usize,
+    closed: bool,
+}
+
+impl NativeAudioGraph {
+    pub fn new(sample_rate: u32) -> Result<Self, String> {
+        if !(8_000..=96_000).contains(&sample_rate) {
+            return Err("Invalid audio sample rate".to_owned());
+        }
+        Ok(Self {
+            sample_rate,
+            nodes: BTreeMap::new(),
+            next_id: 1,
+            edges: 0,
+            closed: false,
+        })
+    }
+
+    fn alloc_node(
+        &mut self,
+        kind: AudioNodeKind,
+        param: Option<AudioValue>,
+    ) -> Result<AudioNodeId, String> {
+        if self.closed {
+            return Err("Audio context is closed".to_owned());
+        }
+        if self.nodes.len() >= MAX_AUDIO_GRAPH_NODES {
+            return Err("Audio node limit exceeded".to_owned());
+        }
+        let id = AudioNodeId(self.next_id);
+        self.next_id += 1;
+        self.nodes.insert(
+            id,
+            GraphNode {
+                kind,
+                inputs: BTreeSet::new(),
+                parameter: param,
+                started: None,
+                stopped: f64::INFINITY,
+                offset: 0.0,
+                natural_end: None,
+                buffer_channels: Vec::new(),
+                buffer_sample_rate: self.sample_rate,
+            },
+        );
+        Ok(id)
+    }
+
+    pub fn create_oscillator(&mut self) -> Result<AudioNodeId, String> {
+        let half = f64::from(self.sample_rate) / 2.0;
+        self.alloc_node(
+            AudioNodeKind::Oscillator,
+            Some(AudioValue::new(440.0, -half, half)),
+        )
+    }
+
+    pub fn create_gain(&mut self) -> Result<AudioNodeId, String> {
+        self.alloc_node(
+            AudioNodeKind::Gain,
+            Some(AudioValue::new(1.0, -3.4e38, 3.4e38)),
+        )
+    }
+
+    pub fn create_buffer_source(&mut self) -> Result<AudioNodeId, String> {
+        self.alloc_node(AudioNodeKind::Buffer, None)
+    }
+
+    pub fn create_destination(&mut self) -> Result<AudioNodeId, String> {
+        self.alloc_node(AudioNodeKind::Destination, None)
+    }
+
+    pub fn set_parameter_at_time(
+        &mut self,
+        node_id: AudioNodeId,
+        value: f64,
+        time: f64,
+    ) -> Result<(), String> {
+        let node = self
+            .nodes
+            .get_mut(&node_id)
+            .ok_or_else(|| "Audio node not found".to_owned())?;
+        let param = node
+            .parameter
+            .as_mut()
+            .ok_or_else(|| "Audio node has no parameter".to_owned())?;
+        param.set(value, time)
+    }
+
+    pub fn set_buffer(
+        &mut self,
+        node_id: AudioNodeId,
+        channels: Vec<Vec<f32>>,
+        sample_rate: u32,
+    ) -> Result<(), String> {
+        if !(8_000..=96_000).contains(&sample_rate)
+            || channels.is_empty()
+            || channels.len() > 2
+            || channels[0].is_empty()
+        {
+            return Err("Invalid audio buffer".to_owned());
+        }
+        let node = self
+            .nodes
+            .get_mut(&node_id)
+            .ok_or_else(|| "Audio node not found".to_owned())?;
+        if node.kind != AudioNodeKind::Buffer || node.started.is_some() {
+            return Err("Cannot change a started audio source".to_owned());
+        }
+        node.buffer_channels = channels;
+        node.buffer_sample_rate = sample_rate;
+        Ok(())
+    }
+
+    pub fn connect(&mut self, from: AudioNodeId, to: AudioNodeId) -> Result<(), String> {
+        let from_kind = self
+            .nodes
+            .get(&from)
+            .ok_or_else(|| "Source node not found".to_owned())?
+            .kind;
+        let to_kind = self
+            .nodes
+            .get(&to)
+            .ok_or_else(|| "Destination node not found".to_owned())?
+            .kind;
+        if from_kind == AudioNodeKind::Destination
+            || matches!(to_kind, AudioNodeKind::Oscillator | AudioNodeKind::Buffer)
+        {
+            return Err("Audio node has no matching input or output".to_owned());
+        }
+        if self.nodes[&to].inputs.contains(&from) {
+            return Ok(());
+        }
+        if self.edges >= MAX_AUDIO_GRAPH_EDGES {
+            return Err("Audio connection limit exceeded".to_owned());
+        }
+        if self.reaches(from, to, &mut BTreeSet::new()) {
+            return Err("Audio feedback cycles are unsupported".to_owned());
+        }
+        self.nodes.get_mut(&to).unwrap().inputs.insert(from);
+        self.edges += 1;
+        Ok(())
+    }
+
+    fn reaches(
+        &self,
+        curr: AudioNodeId,
+        target: AudioNodeId,
+        visited: &mut BTreeSet<AudioNodeId>,
+    ) -> bool {
+        if curr == target {
+            return true;
+        }
+        if !visited.insert(curr) {
+            return false;
+        }
+        if let Some(node) = self.nodes.get(&curr) {
+            for &inp in &node.inputs {
+                if self.reaches(inp, target, visited) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub fn disconnect(&mut self, from: AudioNodeId, to: Option<AudioNodeId>) -> Result<(), String> {
+        if let Some(dest) = to {
+            if let Some(node) = self.nodes.get_mut(&dest) {
+                if node.inputs.remove(&from) {
+                    self.edges = self.edges.saturating_sub(1);
+                }
+            }
+        } else {
+            for node in self.nodes.values_mut() {
+                if node.inputs.remove(&from) {
+                    self.edges = self.edges.saturating_sub(1);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn start(
+        &mut self,
+        node_id: AudioNodeId,
+        when: f64,
+        offset: f64,
+        duration: Option<f64>,
+    ) -> Result<(), String> {
+        let node = self
+            .nodes
+            .get_mut(&node_id)
+            .ok_or_else(|| "Audio node not found".to_owned())?;
+        if !matches!(node.kind, AudioNodeKind::Oscillator | AudioNodeKind::Buffer)
+            || node.started.is_some()
+        {
+            return Err("Audio source already started or invalid source".to_owned());
+        }
+        let start_time = when.max(0.0);
+        if node.kind == AudioNodeKind::Buffer {
+            let len = if let Some(ch0) = node.buffer_channels.first() {
+                (ch0.len() as f64) / f64::from(node.buffer_sample_rate)
+            } else {
+                0.0
+            };
+            let sel_offset = offset.max(0.0).min(len);
+            let dur = duration.unwrap_or(len).min(len - sel_offset);
+            node.offset = sel_offset;
+            node.natural_end = Some(start_time + dur);
+        }
+        node.started = Some(start_time);
+        Ok(())
+    }
+
+    pub fn stop(&mut self, node_id: AudioNodeId, when: f64) -> Result<(), String> {
+        let node = self
+            .nodes
+            .get_mut(&node_id)
+            .ok_or_else(|| "Audio node not found".to_owned())?;
+        if node.started.is_none() {
+            return Err("Audio source has not started".to_owned());
+        }
+        node.stopped = when.max(0.0);
+        Ok(())
+    }
+
+    pub fn render_quantum(
+        &self,
+        node_id: AudioNodeId,
+        start_frame: usize,
+    ) -> Result<[Vec<f32>; 2], String> {
+        let mut cache = BTreeMap::new();
+        self.render_node(node_id, start_frame, &mut cache)
+    }
+
+    fn render_node(
+        &self,
+        node_id: AudioNodeId,
+        start_frame: usize,
+        cache: &mut BTreeMap<AudioNodeId, [Vec<f32>; 2]>,
+    ) -> Result<[Vec<f32>; 2], String> {
+        if let Some(cached) = cache.get(&node_id) {
+            return Ok(cached.clone());
+        }
+        let node = self
+            .nodes
+            .get(&node_id)
+            .ok_or_else(|| "Audio node not found".to_owned())?;
+        let mut ch0 = vec![0.0f32; AUDIO_QUANTUM_FRAMES];
+        let mut ch1 = vec![0.0f32; AUDIO_QUANTUM_FRAMES];
+        let sr = f64::from(self.sample_rate);
+
+        match node.kind {
+            AudioNodeKind::Oscillator => {
+                if let (Some(started), Some(param)) = (node.started, node.parameter.as_ref()) {
+                    let phase0 = param.integral(started);
+                    for i in 0..AUDIO_QUANTUM_FRAMES {
+                        let time = ((start_frame + i) as f64) / sr;
+                        if time >= started && time < node.stopped {
+                            let val = (2.0 * std::f64::consts::PI * (param.integral(time) - phase0))
+                                .sin() as f32;
+                            ch0[i] = val;
+                            ch1[i] = val;
+                        }
+                    }
+                }
+            }
+            AudioNodeKind::Buffer => {
+                if let Some(started) = node.started
+                    && !node.buffer_channels.is_empty()
+                {
+                    let end = node.stopped.min(node.natural_end.unwrap_or(f64::INFINITY));
+                    let buf_sr = f64::from(node.buffer_sample_rate);
+                    let src0 = &node.buffer_channels[0];
+                    let src1 = node.buffer_channels.get(1).unwrap_or(src0);
+                    for i in 0..AUDIO_QUANTUM_FRAMES {
+                        let time = ((start_frame + i) as f64) / sr;
+                        if time < started || time >= end {
+                            continue;
+                        }
+                        let pos = (time - started + node.offset) * buf_sr;
+                        let idx = pos.floor() as usize;
+                        if idx >= src0.len() {
+                            continue;
+                        }
+                        let frac = (pos - (idx as f64)) as f32;
+                        let a0 = src0[idx];
+                        let b0 = src0.get(idx + 1).copied().unwrap_or(a0);
+                        ch0[i] = a0 + (b0 - a0) * frac;
+                        let a1 = src1[idx];
+                        let b1 = src1.get(idx + 1).copied().unwrap_or(a1);
+                        ch1[i] = a1 + (b1 - a1) * frac;
+                    }
+                }
+            }
+            AudioNodeKind::Gain | AudioNodeKind::Destination => {
+                for &inp_id in &node.inputs {
+                    let [in0, in1] = self.render_node(inp_id, start_frame, cache)?;
+                    for i in 0..AUDIO_QUANTUM_FRAMES {
+                        ch0[i] += in0[i];
+                        ch1[i] += in1[i];
+                    }
+                }
+                if node.kind == AudioNodeKind::Gain
+                    && let Some(param) = node.parameter.as_ref()
+                {
+                    for i in 0..AUDIO_QUANTUM_FRAMES {
+                        let time = ((start_frame + i) as f64) / sr;
+                        let g = param.at(time) as f32;
+                        ch0[i] *= g;
+                        ch1[i] *= g;
+                    }
+                }
+            }
+        }
+
+        let out = [ch0, ch1];
+        cache.insert(node_id, out.clone());
+        Ok(out)
+    }
+}

@@ -1,0 +1,9 @@
+[package]
+name = "agent-browser-browsh"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+agent-browser-dom.workspace = true
+agent-browser-layout.workspace = true

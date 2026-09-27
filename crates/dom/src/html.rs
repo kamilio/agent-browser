@@ -1,0 +1,1312 @@
+//! HTML tokenizer, document & fragment parser, and serializer.
+
+use crate::{
+    entities::decode_html_entities,
+    tree::{
+        DocumentLimits, DocumentMode, DocumentTree, DomError, HTML_NAMESPACE, MATHML_NAMESPACE,
+        NodeId, NodeKind, SVG_NAMESPACE, utf16_code_units,
+    },
+};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HtmlToken {
+    Doctype {
+        name: String,
+        public_id: String,
+        system_id: String,
+        force_quirks: bool,
+    },
+    StartTag {
+        name: String,
+        attributes: Vec<(String, String)>,
+        self_closing: bool,
+    },
+    EndTag {
+        name: String,
+    },
+    Comment(String),
+    Text(String),
+}
+
+pub fn is_void_tag(tag: &str) -> bool {
+    matches!(
+        tag,
+        "area"
+            | "base"
+            | "basefont"
+            | "bgsound"
+            | "br"
+            | "col"
+            | "embed"
+            | "frame"
+            | "hr"
+            | "img"
+            | "input"
+            | "keygen"
+            | "link"
+            | "meta"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
+    )
+}
+
+pub fn is_raw_text_tag(tag: &str) -> bool {
+    matches!(
+        tag,
+        "script" | "style" | "xmp" | "iframe" | "noembed" | "noframes" | "noscript"
+    )
+}
+
+pub fn is_rcdata_tag(tag: &str) -> bool {
+    matches!(tag, "title" | "textarea")
+}
+
+fn is_head_tag(tag: &str) -> bool {
+    matches!(
+        tag,
+        "base"
+            | "basefont"
+            | "bgsound"
+            | "link"
+            | "meta"
+            | "title"
+            | "style"
+            | "noframes"
+            | "script"
+            | "template"
+    )
+}
+
+fn is_block_tag(tag: &str) -> bool {
+    matches!(
+        tag,
+        "address"
+            | "article"
+            | "aside"
+            | "blockquote"
+            | "center"
+            | "details"
+            | "dialog"
+            | "dir"
+            | "div"
+            | "dl"
+            | "fieldset"
+            | "figcaption"
+            | "figure"
+            | "footer"
+            | "form"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "header"
+            | "hgroup"
+            | "hr"
+            | "main"
+            | "menu"
+            | "nav"
+            | "ol"
+            | "p"
+            | "pre"
+            | "search"
+            | "section"
+            | "table"
+            | "ul"
+    )
+}
+
+fn adjust_svg_tag_name(tag: &str) -> &str {
+    match tag {
+        "altglyph" => "altGlyph",
+        "altglyphdef" => "altGlyphDef",
+        "altglyphitem" => "altGlyphItem",
+        "animatecolor" => "animateColor",
+        "animatemotion" => "animateMotion",
+        "animatetransform" => "animateTransform",
+        "clippath" => "clipPath",
+        "feblend" => "feBlend",
+        "fecolormatrix" => "feColorMatrix",
+        "fecomponenttransfer" => "feComponentTransfer",
+        "fecomposite" => "feComposite",
+        "feconvolvematrix" => "feConvolveMatrix",
+        "fediffuselighting" => "feDiffuseLighting",
+        "fedisplacementmap" => "feDisplacementMap",
+        "fedistantlight" => "feDistantLight",
+        "fedropshadow" => "feDropShadow",
+        "feflood" => "feFlood",
+        "fefunca" => "feFuncA",
+        "fefuncb" => "feFuncB",
+        "fefuncg" => "feFuncG",
+        "fefuncr" => "feFuncR",
+        "fegaussianblur" => "feGaussianBlur",
+        "feimage" => "feImage",
+        "femerge" => "feMerge",
+        "femergenode" => "feMergeNode",
+        "femorphology" => "feMorphology",
+        "feoffset" => "feOffset",
+        "fepointlight" => "fePointLight",
+        "fespecularlighting" => "feSpecularLighting",
+        "fespotlight" => "feSpotLight",
+        "fetile" => "feTile",
+        "feturbulence" => "feTurbulence",
+        "foreignobject" => "foreignObject",
+        "glyphref" => "glyphRef",
+        "lineargradient" => "linearGradient",
+        "radialgradient" => "radialGradient",
+        "textpath" => "textPath",
+        _ => tag,
+    }
+}
+
+fn adjust_svg_attr_name(name: &str) -> &str {
+    match name {
+        "attributename" => "attributeName",
+        "attributetype" => "attributeType",
+        "basefrequency" => "baseFrequency",
+        "baseprofile" => "baseProfile",
+        "calcmode" => "calcMode",
+        "clippathunits" => "clipPathUnits",
+        "diffuseconstant" => "diffuseConstant",
+        "edgeMode" | "edgemode" => "edgeMode",
+        "filterunits" => "filterUnits",
+        "glyphref" => "glyphRef",
+        "gradienttransform" => "gradientTransform",
+        "gradientunits" => "gradientUnits",
+        "kernelmatrix" => "kernelMatrix",
+        "kernelunitlength" => "kernelUnitLength",
+        "keypoints" => "keyPoints",
+        "keysplines" => "keySplines",
+        "keytimes" => "keyTimes",
+        "lengthadjust" => "lengthAdjust",
+        "limitingconeangle" => "limitingConeAngle",
+        "markerheight" => "markerHeight",
+        "markerunits" => "markerUnits",
+        "markerwidth" => "markerWidth",
+        "maskcontentunits" => "maskContentUnits",
+        "maskunits" => "maskUnits",
+        "numoctaves" => "numOctaves",
+        "pathlength" => "pathLength",
+        "patterncontentunits" => "patternContentUnits",
+        "patterntransform" => "patternTransform",
+        "patternunits" => "patternUnits",
+        "pointsatx" => "pointsAtX",
+        "pointsaty" => "pointsAtY",
+        "pointsatz" => "pointsAtZ",
+        "preservealpha" => "preserveAlpha",
+        "preserveaspectratio" => "preserveAspectRatio",
+        "primitiveunits" => "primitiveUnits",
+        "refx" => "refX",
+        "refy" => "refY",
+        "repeatcount" => "repeatCount",
+        "repeatdur" => "repeatDur",
+        "requiredextensions" => "requiredExtensions",
+        "requiredfeatures" => "requiredFeatures",
+        "specularconstant" => "specularConstant",
+        "specularexponent" => "specularExponent",
+        "spreadmethod" => "spreadMethod",
+        "startoffset" => "startOffset",
+        "stddeviation" => "stdDeviation",
+        "stitchtiles" => "stitchTiles",
+        "surfacescale" => "surfaceScale",
+        "systemlanguage" => "systemLanguage",
+        "tablevalues" => "tableValues",
+        "targetx" => "targetX",
+        "targety" => "targetY",
+        "textlength" => "textLength",
+        "viewbox" => "viewBox",
+        "viewtarget" => "viewTarget",
+        "xchannelselector" => "xChannelSelector",
+        "ychannelselector" => "yChannelSelector",
+        "zoomandpan" => "zoomAndPan",
+        _ => name,
+    }
+}
+
+fn normalize_html_input(source: &str, strip_bom: bool) -> String {
+    let input = if strip_bom {
+        source.strip_prefix('\u{FEFF}').unwrap_or(source)
+    } else {
+        source
+    };
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\r' {
+            if chars.peek() == Some(&'\n') {
+                chars.next();
+            }
+            out.push('\n');
+        } else if ch == '\0' {
+            out.push('\u{FFFD}');
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+pub fn tokenize_html(input: &str) -> Vec<HtmlToken> {
+    let mut tokens = Vec::new();
+    let bytes = input.as_bytes();
+    let len = bytes.len();
+    let mut pos = 0usize;
+    let mut raw_end_tag: Option<(String, bool)> = None;
+
+    while pos < len {
+        if let Some((ref end_tag, decode_rcdata)) = raw_end_tag {
+            let pattern = format!("</{end_tag}");
+            let mut found = None;
+            let mut search = pos;
+            while search + pattern.len() <= len {
+                if bytes[search..search + pattern.len()].eq_ignore_ascii_case(pattern.as_bytes()) {
+                    let after = bytes.get(search + pattern.len()).copied();
+                    if matches!(
+                        after,
+                        Some(b'>' | b'/' | b' ' | b'\t' | b'\n' | b'\x0C' | b'\r')
+                    ) {
+                        found = Some(search);
+                        break;
+                    }
+                }
+                search += 1;
+            }
+            let text_end = found.unwrap_or(len);
+            if text_end > pos {
+                let slice = &input[pos..text_end];
+                let content = if decode_rcdata {
+                    decode_html_entities(slice, false)
+                } else {
+                    slice.to_owned()
+                };
+                tokens.push(HtmlToken::Text(content));
+            }
+            pos = text_end;
+            raw_end_tag = None;
+            continue;
+        }
+
+        if bytes[pos] != b'<' {
+            let next_lt = input[pos..].find('<').map_or(len, |off| pos + off);
+            let slice = &input[pos..next_lt];
+            tokens.push(HtmlToken::Text(decode_html_entities(slice, false)));
+            pos = next_lt;
+            continue;
+        }
+
+        // At '<'
+        if input[pos..].starts_with("<!--") {
+            let comment_start = pos + 4;
+            if input[comment_start..].starts_with('>') {
+                tokens.push(HtmlToken::Comment(String::new()));
+                pos = comment_start + 1;
+            } else if input[comment_start..].starts_with("->") {
+                tokens.push(HtmlToken::Comment(String::new()));
+                pos = comment_start + 2;
+            } else if let Some(rel_end) = input[comment_start..].find("-->") {
+                let data = &input[comment_start..comment_start + rel_end];
+                tokens.push(HtmlToken::Comment(data.to_owned()));
+                pos = comment_start + rel_end + 3;
+            } else {
+                tokens.push(HtmlToken::Comment(input[comment_start..].to_owned()));
+                pos = len;
+            }
+            continue;
+        }
+
+        if bytes[pos..].len() >= 9 && bytes[pos..pos + 9].eq_ignore_ascii_case(b"<!doctype") {
+            let after = pos + 9;
+            let close = input[after..].find('>').map_or(len, |off| after + off);
+            let inner = input[after..close].trim();
+            let name = inner
+                .split_ascii_whitespace()
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let force_quirks = name != "html"
+                || inner.to_ascii_lowercase().contains("public")
+                || inner.to_ascii_lowercase().contains("system");
+            tokens.push(HtmlToken::Doctype {
+                name,
+                public_id: String::new(),
+                system_id: String::new(),
+                force_quirks,
+            });
+            pos = (close + 1).min(len);
+            continue;
+        }
+
+        if input[pos..].starts_with("</") {
+            let start = pos + 2;
+            if start >= len {
+                tokens.push(HtmlToken::Text("</".to_owned()));
+                pos = len;
+                continue;
+            }
+            if bytes[start] == b'>' {
+                pos = start + 1;
+                continue;
+            }
+            if !bytes[start].is_ascii_alphabetic() {
+                let close = input[start..].find('>').map_or(len, |off| start + off);
+                tokens.push(HtmlToken::Comment(input[start..close].to_owned()));
+                pos = (close + 1).min(len);
+                continue;
+            }
+            let mut name_end = start;
+            while name_end < len
+                && !bytes[name_end].is_ascii_whitespace()
+                && bytes[name_end] != b'>'
+                && bytes[name_end] != b'/'
+            {
+                name_end += 1;
+            }
+            let name = input[start..name_end].to_ascii_lowercase();
+            let close = input[name_end..]
+                .find('>')
+                .map_or(len, |off| name_end + off);
+            tokens.push(HtmlToken::EndTag { name });
+            pos = (close + 1).min(len);
+            continue;
+        }
+
+        // Start tag `<tag ...>`
+        let start = pos + 1;
+        if start >= len || !bytes[start].is_ascii_alphabetic() {
+            tokens.push(HtmlToken::Text("<".to_owned()));
+            pos += 1;
+            continue;
+        }
+        let mut idx = start;
+        while idx < len
+            && !bytes[idx].is_ascii_whitespace()
+            && bytes[idx] != b'>'
+            && bytes[idx] != b'/'
+        {
+            idx += 1;
+        }
+        let tag_name = input[start..idx].to_ascii_lowercase();
+        let mut attributes: Vec<(String, String)> = Vec::new();
+        let mut self_closing = false;
+
+        while idx < len {
+            while idx < len && bytes[idx].is_ascii_whitespace() {
+                idx += 1;
+            }
+            if idx >= len {
+                break;
+            }
+            if bytes[idx] == b'>' {
+                idx += 1;
+                break;
+            }
+            if bytes[idx] == b'/' {
+                self_closing = true;
+                idx += 1;
+                if idx < len && bytes[idx] == b'>' {
+                    idx += 1;
+                    break;
+                }
+                continue;
+            }
+            // Parse attribute name
+            let attr_start = idx;
+            while idx < len
+                && !bytes[idx].is_ascii_whitespace()
+                && !matches!(bytes[idx], b'=' | b'>' | b'/')
+            {
+                idx += 1;
+            }
+            let attr_name = input[attr_start..idx].to_ascii_lowercase();
+            while idx < len && bytes[idx].is_ascii_whitespace() {
+                idx += 1;
+            }
+            let attr_value = if idx < len && bytes[idx] == b'=' {
+                idx += 1;
+                while idx < len && bytes[idx].is_ascii_whitespace() {
+                    idx += 1;
+                }
+                if idx < len && (bytes[idx] == b'"' || bytes[idx] == b'\'') {
+                    let quote = bytes[idx];
+                    idx += 1;
+                    let val_start = idx;
+                    while idx < len && bytes[idx] != quote {
+                        idx += 1;
+                    }
+                    let raw_val = &input[val_start..idx];
+                    if idx < len && bytes[idx] == quote {
+                        idx += 1;
+                    }
+                    decode_html_entities(raw_val, true)
+                } else {
+                    let val_start = idx;
+                    while idx < len && !bytes[idx].is_ascii_whitespace() && bytes[idx] != b'>' {
+                        idx += 1;
+                    }
+                    let raw_val = &input[val_start..idx];
+                    decode_html_entities(raw_val, true)
+                }
+            } else {
+                String::new()
+            };
+            if !attr_name.is_empty() && !attributes.iter().any(|(k, _)| k == &attr_name) {
+                attributes.push((attr_name, attr_value));
+            }
+        }
+        pos = idx;
+        if !self_closing {
+            if is_raw_text_tag(&tag_name) {
+                raw_end_tag = Some((tag_name.clone(), false));
+            } else if is_rcdata_tag(&tag_name) {
+                raw_end_tag = Some((tag_name.clone(), true));
+            }
+        }
+        tokens.push(HtmlToken::StartTag {
+            name: tag_name,
+            attributes,
+            self_closing,
+        });
+    }
+    tokens
+}
+
+#[derive(Clone, Copy)]
+struct StackEntry {
+    id: NodeId,
+    tag_index: usize,
+    namespace: &'static str,
+}
+
+pub fn parse_html_document(
+    source: &str,
+    url: &str,
+    limits: Option<DocumentLimits>,
+) -> Result<DocumentTree, DomError> {
+    let mut tree = DocumentTree::new(url, limits)?;
+    if utf16_code_units(source) > tree.limits().max_text_code_units {
+        return Err(DomError::ResourceLimit(
+            "HTML source text limit exceeded".to_owned(),
+        ));
+    }
+    let normalized = normalize_html_input(source, true);
+    let tokens = tokenize_html(&normalized);
+    build_tree(&mut tree, tokens, None)?;
+    Ok(tree)
+}
+
+pub fn parse_html_fragment(
+    tree: &mut DocumentTree,
+    source: &str,
+    context_element: NodeId,
+) -> Result<NodeId, DomError> {
+    if utf16_code_units(source) > tree.limits().max_text_code_units {
+        return Err(DomError::ResourceLimit(
+            "HTML source text limit exceeded".to_owned(),
+        ));
+    }
+    let ctx_node = tree.get(context_element)?;
+    let ctx_tag = ctx_node.tag_name.clone();
+    let ctx_ns = match ctx_node.namespace_uri.as_deref() {
+        Some(SVG_NAMESPACE) => SVG_NAMESPACE,
+        Some(MATHML_NAMESPACE) => MATHML_NAMESPACE,
+        _ => HTML_NAMESPACE,
+    };
+    let normalized = normalize_html_input(source, false);
+    let tokens = tokenize_html(&normalized);
+    let fragment = tree.create_fragment()?;
+    build_tree(tree, tokens, Some((fragment, &ctx_tag, ctx_ns)))?;
+    Ok(fragment)
+}
+
+fn build_tree(
+    tree: &mut DocumentTree,
+    tokens: Vec<HtmlToken>,
+    fragment_ctx: Option<(NodeId, &str, &'static str)>,
+) -> Result<(), DomError> {
+    let is_fragment = fragment_ctx.is_some();
+    let mut tag_names: Vec<String> = Vec::new();
+    fn intern_tag(tag_names: &mut Vec<String>, name: &str) -> usize {
+        if let Some(pos) = tag_names.iter().position(|t| t == name) {
+            pos
+        } else {
+            tag_names.push(name.to_owned());
+            tag_names.len() - 1
+        }
+    }
+
+    let mut html_id: Option<NodeId> = None;
+    let mut head_id: Option<NodeId> = None;
+    let mut body_id: Option<NodeId> = None;
+    let mut seen_doctype = is_fragment;
+    let mut stack: Vec<StackEntry> = Vec::new();
+
+    if let Some((frag_root, ctx_tag, ctx_ns)) = fragment_ctx {
+        let t_idx = intern_tag(&mut tag_names, ctx_tag);
+        stack.push(StackEntry {
+            id: frag_root,
+            tag_index: t_idx,
+            namespace: ctx_ns,
+        });
+    }
+
+    let ensure_html = |tree: &mut DocumentTree,
+                       html_id: &mut Option<NodeId>,
+                       stack: &mut Vec<StackEntry>,
+                       html_tag_idx: usize|
+     -> Result<NodeId, DomError> {
+        if let Some(id) = *html_id {
+            return Ok(id);
+        }
+        let root = tree.root();
+        let id = tree.create_element("html")?;
+        tree.append(root, id)?;
+        *html_id = Some(id);
+        if stack.is_empty() {
+            stack.push(StackEntry {
+                id,
+                tag_index: html_tag_idx,
+                namespace: HTML_NAMESPACE,
+            });
+        }
+        Ok(id)
+    };
+
+    let ensure_head = |tree: &mut DocumentTree,
+                       html_id: &mut Option<NodeId>,
+                       head_id: &mut Option<NodeId>,
+                       stack: &mut Vec<StackEntry>,
+                       html_tag_idx: usize|
+     -> Result<NodeId, DomError> {
+        if let Some(id) = *head_id {
+            return Ok(id);
+        }
+        let html = ensure_html(tree, html_id, stack, html_tag_idx)?;
+        let id = tree.create_element("head")?;
+        let first = tree.first_child(html)?;
+        tree.insert(html, id, first)?;
+        *head_id = Some(id);
+        Ok(id)
+    };
+
+    let ensure_body = |tree: &mut DocumentTree,
+                       html_id: &mut Option<NodeId>,
+                       head_id: &mut Option<NodeId>,
+                       body_id: &mut Option<NodeId>,
+                       stack: &mut Vec<StackEntry>,
+                       html_tag_idx: usize,
+                       body_tag_idx: usize|
+     -> Result<NodeId, DomError> {
+        if let Some(id) = *body_id {
+            return Ok(id);
+        }
+        let html = ensure_html(tree, html_id, stack, html_tag_idx)?;
+        let _ = ensure_head(tree, html_id, head_id, stack, html_tag_idx)?;
+        let id = tree.create_element("body")?;
+        tree.append(html, id)?;
+        *body_id = Some(id);
+        stack.retain(|e| Some(e.id) == *html_id);
+        stack.push(StackEntry {
+            id,
+            tag_index: body_tag_idx,
+            namespace: HTML_NAMESPACE,
+        });
+        Ok(id)
+    };
+
+    let html_tag_idx = intern_tag(&mut tag_names, "html");
+    let head_tag_idx = intern_tag(&mut tag_names, "head");
+    let body_tag_idx = intern_tag(&mut tag_names, "body");
+    let tbody_tag_idx = intern_tag(&mut tag_names, "tbody");
+
+    for token in tokens {
+        match token {
+            HtmlToken::Doctype {
+                name,
+                public_id,
+                system_id,
+                force_quirks,
+            } => {
+                if !is_fragment && html_id.is_none() {
+                    seen_doctype = true;
+                    let dt = tree.create_doctype(&name, &public_id, &system_id)?;
+                    tree.append(tree.root(), dt)?;
+                    tree.set_mode(if force_quirks {
+                        DocumentMode::Quirks
+                    } else {
+                        DocumentMode::NoQuirks
+                    });
+                }
+            }
+            HtmlToken::Comment(data) => {
+                let c = tree.create_comment(&data)?;
+                let target = if let Some(top) = stack.last() {
+                    insertion_target(tree, top.id)?
+                } else if is_fragment {
+                    fragment_ctx.unwrap().0
+                } else {
+                    tree.root()
+                };
+                tree.append(target, c)?;
+            }
+            HtmlToken::Text(data) => {
+                if data.is_empty() {
+                    continue;
+                }
+                if !is_fragment && body_id.is_none() {
+                    let top_tag = stack.last().map(|s| tag_names[s.tag_index].as_str());
+                    if matches!(top_tag, None | Some("html" | "head"))
+                        && data.chars().all(|c| c.is_ascii_whitespace())
+                    {
+                        if let Some(top) = stack.last() {
+                            append_or_merge_text(tree, top.id, None, &data)?;
+                        }
+                        continue;
+                    }
+                    if !matches!(top_tag, Some("title" | "style" | "script" | "template")) {
+                        if !seen_doctype {
+                            seen_doctype = true;
+                            tree.set_mode(DocumentMode::Quirks);
+                        }
+                        ensure_body(
+                            tree,
+                            &mut html_id,
+                            &mut head_id,
+                            &mut body_id,
+                            &mut stack,
+                            html_tag_idx,
+                            body_tag_idx,
+                        )?;
+                    }
+                }
+                let (parent_id, before_id) =
+                    resolve_insertion_location(tree, &stack, &tag_names, true)?;
+                append_or_merge_text(tree, parent_id, before_id, &data)?;
+            }
+            HtmlToken::StartTag {
+                name,
+                attributes,
+                self_closing,
+            } => {
+                if !seen_doctype {
+                    seen_doctype = true;
+                    tree.set_mode(DocumentMode::Quirks);
+                }
+                if !is_fragment {
+                    if name == "html" {
+                        let html = ensure_html(tree, &mut html_id, &mut stack, html_tag_idx)?;
+                        for (k, v) in attributes {
+                            if !tree.has_attribute(html, &k)? {
+                                tree.set_attribute(html, &k, &v)?;
+                            }
+                        }
+                        continue;
+                    }
+                    if name == "head" && body_id.is_none() {
+                        let head = ensure_head(
+                            tree,
+                            &mut html_id,
+                            &mut head_id,
+                            &mut stack,
+                            html_tag_idx,
+                        )?;
+                        for (k, v) in attributes {
+                            if !tree.has_attribute(head, &k)? {
+                                tree.set_attribute(head, &k, &v)?;
+                            }
+                        }
+                        if !stack.iter().any(|e| e.id == head) {
+                            stack.push(StackEntry {
+                                id: head,
+                                tag_index: head_tag_idx,
+                                namespace: HTML_NAMESPACE,
+                            });
+                        }
+                        continue;
+                    }
+                    if name == "body" {
+                        let body = ensure_body(
+                            tree,
+                            &mut html_id,
+                            &mut head_id,
+                            &mut body_id,
+                            &mut stack,
+                            html_tag_idx,
+                            body_tag_idx,
+                        )?;
+                        for (k, v) in attributes {
+                            if !tree.has_attribute(body, &k)? {
+                                tree.set_attribute(body, &k, &v)?;
+                            }
+                        }
+                        continue;
+                    }
+                    if body_id.is_none() && is_head_tag(&name) {
+                        let head = ensure_head(
+                            tree,
+                            &mut html_id,
+                            &mut head_id,
+                            &mut stack,
+                            html_tag_idx,
+                        )?;
+                        if !stack.iter().any(|e| e.id == head) {
+                            stack.push(StackEntry {
+                                id: head,
+                                tag_index: head_tag_idx,
+                                namespace: HTML_NAMESPACE,
+                            });
+                        }
+                    } else if body_id.is_none() {
+                        ensure_body(
+                            tree,
+                            &mut html_id,
+                            &mut head_id,
+                            &mut body_id,
+                            &mut stack,
+                            html_tag_idx,
+                            body_tag_idx,
+                        )?;
+                    }
+                }
+
+                // Implicit end-tag rules in HTML namespace
+                let current_ns = stack.last().map_or(HTML_NAMESPACE, |e| e.namespace);
+                if current_ns == HTML_NAMESPACE {
+                    if is_block_tag(&name) {
+                        close_if_in_button_scope(&mut stack, &tag_names, "p");
+                    }
+                    match name.as_str() {
+                        "li" => close_open_element_before_list(&mut stack, &tag_names, &["li"]),
+                        "dt" | "dd" => {
+                            close_open_element_before_list(&mut stack, &tag_names, &["dt", "dd"])
+                        }
+                        "option" => close_top_if(&mut stack, &tag_names, &["option"]),
+                        "optgroup" => {
+                            close_top_if(&mut stack, &tag_names, &["option"]);
+                            close_top_if(&mut stack, &tag_names, &["optgroup"]);
+                        }
+                        "tr" => {
+                            close_table_to_context(
+                                &mut stack,
+                                &tag_names,
+                                &["tbody", "thead", "tfoot", "table", "template", "html"],
+                            );
+                            if stack
+                                .last()
+                                .is_some_and(|e| tag_names[e.tag_index] == "table")
+                            {
+                                let table_id = stack.last().unwrap().id;
+                                let tbody = tree.create_element("tbody")?;
+                                tree.append(table_id, tbody)?;
+                                stack.push(StackEntry {
+                                    id: tbody,
+                                    tag_index: tbody_tag_idx,
+                                    namespace: HTML_NAMESPACE,
+                                });
+                            }
+                        }
+                        "td" | "th" => {
+                            close_table_to_context(
+                                &mut stack,
+                                &tag_names,
+                                &["tr", "table", "template", "html"],
+                            );
+                            if stack.last().is_some_and(|e| {
+                                matches!(
+                                    tag_names[e.tag_index].as_str(),
+                                    "table" | "tbody" | "thead" | "tfoot"
+                                )
+                            }) {
+                                if tag_names[stack.last().unwrap().tag_index] == "table" {
+                                    let table_id = stack.last().unwrap().id;
+                                    let tbody = tree.create_element("tbody")?;
+                                    tree.append(table_id, tbody)?;
+                                    stack.push(StackEntry {
+                                        id: tbody,
+                                        tag_index: tbody_tag_idx,
+                                        namespace: HTML_NAMESPACE,
+                                    });
+                                }
+                                let parent_id = stack.last().unwrap().id;
+                                let tr = tree.create_element("tr")?;
+                                tree.append(parent_id, tr)?;
+                                let tr_idx = intern_tag(&mut tag_names, "tr");
+                                stack.push(StackEntry {
+                                    id: tr,
+                                    tag_index: tr_idx,
+                                    namespace: HTML_NAMESPACE,
+                                });
+                            }
+                        }
+                        "tbody" | "thead" | "tfoot" => {
+                            close_table_to_context(
+                                &mut stack,
+                                &tag_names,
+                                &["table", "template", "html"],
+                            );
+                        }
+                        _ => {}
+                    }
+                }
+
+                let element_ns = if name == "svg" {
+                    SVG_NAMESPACE
+                } else if name == "math" {
+                    MATHML_NAMESPACE
+                } else {
+                    stack.last().map_or(HTML_NAMESPACE, |e| e.namespace)
+                };
+
+                let adjusted_tag = if element_ns == SVG_NAMESPACE {
+                    adjust_svg_tag_name(&name).to_owned()
+                } else {
+                    name.clone()
+                };
+
+                let is_foster_candidate = element_ns == HTML_NAMESPACE
+                    && !matches!(
+                        name.as_str(),
+                        "thead"
+                            | "tbody"
+                            | "tfoot"
+                            | "tr"
+                            | "td"
+                            | "th"
+                            | "caption"
+                            | "colgroup"
+                            | "col"
+                            | "script"
+                            | "style"
+                            | "template"
+                    );
+                let (parent_id, before_id) =
+                    resolve_insertion_location(tree, &stack, &tag_names, is_foster_candidate)?;
+
+                let el_id = tree.create_element_ns(Some(element_ns), &adjusted_tag)?;
+                for (attr_k, attr_v) in attributes {
+                    let final_k = if element_ns == SVG_NAMESPACE {
+                        adjust_svg_attr_name(&attr_k)
+                    } else {
+                        attr_k.as_str()
+                    };
+                    tree.set_attribute(el_id, final_k, &attr_v)?;
+                }
+                tree.insert(parent_id, el_id, before_id)?;
+
+                let effective_void = (element_ns == HTML_NAMESPACE && is_void_tag(&adjusted_tag))
+                    || (element_ns != HTML_NAMESPACE && self_closing);
+                if !effective_void {
+                    let tag_idx = intern_tag(&mut tag_names, &adjusted_tag);
+                    stack.push(StackEntry {
+                        id: el_id,
+                        tag_index: tag_idx,
+                        namespace: element_ns,
+                    });
+                }
+            }
+            HtmlToken::EndTag { name } => {
+                if name == "br" {
+                    let (parent_id, before_id) =
+                        resolve_insertion_location(tree, &stack, &tag_names, true)?;
+                    let br = tree.create_element("br")?;
+                    tree.insert(parent_id, br, before_id)?;
+                    continue;
+                }
+                if name == "p" && !stack.iter().any(|e| tag_names[e.tag_index] == "p") {
+                    let (parent_id, before_id) =
+                        resolve_insertion_location(tree, &stack, &tag_names, true)?;
+                    let p = tree.create_element("p")?;
+                    tree.insert(parent_id, p, before_id)?;
+                    continue;
+                }
+                if let Some(pos) = stack
+                    .iter()
+                    .rposition(|e| tag_names[e.tag_index].eq_ignore_ascii_case(&name))
+                {
+                    if pos > 0 || !is_fragment {
+                        let popped_id = stack[pos].id;
+                        if name == "textarea"
+                            && let Ok(text) = tree.text_content(popped_id)
+                        {
+                            let _ = tree.set_control_value(popped_id, &text);
+                        }
+                        let min_keep = usize::from(!is_fragment && pos == 0);
+                        stack.truncate(pos.max(min_keep));
+                    }
+                }
+            }
+        }
+    }
+
+    if !is_fragment {
+        let _ = ensure_html(tree, &mut html_id, &mut stack, html_tag_idx)?;
+        let _ = ensure_head(tree, &mut html_id, &mut head_id, &mut stack, html_tag_idx)?;
+        let _ = ensure_body(
+            tree,
+            &mut html_id,
+            &mut head_id,
+            &mut body_id,
+            &mut stack,
+            html_tag_idx,
+            body_tag_idx,
+        )?;
+    }
+    Ok(())
+}
+
+fn insertion_target(tree: &DocumentTree, id: NodeId) -> Result<NodeId, DomError> {
+    let node = tree.get(id)?;
+    if node.is_html_element()
+        && node.tag_name == "template"
+        && let Some(tpl) = node.template_content
+    {
+        return Ok(tpl);
+    }
+    Ok(id)
+}
+
+fn resolve_insertion_location(
+    tree: &DocumentTree,
+    stack: &[StackEntry],
+    tag_names: &[String],
+    allow_foster: bool,
+) -> Result<(NodeId, Option<NodeId>), DomError> {
+    let Some(top) = stack.last() else {
+        return Ok((tree.root(), None));
+    };
+    let top_tag = tag_names[top.tag_index].as_str();
+    if allow_foster
+        && top.namespace == HTML_NAMESPACE
+        && matches!(top_tag, "table" | "tbody" | "thead" | "tfoot" | "tr")
+        && let Some(table_idx) = stack
+            .iter()
+            .rposition(|e| e.namespace == HTML_NAMESPACE && tag_names[e.tag_index] == "table")
+    {
+        let table_id = stack[table_idx].id;
+        if let Some(parent_id) = tree.parent_of(table_id)? {
+            return Ok((parent_id, Some(table_id)));
+        }
+    }
+    Ok((insertion_target(tree, top.id)?, None))
+}
+
+fn append_or_merge_text(
+    tree: &mut DocumentTree,
+    parent_id: NodeId,
+    before_id: Option<NodeId>,
+    data: &str,
+) -> Result<(), DomError> {
+    let merge_candidate = if let Some(before) = before_id {
+        tree.previous_sibling(before)?
+    } else {
+        tree.last_child(parent_id)?
+    };
+    if let Some(existing_id) = merge_candidate
+        && tree.get(existing_id)?.kind == NodeKind::Text
+    {
+        let mut combined = tree.get(existing_id)?.data.clone();
+        combined.push_str(data);
+        tree.set_data(existing_id, &combined)?;
+        return Ok(());
+    }
+    let text_id = tree.create_text(data)?;
+    tree.insert(parent_id, text_id, before_id)?;
+    Ok(())
+}
+
+fn close_if_in_button_scope(stack: &mut Vec<StackEntry>, tag_names: &[String], target: &str) {
+    for idx in (1..stack.len()).rev() {
+        let tag = tag_names[stack[idx].tag_index].as_str();
+        if tag == target {
+            stack.truncate(idx);
+            return;
+        }
+        if matches!(
+            tag,
+            "applet"
+                | "caption"
+                | "html"
+                | "table"
+                | "td"
+                | "th"
+                | "marquee"
+                | "object"
+                | "template"
+                | "button"
+        ) {
+            return;
+        }
+    }
+}
+
+fn close_open_element_before_list(
+    stack: &mut Vec<StackEntry>,
+    tag_names: &[String],
+    targets: &[&str],
+) {
+    for idx in (1..stack.len()).rev() {
+        let tag = tag_names[stack[idx].tag_index].as_str();
+        if targets.contains(&tag) {
+            stack.truncate(idx);
+            return;
+        }
+        if matches!(tag, "ul" | "ol" | "dl" | "menu" | "template" | "html") {
+            return;
+        }
+    }
+}
+
+fn close_top_if(stack: &mut Vec<StackEntry>, tag_names: &[String], targets: &[&str]) {
+    if stack.len() > 1
+        && let Some(top) = stack.last()
+        && targets.contains(&tag_names[top.tag_index].as_str())
+    {
+        stack.pop();
+    }
+}
+
+fn close_table_to_context(stack: &mut Vec<StackEntry>, tag_names: &[String], contexts: &[&str]) {
+    while stack.len() > 1 {
+        let top_tag = tag_names[stack.last().unwrap().tag_index].as_str();
+        if contexts.contains(&top_tag) {
+            break;
+        }
+        stack.pop();
+    }
+}
+
+pub fn serialize_html(
+    tree: &DocumentTree,
+    root_id: NodeId,
+    include_self: bool,
+    max_code_units: Option<usize>,
+) -> Result<String, DomError> {
+    tree.get(root_id)?;
+    let limit = max_code_units.unwrap_or_else(|| tree.limits().max_text_code_units);
+    let mut out = String::new();
+    let mut current_units = 0usize;
+
+    let mut append = |chunk: &str| -> Result<(), DomError> {
+        let extra = utf16_code_units(chunk);
+        if current_units + extra > limit {
+            return Err(DomError::ResourceLimit(
+                "HTML serialization output limit exceeded".to_owned(),
+            ));
+        }
+        current_units += extra;
+        out.push_str(chunk);
+        Ok(())
+    };
+
+    enum Task {
+        Open { id: NodeId, include: bool },
+        Close(String),
+    }
+
+    let mut pending = vec![Task::Open {
+        id: root_id,
+        include: include_self,
+    }];
+
+    while let Some(task) = pending.pop() {
+        match task {
+            Task::Close(close_tag) => append(&close_tag)?,
+            Task::Open { id, include } => {
+                let node = tree.get(id)?;
+                match node.kind {
+                    NodeKind::Doctype => {
+                        if include {
+                            let name = node.doctype.as_ref().map_or("", |d| d.name.as_str());
+                            append(&format!("<!DOCTYPE {name}>"))?;
+                        }
+                    }
+                    NodeKind::Text => {
+                        if include {
+                            let is_raw =
+                                node.parent.and_then(|p| tree.get(p).ok()).is_some_and(|p| {
+                                    p.is_html_element() && is_raw_text_tag(&p.tag_name)
+                                });
+                            if is_raw {
+                                append(&node.data)?;
+                            } else {
+                                append(&escape_html_text(&node.data, false))?;
+                            }
+                        }
+                    }
+                    NodeKind::Comment => {
+                        if include {
+                            append("<!--")?;
+                            append(&node.data)?;
+                            append("-->")?;
+                        }
+                    }
+                    NodeKind::Element => {
+                        let is_void = node.is_html_element() && is_void_tag(&node.tag_name);
+                        if include {
+                            append(&format!("<{}", node.tag_name))?;
+                            for (name, val) in &node.attributes {
+                                append(&format!(" {name}=\"{}\"", escape_html_text(val, true)))?;
+                            }
+                            append(">")?;
+                            if !is_void {
+                                pending.push(Task::Close(format!("</{}>", node.tag_name)));
+                            }
+                        }
+                        if is_void {
+                            continue;
+                        }
+                        if node.is_html_element()
+                            && node.tag_name == "template"
+                            && let Some(tpl) = node.template_content
+                        {
+                            pending.push(Task::Open {
+                                id: tpl,
+                                include: false,
+                            });
+                            continue;
+                        }
+                        for &child in node.children.iter().rev() {
+                            pending.push(Task::Open {
+                                id: child,
+                                include: true,
+                            });
+                        }
+                    }
+                    NodeKind::Document | NodeKind::Fragment => {
+                        for &child in node.children.iter().rev() {
+                            pending.push(Task::Open {
+                                id: child,
+                                include: true,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn escape_html_text(input: &str, attribute: bool) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' if attribute => out.push_str("&quot;"),
+            '\u{00A0}' => out.push_str("&nbsp;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+pub fn set_inner_html(tree: &mut DocumentTree, target: NodeId, html: &str) -> Result<(), DomError> {
+    let node = tree.get(target)?;
+    let replace_root = if node.is_html_element()
+        && node.tag_name == "template"
+        && let Some(tpl) = node.template_content
+    {
+        tpl
+    } else {
+        target
+    };
+    let fragment = parse_html_fragment(tree, html, target)?;
+    let existing = tree.get(replace_root)?.children.clone();
+    for child in existing {
+        tree.remove(child)?;
+    }
+    tree.append(replace_root, fragment)?;
+    Ok(())
+}
+
+pub fn set_outer_html(tree: &mut DocumentTree, target: NodeId, html: &str) -> Result<(), DomError> {
+    let Some(parent_id) = tree.parent_of(target)? else {
+        return Err(DomError::HierarchyRequest(
+            "outerHTML cannot be set on an element without a parent".to_owned(),
+        ));
+    };
+    let parent_kind = tree.get(parent_id)?.kind;
+    if parent_kind == NodeKind::Document {
+        return Err(DomError::HierarchyRequest(
+            "outerHTML cannot be set on the document root element".to_owned(),
+        ));
+    }
+    let context_el = if parent_kind == NodeKind::Element {
+        parent_id
+    } else {
+        target
+    };
+    let fragment = parse_html_fragment(tree, html, context_el)?;
+    tree.insert(parent_id, fragment, Some(target))?;
+    tree.remove(target)?;
+    Ok(())
+}
+
+pub fn insert_adjacent_html(
+    tree: &mut DocumentTree,
+    target: NodeId,
+    position: &str,
+    html: &str,
+) -> Result<(), DomError> {
+    match position.to_ascii_lowercase().as_str() {
+        "beforebegin" => {
+            let Some(parent_id) = tree.parent_of(target)? else {
+                return Err(DomError::HierarchyRequest(
+                    "beforebegin requires a parent node".to_owned(),
+                ));
+            };
+            if tree.get(parent_id)?.kind == NodeKind::Document {
+                return Err(DomError::HierarchyRequest(
+                    "beforebegin cannot insert into Document".to_owned(),
+                ));
+            }
+            let context_el = if tree.get(parent_id)?.kind == NodeKind::Element {
+                parent_id
+            } else {
+                target
+            };
+            let fragment = parse_html_fragment(tree, html, context_el)?;
+            tree.insert(parent_id, fragment, Some(target))?;
+            Ok(())
+        }
+        "afterbegin" => {
+            let fragment = parse_html_fragment(tree, html, target)?;
+            let first = tree.first_child(target)?;
+            tree.insert(target, fragment, first)?;
+            Ok(())
+        }
+        "beforeend" => {
+            let fragment = parse_html_fragment(tree, html, target)?;
+            tree.append(target, fragment)?;
+            Ok(())
+        }
+        "afterend" => {
+            let Some(parent_id) = tree.parent_of(target)? else {
+                return Err(DomError::HierarchyRequest(
+                    "afterend requires a parent node".to_owned(),
+                ));
+            };
+            if tree.get(parent_id)?.kind == NodeKind::Document {
+                return Err(DomError::HierarchyRequest(
+                    "afterend cannot insert into Document".to_owned(),
+                ));
+            };
+            let context_el = if tree.get(parent_id)?.kind == NodeKind::Element {
+                parent_id
+            } else {
+                target
+            };
+            let fragment = parse_html_fragment(tree, html, context_el)?;
+            let next = tree.next_sibling(target)?;
+            tree.insert(parent_id, fragment, next)?;
+            Ok(())
+        }
+        other => Err(DomError::SyntaxError(format!(
+            "Invalid insertAdjacentHTML position: {other:?}"
+        ))),
+    }
+}

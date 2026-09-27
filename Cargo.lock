@@ -3,10 +3,65 @@
 version = 4
 
 [[package]]
+name = "agent-browser"
+version = "0.1.0"
+dependencies = [
+ "agent-browser-browsh",
+ "agent-browser-dom",
+ "agent-browser-layout",
+ "agent-browser-media",
+ "agent-browser-net",
+ "agent-browser-page-runtime",
+ "agent-browser-svg",
+]
+
+[[package]]
+name = "agent-browser-browsh"
+version = "0.1.0"
+dependencies = [
+ "agent-browser-dom",
+ "agent-browser-layout",
+]
+
+[[package]]
+name = "agent-browser-dom"
+version = "0.1.0"
+
+[[package]]
+name = "agent-browser-layout"
+version = "0.1.0"
+dependencies = [
+ "agent-browser-dom",
+ "agent-browser-svg",
+]
+
+[[package]]
+name = "agent-browser-media"
+version = "0.1.0"
+dependencies = [
+ "agent-browser-net",
+]
+
+[[package]]
+name = "agent-browser-net"
+version = "0.1.0"
+
+[[package]]
 name = "agent-browser-page-runtime"
 version = "0.1.0"
 dependencies = [
+ "agent-browser-dom",
+ "agent-browser-layout",
+ "agent-browser-media",
+ "agent-browser-net",
  "rquickjs",
+]
+
+[[package]]
+name = "agent-browser-svg"
+version = "0.1.0"
+dependencies = [
+ "agent-browser-dom",
 ]
 
 [[package]]

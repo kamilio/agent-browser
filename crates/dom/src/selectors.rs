@@ -1,0 +1,1421 @@
+//! CSS selector parser, specificity engine, and DOM query evaluator.
+
+use crate::tree::{DocumentNode, DocumentTree, DomError, NodeId, NodeKind, utf16_code_units};
+
+pub const MAX_SELECTOR_CODE_UNITS: usize = 8192;
+pub const MAX_SELECTOR_COMPONENTS: usize = 256;
+pub const MAX_SELECTOR_NESTING: usize = 16;
+
+pub type Specificity = [u32; 3];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Combinator {
+    Descendant,
+    Child,
+    NextSibling,
+    SubsequentSibling,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttrOp {
+    Exists,
+    Equals,
+    Includes,
+    DashMatch,
+    Prefix,
+    Suffix,
+    Substring,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SimpleSelector {
+    Universal,
+    Type(String),
+    Id(String),
+    Class(String),
+    Attribute {
+        name: String,
+        op: AttrOp,
+        value: String,
+        case_insensitive: Option<bool>,
+    },
+    Pseudo(String),
+    Lang(Vec<String>),
+    Nth {
+        step: i32,
+        offset: i32,
+        from_end: bool,
+        of_type: bool,
+        of_selectors: Option<Vec<ComplexSelector>>,
+    },
+    Is(Vec<ComplexSelector>),
+    Where(Vec<ComplexSelector>),
+    Not(Vec<ComplexSelector>),
+    Has(Vec<RelativeSelector>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompoundSelector {
+    pub simples: Vec<SimpleSelector>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComplexSelector {
+    /// Ordered from leftmost ancestor/sibling to rightmost subject:
+    /// `parts[0]` has `combinator: None`; `parts[i]` (`i > 0`) has the combinator between `parts[i-1]` and `parts[i]`.
+    pub parts: Vec<(Option<Combinator>, CompoundSelector)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RelativeSelector {
+    pub leading: Combinator,
+    pub selector: ComplexSelector,
+}
+
+impl ComplexSelector {
+    pub fn specificity(&self) -> Specificity {
+        let mut total = [0u32, 0u32, 0u32];
+        for (_, compound) in &self.parts {
+            let s = compound.specificity();
+            total[0] = total[0].saturating_add(s[0]);
+            total[1] = total[1].saturating_add(s[1]);
+            total[2] = total[2].saturating_add(s[2]);
+        }
+        total
+    }
+}
+
+impl CompoundSelector {
+    pub fn specificity(&self) -> Specificity {
+        let mut total = [0u32, 0u32, 0u32];
+        for simple in &self.simples {
+            let add = match simple {
+                SimpleSelector::Universal => [0, 0, 0],
+                SimpleSelector::Type(_) => [0, 0, 1],
+                SimpleSelector::Id(_) => [1, 0, 0],
+                SimpleSelector::Class(_)
+                | SimpleSelector::Attribute { .. }
+                | SimpleSelector::Pseudo(_)
+                | SimpleSelector::Lang(_) => [0, 1, 0],
+                SimpleSelector::Nth { of_selectors, .. } => {
+                    let mut base: Specificity = [0, 1, 0];
+                    if let Some(list) = of_selectors {
+                        let max = max_specificity(list);
+                        base[0] = base[0].saturating_add(max[0]);
+                        base[1] = base[1].saturating_add(max[1]);
+                        base[2] = base[2].saturating_add(max[2]);
+                    }
+                    base
+                }
+                SimpleSelector::Where(_) => [0, 0, 0],
+                SimpleSelector::Is(list) | SimpleSelector::Not(list) => max_specificity(list),
+                SimpleSelector::Has(rel_list) => rel_list
+                    .iter()
+                    .map(|r| r.selector.specificity())
+                    .max()
+                    .unwrap_or([0, 0, 0]),
+            };
+            total[0] = total[0].saturating_add(add[0]);
+            total[1] = total[1].saturating_add(add[1]);
+            total[2] = total[2].saturating_add(add[2]);
+        }
+        total
+    }
+}
+
+fn max_specificity(list: &[ComplexSelector]) -> Specificity {
+    list.iter()
+        .map(ComplexSelector::specificity)
+        .max()
+        .unwrap_or([0, 0, 0])
+}
+
+pub fn parse_selector_list(input: &str) -> Result<Vec<ComplexSelector>, DomError> {
+    if utf16_code_units(input) > MAX_SELECTOR_CODE_UNITS {
+        return Err(DomError::ResourceLimit(
+            "Selector length limit exceeded".to_owned(),
+        ));
+    }
+    let mut parser = SelectorParser::new(input, 0);
+    let list = parser.parse_complex_list()?;
+    parser.skip_whitespace();
+    if !parser.is_eof() {
+        return Err(DomError::SyntaxError(format!(
+            "Unexpected trailing tokens in selector: {input:?}"
+        )));
+    }
+    Ok(list)
+}
+
+pub fn selector_specificity(selector: &str) -> Result<Specificity, DomError> {
+    let list = parse_selector_list(selector)?;
+    Ok(max_specificity(&list))
+}
+
+struct SelectorParser<'a> {
+    input: &'a str,
+    pos: usize,
+    nesting: usize,
+    components: usize,
+}
+
+impl<'a> SelectorParser<'a> {
+    fn new(input: &'a str, nesting: usize) -> Self {
+        Self {
+            input,
+            pos: 0,
+            nesting,
+            components: 0,
+        }
+    }
+
+    fn is_eof(&self) -> bool {
+        self.pos >= self.input.len()
+    }
+
+    fn peek(&self) -> Option<char> {
+        self.input[self.pos..].chars().next()
+    }
+
+    fn next_char(&mut self) -> Option<char> {
+        let ch = self.peek()?;
+        self.pos += ch.len_utf8();
+        Some(ch)
+    }
+
+    fn skip_whitespace(&mut self) -> bool {
+        let start = self.pos;
+        while let Some(ch) = self.peek() {
+            if ch.is_ascii_whitespace() {
+                self.pos += ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        self.pos > start
+    }
+
+    fn bump_component(&mut self) -> Result<(), DomError> {
+        self.components += 1;
+        if self.components > MAX_SELECTOR_COMPONENTS {
+            return Err(DomError::ResourceLimit(
+                "Selector component limit exceeded".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn parse_complex_list(&mut self) -> Result<Vec<ComplexSelector>, DomError> {
+        self.skip_whitespace();
+        if self.is_eof() {
+            return Err(DomError::SyntaxError("Selector cannot be empty".to_owned()));
+        }
+        let mut list = Vec::new();
+        loop {
+            let complex = self.parse_complex()?;
+            list.push(complex);
+            self.skip_whitespace();
+            if self.peek() == Some(',') {
+                self.next_char();
+                self.skip_whitespace();
+                if self.is_eof() {
+                    return Err(DomError::SyntaxError(
+                        "Trailing comma in selector list".to_owned(),
+                    ));
+                }
+            } else {
+                break;
+            }
+        }
+        Ok(list)
+    }
+
+    fn parse_relative_list(&mut self) -> Result<Vec<RelativeSelector>, DomError> {
+        self.skip_whitespace();
+        if self.is_eof() {
+            return Err(DomError::SyntaxError(
+                "Relative selector list cannot be empty".to_owned(),
+            ));
+        }
+        let mut list = Vec::new();
+        loop {
+            self.skip_whitespace();
+            let leading = match self.peek() {
+                Some('>') => {
+                    self.next_char();
+                    self.skip_whitespace();
+                    Combinator::Child
+                }
+                Some('+') => {
+                    self.next_char();
+                    self.skip_whitespace();
+                    Combinator::NextSibling
+                }
+                Some('~') => {
+                    self.next_char();
+                    self.skip_whitespace();
+                    Combinator::SubsequentSibling
+                }
+                _ => Combinator::Descendant,
+            };
+            let selector = self.parse_complex()?;
+            list.push(RelativeSelector { leading, selector });
+            self.skip_whitespace();
+            if self.peek() == Some(',') {
+                self.next_char();
+                self.skip_whitespace();
+                if self.is_eof() {
+                    return Err(DomError::SyntaxError(
+                        "Trailing comma in relative selector list".to_owned(),
+                    ));
+                }
+            } else {
+                break;
+            }
+        }
+        Ok(list)
+    }
+
+    fn parse_complex(&mut self) -> Result<ComplexSelector, DomError> {
+        self.skip_whitespace();
+        let first = self.parse_compound()?;
+        let mut parts = vec![(None, first)];
+        loop {
+            let had_ws = self.skip_whitespace();
+            if self.is_eof() || matches!(self.peek(), Some(',' | ')')) {
+                break;
+            }
+            let combinator = match self.peek() {
+                Some('>') => {
+                    self.next_char();
+                    self.skip_whitespace();
+                    Combinator::Child
+                }
+                Some('+') => {
+                    self.next_char();
+                    self.skip_whitespace();
+                    Combinator::NextSibling
+                }
+                Some('~') => {
+                    self.next_char();
+                    self.skip_whitespace();
+                    Combinator::SubsequentSibling
+                }
+                _ if had_ws => Combinator::Descendant,
+                _ => break,
+            };
+            let next_compound = self.parse_compound()?;
+            parts.push((Some(combinator), next_compound));
+        }
+        Ok(ComplexSelector { parts })
+    }
+
+    fn parse_compound(&mut self) -> Result<CompoundSelector, DomError> {
+        let mut simples = Vec::new();
+        loop {
+            match self.peek() {
+                None | Some(',' | ')' | '>' | '+' | '~') => break,
+                Some(c) if c.is_ascii_whitespace() => break,
+                Some('*') => {
+                    self.next_char();
+                    self.bump_component()?;
+                    simples.push(SimpleSelector::Universal);
+                }
+                Some('#') => {
+                    self.next_char();
+                    let id = self.parse_identifier()?;
+                    self.bump_component()?;
+                    simples.push(SimpleSelector::Id(id));
+                }
+                Some('.') => {
+                    self.next_char();
+                    let class = self.parse_identifier()?;
+                    self.bump_component()?;
+                    simples.push(SimpleSelector::Class(class));
+                }
+                Some('[') => {
+                    let attr = self.parse_attribute()?;
+                    self.bump_component()?;
+                    simples.push(attr);
+                }
+                Some(':') => {
+                    let pseudo = self.parse_pseudo()?;
+                    self.bump_component()?;
+                    simples.push(pseudo);
+                }
+                Some(_) => {
+                    if !simples.is_empty() {
+                        return Err(DomError::SyntaxError(
+                            "Type selector must appear first in compound selector".to_owned(),
+                        ));
+                    }
+                    let tag = self.parse_identifier()?;
+                    self.bump_component()?;
+                    simples.push(SimpleSelector::Type(tag));
+                }
+            }
+        }
+        if simples.is_empty() {
+            return Err(DomError::SyntaxError(
+                "Expected selector component".to_owned(),
+            ));
+        }
+        Ok(CompoundSelector { simples })
+    }
+
+    fn parse_identifier(&mut self) -> Result<String, DomError> {
+        let mut out = String::new();
+        while let Some(ch) = self.peek() {
+            if ch == '\\' {
+                self.next_char();
+                let escaped = self.parse_escape()?;
+                out.push(escaped);
+            } else if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || !ch.is_ascii() {
+                self.next_char();
+                out.push(ch);
+            } else {
+                break;
+            }
+        }
+        if out.is_empty() {
+            return Err(DomError::SyntaxError(
+                "Expected CSS identifier in selector".to_owned(),
+            ));
+        }
+        Ok(out)
+    }
+
+    fn parse_escape(&mut self) -> Result<char, DomError> {
+        let Some(first) = self.next_char() else {
+            return Ok('\u{FFFD}');
+        };
+        if first.is_ascii_hexdigit() {
+            let mut hex = first.to_digit(16).unwrap();
+            for _ in 0..5 {
+                if let Some(next) = self.peek()
+                    && next.is_ascii_hexdigit()
+                {
+                    self.next_char();
+                    hex = (hex << 4) | next.to_digit(16).unwrap();
+                } else {
+                    break;
+                }
+            }
+            if let Some(ws) = self.peek()
+                && ws.is_ascii_whitespace()
+            {
+                self.next_char();
+            }
+            if hex == 0 || (0xD800..=0xDFFF).contains(&hex) || hex > 0x10FFFF {
+                Ok('\u{FFFD}')
+            } else {
+                Ok(char::from_u32(hex).unwrap_or('\u{FFFD}'))
+            }
+        } else {
+            Ok(first)
+        }
+    }
+
+    fn parse_attribute(&mut self) -> Result<SimpleSelector, DomError> {
+        if self.next_char() != Some('[') {
+            return Err(DomError::SyntaxError("Expected '['".to_owned()));
+        }
+        self.skip_whitespace();
+        let name = self.parse_identifier()?;
+        self.skip_whitespace();
+        if self.peek() == Some(']') {
+            self.next_char();
+            return Ok(SimpleSelector::Attribute {
+                name,
+                op: AttrOp::Exists,
+                value: String::new(),
+                case_insensitive: None,
+            });
+        }
+        let op = match self.peek() {
+            Some('=') => {
+                self.next_char();
+                AttrOp::Equals
+            }
+            Some('~' | '|' | '^' | '$' | '*') => {
+                let first = self.next_char().unwrap();
+                if self.next_char() != Some('=') {
+                    return Err(DomError::SyntaxError(
+                        "Invalid attribute operator".to_owned(),
+                    ));
+                }
+                match first {
+                    '~' => AttrOp::Includes,
+                    '|' => AttrOp::DashMatch,
+                    '^' => AttrOp::Prefix,
+                    '$' => AttrOp::Suffix,
+                    '*' => AttrOp::Substring,
+                    _ => unreachable!(),
+                }
+            }
+            _ => {
+                return Err(DomError::SyntaxError(
+                    "Expected attribute operator or ']'".to_owned(),
+                ));
+            }
+        };
+        self.skip_whitespace();
+        let value = match self.peek() {
+            Some('"' | '\'') => self.parse_string()?,
+            _ => self.parse_identifier()?,
+        };
+        self.skip_whitespace();
+        let mut case_insensitive = None;
+        if let Some(flag) = self.peek()
+            && matches!(flag, 'i' | 'I' | 's' | 'S')
+        {
+            self.next_char();
+            case_insensitive = Some(matches!(flag, 'i' | 'I'));
+            self.skip_whitespace();
+        }
+        if self.next_char() != Some(']') {
+            return Err(DomError::SyntaxError(
+                "Unclosed attribute selector".to_owned(),
+            ));
+        }
+        Ok(SimpleSelector::Attribute {
+            name,
+            op,
+            value,
+            case_insensitive,
+        })
+    }
+
+    fn parse_string(&mut self) -> Result<String, DomError> {
+        let quote = self.next_char().unwrap();
+        let mut out = String::new();
+        while let Some(ch) = self.next_char() {
+            if ch == quote {
+                return Ok(out);
+            }
+            if ch == '\\' {
+                out.push(self.parse_escape()?);
+            } else {
+                out.push(ch);
+            }
+        }
+        Err(DomError::SyntaxError(
+            "Unterminated string in selector".to_owned(),
+        ))
+    }
+
+    fn parse_pseudo(&mut self) -> Result<SimpleSelector, DomError> {
+        if self.next_char() != Some(':') {
+            return Err(DomError::SyntaxError("Expected ':'".to_owned()));
+        }
+        if self.peek() == Some(':') {
+            return Err(DomError::SyntaxError(
+                "Pseudo-elements are not valid in DOM element queries".to_owned(),
+            ));
+        }
+        let name = self.parse_identifier()?.to_ascii_lowercase();
+        if self.peek() != Some('(') {
+            return match name.as_str() {
+                "root" | "scope" | "empty" | "first-child" | "last-child" | "only-child"
+                | "first-of-type" | "last-of-type" | "only-of-type" | "checked" | "disabled"
+                | "enabled" | "required" | "optional" | "read-only" | "read-write"
+                | "placeholder-shown" | "focus" | "focus-visible" | "focus-within" | "target"
+                | "any-link" | "link" => Ok(SimpleSelector::Pseudo(name)),
+                other => Err(DomError::SyntaxError(format!(
+                    "Unsupported pseudo-class :{other}"
+                ))),
+            };
+        }
+        self.next_char(); // '('
+        if self.nesting + 1 > MAX_SELECTOR_NESTING {
+            return Err(DomError::ResourceLimit(
+                "Selector nesting limit exceeded".to_owned(),
+            ));
+        }
+        let inner_raw = self.read_balanced_parens()?;
+        match name.as_str() {
+            "is" | "matches" => {
+                let mut sub = SelectorParser::new(&inner_raw, self.nesting + 1);
+                sub.components = self.components;
+                let list = sub.parse_complex_list()?;
+                self.components = sub.components;
+                Ok(SimpleSelector::Is(list))
+            }
+            "where" => {
+                let mut sub = SelectorParser::new(&inner_raw, self.nesting + 1);
+                sub.components = self.components;
+                let list = sub.parse_complex_list()?;
+                self.components = sub.components;
+                Ok(SimpleSelector::Where(list))
+            }
+            "not" => {
+                let mut sub = SelectorParser::new(&inner_raw, self.nesting + 1);
+                sub.components = self.components;
+                let list = sub.parse_complex_list()?;
+                self.components = sub.components;
+                Ok(SimpleSelector::Not(list))
+            }
+            "has" => {
+                let mut sub = SelectorParser::new(&inner_raw, self.nesting + 1);
+                sub.components = self.components;
+                let list = sub.parse_relative_list()?;
+                self.components = sub.components;
+                Ok(SimpleSelector::Has(list))
+            }
+            "lang" => {
+                let langs: Vec<String> = inner_raw
+                    .split(',')
+                    .map(|s| s.trim().trim_matches(['"', '\'']).to_ascii_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                if langs.is_empty() {
+                    return Err(DomError::SyntaxError(":lang() requires a tag".to_owned()));
+                }
+                Ok(SimpleSelector::Lang(langs))
+            }
+            "nth-child" | "nth-last-child" | "nth-of-type" | "nth-last-of-type" => {
+                let from_end = name.contains("last");
+                let of_type = name.contains("of-type");
+                let (formula_str, of_selectors) =
+                    if !of_type && let Some((lhs, rhs)) = split_nth_of(&inner_raw) {
+                        let mut sub = SelectorParser::new(rhs, self.nesting + 1);
+                        sub.components = self.components;
+                        let list = sub.parse_complex_list()?;
+                        self.components = sub.components;
+                        (lhs, Some(list))
+                    } else {
+                        (inner_raw.as_str(), None)
+                    };
+                let (step, offset) = parse_an_plus_b(formula_str)?;
+                Ok(SimpleSelector::Nth {
+                    step,
+                    offset,
+                    from_end,
+                    of_type,
+                    of_selectors,
+                })
+            }
+            other => Err(DomError::SyntaxError(format!(
+                "Unsupported functional pseudo-class :{other}()"
+            ))),
+        }
+    }
+
+    fn read_balanced_parens(&mut self) -> Result<String, DomError> {
+        let start = self.pos;
+        let mut depth = 1usize;
+        let mut in_quote: Option<char> = None;
+        while let Some(ch) = self.next_char() {
+            if ch == '\\' {
+                let _ = self.next_char();
+                continue;
+            }
+            if let Some(q) = in_quote {
+                if ch == q {
+                    in_quote = None;
+                }
+                continue;
+            }
+            match ch {
+                '"' | '\'' => in_quote = Some(ch),
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        let end = self.pos - 1;
+                        return Ok(self.input[start..end].to_owned());
+                    }
+                }
+                _ => {}
+            }
+        }
+        Err(DomError::SyntaxError(
+            "Unclosed parenthesis in selector".to_owned(),
+        ))
+    }
+}
+
+fn split_nth_of(input: &str) -> Option<(&str, &str)> {
+    let bytes = input.as_bytes();
+    for idx in 0..bytes.len() {
+        if idx > 0
+            && bytes[idx - 1].is_ascii_whitespace()
+            && input[idx..].len() >= 3
+            && input[idx..idx + 2].eq_ignore_ascii_case("of")
+            && bytes[idx + 2].is_ascii_whitespace()
+        {
+            return Some((input[..idx - 1].trim(), input[idx + 3..].trim()));
+        }
+    }
+    None
+}
+
+fn parse_an_plus_b(raw: &str) -> Result<(i32, i32), DomError> {
+    let compact: String = raw.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    let lower = compact.to_ascii_lowercase();
+    if lower == "odd" {
+        return Ok((2, 1));
+    }
+    if lower == "even" {
+        return Ok((2, 0));
+    }
+    if let Some((a_part, b_part)) = lower.split_once('n') {
+        let step = match a_part {
+            "" | "+" => 1,
+            "-" => -1,
+            num => num
+                .parse::<i32>()
+                .map_err(|_| DomError::SyntaxError(format!("Invalid An+B formula: {raw:?}")))?,
+        };
+        let offset = if b_part.is_empty() {
+            0
+        } else {
+            b_part
+                .parse::<i32>()
+                .map_err(|_| DomError::SyntaxError(format!("Invalid An+B formula: {raw:?}")))?
+        };
+        Ok((step, offset))
+    } else {
+        let offset = lower
+            .parse::<i32>()
+            .map_err(|_| DomError::SyntaxError(format!("Invalid An+B formula: {raw:?}")))?;
+        Ok((0, offset))
+    }
+}
+
+pub struct DocumentQueries;
+
+impl DocumentQueries {
+    pub fn query_selector(
+        tree: &DocumentTree,
+        scope_root: NodeId,
+        selector: &str,
+    ) -> Result<Option<NodeId>, DomError> {
+        tree.get(scope_root)?;
+        let list = parse_selector_list(selector)?;
+        let mut stack: Vec<NodeId> = tree
+            .children_of(scope_root)?
+            .iter()
+            .copied()
+            .rev()
+            .collect();
+        while let Some(id) = stack.pop() {
+            let node = tree.get(id)?;
+            if node.kind == NodeKind::Element
+                && list
+                    .iter()
+                    .any(|complex| matches_complex(tree, id, scope_root, complex))
+            {
+                return Ok(Some(id));
+            }
+            for &child in node.children.iter().rev() {
+                stack.push(child);
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn query_selector_all(
+        tree: &DocumentTree,
+        scope_root: NodeId,
+        selector: &str,
+    ) -> Result<Vec<NodeId>, DomError> {
+        tree.get(scope_root)?;
+        let list = parse_selector_list(selector)?;
+        let mut out = Vec::new();
+        let mut stack: Vec<NodeId> = tree
+            .children_of(scope_root)?
+            .iter()
+            .copied()
+            .rev()
+            .collect();
+        while let Some(id) = stack.pop() {
+            let node = tree.get(id)?;
+            if node.kind == NodeKind::Element
+                && list
+                    .iter()
+                    .any(|complex| matches_complex(tree, id, scope_root, complex))
+            {
+                out.push(id);
+            }
+            for &child in node.children.iter().rev() {
+                stack.push(child);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn matches(tree: &DocumentTree, element: NodeId, selector: &str) -> Result<bool, DomError> {
+        let node = tree.get(element)?;
+        if node.kind != NodeKind::Element {
+            return Ok(false);
+        }
+        let list = parse_selector_list(selector)?;
+        Ok(list
+            .iter()
+            .any(|complex| matches_complex(tree, element, element, complex)))
+    }
+
+    pub fn closest(
+        tree: &DocumentTree,
+        mut element: NodeId,
+        selector: &str,
+    ) -> Result<Option<NodeId>, DomError> {
+        if tree.get(element)?.kind != NodeKind::Element {
+            return Ok(None);
+        }
+        let list = parse_selector_list(selector)?;
+        loop {
+            let node = tree.get(element)?;
+            if node.kind == NodeKind::Element
+                && list
+                    .iter()
+                    .any(|complex| matches_complex(tree, element, element, complex))
+            {
+                return Ok(Some(element));
+            }
+            let Some(parent) = node.parent else {
+                return Ok(None);
+            };
+            element = parent;
+        }
+    }
+
+    pub fn get_element_by_id(
+        tree: &DocumentTree,
+        root: NodeId,
+        id: &str,
+    ) -> Result<Option<NodeId>, DomError> {
+        tree.get(root)?;
+        if id.is_empty() {
+            return Ok(None);
+        }
+        let mut stack: Vec<NodeId> = tree.children_of(root)?.iter().copied().rev().collect();
+        while let Some(node_id) = stack.pop() {
+            let node = tree.get(node_id)?;
+            if node.kind == NodeKind::Element && node.get_attribute("id") == Some(id) {
+                return Ok(Some(node_id));
+            }
+            for &child in node.children.iter().rev() {
+                stack.push(child);
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn get_elements_by_tag_name(
+        tree: &DocumentTree,
+        root: NodeId,
+        qualified_name: &str,
+    ) -> Result<Vec<NodeId>, DomError> {
+        tree.get(root)?;
+        let match_all = qualified_name == "*";
+        let lower = qualified_name.to_ascii_lowercase();
+        let mut out = Vec::new();
+        let mut stack: Vec<NodeId> = tree.children_of(root)?.iter().copied().rev().collect();
+        while let Some(node_id) = stack.pop() {
+            let node = tree.get(node_id)?;
+            if node.kind == NodeKind::Element {
+                let matched = if match_all {
+                    true
+                } else if node.is_html_element() {
+                    node.tag_name == lower
+                } else {
+                    node.tag_name == qualified_name
+                };
+                if matched {
+                    out.push(node_id);
+                }
+            }
+            for &child in node.children.iter().rev() {
+                stack.push(child);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn get_elements_by_class_name(
+        tree: &DocumentTree,
+        root: NodeId,
+        class_names: &str,
+    ) -> Result<Vec<NodeId>, DomError> {
+        tree.get(root)?;
+        let classes: Vec<&str> = class_names.split_ascii_whitespace().collect();
+        if classes.is_empty() {
+            return Ok(Vec::new());
+        }
+        let is_quirks = tree.mode() == crate::tree::DocumentMode::Quirks;
+        let mut out = Vec::new();
+        let mut stack: Vec<NodeId> = tree.children_of(root)?.iter().copied().rev().collect();
+        while let Some(node_id) = stack.pop() {
+            let node = tree.get(node_id)?;
+            if node.kind == NodeKind::Element
+                && let Some(attr) = node.get_attribute("class")
+            {
+                let tokens: Vec<&str> = attr.split_ascii_whitespace().collect();
+                let all_match = classes.iter().all(|target| {
+                    tokens.iter().any(|tok| {
+                        if is_quirks {
+                            tok.eq_ignore_ascii_case(target)
+                        } else {
+                            tok == target
+                        }
+                    })
+                });
+                if all_match {
+                    out.push(node_id);
+                }
+            }
+            for &child in node.children.iter().rev() {
+                stack.push(child);
+            }
+        }
+        Ok(out)
+    }
+}
+
+fn matches_complex(
+    tree: &DocumentTree,
+    element: NodeId,
+    scope_root: NodeId,
+    complex: &ComplexSelector,
+) -> bool {
+    matches_complex_at(tree, element, scope_root, complex, complex.parts.len() - 1)
+}
+
+fn matches_complex_at(
+    tree: &DocumentTree,
+    element: NodeId,
+    scope_root: NodeId,
+    complex: &ComplexSelector,
+    part_idx: usize,
+) -> bool {
+    let (combinator, ref compound) = complex.parts[part_idx];
+    if !matches_compound(tree, element, scope_root, compound) {
+        return false;
+    }
+    let Some(comb) = combinator else {
+        return true;
+    };
+    match comb {
+        Combinator::Child => {
+            let Ok(Some(parent)) = tree.parent_element_of(element) else {
+                return false;
+            };
+            matches_complex_at(tree, parent, scope_root, complex, part_idx - 1)
+        }
+        Combinator::Descendant => {
+            let mut cur = element;
+            while let Ok(Some(parent)) = tree.parent_element_of(cur) {
+                if matches_complex_at(tree, parent, scope_root, complex, part_idx - 1) {
+                    return true;
+                }
+                cur = parent;
+            }
+            false
+        }
+        Combinator::NextSibling => {
+            let Ok(Some(prev)) = tree.previous_element_sibling(element) else {
+                return false;
+            };
+            matches_complex_at(tree, prev, scope_root, complex, part_idx - 1)
+        }
+        Combinator::SubsequentSibling => {
+            let mut cur = element;
+            while let Ok(Some(prev)) = tree.previous_element_sibling(cur) {
+                if matches_complex_at(tree, prev, scope_root, complex, part_idx - 1) {
+                    return true;
+                }
+                cur = prev;
+            }
+            false
+        }
+    }
+}
+
+fn matches_compound(
+    tree: &DocumentTree,
+    element: NodeId,
+    scope_root: NodeId,
+    compound: &CompoundSelector,
+) -> bool {
+    let Ok(node) = tree.get(element) else {
+        return false;
+    };
+    if node.kind != NodeKind::Element {
+        return false;
+    }
+    compound
+        .simples
+        .iter()
+        .all(|simple| matches_simple(tree, node, element, scope_root, simple))
+}
+
+fn matches_simple(
+    tree: &DocumentTree,
+    node: &DocumentNode,
+    element: NodeId,
+    scope_root: NodeId,
+    simple: &SimpleSelector,
+) -> bool {
+    match simple {
+        SimpleSelector::Universal => true,
+        SimpleSelector::Type(tag) => {
+            if node.is_html_element() {
+                node.tag_name.eq_ignore_ascii_case(tag)
+            } else {
+                &node.tag_name == tag
+            }
+        }
+        SimpleSelector::Id(id) => node.get_attribute("id") == Some(id.as_str()),
+        SimpleSelector::Class(class) => {
+            let Some(attr) = node.get_attribute("class") else {
+                return false;
+            };
+            let quirks = tree.mode() == crate::tree::DocumentMode::Quirks;
+            attr.split_ascii_whitespace().any(|tok| {
+                if quirks {
+                    tok.eq_ignore_ascii_case(class)
+                } else {
+                    tok == class
+                }
+            })
+        }
+        SimpleSelector::Attribute {
+            name,
+            op,
+            value,
+            case_insensitive,
+        } => {
+            let Some(actual) = node.get_attribute(name) else {
+                return false;
+            };
+            if *op == AttrOp::Exists {
+                return true;
+            }
+            let ci = case_insensitive.unwrap_or_else(|| {
+                node.is_html_element()
+                    && matches!(
+                        name.to_ascii_lowercase().as_str(),
+                        "type"
+                            | "lang"
+                            | "dir"
+                            | "rel"
+                            | "target"
+                            | "method"
+                            | "enctype"
+                            | "role"
+                            | "align"
+                            | "valign"
+                            | "shape"
+                            | "scope"
+                    )
+            });
+            match op {
+                AttrOp::Exists => true,
+                AttrOp::Equals => str_eq(actual, value, ci),
+                AttrOp::Includes => {
+                    !value.is_empty()
+                        && !value.chars().any(char::is_whitespace)
+                        && actual
+                            .split_ascii_whitespace()
+                            .any(|w| str_eq(w, value, ci))
+                }
+                AttrOp::DashMatch => {
+                    str_eq(actual, value, ci)
+                        || (actual.len() > value.len()
+                            && str_eq(&actual[..value.len()], value, ci)
+                            && actual.as_bytes()[value.len()] == b'-')
+                }
+                AttrOp::Prefix => {
+                    !value.is_empty()
+                        && actual.len() >= value.len()
+                        && actual.is_char_boundary(value.len())
+                        && str_eq(&actual[..value.len()], value, ci)
+                }
+                AttrOp::Suffix => {
+                    !value.is_empty()
+                        && actual.len() >= value.len()
+                        && actual.is_char_boundary(actual.len() - value.len())
+                        && str_eq(&actual[actual.len() - value.len()..], value, ci)
+                }
+                AttrOp::Substring => {
+                    if value.is_empty() {
+                        false
+                    } else if ci {
+                        actual
+                            .to_ascii_lowercase()
+                            .contains(&value.to_ascii_lowercase())
+                    } else {
+                        actual.contains(value.as_str())
+                    }
+                }
+            }
+        }
+        SimpleSelector::Pseudo(name) => match name.as_str() {
+            "root" => tree.document_element().ok().flatten() == Some(element),
+            "scope" => {
+                if tree
+                    .get(scope_root)
+                    .is_ok_and(|n| n.kind == NodeKind::Element)
+                {
+                    element == scope_root
+                } else {
+                    tree.document_element().ok().flatten() == Some(element)
+                }
+            }
+            "empty" => node.children.iter().all(|&cid| {
+                tree.get(cid).is_ok_and(|cn| match cn.kind {
+                    NodeKind::Element => false,
+                    NodeKind::Text => cn.data.is_empty(),
+                    _ => true,
+                })
+            }),
+            "first-child" => {
+                element_index(tree, element, false, false, None).is_some_and(|i| i == 1)
+            }
+            "last-child" => element_index(tree, element, true, false, None).is_some_and(|i| i == 1),
+            "only-child" => {
+                element_index(tree, element, false, false, None) == Some(1)
+                    && element_index(tree, element, true, false, None) == Some(1)
+            }
+            "first-of-type" => {
+                element_index(tree, element, false, true, None).is_some_and(|i| i == 1)
+            }
+            "last-of-type" => {
+                element_index(tree, element, true, true, None).is_some_and(|i| i == 1)
+            }
+            "only-of-type" => {
+                element_index(tree, element, false, true, None) == Some(1)
+                    && element_index(tree, element, true, true, None) == Some(1)
+            }
+            "checked" => {
+                if !node.is_html_element() {
+                    return false;
+                }
+                match node.tag_name.as_str() {
+                    "input" => {
+                        let input_type = node.get_attribute("type").unwrap_or("text");
+                        matches!(
+                            input_type.to_ascii_lowercase().as_str(),
+                            "checkbox" | "radio"
+                        ) && tree.control_checked(element).unwrap_or(false)
+                    }
+                    "option" => tree.control_selected(element).unwrap_or(false),
+                    _ => false,
+                }
+            }
+            "disabled" => tree.is_disabled(element),
+            "enabled" => {
+                node.is_html_element()
+                    && matches!(
+                        node.tag_name.as_str(),
+                        "button"
+                            | "input"
+                            | "select"
+                            | "textarea"
+                            | "optgroup"
+                            | "option"
+                            | "fieldset"
+                    )
+                    && !tree.is_disabled(element)
+            }
+            "required" => {
+                node.is_html_element()
+                    && matches!(node.tag_name.as_str(), "input" | "select" | "textarea")
+                    && node.has_attribute("required")
+            }
+            "optional" => {
+                node.is_html_element()
+                    && matches!(node.tag_name.as_str(), "input" | "select" | "textarea")
+                    && !node.has_attribute("required")
+            }
+            "read-write" => {
+                node.is_html_element()
+                    && matches!(node.tag_name.as_str(), "input" | "textarea")
+                    && !node.has_attribute("readonly")
+                    && !tree.is_disabled(element)
+            }
+            "read-only" => {
+                !(node.is_html_element()
+                    && matches!(node.tag_name.as_str(), "input" | "textarea")
+                    && !node.has_attribute("readonly")
+                    && !tree.is_disabled(element))
+            }
+            "placeholder-shown" => {
+                node.is_html_element()
+                    && matches!(node.tag_name.as_str(), "input" | "textarea")
+                    && node
+                        .get_attribute("placeholder")
+                        .is_some_and(|p| !p.is_empty())
+                    && tree.control_value(element).is_ok_and(|v| v.is_empty())
+            }
+            "focus" | "focus-visible" => {
+                tree.active_element().ok().flatten() == Some(element)
+                    && tree.body().ok().flatten() != Some(element)
+            }
+            "focus-within" => tree
+                .active_element()
+                .ok()
+                .flatten()
+                .filter(|&a| tree.body().ok().flatten() != Some(a))
+                .is_some_and(|active| tree.contains(element, active)),
+            "target" => tree.target_element().ok().flatten() == Some(element),
+            "any-link" | "link" => {
+                node.is_html_element()
+                    && matches!(node.tag_name.as_str(), "a" | "area")
+                    && node.has_attribute("href")
+            }
+            _ => false,
+        },
+        SimpleSelector::Lang(ranges) => {
+            let Some(lang) = inherited_lang(tree, element) else {
+                return false;
+            };
+            let lang_lower = lang.to_ascii_lowercase();
+            ranges.iter().any(|r| {
+                lang_lower == *r
+                    || (lang_lower.len() > r.len()
+                        && lang_lower.starts_with(r)
+                        && lang_lower.as_bytes()[r.len()] == b'-')
+            })
+        }
+        SimpleSelector::Nth {
+            step,
+            offset,
+            from_end,
+            of_type,
+            of_selectors,
+        } => {
+            if let Some(list) = of_selectors
+                && !list
+                    .iter()
+                    .any(|c| matches_complex(tree, element, scope_root, c))
+            {
+                return false;
+            }
+            let Some(idx) = element_index(
+                tree,
+                element,
+                *from_end,
+                *of_type,
+                of_selectors.as_deref().map(|s| (s, scope_root)),
+            ) else {
+                return false;
+            };
+            matches_an_plus_b(idx, *step, *offset)
+        }
+        SimpleSelector::Is(list) | SimpleSelector::Where(list) => list
+            .iter()
+            .any(|c| matches_complex(tree, element, scope_root, c)),
+        SimpleSelector::Not(list) => !list
+            .iter()
+            .any(|c| matches_complex(tree, element, scope_root, c)),
+        SimpleSelector::Has(rel_list) => rel_list
+            .iter()
+            .any(|rel| matches_relative(tree, element, rel)),
+    }
+}
+
+fn collect_element_subtree(tree: &DocumentTree, roots: Vec<NodeId>) -> Vec<NodeId> {
+    let mut list = Vec::new();
+    let mut stack: Vec<NodeId> = roots.into_iter().rev().collect();
+    while let Some(id) = stack.pop() {
+        if let Ok(n) = tree.get(id) {
+            if n.kind == NodeKind::Element {
+                list.push(id);
+            }
+            for &child in n.children.iter().rev() {
+                stack.push(child);
+            }
+        }
+    }
+    list
+}
+
+fn matches_relative(tree: &DocumentTree, anchor: NodeId, rel: &RelativeSelector) -> bool {
+    let single_part = rel.selector.parts.len() == 1;
+    let candidates: Vec<NodeId> = match rel.leading {
+        Combinator::Child if single_part => tree.element_children_of(anchor).unwrap_or_default(),
+        Combinator::Child | Combinator::Descendant => {
+            let children = tree.element_children_of(anchor).unwrap_or_default();
+            collect_element_subtree(tree, children)
+        }
+        Combinator::NextSibling if single_part => tree
+            .next_element_sibling(anchor)
+            .ok()
+            .flatten()
+            .into_iter()
+            .collect(),
+        Combinator::NextSibling | Combinator::SubsequentSibling => {
+            let mut following = Vec::new();
+            let mut cur = anchor;
+            while let Ok(Some(next)) = tree.next_element_sibling(cur) {
+                following.push(next);
+                cur = next;
+            }
+            collect_element_subtree(tree, following)
+        }
+    };
+    candidates
+        .into_iter()
+        .any(|cand| matches_relative_candidate(tree, anchor, cand, &rel.leading, &rel.selector))
+}
+
+fn matches_relative_candidate(
+    tree: &DocumentTree,
+    anchor: NodeId,
+    cand: NodeId,
+    leading: &Combinator,
+    selector: &ComplexSelector,
+) -> bool {
+    matches_relative_at(
+        tree,
+        anchor,
+        cand,
+        leading,
+        selector,
+        selector.parts.len() - 1,
+    )
+}
+
+fn matches_relative_at(
+    tree: &DocumentTree,
+    anchor: NodeId,
+    element: NodeId,
+    leading: &Combinator,
+    complex: &ComplexSelector,
+    part_idx: usize,
+) -> bool {
+    let (combinator, ref compound) = complex.parts[part_idx];
+    if !matches_compound(tree, element, anchor, compound) {
+        return false;
+    }
+    let Some(comb) = combinator else {
+        return match leading {
+            Combinator::Child => tree.parent_element_of(element).ok().flatten() == Some(anchor),
+            Combinator::Descendant => tree.contains(anchor, element) && element != anchor,
+            Combinator::NextSibling => {
+                tree.previous_element_sibling(element).ok().flatten() == Some(anchor)
+            }
+            Combinator::SubsequentSibling => {
+                let mut cur = element;
+                while let Ok(Some(prev)) = tree.previous_element_sibling(cur) {
+                    if prev == anchor {
+                        return true;
+                    }
+                    cur = prev;
+                }
+                false
+            }
+        };
+    };
+    match comb {
+        Combinator::Child => {
+            let Ok(Some(parent)) = tree.parent_element_of(element) else {
+                return false;
+            };
+            matches_relative_at(tree, anchor, parent, leading, complex, part_idx - 1)
+        }
+        Combinator::Descendant => {
+            let mut cur = element;
+            while let Ok(Some(parent)) = tree.parent_element_of(cur) {
+                if parent == anchor {
+                    break;
+                }
+                if matches_relative_at(tree, anchor, parent, leading, complex, part_idx - 1) {
+                    return true;
+                }
+                cur = parent;
+            }
+            false
+        }
+        Combinator::NextSibling => {
+            let Ok(Some(prev)) = tree.previous_element_sibling(element) else {
+                return false;
+            };
+            matches_relative_at(tree, anchor, prev, leading, complex, part_idx - 1)
+        }
+        Combinator::SubsequentSibling => {
+            let mut cur = element;
+            while let Ok(Some(prev)) = tree.previous_element_sibling(cur) {
+                if matches_relative_at(tree, anchor, prev, leading, complex, part_idx - 1) {
+                    return true;
+                }
+                cur = prev;
+            }
+            false
+        }
+    }
+}
+
+fn element_index(
+    tree: &DocumentTree,
+    element: NodeId,
+    from_end: bool,
+    of_type: bool,
+    of_filter: Option<(&[ComplexSelector], NodeId)>,
+) -> Option<i32> {
+    let parent_id = tree.parent_of(element).ok().flatten()?;
+    let target_node = tree.get(element).ok()?;
+    let siblings = tree.element_children_of(parent_id).ok()?;
+    let filtered: Vec<NodeId> = siblings
+        .into_iter()
+        .filter(|&sib| {
+            if of_type {
+                let Ok(snode) = tree.get(sib) else {
+                    return false;
+                };
+                if snode.tag_name != target_node.tag_name
+                    || snode.namespace_uri != target_node.namespace_uri
+                {
+                    return false;
+                }
+            }
+            if let Some((selectors, scope)) = of_filter {
+                return selectors
+                    .iter()
+                    .any(|c| matches_complex(tree, sib, scope, c));
+            }
+            true
+        })
+        .collect();
+    let pos = filtered.iter().position(|&id| id == element)?;
+    let idx = if from_end {
+        filtered.len() - pos
+    } else {
+        pos + 1
+    };
+    Some(idx as i32)
+}
+
+fn matches_an_plus_b(index: i32, step: i32, offset: i32) -> bool {
+    if step == 0 {
+        return index == offset;
+    }
+    let diff = index - offset;
+    if (diff > 0 && step < 0) || (diff < 0 && step > 0) {
+        return false;
+    }
+    diff % step == 0
+}
+
+fn inherited_lang(tree: &DocumentTree, mut id: NodeId) -> Option<String> {
+    while let Ok(node) = tree.get(id) {
+        if node.kind == NodeKind::Element
+            && let Some(lang) = node.get_attribute("lang")
+        {
+            return Some(lang.to_owned());
+        }
+        id = node.parent?;
+    }
+    None
+}
+
+fn str_eq(a: &str, b: &str, case_insensitive: bool) -> bool {
+    if case_insensitive {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a == b
+    }
+}

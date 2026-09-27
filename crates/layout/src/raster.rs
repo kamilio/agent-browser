@@ -1,0 +1,820 @@
+use agent_browser_dom::{DocumentTree, NodeId, NodeKind};
+
+use crate::box_model::{LayoutTree, Rect};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Framebuffer {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<[u8; 4]>,
+}
+
+impl Framebuffer {
+    pub fn new(width: u32, height: u32, bg: [u8; 4]) -> Self {
+        let count = (width as usize).saturating_mul(height as usize);
+        Self {
+            width,
+            height,
+            pixels: vec![bg; count],
+        }
+    }
+
+    pub fn get_pixel(&self, x: u32, y: u32) -> Option<[u8; 4]> {
+        if x >= self.width || y >= self.height {
+            return None;
+        }
+        let idx = (y as usize) * (self.width as usize) + (x as usize);
+        self.pixels.get(idx).copied()
+    }
+
+    pub fn set_pixel(&mut self, x: u32, y: u32, rgba: [u8; 4]) {
+        if x >= self.width || y >= self.height || rgba[3] == 0 {
+            return;
+        }
+        let idx = (y as usize) * (self.width as usize) + (x as usize);
+        if rgba[3] == 255 {
+            self.pixels[idx] = rgba;
+        } else {
+            let dst = self.pixels[idx];
+            let alpha = u16::from(rgba[3]);
+            let inv = 255 - alpha;
+            let r = ((u16::from(rgba[0]) * alpha + u16::from(dst[0]) * inv) / 255) as u8;
+            let g = ((u16::from(rgba[1]) * alpha + u16::from(dst[1]) * inv) / 255) as u8;
+            let b = ((u16::from(rgba[2]) * alpha + u16::from(dst[2]) * inv) / 255) as u8;
+            self.pixels[idx] = [r, g, b, 255];
+        }
+    }
+
+    pub fn blit_scaled(&mut self, source: &Framebuffer, src_rect: Rect, dst_rect: Rect) {
+        if source.width == 0
+            || source.height == 0
+            || src_rect.width <= 0.0
+            || src_rect.height <= 0.0
+            || dst_rect.width <= 0.0
+            || dst_rect.height <= 0.0
+        {
+            return;
+        }
+        let x0 = (dst_rect.x.max(0.0) as u32).min(self.width);
+        let y0 = (dst_rect.y.max(0.0) as u32).min(self.height);
+        let x1 = (dst_rect.right().max(0.0).ceil() as u32).min(self.width);
+        let y1 = (dst_rect.bottom().max(0.0).ceil() as u32).min(self.height);
+        for y in y0..y1 {
+            let rel_y = ((y as f32 + 0.5) - dst_rect.y) / dst_rect.height;
+            let src_y = (src_rect.y + rel_y * src_rect.height).floor() as i32;
+            if src_y < 0 || (src_y as u32) >= source.height {
+                continue;
+            }
+            for x in x0..x1 {
+                let rel_x = ((x as f32 + 0.5) - dst_rect.x) / dst_rect.width;
+                let src_x = (src_rect.x + rel_x * src_rect.width).floor() as i32;
+                if src_x < 0 || (src_x as u32) >= source.width {
+                    continue;
+                }
+                if let Some(rgba) = source.get_pixel(src_x as u32, src_y as u32) {
+                    self.set_pixel(x, y, rgba);
+                }
+            }
+        }
+    }
+
+    pub fn fill_rounded_rect(&mut self, rect: Rect, radius: f32, rgba: [u8; 4]) {
+        if radius <= 0.5 {
+            self.fill_rect(rect, rgba);
+            return;
+        }
+        if rgba[3] == 0 || rect.width <= 0.0 || rect.height <= 0.0 {
+            return;
+        }
+        let r = radius.min(rect.width * 0.5).min(rect.height * 0.5);
+        let x0 = (rect.x.max(0.0) as u32).min(self.width);
+        let y0 = (rect.y.max(0.0) as u32).min(self.height);
+        let x1 = (rect.right().max(0.0).ceil() as u32).min(self.width);
+        let y1 = (rect.bottom().max(0.0).ceil() as u32).min(self.height);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let px = (x as f32) + 0.5;
+                let py = (y as f32) + 0.5;
+                let cx = if px < rect.x + r {
+                    Some(rect.x + r)
+                } else if px > rect.right() - r {
+                    Some(rect.right() - r)
+                } else {
+                    None
+                };
+                let cy = if py < rect.y + r {
+                    Some(rect.y + r)
+                } else if py > rect.bottom() - r {
+                    Some(rect.bottom() - r)
+                } else {
+                    None
+                };
+                if let (Some(ccx), Some(ccy)) = (cx, cy) {
+                    let dx = px - ccx;
+                    let dy = py - ccy;
+                    if dx * dx + dy * dy > r * r {
+                        continue;
+                    }
+                }
+                self.set_pixel(x, y, rgba);
+            }
+        }
+    }
+
+    pub fn fill_rect(&mut self, rect: Rect, rgba: [u8; 4]) {
+        if rgba[3] == 0 || rect.width <= 0.0 || rect.height <= 0.0 {
+            return;
+        }
+        let x0 = (rect.x.max(0.0) as u32).min(self.width);
+        let y0 = (rect.y.max(0.0) as u32).min(self.height);
+        let x1 = (rect.right().max(0.0).ceil() as u32).min(self.width);
+        let y1 = (rect.bottom().max(0.0).ceil() as u32).min(self.height);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                self.set_pixel(x, y, rgba);
+            }
+        }
+    }
+
+    pub fn stroke_rect(&mut self, rect: Rect, rgba: [u8; 4]) {
+        if rgba[3] == 0 || rect.width < 2.0 || rect.height < 2.0 {
+            return;
+        }
+        let x0 = (rect.x.max(0.0) as u32).min(self.width.saturating_sub(1));
+        let y0 = (rect.y.max(0.0) as u32).min(self.height.saturating_sub(1));
+        let x1 = (rect.right().max(0.0) as u32).min(self.width.saturating_sub(1));
+        let y1 = (rect.bottom().max(0.0) as u32).min(self.height.saturating_sub(1));
+        for x in x0..=x1 {
+            self.set_pixel(x, y0, rgba);
+            self.set_pixel(x, y1, rgba);
+        }
+        for y in y0..=y1 {
+            self.set_pixel(x0, y, rgba);
+            self.set_pixel(x1, y, rgba);
+        }
+    }
+
+    pub fn draw_text(&mut self, x: u32, y: u32, text: &str, rgba: [u8; 4]) {
+        self.draw_text_weighted(x, y, text, rgba, false);
+    }
+
+    pub fn draw_text_weighted(
+        &mut self,
+        mut x: u32,
+        y: u32,
+        text: &str,
+        rgba: [u8; 4],
+        bold: bool,
+    ) {
+        for ch in text.chars() {
+            if x + 6 >= self.width {
+                break;
+            }
+            let glyph = bitmap_glyph(ch, bold);
+            for (row_idx, &row_bits) in glyph.iter().enumerate() {
+                for col_idx in 0..5 {
+                    if (row_bits & (1 << (4 - col_idx))) != 0 {
+                        self.set_pixel(x + col_idx, y + (row_idx as u32), rgba);
+                    }
+                }
+            }
+            x += 6;
+        }
+    }
+
+    pub fn to_png(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&[0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n']);
+
+        fn crc32_png(chunk_type: &[u8; 4], data: &[u8]) -> u32 {
+            let mut crc = 0xFFFF_FFFFu32;
+            for &b in chunk_type.iter().chain(data.iter()) {
+                crc ^= b as u32;
+                for _ in 0..8 {
+                    if (crc & 1) != 0 {
+                        crc = (crc >> 1) ^ 0xEDB8_8320;
+                    } else {
+                        crc >>= 1;
+                    }
+                }
+            }
+            !crc
+        }
+
+        fn write_chunk(out: &mut Vec<u8>, chunk_type: &[u8; 4], data: &[u8]) {
+            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            out.extend_from_slice(chunk_type);
+            out.extend_from_slice(data);
+            out.extend_from_slice(&crc32_png(chunk_type, data).to_be_bytes());
+        }
+
+        let mut ihdr = Vec::with_capacity(13);
+        ihdr.extend_from_slice(&self.width.to_be_bytes());
+        ihdr.extend_from_slice(&self.height.to_be_bytes());
+        ihdr.push(8); // bit depth
+        ihdr.push(6); // color type RGBA
+        ihdr.push(0); // compression
+        ihdr.push(0); // filter
+        ihdr.push(0); // interlace
+        write_chunk(&mut out, b"IHDR", &ihdr);
+
+        let row_bytes = (self.width as usize) * 4 + 1;
+        let mut raw_scanlines = Vec::with_capacity(row_bytes * (self.height as usize));
+        for y in 0..self.height {
+            raw_scanlines.push(0); // filter type None
+            let start = (y as usize) * (self.width as usize);
+            let end = start + (self.width as usize);
+            if end <= self.pixels.len() {
+                for px in &self.pixels[start..end] {
+                    raw_scanlines.extend_from_slice(px);
+                }
+            } else {
+                raw_scanlines.resize(raw_scanlines.len() + (self.width as usize) * 4, 0);
+            }
+        }
+
+        let mut zlib = Vec::with_capacity(raw_scanlines.len() + 64);
+        zlib.push(0x78);
+        zlib.push(0x01);
+        let chunks: Vec<&[u8]> = raw_scanlines.chunks(65_535).collect();
+        for (i, chunk) in chunks.iter().enumerate() {
+            let bfinal = if i + 1 == chunks.len() {
+                0x01u8
+            } else {
+                0x00u8
+            };
+            zlib.push(bfinal);
+            let len = chunk.len() as u16;
+            zlib.extend_from_slice(&len.to_le_bytes());
+            zlib.extend_from_slice(&(!len).to_le_bytes());
+            zlib.extend_from_slice(chunk);
+        }
+        let mut s1 = 1u32;
+        let mut s2 = 0u32;
+        for &b in &raw_scanlines {
+            s1 = (s1 + (b as u32)) % 65_521;
+            s2 = (s2 + s1) % 65_521;
+        }
+        let adler = (s2 << 16) | s1;
+        zlib.extend_from_slice(&adler.to_be_bytes());
+        write_chunk(&mut out, b"IDAT", &zlib);
+        write_chunk(&mut out, b"IEND", &[]);
+        out
+    }
+
+    pub fn to_bmp(&self) -> Vec<u8> {
+        let row_bytes = self.width * 4;
+        let pixel_data_size = row_bytes * self.height;
+        let file_size = 54 + pixel_data_size;
+        let mut out = Vec::with_capacity(file_size as usize);
+
+        // BMP File Header (14 bytes)
+        out.extend_from_slice(b"BM");
+        out.extend_from_slice(&file_size.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&54u32.to_le_bytes());
+
+        // BITMAPINFOHEADER (40 bytes, top-down via negative height)
+        out.extend_from_slice(&40u32.to_le_bytes());
+        out.extend_from_slice(&(self.width as i32).to_le_bytes());
+        out.extend_from_slice(&(-(self.height as i32)).to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes()); // planes
+        out.extend_from_slice(&32u16.to_le_bytes()); // 32 bpp BGRA
+        out.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB
+        out.extend_from_slice(&pixel_data_size.to_le_bytes());
+        out.extend_from_slice(&2835u32.to_le_bytes());
+        out.extend_from_slice(&2835u32.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+
+        for &[r, g, b, a] in &self.pixels {
+            out.extend_from_slice(&[b, g, r, a]);
+        }
+        out
+    }
+}
+
+pub fn render_page_to_framebuffer(tree: &DocumentTree, layout: &LayoutTree) -> Framebuffer {
+    let w = (layout.viewport_width.max(1.0) as u32).min(2048);
+    let h = (layout.viewport_height.max(1.0) as u32).min(2048);
+    let mut fb = Framebuffer::new(w, h, [255, 255, 255, 255]);
+    paint_node(tree, layout, tree.root(), &mut fb);
+    fb
+}
+
+fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mut Framebuffer) {
+    let Ok(node) = tree.get(node_id) else {
+        return;
+    };
+    if node.kind == NodeKind::Element {
+        if !layout.is_visible(node_id) {
+            return;
+        }
+        let rect = layout.rect_of(node_id);
+        if let Some(style) = layout.style_of(node_id) {
+            if let Some(outline_spec) =
+                crate::parse_css_outline_from_properties(&style.properties, &style.color)
+            {
+                if outline_spec.width > 0.0 && outline_spec.color[3] > 0 {
+                    let expand = outline_spec.offset + outline_spec.width;
+                    fb.stroke_rect(
+                        Rect {
+                            x: rect.x - expand,
+                            y: rect.y - expand,
+                            width: rect.width + expand * 2.0,
+                            height: rect.height + expand * 2.0,
+                        },
+                        outline_spec.color,
+                    );
+                }
+            }
+            let bg = parse_rgba(&style.background_color);
+            if bg[3] > 0 {
+                let radius = style
+                    .properties
+                    .get("border-radius")
+                    .and_then(|v| v.trim_end_matches("px").parse::<f32>().ok())
+                    .unwrap_or(0.0);
+                fb.fill_rounded_rect(rect, radius, bg);
+            }
+            if let Some(bg_img) = style.properties.get("background-image") {
+                if let Some(data_url) = crate::parse_background_image_url(bg_img) {
+                    if data_url.starts_with("data:")
+                        && let Ok(decoded) = crate::image_decoder::decode_data_url_image(&data_url)
+                    {
+                        let (offset_x, offset_y) = style
+                            .properties
+                            .get("background-position")
+                            .and_then(|pos| {
+                                crate::parse_background_position(
+                                    pos,
+                                    rect.width,
+                                    rect.height,
+                                    decoded.width as f32,
+                                    decoded.height as f32,
+                                )
+                            })
+                            .unwrap_or((0.0, 0.0));
+                        let dst_w = (decoded.width as f32).min((rect.width - offset_x).max(0.0));
+                        let dst_h = (decoded.height as f32).min((rect.height - offset_y).max(0.0));
+                        if dst_w > 0.0 && dst_h > 0.0 {
+                            fb.blit_scaled(
+                                &decoded.framebuffer,
+                                Rect {
+                                    x: 0.0,
+                                    y: 0.0,
+                                    width: dst_w,
+                                    height: dst_h,
+                                },
+                                Rect {
+                                    x: rect.x + offset_x,
+                                    y: rect.y + offset_y,
+                                    width: dst_w,
+                                    height: dst_h,
+                                },
+                            );
+                        }
+                    }
+                } else if let Some(grad) = crate::parse_css_gradient(bg_img) {
+                    let x0 = (rect.x.max(0.0) as u32).min(fb.width);
+                    let y0 = (rect.y.max(0.0) as u32).min(fb.height);
+                    let x1 = (rect.right().max(0.0).ceil() as u32).min(fb.width);
+                    let y1 = (rect.bottom().max(0.0).ceil() as u32).min(fb.height);
+                    for py in y0..y1 {
+                        let ny = ((py as f32 + 0.5) - rect.y) / rect.height.max(1.0);
+                        for px in x0..x1 {
+                            let nx = ((px as f32 + 0.5) - rect.x) / rect.width.max(1.0);
+                            let t = if (grad.angle_deg - 90.0).abs() < 45.0 {
+                                nx
+                            } else {
+                                ny
+                            };
+                            fb.set_pixel(px, py, crate::sample_linear_gradient(&grad, t));
+                        }
+                    }
+                }
+            }
+            let border_color_str = style
+                .properties
+                .get("border-color")
+                .map(|c| crate::style::normalize_css_color(c))
+                .unwrap_or_else(|| style.color.clone());
+            let border_rgba = parse_rgba(&border_color_str);
+            if border_rgba[3] > 0 {
+                if style.border.top > 0.0 {
+                    fb.fill_rect(
+                        Rect {
+                            x: rect.x,
+                            y: rect.y,
+                            width: rect.width,
+                            height: style.border.top,
+                        },
+                        border_rgba,
+                    );
+                }
+                if style.border.bottom > 0.0 {
+                    fb.fill_rect(
+                        Rect {
+                            x: rect.x,
+                            y: (rect.bottom() - style.border.bottom).max(rect.y),
+                            width: rect.width,
+                            height: style.border.bottom,
+                        },
+                        border_rgba,
+                    );
+                }
+                if style.border.left > 0.0 {
+                    fb.fill_rect(
+                        Rect {
+                            x: rect.x,
+                            y: rect.y,
+                            width: style.border.left,
+                            height: rect.height,
+                        },
+                        border_rgba,
+                    );
+                }
+                if style.border.right > 0.0 {
+                    fb.fill_rect(
+                        Rect {
+                            x: (rect.right() - style.border.right).max(rect.x),
+                            y: rect.y,
+                            width: style.border.right,
+                            height: rect.height,
+                        },
+                        border_rgba,
+                    );
+                }
+            }
+            if node.tag_name == "svg" {
+                crate::svg::rasterize_svg_subtree(tree, node_id, rect, fb);
+                return;
+            }
+            if node.tag_name == "img"
+                && let Some(src_attr) = node.get_attribute("src")
+                && src_attr.starts_with("data:")
+                && let Ok(decoded) = crate::image_decoder::decode_data_url_image(src_attr)
+            {
+                fb.blit_scaled(
+                    &decoded.framebuffer,
+                    Rect {
+                        x: 0.0,
+                        y: 0.0,
+                        width: decoded.width as f32,
+                        height: decoded.height as f32,
+                    },
+                    rect,
+                );
+            }
+            if node.tag_name == "canvas"
+                && let Some(ops_raw) = node.get_attribute("data-canvas-ops")
+            {
+                for entry in ops_raw.split(';') {
+                    let parts: Vec<&str> = entry.split('|').collect();
+                    if parts.len() == 6 && parts[0] == "fillRect" {
+                        let cx = parts[1].parse::<f32>().unwrap_or(0.0);
+                        let cy = parts[2].parse::<f32>().unwrap_or(0.0);
+                        let cw = parts[3].parse::<f32>().unwrap_or(0.0);
+                        let ch = parts[4].parse::<f32>().unwrap_or(0.0);
+                        let rgba = parse_rgba(&crate::style::normalize_css_color(parts[5]));
+                        fb.fill_rect(
+                            Rect {
+                                x: rect.x + cx,
+                                y: rect.y + cy,
+                                width: cw,
+                                height: ch,
+                            },
+                            rgba,
+                        );
+                    } else if parts.len() == 6 && parts[0] == "drawImage" {
+                        let dx = parts[1].parse::<f32>().unwrap_or(0.0);
+                        let dy = parts[2].parse::<f32>().unwrap_or(0.0);
+                        let dw = parts[3].parse::<f32>().unwrap_or(0.0);
+                        let dh = parts[4].parse::<f32>().unwrap_or(0.0);
+                        let data_url = parts[5];
+                        if let Ok(decoded) = crate::image_decoder::decode_data_url_image(data_url) {
+                            fb.blit_scaled(
+                                &decoded.framebuffer,
+                                Rect {
+                                    x: 0.0,
+                                    y: 0.0,
+                                    width: decoded.width as f32,
+                                    height: decoded.height as f32,
+                                },
+                                Rect {
+                                    x: rect.x + dx,
+                                    y: rect.y + dy,
+                                    width: if dw > 0.0 { dw } else { decoded.width as f32 },
+                                    height: if dh > 0.0 { dh } else { decoded.height as f32 },
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+            if matches!(
+                node.tag_name.as_str(),
+                "button" | "input" | "select" | "textarea"
+            ) {
+                fb.stroke_rect(rect, [120, 128, 140, 255]);
+                let input_type = node
+                    .get_attribute("type")
+                    .unwrap_or("text")
+                    .to_ascii_lowercase();
+                if node.tag_name == "input"
+                    && matches!(input_type.as_str(), "checkbox" | "radio")
+                    && (node.control.checked.unwrap_or(false)
+                        || node.get_attribute("checked").is_some())
+                {
+                    let accent_rgba = style
+                        .properties
+                        .get("accent-color")
+                        .map(|c| parse_rgba(&crate::style::normalize_css_color(c)))
+                        .unwrap_or([0, 102, 204, 255]);
+                    fb.fill_rect(
+                        Rect {
+                            x: rect.x + 2.0,
+                            y: rect.y + 2.0,
+                            width: (rect.width - 4.0).max(2.0),
+                            height: (rect.height - 4.0).max(2.0),
+                        },
+                        accent_rgba,
+                    );
+                }
+                let val = tree.control_value(node_id).unwrap_or_default();
+                if !val.is_empty() {
+                    let fg = parse_rgba(&style.color);
+                    fb.draw_text_weighted(
+                        (rect.x.max(0.0) as u32) + 4,
+                        (rect.y.max(0.0) as u32) + 6,
+                        &val,
+                        fg,
+                        style.is_bold(),
+                    );
+                }
+            }
+        }
+    } else if node.kind == NodeKind::Text {
+        let trimmed = node.data.trim();
+        if !trimmed.is_empty() {
+            let rect = layout.rect_of(node_id);
+            let fg = node
+                .parent
+                .and_then(|p| layout.style_of(p))
+                .map_or([0, 0, 0, 255], |s| parse_rgba(&s.color));
+            let bold = node
+                .parent
+                .and_then(|p| layout.style_of(p))
+                .is_some_and(|s| s.is_bold());
+            fb.draw_text_weighted(
+                rect.x.max(0.0) as u32,
+                (rect.y.max(0.0) as u32) + 4,
+                trimmed,
+                fg,
+                bold,
+            );
+            if let Some(p_style) = node.parent.and_then(|p| layout.style_of(p)) {
+                let deco_line = p_style
+                    .properties
+                    .get("text-decoration-line")
+                    .or_else(|| p_style.properties.get("text-decoration"))
+                    .map(|s| s.to_ascii_lowercase())
+                    .unwrap_or_default();
+                if !deco_line.is_empty() && deco_line != "none" {
+                    let deco_rgba = p_style
+                        .properties
+                        .get("text-decoration-color")
+                        .map(|c| parse_rgba(&crate::style::normalize_css_color(c)))
+                        .unwrap_or(fg);
+                    let thickness = p_style
+                        .properties
+                        .get("text-decoration-thickness")
+                        .and_then(|v| v.trim_end_matches("px").parse::<f32>().ok())
+                        .unwrap_or(1.0)
+                        .clamp(1.0, 8.0);
+                    let offset = p_style
+                        .properties
+                        .get("text-underline-offset")
+                        .and_then(|v| v.trim_end_matches("px").parse::<f32>().ok())
+                        .unwrap_or(0.0);
+                    let text_w = ((trimmed.chars().count() * 6) as f32).min(rect.width.max(6.0));
+                    if deco_line.contains("underline") {
+                        fb.fill_rect(
+                            Rect {
+                                x: rect.x,
+                                y: rect.y + 12.0 + offset,
+                                width: text_w,
+                                height: thickness,
+                            },
+                            deco_rgba,
+                        );
+                    }
+                    if deco_line.contains("overline") {
+                        fb.fill_rect(
+                            Rect {
+                                x: rect.x,
+                                y: rect.y + 2.0,
+                                width: text_w,
+                                height: thickness,
+                            },
+                            deco_rgba,
+                        );
+                    }
+                    if deco_line.contains("line-through") {
+                        fb.fill_rect(
+                            Rect {
+                                x: rect.x,
+                                y: rect.y + 7.0,
+                                width: text_w,
+                                height: thickness,
+                            },
+                            deco_rgba,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    let children = node.children.clone();
+    for child in children {
+        paint_node(tree, layout, child, fb);
+    }
+}
+
+pub fn parse_rgba(raw: &str) -> [u8; 4] {
+    let s = raw.trim().to_ascii_lowercase();
+    if let Some(inner) = s.strip_prefix("rgb(").and_then(|r| r.strip_suffix(')')) {
+        let nums: Vec<u8> = inner
+            .split(',')
+            .filter_map(|p| p.trim().parse::<u8>().ok())
+            .collect();
+        if nums.len() == 3 {
+            return [nums[0], nums[1], nums[2], 255];
+        }
+    }
+    if let Some(inner) = s.strip_prefix("rgba(").and_then(|r| r.strip_suffix(')')) {
+        let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
+        if parts.len() == 4 {
+            let r = parts[0].parse::<u8>().unwrap_or(0);
+            let g = parts[1].parse::<u8>().unwrap_or(0);
+            let b = parts[2].parse::<u8>().unwrap_or(0);
+            let a_float = parts[3].parse::<f32>().unwrap_or(1.0).clamp(0.0, 1.0);
+            return [r, g, b, (a_float * 255.0).round() as u8];
+        }
+    }
+    [0, 0, 0, 0]
+}
+
+/// Returns the 5x8 bitmap font rows for `ch` (mirroring `src/bitmap-font.ts`).
+/// When `bold` is true (weight 700), widens horizontal strokes via `row | (row >> 1)`.
+pub fn bitmap_glyph(ch: char, bold: bool) -> [u8; 8] {
+    let base: [u8; 8] = match ch {
+        ' ' | '\u{00A0}' => [0, 0, 0, 0, 0, 0, 0, 0],
+        '!' => [4, 4, 4, 4, 4, 0, 4, 0],
+        '"' => [10, 10, 10, 0, 0, 0, 0, 0],
+        '#' => [10, 10, 31, 10, 31, 10, 10, 0],
+        '$' => [4, 15, 20, 14, 5, 30, 4, 0],
+        '%' => [24, 25, 2, 4, 8, 19, 3, 0],
+        '&' => [12, 18, 20, 8, 21, 18, 13, 0],
+        '\'' => [4, 4, 8, 0, 0, 0, 0, 0],
+        '(' => [2, 4, 8, 8, 8, 4, 2, 0],
+        ')' => [8, 4, 2, 2, 2, 4, 8, 0],
+        '*' => [0, 4, 21, 14, 21, 4, 0, 0],
+        '+' => [0, 4, 4, 31, 4, 4, 0, 0],
+        ',' => [0, 0, 0, 0, 0, 4, 4, 8],
+        '-' => [0, 0, 0, 31, 0, 0, 0, 0],
+        '.' => [0, 0, 0, 0, 0, 0, 4, 0],
+        '/' => [1, 2, 2, 4, 8, 8, 16, 0],
+        '0' => [14, 17, 19, 21, 25, 17, 14, 0],
+        '1' => [4, 12, 4, 4, 4, 4, 14, 0],
+        '2' => [14, 17, 1, 2, 4, 8, 31, 0],
+        '3' => [30, 1, 1, 14, 1, 1, 30, 0],
+        '4' => [2, 6, 10, 18, 31, 2, 2, 0],
+        '5' => [31, 16, 16, 30, 1, 1, 30, 0],
+        '6' => [6, 8, 16, 30, 17, 17, 14, 0],
+        '7' => [31, 1, 2, 4, 8, 8, 8, 0],
+        '8' => [14, 17, 17, 14, 17, 17, 14, 0],
+        '9' => [14, 17, 17, 15, 1, 2, 12, 0],
+        ':' => [0, 4, 4, 0, 4, 4, 0, 0],
+        ';' => [0, 4, 4, 0, 4, 4, 8, 0],
+        '<' => [2, 4, 8, 16, 8, 4, 2, 0],
+        '=' => [0, 0, 31, 0, 31, 0, 0, 0],
+        '>' => [8, 4, 2, 1, 2, 4, 8, 0],
+        '?' => [14, 17, 1, 2, 4, 0, 4, 0],
+        '@' => [14, 17, 23, 21, 23, 16, 14, 0],
+        'A' => [14, 17, 17, 31, 17, 17, 17, 0],
+        'B' => [30, 17, 17, 30, 17, 17, 30, 0],
+        'C' => [14, 17, 16, 16, 16, 17, 14, 0],
+        'D' => [30, 17, 17, 17, 17, 17, 30, 0],
+        'E' => [31, 16, 16, 30, 16, 16, 31, 0],
+        'F' => [31, 16, 16, 30, 16, 16, 16, 0],
+        'G' => [14, 17, 16, 23, 17, 17, 15, 0],
+        'H' => [17, 17, 17, 31, 17, 17, 17, 0],
+        'I' => [14, 4, 4, 4, 4, 4, 14, 0],
+        'J' => [7, 2, 2, 2, 2, 18, 12, 0],
+        'K' => [17, 18, 20, 24, 20, 18, 17, 0],
+        'L' => [16, 16, 16, 16, 16, 16, 31, 0],
+        'M' => [17, 27, 21, 21, 17, 17, 17, 0],
+        'N' => [17, 25, 21, 19, 17, 17, 17, 0],
+        'O' => [14, 17, 17, 17, 17, 17, 14, 0],
+        'P' => [30, 17, 17, 30, 16, 16, 16, 0],
+        'Q' => [14, 17, 17, 17, 21, 18, 13, 0],
+        'R' => [30, 17, 17, 30, 20, 18, 17, 0],
+        'S' => [15, 16, 16, 14, 1, 1, 30, 0],
+        'T' => [31, 4, 4, 4, 4, 4, 4, 0],
+        'U' => [17, 17, 17, 17, 17, 17, 14, 0],
+        'V' => [17, 17, 17, 17, 17, 10, 4, 0],
+        'W' => [17, 17, 17, 21, 21, 21, 10, 0],
+        'X' => [17, 17, 10, 4, 10, 17, 17, 0],
+        'Y' => [17, 17, 10, 4, 4, 4, 4, 0],
+        'Z' => [31, 1, 2, 4, 8, 16, 31, 0],
+        '[' => [14, 8, 8, 8, 8, 8, 14, 0],
+        '\\' => [16, 8, 8, 4, 2, 2, 1, 0],
+        ']' => [14, 2, 2, 2, 2, 2, 14, 0],
+        '^' => [4, 10, 17, 0, 0, 0, 0, 0],
+        '_' => [0, 0, 0, 0, 0, 0, 0, 31],
+        '`' => [8, 4, 2, 0, 0, 0, 0, 0],
+        'a' => [0, 0, 14, 1, 15, 17, 15, 0],
+        'b' => [16, 16, 22, 25, 17, 17, 30, 0],
+        'c' => [0, 0, 14, 17, 16, 17, 14, 0],
+        'd' => [1, 1, 13, 19, 17, 17, 15, 0],
+        'e' => [0, 0, 14, 17, 31, 16, 14, 0],
+        'f' => [6, 9, 8, 28, 8, 8, 8, 0],
+        'g' => [0, 0, 15, 17, 17, 15, 1, 14],
+        'h' => [16, 16, 22, 25, 17, 17, 17, 0],
+        'i' => [4, 0, 12, 4, 4, 4, 14, 0],
+        'j' => [2, 0, 6, 2, 2, 2, 18, 12],
+        'k' => [16, 16, 18, 20, 24, 20, 18, 0],
+        'l' => [12, 4, 4, 4, 4, 4, 14, 0],
+        'm' => [0, 0, 26, 21, 21, 17, 17, 0],
+        'n' => [0, 0, 22, 25, 17, 17, 17, 0],
+        'o' => [0, 0, 14, 17, 17, 17, 14, 0],
+        'p' => [0, 0, 30, 17, 17, 30, 16, 16],
+        'q' => [0, 0, 15, 17, 17, 15, 1, 1],
+        'r' => [0, 0, 22, 25, 16, 16, 16, 0],
+        's' => [0, 0, 15, 16, 14, 1, 30, 0],
+        't' => [8, 8, 28, 8, 8, 9, 6, 0],
+        'u' => [0, 0, 17, 17, 17, 19, 13, 0],
+        'v' => [0, 0, 17, 17, 17, 10, 4, 0],
+        'w' => [0, 0, 17, 17, 21, 21, 10, 0],
+        'x' => [0, 0, 17, 10, 4, 10, 17, 0],
+        'y' => [0, 0, 17, 17, 17, 15, 1, 14],
+        'z' => [0, 0, 31, 2, 4, 8, 31, 0],
+        '{' => [2, 4, 4, 8, 4, 4, 2, 0],
+        '|' => [4, 4, 4, 4, 4, 4, 4, 0],
+        '}' => [8, 4, 4, 2, 4, 4, 8, 0],
+        '~' => [0, 0, 9, 22, 0, 0, 0, 0],
+        _ => [31, 17, 21, 17, 21, 17, 31, 0],
+    };
+    if bold {
+        base.map(|row| row | (row >> 1))
+    } else {
+        base
+    }
+}
+
+pub fn render_page_to_pdf(tree: &DocumentTree, layout: &LayoutTree) -> Vec<u8> {
+    let text = crate::snapshot::extract_visible_text(tree, layout);
+    let mut stream_lines = Vec::new();
+    stream_lines.push("BT".to_owned());
+    stream_lines.push("/F1 12 Tf".to_owned());
+    let mut y = 760i32;
+    for line in text.lines().take(55) {
+        let escaped = line
+            .replace('\\', "\\\\")
+            .replace('(', "\\(")
+            .replace(')', "\\)");
+        stream_lines.push(format!("1 0 0 1 48 {y} Tm ({escaped}) Tj"));
+        y -= 14;
+    }
+    stream_lines.push("ET".to_owned());
+    let stream_body = stream_lines.join("\n");
+
+    let obj1 = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_owned();
+    let obj2 = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_owned();
+    let obj3 = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n".to_owned();
+    let obj4 = format!(
+        "4 0 obj\n<< /Length {} >>\nstream\n{}\nendstream\nendobj\n",
+        stream_body.len(),
+        stream_body
+    );
+    let obj5 =
+        "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n".to_owned();
+
+    let mut pdf = String::from("%PDF-1.4\n");
+    let mut offsets = Vec::new();
+    for obj in [&obj1, &obj2, &obj3, &obj4, &obj5] {
+        offsets.push(pdf.len());
+        pdf.push_str(obj);
+    }
+    let xref_offset = pdf.len();
+    pdf.push_str("xref\n0 6\n0000000000 65535 f \n");
+    for off in offsets {
+        pdf.push_str(&format!("{off:010} 00000 n \n"));
+    }
+    pdf.push_str(&format!(
+        "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n"
+    ));
+    pdf.into_bytes()
+}

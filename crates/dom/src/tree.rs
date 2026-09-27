@@ -1,0 +1,1607 @@
+//! Rust-owned DOM tree, handles, resource bounds, and lifecycle management.
+
+use std::{
+    collections::{BTreeMap, HashSet},
+    fmt,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+pub const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
+pub const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
+pub const MATHML_NAMESPACE: &str = "http://www.w3.org/1998/Math/MathML";
+
+static NEXT_TREE_ID: AtomicU64 = AtomicU64::new(1);
+static NEXT_NODE_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Opaque, monotonically allocated handle to a node in a `DocumentTree`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct NodeId(pub u64);
+
+impl fmt::Display for NodeId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "node-{}", self.0)
+    }
+}
+
+/// Cross-checked reference binding a `NodeId` to its owning `DocumentTree`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct NodeReference {
+    pub tree_id: u64,
+    pub node_id: NodeId,
+}
+
+impl fmt::Display for NodeReference {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "ref-{}-{}", self.tree_id, self.node_id.0)
+    }
+}
+
+impl NodeReference {
+    pub fn parse(raw: &str) -> Option<Self> {
+        let rest = raw.strip_prefix("ref-")?;
+        let (tree_part, node_part) = rest.split_once('-')?;
+        Some(Self {
+            tree_id: tree_part.parse().ok()?,
+            node_id: NodeId(node_part.parse().ok()?),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NodeKind {
+    Document,
+    Fragment,
+    Element,
+    Text,
+    Comment,
+    Doctype,
+}
+
+impl NodeKind {
+    pub fn node_type(self) -> u16 {
+        match self {
+            Self::Element => 1,
+            Self::Text => 3,
+            Self::Comment => 8,
+            Self::Document => 9,
+            Self::Doctype => 10,
+            Self::Fragment => 11,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum DocumentMode {
+    #[default]
+    NoQuirks,
+    Quirks,
+    LimitedQuirks,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ControlState {
+    pub value: Option<String>,
+    pub checked: Option<bool>,
+    pub indeterminate: bool,
+    pub selected: Option<bool>,
+    pub dirty_value: bool,
+    pub dirty_checked: bool,
+    pub dirty_selected: bool,
+    pub custom_validity: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Doctype {
+    pub name: String,
+    pub public_id: String,
+    pub system_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocumentNode {
+    pub id: NodeId,
+    pub kind: NodeKind,
+    pub tag_name: String,
+    pub namespace_uri: Option<String>,
+    pub attributes: Vec<(String, String)>,
+    pub data: String,
+    pub parent: Option<NodeId>,
+    pub children: Vec<NodeId>,
+    pub control: ControlState,
+    pub doctype: Option<Doctype>,
+    pub template_content: Option<NodeId>,
+}
+
+impl DocumentNode {
+    pub fn get_attribute(&self, name: &str) -> Option<&str> {
+        let normalized = self.normalize_attr_name(name);
+        self.attributes
+            .iter()
+            .find(|(k, _)| k == &normalized)
+            .map(|(_, v)| v.as_str())
+    }
+
+    pub fn has_attribute(&self, name: &str) -> bool {
+        self.get_attribute(name).is_some()
+    }
+
+    pub fn is_html_element(&self) -> bool {
+        self.kind == NodeKind::Element
+            && self
+                .namespace_uri
+                .as_deref()
+                .is_none_or(|ns| ns == HTML_NAMESPACE)
+    }
+
+    pub fn reflected_tag_name(&self) -> String {
+        if self.is_html_element() {
+            self.tag_name.to_ascii_uppercase()
+        } else {
+            self.tag_name.clone()
+        }
+    }
+
+    pub fn node_name(&self) -> String {
+        match self.kind {
+            NodeKind::Document => "#document".to_owned(),
+            NodeKind::Fragment => "#document-fragment".to_owned(),
+            NodeKind::Text => "#text".to_owned(),
+            NodeKind::Comment => "#comment".to_owned(),
+            NodeKind::Doctype => self
+                .doctype
+                .as_ref()
+                .map_or_else(String::new, |d| d.name.clone()),
+            NodeKind::Element => self.reflected_tag_name(),
+        }
+    }
+
+    fn normalize_attr_name(&self, name: &str) -> String {
+        if self.is_html_element() {
+            name.to_ascii_lowercase()
+        } else {
+            name.to_owned()
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DocumentLimits {
+    pub max_nodes: usize,
+    pub max_depth: usize,
+    pub max_text_code_units: usize,
+    pub max_changes: usize,
+}
+
+impl Default for DocumentLimits {
+    fn default() -> Self {
+        Self {
+            max_nodes: 50_000,
+            max_depth: 256,
+            max_text_code_units: 2_000_000,
+            max_changes: 1_024,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DomError {
+    Closed,
+    InvalidLimits(String),
+    InvalidInput(String),
+    NotFound(String),
+    HierarchyRequest(String),
+    ResourceLimit(String),
+    SyntaxError(String),
+}
+
+impl fmt::Display for DomError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Closed => f.write_str("Document is closed"),
+            Self::InvalidLimits(msg)
+            | Self::InvalidInput(msg)
+            | Self::NotFound(msg)
+            | Self::HierarchyRequest(msg)
+            | Self::ResourceLimit(msg)
+            | Self::SyntaxError(msg) => f.write_str(msg),
+        }
+    }
+}
+
+impl std::error::Error for DomError {}
+
+pub fn utf16_code_units(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+pub struct DocumentTree {
+    tree_id: u64,
+    url: String,
+    mode: DocumentMode,
+    limits: DocumentLimits,
+    root: NodeId,
+    nodes: BTreeMap<NodeId, DocumentNode>,
+    text_code_units: usize,
+    revision: u64,
+    active_element: Option<NodeId>,
+    target_element: Option<NodeId>,
+    closed: bool,
+    close_callbacks: Vec<Box<dyn FnOnce()>>,
+}
+
+impl fmt::Debug for DocumentTree {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DocumentTree")
+            .field("tree_id", &self.tree_id)
+            .field("url", &self.url)
+            .field("root", &self.root)
+            .field("node_count", &self.nodes.len())
+            .field("closed", &self.closed)
+            .finish()
+    }
+}
+
+impl DocumentTree {
+    pub fn new(url: &str, limits: Option<DocumentLimits>) -> Result<Self, DomError> {
+        let limits = limits.unwrap_or_default();
+        if limits.max_nodes == 0
+            || limits.max_depth == 0
+            || limits.max_text_code_units == 0
+            || limits.max_changes == 0
+        {
+            return Err(DomError::InvalidLimits(
+                "Invalid document limit: all limits must be >= 1".to_owned(),
+            ));
+        }
+        let normalized_url = normalize_document_url(url)?;
+        let tree_id = NEXT_TREE_ID.fetch_add(1, Ordering::Relaxed);
+        let root_id = NodeId(NEXT_NODE_ID.fetch_add(1, Ordering::Relaxed));
+        let mut nodes = BTreeMap::new();
+        nodes.insert(
+            root_id,
+            DocumentNode {
+                id: root_id,
+                kind: NodeKind::Document,
+                tag_name: String::new(),
+                namespace_uri: None,
+                attributes: Vec::new(),
+                data: String::new(),
+                parent: None,
+                children: Vec::new(),
+                control: ControlState::default(),
+                doctype: None,
+                template_content: None,
+            },
+        );
+        Ok(Self {
+            tree_id,
+            url: normalized_url,
+            mode: DocumentMode::NoQuirks,
+            limits,
+            root: root_id,
+            nodes,
+            text_code_units: 0,
+            revision: 0,
+            active_element: None,
+            target_element: None,
+            closed: false,
+            close_callbacks: Vec::new(),
+        })
+    }
+
+    pub fn tree_id(&self) -> u64 {
+        self.tree_id
+    }
+
+    pub fn root(&self) -> NodeId {
+        self.root
+    }
+
+    pub fn limits(&self) -> DocumentLimits {
+        self.limits
+    }
+
+    pub fn url(&self) -> Result<&str, DomError> {
+        self.ensure_open()?;
+        Ok(&self.url)
+    }
+
+    pub fn set_url(&mut self, url: &str) -> Result<(), DomError> {
+        self.ensure_open()?;
+        self.url = normalize_document_url(url)?;
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn mode(&self) -> DocumentMode {
+        self.mode
+    }
+
+    pub fn set_mode(&mut self, mode: DocumentMode) {
+        self.mode = mode;
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.closed
+    }
+
+    pub fn node_count(&self) -> usize {
+        if self.closed { 0 } else { self.nodes.len() }
+    }
+
+    pub fn text_code_units(&self) -> usize {
+        if self.closed { 0 } else { self.text_code_units }
+    }
+
+    pub fn on_close(&mut self, callback: impl FnOnce() + 'static) {
+        if self.closed {
+            callback();
+        } else {
+            self.close_callbacks.push(Box::new(callback));
+        }
+    }
+
+    pub fn close(&mut self) {
+        if self.closed {
+            return;
+        }
+        self.closed = true;
+        self.nodes.clear();
+        self.text_code_units = 0;
+        self.active_element = None;
+        self.target_element = None;
+        for cb in std::mem::take(&mut self.close_callbacks) {
+            cb();
+        }
+    }
+
+    fn ensure_open(&self) -> Result<(), DomError> {
+        if self.closed {
+            Err(DomError::Closed)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn get(&self, id: NodeId) -> Result<&DocumentNode, DomError> {
+        self.ensure_open()?;
+        self.nodes
+            .get(&id)
+            .ok_or_else(|| DomError::NotFound(format!("Unknown DOM node {id}")))
+    }
+
+    fn get_mut(&mut self, id: NodeId) -> Result<&mut DocumentNode, DomError> {
+        self.ensure_open()?;
+        self.nodes
+            .get_mut(&id)
+            .ok_or_else(|| DomError::NotFound(format!("Unknown DOM node {id}")))
+    }
+
+    pub fn contains_node(&self, id: NodeId) -> bool {
+        !self.closed && self.nodes.contains_key(&id)
+    }
+
+    pub fn reference(&self, id: NodeId) -> Result<NodeReference, DomError> {
+        self.get(id)?;
+        Ok(NodeReference {
+            tree_id: self.tree_id,
+            node_id: id,
+        })
+    }
+
+    pub fn resolve(&self, reference: NodeReference) -> Result<&DocumentNode, DomError> {
+        self.ensure_open()?;
+        if reference.tree_id != self.tree_id {
+            return Err(DomError::NotFound(
+                "Node reference is no longer in this document".to_owned(),
+            ));
+        }
+        let node = self.get(reference.node_id)?;
+        if !self.is_connected(reference.node_id) {
+            return Err(DomError::NotFound(
+                "Node reference is no longer connected to the document".to_owned(),
+            ));
+        }
+        Ok(node)
+    }
+
+    pub fn is_connected(&self, mut id: NodeId) -> bool {
+        if self.closed {
+            return false;
+        }
+        while let Some(node) = self.nodes.get(&id) {
+            if node.id == self.root {
+                return true;
+            }
+            match node.parent {
+                Some(parent) => id = parent,
+                None => return false,
+            }
+        }
+        false
+    }
+
+    pub fn contains(&self, ancestor: NodeId, mut descendant: NodeId) -> bool {
+        if self.closed || !self.nodes.contains_key(&ancestor) {
+            return false;
+        }
+        while let Some(node) = self.nodes.get(&descendant) {
+            if node.id == ancestor {
+                return true;
+            }
+            match node.parent {
+                Some(parent) => descendant = parent,
+                None => return false,
+            }
+        }
+        false
+    }
+
+    fn allocate_node(
+        &mut self,
+        kind: NodeKind,
+        tag_name: String,
+        namespace_uri: Option<String>,
+        data: String,
+        doctype: Option<Doctype>,
+    ) -> Result<NodeId, DomError> {
+        self.ensure_open()?;
+        let data_units = utf16_code_units(&data);
+        if self.nodes.len() + 1 > self.limits.max_nodes {
+            return Err(DomError::ResourceLimit(
+                "DOM node count limit exceeded".to_owned(),
+            ));
+        }
+        if self.text_code_units + data_units > self.limits.max_text_code_units {
+            return Err(DomError::ResourceLimit(
+                "DOM text code unit limit exceeded".to_owned(),
+            ));
+        }
+        let is_html_template = kind == NodeKind::Element
+            && tag_name == "template"
+            && namespace_uri.as_deref() == Some(HTML_NAMESPACE);
+        if is_html_template && self.nodes.len() + 2 > self.limits.max_nodes {
+            return Err(DomError::ResourceLimit(
+                "DOM node count limit exceeded".to_owned(),
+            ));
+        }
+        let id = NodeId(NEXT_NODE_ID.fetch_add(1, Ordering::Relaxed));
+        let template_content = if is_html_template {
+            let frag_id = NodeId(NEXT_NODE_ID.fetch_add(1, Ordering::Relaxed));
+            self.nodes.insert(
+                frag_id,
+                DocumentNode {
+                    id: frag_id,
+                    kind: NodeKind::Fragment,
+                    tag_name: String::new(),
+                    namespace_uri: None,
+                    attributes: Vec::new(),
+                    data: String::new(),
+                    parent: None,
+                    children: Vec::new(),
+                    control: ControlState::default(),
+                    doctype: None,
+                    template_content: None,
+                },
+            );
+            Some(frag_id)
+        } else {
+            None
+        };
+        self.nodes.insert(
+            id,
+            DocumentNode {
+                id,
+                kind,
+                tag_name,
+                namespace_uri,
+                attributes: Vec::new(),
+                data,
+                parent: None,
+                children: Vec::new(),
+                control: ControlState::default(),
+                doctype,
+                template_content,
+            },
+        );
+        self.text_code_units += data_units;
+        self.revision += 1;
+        Ok(id)
+    }
+
+    pub fn create_element(&mut self, tag_name: &str) -> Result<NodeId, DomError> {
+        self.create_element_ns(Some(HTML_NAMESPACE), tag_name)
+    }
+
+    pub fn create_element_with_attributes<'a, I>(
+        &mut self,
+        tag_name: &str,
+        attributes: I,
+    ) -> Result<NodeId, DomError>
+    where
+        I: IntoIterator<Item = (&'a str, &'a str)>,
+    {
+        let id = self.create_element(tag_name)?;
+        for (name, value) in attributes {
+            if let Err(err) = self.set_attribute(id, name, value) {
+                self.nodes.remove(&id);
+                return Err(err);
+            }
+        }
+        Ok(id)
+    }
+
+    pub fn create_element_ns(
+        &mut self,
+        namespace_uri: Option<&str>,
+        qualified_name: &str,
+    ) -> Result<NodeId, DomError> {
+        let trimmed = qualified_name.trim();
+        if trimmed.is_empty()
+            || trimmed
+                .chars()
+                .any(|c| c.is_whitespace() || c == '<' || c == '>' || c == '\0')
+        {
+            return Err(DomError::InvalidInput(format!(
+                "Invalid element tag name: {qualified_name:?}"
+            )));
+        }
+        let is_html = namespace_uri == Some(HTML_NAMESPACE);
+        let normalized_tag = if is_html {
+            trimmed.to_ascii_lowercase()
+        } else {
+            trimmed.to_owned()
+        };
+        self.allocate_node(
+            NodeKind::Element,
+            normalized_tag,
+            namespace_uri.map(str::to_owned),
+            String::new(),
+            None,
+        )
+    }
+
+    pub fn create_text(&mut self, data: &str) -> Result<NodeId, DomError> {
+        self.allocate_node(NodeKind::Text, String::new(), None, data.to_owned(), None)
+    }
+
+    pub fn create_comment(&mut self, data: &str) -> Result<NodeId, DomError> {
+        self.allocate_node(
+            NodeKind::Comment,
+            String::new(),
+            None,
+            data.to_owned(),
+            None,
+        )
+    }
+
+    pub fn create_fragment(&mut self) -> Result<NodeId, DomError> {
+        self.allocate_node(NodeKind::Fragment, String::new(), None, String::new(), None)
+    }
+
+    pub fn create_doctype(
+        &mut self,
+        name: &str,
+        public_id: &str,
+        system_id: &str,
+    ) -> Result<NodeId, DomError> {
+        self.allocate_node(
+            NodeKind::Doctype,
+            String::new(),
+            None,
+            String::new(),
+            Some(Doctype {
+                name: name.to_ascii_lowercase(),
+                public_id: public_id.to_owned(),
+                system_id: system_id.to_owned(),
+            }),
+        )
+    }
+
+    pub fn template_content(&self, template_id: NodeId) -> Result<Option<NodeId>, DomError> {
+        Ok(self.get(template_id)?.template_content)
+    }
+
+    pub fn set_attribute(
+        &mut self,
+        element: NodeId,
+        name: &str,
+        value: &str,
+    ) -> Result<(), DomError> {
+        let node = self.get(element)?;
+        if node.kind != NodeKind::Element {
+            return Err(DomError::InvalidInput(
+                "Attributes are only supported on elements".to_owned(),
+            ));
+        }
+        if name.is_empty()
+            || name
+                .chars()
+                .any(|c| c.is_whitespace() || matches!(c, '\0' | '=' | '>' | '/' | '"'))
+        {
+            return Err(DomError::InvalidInput(format!(
+                "Invalid attribute name: {name:?}"
+            )));
+        }
+        let normalized_name = node.normalize_attr_name(name);
+        let tag_name = node.tag_name.clone();
+        let is_html = node.is_html_element();
+        let old_units = node
+            .attributes
+            .iter()
+            .find(|(k, _)| k == &normalized_name)
+            .map_or(0, |(k, v)| utf16_code_units(k) + utf16_code_units(v));
+        let new_units = utf16_code_units(&normalized_name) + utf16_code_units(value);
+        if self.text_code_units + new_units > self.limits.max_text_code_units + old_units {
+            return Err(DomError::ResourceLimit(
+                "DOM text code unit limit exceeded".to_owned(),
+            ));
+        }
+        self.text_code_units = self.text_code_units + new_units - old_units;
+        let node_mut = self.nodes.get_mut(&element).unwrap();
+        if let Some((_, existing_value)) = node_mut
+            .attributes
+            .iter_mut()
+            .find(|(k, _)| k == &normalized_name)
+        {
+            *existing_value = value.to_owned();
+        } else {
+            node_mut
+                .attributes
+                .push((normalized_name.clone(), value.to_owned()));
+        }
+        // Synchronize default control state when non-dirty.
+        if is_html {
+            if tag_name == "input" && normalized_name == "value" && !node_mut.control.dirty_value {
+                node_mut.control.value = Some(value.to_owned());
+            } else if tag_name == "input"
+                && normalized_name == "checked"
+                && !node_mut.control.dirty_checked
+            {
+                node_mut.control.checked = Some(true);
+            } else if tag_name == "option"
+                && normalized_name == "selected"
+                && !node_mut.control.dirty_selected
+            {
+                node_mut.control.selected = Some(true);
+            }
+        }
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn remove_attribute(&mut self, element: NodeId, name: &str) -> Result<bool, DomError> {
+        let node = self.get(element)?;
+        if node.kind != NodeKind::Element {
+            return Err(DomError::InvalidInput(
+                "Attributes are only supported on elements".to_owned(),
+            ));
+        }
+        let normalized = node.normalize_attr_name(name);
+        let tag_name = node.tag_name.clone();
+        let is_html = node.is_html_element();
+        let node_mut = self.nodes.get_mut(&element).unwrap();
+        if let Some(pos) = node_mut
+            .attributes
+            .iter()
+            .position(|(k, _)| k == &normalized)
+        {
+            let (k, v) = node_mut.attributes.remove(pos);
+            let removed_units = utf16_code_units(&k) + utf16_code_units(&v);
+            self.text_code_units = self.text_code_units.saturating_sub(removed_units);
+            if is_html {
+                if tag_name == "input" && normalized == "checked" && !node_mut.control.dirty_checked
+                {
+                    node_mut.control.checked = Some(false);
+                } else if tag_name == "option"
+                    && normalized == "selected"
+                    && !node_mut.control.dirty_selected
+                {
+                    node_mut.control.selected = Some(false);
+                }
+            }
+            self.revision += 1;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
+    pub fn get_attribute(&self, element: NodeId, name: &str) -> Result<Option<String>, DomError> {
+        Ok(self.get(element)?.get_attribute(name).map(str::to_owned))
+    }
+
+    pub fn has_attribute(&self, element: NodeId, name: &str) -> Result<bool, DomError> {
+        Ok(self.get(element)?.has_attribute(name))
+    }
+
+    pub fn set_data(&mut self, node_id: NodeId, data: &str) -> Result<(), DomError> {
+        let node = self.get(node_id)?;
+        if !matches!(node.kind, NodeKind::Text | NodeKind::Comment) {
+            return Err(DomError::InvalidInput(
+                "Character data requires a Text or Comment node".to_owned(),
+            ));
+        }
+        let old_units = utf16_code_units(&node.data);
+        let new_units = utf16_code_units(data);
+        if self.text_code_units + new_units > self.limits.max_text_code_units + old_units {
+            return Err(DomError::ResourceLimit(
+                "DOM text code unit limit exceeded".to_owned(),
+            ));
+        }
+        self.text_code_units = self.text_code_units + new_units - old_units;
+        self.nodes.get_mut(&node_id).unwrap().data = data.to_owned();
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn depth_of(&self, mut id: NodeId) -> usize {
+        let mut depth = 0usize;
+        while let Some(parent) = self.nodes.get(&id).and_then(|n| n.parent) {
+            depth += 1;
+            id = parent;
+        }
+        depth
+    }
+
+    fn max_subtree_height(&self, id: NodeId) -> usize {
+        let Some(node) = self.nodes.get(&id) else {
+            return 0;
+        };
+        node.children
+            .iter()
+            .map(|&child| 1 + self.max_subtree_height(child))
+            .max()
+            .unwrap_or(0)
+    }
+
+    fn validate_insertion(
+        &self,
+        parent_id: NodeId,
+        child_id: NodeId,
+        before_id: Option<NodeId>,
+    ) -> Result<Vec<NodeId>, DomError> {
+        let parent = self.get(parent_id)?;
+        if !matches!(
+            parent.kind,
+            NodeKind::Document | NodeKind::Fragment | NodeKind::Element
+        ) {
+            return Err(DomError::HierarchyRequest(
+                "Target parent cannot have child nodes".to_owned(),
+            ));
+        }
+        if let Some(before) = before_id
+            && !parent.children.contains(&before)
+        {
+            return Err(DomError::NotFound(
+                "Insertion reference is not a child of parent".to_owned(),
+            ));
+        }
+        let child = self.get(child_id)?;
+        if child.kind == NodeKind::Document {
+            return Err(DomError::HierarchyRequest(
+                "Cannot insert a Document node as a child".to_owned(),
+            ));
+        }
+        if self.contains(child_id, parent_id) {
+            return Err(DomError::HierarchyRequest(
+                "Cannot create DOM tree cycles".to_owned(),
+            ));
+        }
+        let incoming: Vec<NodeId> = if child.kind == NodeKind::Fragment {
+            child.children.clone()
+        } else {
+            vec![child_id]
+        };
+        for &inc_id in &incoming {
+            let inc = self.get(inc_id)?;
+            if inc.kind == NodeKind::Doctype && parent.kind != NodeKind::Document {
+                return Err(DomError::HierarchyRequest(
+                    "Doctype nodes may only be inserted under a Document".to_owned(),
+                ));
+            }
+        }
+        if parent.kind == NodeKind::Document {
+            let incoming_set: HashSet<NodeId> = incoming.iter().copied().collect();
+            let remaining: Vec<NodeId> = parent
+                .children
+                .iter()
+                .copied()
+                .filter(|id| !incoming_set.contains(id))
+                .collect();
+            let pos = match before_id {
+                None => remaining.len(),
+                Some(before) => {
+                    let before_idx = parent
+                        .children
+                        .iter()
+                        .position(|&c| c == before)
+                        .unwrap_or(0);
+                    parent.children[..before_idx]
+                        .iter()
+                        .filter(|id| !incoming_set.contains(id))
+                        .count()
+                }
+            };
+            let mut prospective = Vec::with_capacity(remaining.len() + incoming.len());
+            prospective.extend_from_slice(&remaining[..pos]);
+            prospective.extend_from_slice(&incoming);
+            prospective.extend_from_slice(&remaining[pos..]);
+            let mut elements = 0usize;
+            let mut doctypes = 0usize;
+            for cid in prospective {
+                let cnode = self.get(cid)?;
+                if cnode.kind == NodeKind::Element {
+                    elements += 1;
+                }
+                if cnode.kind == NodeKind::Doctype {
+                    doctypes += 1;
+                }
+                if cnode.kind == NodeKind::Text
+                    || elements > 1
+                    || doctypes > 1
+                    || (cnode.kind == NodeKind::Doctype && elements > 0)
+                {
+                    return Err(DomError::HierarchyRequest(
+                        "Invalid document child hierarchy".to_owned(),
+                    ));
+                }
+            }
+        }
+        // Check depth limit for every incoming child.
+        let parent_depth = self.depth_of(parent_id);
+        for &inc_id in &incoming {
+            let new_max_depth = parent_depth + 1 + self.max_subtree_height(inc_id);
+            if new_max_depth > self.limits.max_depth {
+                return Err(DomError::ResourceLimit(
+                    "DOM depth limit exceeded".to_owned(),
+                ));
+            }
+        }
+        Ok(incoming)
+    }
+
+    pub fn append(&mut self, parent_id: NodeId, child_id: NodeId) -> Result<NodeId, DomError> {
+        self.insert(parent_id, child_id, None)
+    }
+
+    pub fn insert(
+        &mut self,
+        parent_id: NodeId,
+        child_id: NodeId,
+        before_id: Option<NodeId>,
+    ) -> Result<NodeId, DomError> {
+        let incoming = self.validate_insertion(parent_id, child_id, before_id)?;
+        if before_id == Some(child_id) && incoming.len() == 1 {
+            return Ok(child_id);
+        }
+        for inc_id in incoming {
+            if let Some(old_parent) = self.nodes.get(&inc_id).and_then(|n| n.parent)
+                && let Some(old_parent_node) = self.nodes.get_mut(&old_parent)
+            {
+                old_parent_node.children.retain(|&c| c != inc_id);
+            }
+            if let Some(inc_node) = self.nodes.get_mut(&inc_id) {
+                inc_node.parent = Some(parent_id);
+            }
+            let parent_node = self.nodes.get_mut(&parent_id).unwrap();
+            if let Some(before) = before_id
+                && let Some(idx) = parent_node.children.iter().position(|&c| c == before)
+            {
+                parent_node.children.insert(idx, inc_id);
+            } else {
+                parent_node.children.push(inc_id);
+            }
+        }
+        self.revision += 1;
+        Ok(child_id)
+    }
+
+    pub fn remove(&mut self, child_id: NodeId) -> Result<NodeId, DomError> {
+        let parent = self.get(child_id)?.parent;
+        if let Some(parent_id) = parent
+            && let Some(parent_node) = self.nodes.get_mut(&parent_id)
+        {
+            parent_node.children.retain(|&c| c != child_id);
+        }
+        if let Some(child_node) = self.nodes.get_mut(&child_id) {
+            child_node.parent = None;
+        }
+        self.revision += 1;
+        Ok(child_id)
+    }
+
+    pub fn replace_child(
+        &mut self,
+        parent_id: NodeId,
+        new_child: NodeId,
+        old_child: NodeId,
+    ) -> Result<NodeId, DomError> {
+        if !self.get(parent_id)?.children.contains(&old_child) {
+            return Err(DomError::NotFound(
+                "Node to be replaced is not a child of parent".to_owned(),
+            ));
+        }
+        if new_child == old_child {
+            return Ok(old_child);
+        }
+        self.insert(parent_id, new_child, Some(old_child))?;
+        self.remove(old_child)?;
+        Ok(old_child)
+    }
+
+    pub fn clone_node(&mut self, id: NodeId, deep: bool) -> Result<NodeId, DomError> {
+        let node = self.get(id)?.clone();
+        let cloned_id = match node.kind {
+            NodeKind::Document => {
+                return Err(DomError::InvalidInput(
+                    "Document node cloning is not supported directly".to_owned(),
+                ));
+            }
+            NodeKind::Fragment => self.create_fragment()?,
+            NodeKind::Element => {
+                let el = self.create_element_ns(node.namespace_uri.as_deref(), &node.tag_name)?;
+                for (k, v) in &node.attributes {
+                    self.set_attribute(el, k, v)?;
+                }
+                self.nodes.get_mut(&el).unwrap().control = node.control.clone();
+                el
+            }
+            NodeKind::Text => self.create_text(&node.data)?,
+            NodeKind::Comment => self.create_comment(&node.data)?,
+            NodeKind::Doctype => {
+                let dt = node.doctype.as_ref().unwrap();
+                self.create_doctype(&dt.name, &dt.public_id, &dt.system_id)?
+            }
+        };
+        if deep {
+            for child_id in node.children {
+                let cloned_child = self.clone_node(child_id, true)?;
+                self.append(cloned_id, cloned_child)?;
+            }
+            if let (Some(src_tpl), Some(dst_tpl)) =
+                (node.template_content, self.get(cloned_id)?.template_content)
+            {
+                let tpl_children = self.get(src_tpl)?.children.clone();
+                for child_id in tpl_children {
+                    let cloned_child = self.clone_node(child_id, true)?;
+                    self.append(dst_tpl, cloned_child)?;
+                }
+            }
+        }
+        Ok(cloned_id)
+    }
+
+    pub fn text_content(&self, id: NodeId) -> Result<String, DomError> {
+        let node = self.get(id)?;
+        match node.kind {
+            NodeKind::Document | NodeKind::Doctype => Ok(String::new()),
+            NodeKind::Text | NodeKind::Comment => Ok(node.data.clone()),
+            NodeKind::Element | NodeKind::Fragment => {
+                let mut out = String::new();
+                self.collect_text(id, &mut out);
+                Ok(out)
+            }
+        }
+    }
+
+    fn collect_text(&self, id: NodeId, out: &mut String) {
+        let Some(node) = self.nodes.get(&id) else {
+            return;
+        };
+        if node.kind == NodeKind::Text {
+            out.push_str(&node.data);
+            return;
+        }
+        for &child in &node.children {
+            self.collect_text(child, out);
+        }
+    }
+
+    pub fn set_text_content(&mut self, id: NodeId, text: &str) -> Result<(), DomError> {
+        let kind = self.get(id)?.kind;
+        match kind {
+            NodeKind::Document | NodeKind::Doctype => Ok(()),
+            NodeKind::Text | NodeKind::Comment => self.set_data(id, text),
+            NodeKind::Element | NodeKind::Fragment => {
+                let new_text_node = if text.is_empty() {
+                    None
+                } else {
+                    Some(self.create_text(text)?)
+                };
+                let existing_children = self.get(id)?.children.clone();
+                for child in existing_children {
+                    self.remove(child)?;
+                }
+                if let Some(text_id) = new_text_node {
+                    self.append(id, text_id)?;
+                }
+                if let Some(node_mut) = self.nodes.get_mut(&id)
+                    && node_mut.is_html_element()
+                    && node_mut.tag_name == "textarea"
+                    && !node_mut.control.dirty_value
+                {
+                    node_mut.control.value = Some(text.to_owned());
+                }
+                self.revision += 1;
+                Ok(())
+            }
+        }
+    }
+
+    pub fn parent_of(&self, id: NodeId) -> Result<Option<NodeId>, DomError> {
+        Ok(self.get(id)?.parent)
+    }
+
+    pub fn parent_element_of(&self, id: NodeId) -> Result<Option<NodeId>, DomError> {
+        let parent = self.get(id)?.parent;
+        Ok(parent.filter(|&pid| {
+            self.nodes
+                .get(&pid)
+                .is_some_and(|n| n.kind == NodeKind::Element)
+        }))
+    }
+
+    pub fn children_of(&self, id: NodeId) -> Result<&[NodeId], DomError> {
+        Ok(&self.get(id)?.children)
+    }
+
+    pub fn element_children_of(&self, id: NodeId) -> Result<Vec<NodeId>, DomError> {
+        Ok(self
+            .get(id)?
+            .children
+            .iter()
+            .copied()
+            .filter(|cid| {
+                self.nodes
+                    .get(cid)
+                    .is_some_and(|n| n.kind == NodeKind::Element)
+            })
+            .collect())
+    }
+
+    pub fn first_child(&self, id: NodeId) -> Result<Option<NodeId>, DomError> {
+        Ok(self.get(id)?.children.first().copied())
+    }
+
+    pub fn last_child(&self, id: NodeId) -> Result<Option<NodeId>, DomError> {
+        Ok(self.get(id)?.children.last().copied())
+    }
+
+    pub fn previous_sibling(&self, id: NodeId) -> Result<Option<NodeId>, DomError> {
+        let Some(parent_id) = self.get(id)?.parent else {
+            return Ok(None);
+        };
+        let siblings = &self.get(parent_id)?.children;
+        let Some(idx) = siblings.iter().position(|&c| c == id) else {
+            return Ok(None);
+        };
+        Ok(idx.checked_sub(1).and_then(|i| siblings.get(i).copied()))
+    }
+
+    pub fn next_sibling(&self, id: NodeId) -> Result<Option<NodeId>, DomError> {
+        let Some(parent_id) = self.get(id)?.parent else {
+            return Ok(None);
+        };
+        let siblings = &self.get(parent_id)?.children;
+        let Some(idx) = siblings.iter().position(|&c| c == id) else {
+            return Ok(None);
+        };
+        Ok(siblings.get(idx + 1).copied())
+    }
+
+    pub fn previous_element_sibling(&self, mut id: NodeId) -> Result<Option<NodeId>, DomError> {
+        while let Some(prev) = self.previous_sibling(id)? {
+            if self.get(prev)?.kind == NodeKind::Element {
+                return Ok(Some(prev));
+            }
+            id = prev;
+        }
+        Ok(None)
+    }
+
+    pub fn next_element_sibling(&self, mut id: NodeId) -> Result<Option<NodeId>, DomError> {
+        while let Some(next) = self.next_sibling(id)? {
+            if self.get(next)?.kind == NodeKind::Element {
+                return Ok(Some(next));
+            }
+            id = next;
+        }
+        Ok(None)
+    }
+
+    pub fn document_element(&self) -> Result<Option<NodeId>, DomError> {
+        Ok(self.get(self.root)?.children.iter().copied().find(|&id| {
+            self.nodes
+                .get(&id)
+                .is_some_and(|n| n.kind == NodeKind::Element)
+        }))
+    }
+
+    pub fn head(&self) -> Result<Option<NodeId>, DomError> {
+        let Some(html) = self.document_element()? else {
+            return Ok(None);
+        };
+        Ok(self.get(html)?.children.iter().copied().find(|&id| {
+            self.nodes
+                .get(&id)
+                .is_some_and(|n| n.is_html_element() && n.tag_name == "head")
+        }))
+    }
+
+    pub fn body(&self) -> Result<Option<NodeId>, DomError> {
+        let Some(html) = self.document_element()? else {
+            return Ok(None);
+        };
+        Ok(self.get(html)?.children.iter().copied().find(|&id| {
+            self.nodes.get(&id).is_some_and(|n| {
+                n.is_html_element() && matches!(n.tag_name.as_str(), "body" | "frameset")
+            })
+        }))
+    }
+
+    pub fn title(&self) -> Result<String, DomError> {
+        self.ensure_open()?;
+        let mut stack = vec![self.root];
+        while let Some(id) = stack.pop() {
+            let Some(node) = self.nodes.get(&id) else {
+                continue;
+            };
+            if node.is_html_element() && node.tag_name == "title" {
+                let raw = self.text_content(id)?;
+                return Ok(collapse_ascii_whitespace(&raw));
+            }
+            for &child in node.children.iter().rev() {
+                stack.push(child);
+            }
+        }
+        Ok(String::new())
+    }
+
+    pub fn set_title(&mut self, value: &str) -> Result<(), DomError> {
+        self.ensure_open()?;
+        let head = if let Some(h) = self.head()? {
+            h
+        } else {
+            let html = if let Some(el) = self.document_element()? {
+                el
+            } else {
+                let el = self.create_element("html")?;
+                self.append(self.root, el)?;
+                el
+            };
+            let h = self.create_element("head")?;
+            let first = self.first_child(html)?;
+            self.insert(html, h, first)?;
+            h
+        };
+        let title_el = if let Some(existing) =
+            self.get(head)?.children.iter().copied().find(|&id| {
+                self.nodes
+                    .get(&id)
+                    .is_some_and(|n| n.is_html_element() && n.tag_name == "title")
+            }) {
+            existing
+        } else {
+            let t = self.create_element("title")?;
+            self.append(head, t)?;
+            t
+        };
+        self.set_text_content(title_el, value)
+    }
+
+    pub fn active_element(&self) -> Result<Option<NodeId>, DomError> {
+        self.ensure_open()?;
+        if let Some(active) = self.active_element
+            && self.is_connected(active)
+        {
+            return Ok(Some(active));
+        }
+        self.body()
+    }
+
+    pub fn set_active_element(&mut self, element: Option<NodeId>) -> Result<(), DomError> {
+        self.ensure_open()?;
+        if let Some(id) = element {
+            let node = self.get(id)?;
+            if node.kind != NodeKind::Element {
+                return Err(DomError::InvalidInput(
+                    "Active element must be an Element".to_owned(),
+                ));
+            }
+        }
+        self.active_element = element;
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn target_element(&self) -> Result<Option<NodeId>, DomError> {
+        self.ensure_open()?;
+        if let Some(target) = self.target_element
+            && self.is_connected(target)
+        {
+            return Ok(Some(target));
+        }
+        Ok(None)
+    }
+
+    pub fn set_target_element(&mut self, element: Option<NodeId>) -> Result<(), DomError> {
+        self.ensure_open()?;
+        if let Some(id) = element {
+            let node = self.get(id)?;
+            if node.kind != NodeKind::Element {
+                return Err(DomError::InvalidInput(
+                    "Target element must be an Element".to_owned(),
+                ));
+            }
+        }
+        self.target_element = element;
+        self.revision += 1;
+        Ok(())
+    }
+
+    /// Select the target element matching the current document URL's `#fragment` according to HTML rules:
+    /// first element with matching `id`, or else first `<a>` element with matching `name`.
+    pub fn select_fragment_target(&self) -> Result<Option<NodeId>, DomError> {
+        self.ensure_open()?;
+        let Some((_, raw_fragment)) = self.url.split_once('#') else {
+            return Ok(None);
+        };
+        if raw_fragment.is_empty() {
+            return Ok(None);
+        }
+        let decoded = percent_decode_lossy(raw_fragment);
+        let mut by_name = None;
+        let mut stack = vec![self.root];
+        while let Some(id) = stack.pop() {
+            let Some(node) = self.nodes.get(&id) else {
+                continue;
+            };
+            if node.kind == NodeKind::Element {
+                if node
+                    .get_attribute("id")
+                    .is_some_and(|v| v == decoded || v == raw_fragment)
+                {
+                    return Ok(Some(id));
+                }
+                if by_name.is_none()
+                    && node.is_html_element()
+                    && node.tag_name == "a"
+                    && node
+                        .get_attribute("name")
+                        .is_some_and(|v| v == decoded || v == raw_fragment)
+                {
+                    by_name = Some(id);
+                }
+            }
+            for &child in node.children.iter().rev() {
+                stack.push(child);
+            }
+        }
+        Ok(by_name)
+    }
+
+    pub fn control_value(&self, id: NodeId) -> Result<String, DomError> {
+        let node = self.get(id)?;
+        if let Some(ref val) = node.control.value {
+            return Ok(val.clone());
+        }
+        if node.is_html_element() {
+            match node.tag_name.as_str() {
+                "input" | "button" | "data" | "meter" | "param" => {
+                    return Ok(node.get_attribute("value").unwrap_or("").to_owned());
+                }
+                "textarea" => return self.text_content(id),
+                "option" => {
+                    if let Some(attr) = node.get_attribute("value") {
+                        return Ok(attr.to_owned());
+                    }
+                    let text = self.text_content(id)?;
+                    return Ok(collapse_ascii_whitespace(&text));
+                }
+                "select" => {
+                    for &child in &node.children {
+                        if let Ok(cnode) = self.get(child)
+                            && cnode.is_html_element()
+                            && cnode.tag_name == "option"
+                            && self.control_selected(child)?
+                        {
+                            return self.control_value(child);
+                        }
+                    }
+                    for &child in &node.children {
+                        if let Ok(cnode) = self.get(child)
+                            && cnode.is_html_element()
+                            && cnode.tag_name == "option"
+                        {
+                            return self.control_value(child);
+                        }
+                    }
+                    return Ok(String::new());
+                }
+                _ => {}
+            }
+        }
+        Ok(String::new())
+    }
+
+    pub fn set_control_value(&mut self, id: NodeId, value: &str) -> Result<(), DomError> {
+        let node_mut = self.get_mut(id)?;
+        node_mut.control.value = Some(value.to_owned());
+        node_mut.control.dirty_value = true;
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn control_checked(&self, id: NodeId) -> Result<bool, DomError> {
+        let node = self.get(id)?;
+        if let Some(checked) = node.control.checked {
+            return Ok(checked);
+        }
+        Ok(node.has_attribute("checked"))
+    }
+
+    pub fn set_control_checked(&mut self, id: NodeId, checked: bool) -> Result<(), DomError> {
+        let node = self.get(id)?;
+        let is_radio = node.is_html_element()
+            && node.tag_name == "input"
+            && node
+                .get_attribute("type")
+                .is_some_and(|t| t.eq_ignore_ascii_case("radio"));
+        let radio_name = node
+            .get_attribute("name")
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        if is_radio
+            && checked
+            && let Some(ref group_name) = radio_name
+        {
+            let all_ids: Vec<NodeId> = self.nodes.keys().copied().collect();
+            for other_id in all_ids {
+                if other_id == id {
+                    continue;
+                }
+                if let Some(other) = self.nodes.get_mut(&other_id)
+                    && other.is_html_element()
+                    && other.tag_name == "input"
+                    && other
+                        .get_attribute("type")
+                        .is_some_and(|t| t.eq_ignore_ascii_case("radio"))
+                    && other.get_attribute("name") == Some(group_name.as_str())
+                {
+                    other.control.checked = Some(false);
+                    other.control.dirty_checked = true;
+                }
+            }
+        }
+        let node_mut = self.get_mut(id)?;
+        node_mut.control.checked = Some(checked);
+        node_mut.control.dirty_checked = true;
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn control_selected(&self, id: NodeId) -> Result<bool, DomError> {
+        let node = self.get(id)?;
+        if let Some(sel) = node.control.selected {
+            return Ok(sel);
+        }
+        Ok(node.has_attribute("selected"))
+    }
+
+    pub fn set_control_selected(&mut self, id: NodeId, selected: bool) -> Result<(), DomError> {
+        let node_mut = self.get_mut(id)?;
+        node_mut.control.selected = Some(selected);
+        node_mut.control.dirty_selected = true;
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn is_inert(&self, mut id: NodeId) -> bool {
+        while let Some(node) = self.nodes.get(&id) {
+            if node.is_html_element() && node.has_attribute("inert") {
+                return true;
+            }
+            let Some(p) = node.parent else {
+                break;
+            };
+            id = p;
+        }
+        false
+    }
+
+    pub fn is_content_editable(&self, mut id: NodeId) -> bool {
+        if self.is_inert(id) {
+            return false;
+        }
+        while let Some(node) = self.nodes.get(&id) {
+            if node.is_html_element() {
+                if let Some(attr) = node.get_attribute("contenteditable") {
+                    let v = attr.trim().to_ascii_lowercase();
+                    if v.is_empty() || v == "true" || v == "plaintext-only" {
+                        return true;
+                    }
+                    if v == "false" {
+                        return false;
+                    }
+                }
+            }
+            let Some(p) = node.parent else {
+                break;
+            };
+            id = p;
+        }
+        false
+    }
+
+    pub fn set_document_url(&mut self, new_url: &str) -> Result<(), DomError> {
+        self.url = normalize_document_url(new_url)?;
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn is_disabled(&self, mut id: NodeId) -> bool {
+        if self.is_inert(id) {
+            return true;
+        }
+        let Ok(node) = self.get(id) else {
+            return false;
+        };
+        if !node.is_html_element()
+            || !matches!(
+                node.tag_name.as_str(),
+                "button" | "input" | "select" | "textarea" | "optgroup" | "option" | "fieldset"
+            )
+        {
+            return false;
+        }
+        if node.has_attribute("disabled") {
+            return true;
+        }
+        while let Some(parent_id) = self.nodes.get(&id).and_then(|n| n.parent) {
+            if let Some(parent) = self.nodes.get(&parent_id)
+                && parent.is_html_element()
+                && parent.tag_name == "fieldset"
+                && parent.has_attribute("disabled")
+            {
+                let first_legend = parent.children.iter().copied().find(|&cid| {
+                    self.nodes
+                        .get(&cid)
+                        .is_some_and(|cn| cn.is_html_element() && cn.tag_name == "legend")
+                });
+                if first_legend.is_none_or(|legend_id| !self.contains(legend_id, id)) {
+                    return true;
+                }
+            }
+            id = parent_id;
+        }
+        false
+    }
+
+    pub fn document_origin(&self) -> String {
+        extract_origin(&self.url)
+    }
+
+    pub fn document_domain(&self) -> String {
+        extract_hostname(&self.url)
+    }
+}
+
+fn collapse_ascii_whitespace(input: &str) -> String {
+    let mut out = String::new();
+    for word in input.split_ascii_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out
+}
+
+fn normalize_document_url(raw: &str) -> Result<String, DomError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || !trimmed.contains(':') {
+        return Err(DomError::InvalidInput(format!(
+            "Invalid document URL: {raw:?}"
+        )));
+    }
+    if let Some((scheme_and_auth, rest)) = trimmed.split_once("://") {
+        let scheme = scheme_and_auth.to_ascii_lowercase();
+        let (authority, path_and_more) = match rest.find(['/', '?', '#']) {
+            Some(idx) => (&rest[..idx], &rest[idx..]),
+            None => (rest, "/"),
+        };
+        let normalized_authority = authority.to_ascii_lowercase();
+        let final_path = if path_and_more.starts_with(['?', '#']) {
+            format!("/{path_and_more}")
+        } else {
+            path_and_more.to_owned()
+        };
+        Ok(format!("{scheme}://{normalized_authority}{final_path}"))
+    } else {
+        Ok(trimmed.to_owned())
+    }
+}
+
+pub fn extract_hostname(url: &str) -> String {
+    let Some((_, rest)) = url.split_once("://") else {
+        return String::new();
+    };
+    let authority = match rest.find(['/', '?', '#']) {
+        Some(idx) => &rest[..idx],
+        None => rest,
+    };
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    if host_port.starts_with('[') {
+        if let Some(end) = host_port.find(']') {
+            return host_port[..=end].to_ascii_lowercase();
+        }
+    }
+    host_port
+        .split_once(':')
+        .map_or(host_port, |(h, _)| h)
+        .to_ascii_lowercase()
+}
+
+pub fn extract_origin(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return "null".to_owned();
+    };
+    let scheme_lower = scheme.to_ascii_lowercase();
+    if !matches!(scheme_lower.as_str(), "http" | "https" | "ws" | "wss") {
+        return "null".to_owned();
+    }
+    let authority = match rest.find(['/', '?', '#']) {
+        Some(idx) => &rest[..idx],
+        None => rest,
+    };
+    let host_port = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, h)| h)
+        .to_ascii_lowercase();
+    let default_port = match scheme_lower.as_str() {
+        "http" | "ws" => Some("80"),
+        "https" | "wss" => Some("443"),
+        _ => None,
+    };
+    let stripped = if let (Some((h, p)), Some(def)) = (host_port.rsplit_once(':'), default_port)
+        && p == def
+    {
+        h
+    } else {
+        host_port.as_str()
+    };
+    format!("{scheme_lower}://{stripped}")
+}
+
+fn percent_decode_lossy(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2]))
+        {
+            decoded.push((hi << 4) | lo);
+            i += 3;
+        } else {
+            decoded.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}

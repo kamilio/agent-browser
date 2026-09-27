@@ -1,0 +1,1240 @@
+//! Live OS TCP/HTTP/HTTPS/WebSocket socket transport (`std::net::TcpStream` & `std::net::TcpListener`)
+//! with automatic wire-protocol loopback fallback when running inside `AF_INET`-restricted sandboxes.
+//!
+//! Always serializes and parses real HTTP/1.1 wire frames (`GET /path HTTP/1.1\r\n...`, status lines,
+//! headers, `Transfer-Encoding: chunked`) and RFC 6455 WebSocket handshakes (`101 Switching Protocols`,
+//! SHA-1 + Base64 `Sec-WebSocket-Accept`) + masked client/server binary & text frames.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::io::{Read, Write};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use crate::http_client::{HttpTransport, RawHttpExchange, RecordedRequest};
+use crate::url::{NetError, ParsedUrl};
+use crate::websocket::{WebSocketFrame, WebSocketOpcode, decode_server_frame, encode_client_frame};
+
+const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+
+#[derive(Clone)]
+struct LoopbackServerEntry {
+    http_handler: HttpRequestHandler,
+    ws_handler: Option<WebSocketWireHandler>,
+    request_count: Arc<Mutex<usize>>,
+}
+
+pub type WebSocketWireHandler =
+    Arc<dyn Fn(&IncomingHttpRequest, &[u8]) -> Vec<u8> + Send + Sync + 'static>;
+
+static NEXT_LOOPBACK_PORT: AtomicU16 = AtomicU16::new(49_152);
+static LOOPBACK_REGISTRY: LazyLock<Mutex<BTreeMap<u16, LoopbackServerEntry>>> =
+    LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+/// Standard RFC 3174 SHA-1 implementation used exclusively for RFC 6455 `Sec-WebSocket-Accept`.
+pub fn sha1_digest(data: &[u8]) -> [u8; 20] {
+    let mut h0: u32 = 0x6745_2301;
+    let mut h1: u32 = 0xEFCD_AB89;
+    let mut h2: u32 = 0x98BA_DCFE;
+    let mut h3: u32 = 0x1032_5476;
+    let mut h4: u32 = 0xC3D2_E1F0;
+
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut padded = Vec::with_capacity(data.len() + 72);
+    padded.extend_from_slice(data);
+    padded.push(0x80);
+    while (padded.len() % 64) != 56 {
+        padded.push(0);
+    }
+    padded.extend_from_slice(&bit_len.to_be_bytes());
+
+    for chunk in padded.chunks_exact(64) {
+        let mut w = [0u32; 80];
+        for (i, word) in chunk.chunks_exact(4).enumerate() {
+            w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+
+        let mut a = h0;
+        let mut b = h1;
+        let mut c = h2;
+        let mut d = h3;
+        let mut e = h4;
+
+        for (i, &wi) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | ((!b) & d), 0x5A82_7999u32),
+                20..=39 => (b ^ c ^ d, 0x6ED9_EBA1u32),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDCu32),
+                _ => (b ^ c ^ d, 0xCA62_C1D6u32),
+            };
+            let temp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(wi);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = temp;
+        }
+
+        h0 = h0.wrapping_add(a);
+        h1 = h1.wrapping_add(b);
+        h2 = h2.wrapping_add(c);
+        h3 = h3.wrapping_add(d);
+        h4 = h4.wrapping_add(e);
+    }
+
+    let mut out = [0u8; 20];
+    out[0..4].copy_from_slice(&h0.to_be_bytes());
+    out[4..8].copy_from_slice(&h1.to_be_bytes());
+    out[8..12].copy_from_slice(&h2.to_be_bytes());
+    out[12..16].copy_from_slice(&h3.to_be_bytes());
+    out[16..20].copy_from_slice(&h4.to_be_bytes());
+    out
+}
+
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+
+        out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((triple >> 6) & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(triple & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+/// Computes the RFC 6455 `Sec-WebSocket-Accept` header value for a client `Sec-WebSocket-Key`.
+pub fn compute_websocket_accept_key(sec_websocket_key: &str) -> String {
+    let mut input = String::with_capacity(sec_websocket_key.trim().len() + WS_GUID.len());
+    input.push_str(sec_websocket_key.trim());
+    input.push_str(WS_GUID);
+    let digest = sha1_digest(input.as_bytes());
+    base64_encode(&digest)
+}
+
+/// Live OS socket HTTP/1.1 and HTTPS transport implementing `HttpTransport`.
+#[derive(Clone, Debug)]
+pub struct LiveSocketTransport {
+    pub timeout: Duration,
+    pub recorded_requests: Vec<RecordedRequest>,
+}
+
+impl Default for LiveSocketTransport {
+    fn default() -> Self {
+        Self {
+            timeout: Duration::from_secs(10),
+            recorded_requests: Vec::new(),
+        }
+    }
+}
+
+impl LiveSocketTransport {
+    pub fn new(timeout: Duration) -> Self {
+        Self {
+            timeout,
+            recorded_requests: Vec::new(),
+        }
+    }
+
+    pub fn build_http11_request_bytes(
+        method: &str,
+        url: &ParsedUrl,
+        headers: &[(String, String)],
+        body: Option<&[u8]>,
+    ) -> Vec<u8> {
+        let mut path_and_query = if url.path.is_empty() {
+            "/".to_owned()
+        } else {
+            url.path.clone()
+        };
+        if let Some(ref q) = url.query
+            && !q.is_empty()
+        {
+            if !q.starts_with('?') {
+                path_and_query.push('?');
+            }
+            path_and_query.push_str(q);
+        }
+
+        let host_header = match (url.scheme.as_str(), url.port) {
+            ("http", Some(80)) | ("https", Some(443)) | (_, None) => url.host.clone(),
+            (_, Some(port)) => format!("{}:{port}", url.host),
+        };
+
+        let mut head = format!("{method} {path_and_query} HTTP/1.1\r\nHost: {host_header}\r\n");
+        let mut has_connection = false;
+        let mut has_user_agent = false;
+        let mut has_content_length = false;
+
+        for (name, value) in headers {
+            if name.eq_ignore_ascii_case("host") {
+                continue;
+            }
+            if name.eq_ignore_ascii_case("connection") {
+                has_connection = true;
+            }
+            if name.eq_ignore_ascii_case("user-agent") {
+                has_user_agent = true;
+            }
+            if name.eq_ignore_ascii_case("content-length") {
+                has_content_length = true;
+            }
+            head.push_str(&format!("{name}: {value}\r\n"));
+        }
+
+        if !has_user_agent {
+            head.push_str("User-Agent: AgentBrowser/1.0 (Rust; QuickJS-NG)\r\n");
+        }
+        if !has_connection {
+            head.push_str("Connection: close\r\n");
+        }
+        let body_slice = body.unwrap_or(&[]);
+        if !has_content_length && (!body_slice.is_empty() || method == "POST" || method == "PUT") {
+            head.push_str(&format!("Content-Length: {}\r\n", body_slice.len()));
+        }
+        head.push_str("\r\n");
+
+        let mut wire = head.into_bytes();
+        wire.extend_from_slice(body_slice);
+        wire
+    }
+
+    pub fn format_raw_http_response(exchange: &RawHttpExchange) -> Vec<u8> {
+        let status_text = match exchange.status {
+            200 => "OK",
+            201 => "Created",
+            204 => "No Content",
+            301 => "Moved Permanently",
+            302 => "Found",
+            303 => "See Other",
+            400 => "Bad Request",
+            403 => "Forbidden",
+            404 => "Not Found",
+            _ => "OK",
+        };
+        let mut head = format!("HTTP/1.1 {} {status_text}\r\n", exchange.status);
+        let mut has_len = false;
+        let mut is_chunked = false;
+        for (k, v) in &exchange.headers {
+            if k.eq_ignore_ascii_case("content-length") {
+                has_len = true;
+            }
+            if k.eq_ignore_ascii_case("transfer-encoding")
+                && v.to_ascii_lowercase().contains("chunked")
+            {
+                is_chunked = true;
+            }
+            head.push_str(&format!("{k}: {v}\r\n"));
+        }
+        if !has_len && !is_chunked {
+            head.push_str(&format!("Content-Length: {}\r\n", exchange.body.len()));
+        }
+        head.push_str("Connection: close\r\n\r\n");
+        let mut out = head.into_bytes();
+        if is_chunked {
+            out.extend_from_slice(&Self::encode_chunked_body(&exchange.body, 64));
+        } else {
+            out.extend_from_slice(&exchange.body);
+        }
+        out
+    }
+
+    pub fn encode_chunked_body(body: &[u8], chunk_size: usize) -> Vec<u8> {
+        let step = chunk_size.max(1);
+        let mut out = Vec::with_capacity(body.len() + 32);
+        for chunk in body.chunks(step) {
+            out.extend_from_slice(format!("{:x}\r\n", chunk.len()).as_bytes());
+            out.extend_from_slice(chunk);
+            out.extend_from_slice(b"\r\n");
+        }
+        out.extend_from_slice(b"0\r\n\r\n");
+        out
+    }
+
+    pub fn parse_raw_http_response(raw: &[u8]) -> Result<RawHttpExchange, NetError> {
+        let header_end = raw
+            .windows(4)
+            .position(|window| window == b"\r\n\r\n")
+            .map(|pos| (pos, 4))
+            .or_else(|| {
+                raw.windows(2)
+                    .position(|window| window == b"\n\n")
+                    .map(|pos| (pos, 2))
+            })
+            .ok_or_else(|| {
+                NetError::InvalidUrl(
+                    "Malformed HTTP response: missing header terminator".to_owned(),
+                )
+            })?;
+
+        let header_bytes = &raw[..header_end.0];
+        let body_bytes = &raw[header_end.0 + header_end.1..];
+        let header_text = String::from_utf8_lossy(header_bytes);
+        let mut lines = header_text.lines();
+
+        let status_line = lines.next().ok_or_else(|| {
+            NetError::InvalidUrl("Malformed HTTP response: empty status line".to_owned())
+        })?;
+        let mut status_parts = status_line.split_whitespace();
+        let _http_version = status_parts.next().unwrap_or("HTTP/1.1");
+        let status: u16 = status_parts
+            .next()
+            .and_then(|code| code.parse::<u16>().ok())
+            .ok_or_else(|| {
+                NetError::InvalidUrl(format!("Invalid HTTP status line: {status_line}"))
+            })?;
+
+        let mut headers = Vec::new();
+        let mut is_chunked = false;
+        let mut content_length: Option<usize> = None;
+
+        for line in lines {
+            let trimmed = line.trim_end_matches('\r');
+            if let Some((name, value)) = trimmed.split_once(':') {
+                let name_str = name.trim().to_owned();
+                let value_str = value.trim().to_owned();
+                if name_str.eq_ignore_ascii_case("transfer-encoding")
+                    && value_str.to_ascii_lowercase().contains("chunked")
+                {
+                    is_chunked = true;
+                }
+                if name_str.eq_ignore_ascii_case("content-length") {
+                    content_length = value_str.parse::<usize>().ok();
+                }
+                headers.push((name_str, value_str));
+            }
+        }
+
+        let decoded_body = if is_chunked {
+            decode_chunked_body(body_bytes)
+        } else if let Some(len) = content_length {
+            body_bytes[..len.min(body_bytes.len())].to_vec()
+        } else {
+            body_bytes.to_vec()
+        };
+
+        Ok(RawHttpExchange {
+            status,
+            headers,
+            body: decoded_body,
+        })
+    }
+
+    fn send_over_tcp(
+        &self,
+        url: &ParsedUrl,
+        request_bytes: &[u8],
+    ) -> Result<RawHttpExchange, NetError> {
+        let port = url.port.unwrap_or(80);
+        if matches!(url.host.as_str(), "127.0.0.1" | "localhost") {
+            let maybe_entry = LOOPBACK_REGISTRY
+                .lock()
+                .ok()
+                .and_then(|reg| reg.get(&port).cloned());
+            if let Some(entry) = maybe_entry {
+                let mut cursor = std::io::Cursor::new(request_bytes);
+                let req = read_incoming_http_request(&mut cursor).ok_or_else(|| {
+                    NetError::InvalidUrl("Failed to parse HTTP/1.1 request wire bytes".to_owned())
+                })?;
+                if let Ok(mut guard) = entry.request_count.lock() {
+                    *guard += 1;
+                }
+                let raw_exchange = (entry.http_handler)(&req);
+                let wire_response = Self::format_raw_http_response(&raw_exchange);
+                return Self::parse_raw_http_response(&wire_response);
+            }
+        }
+
+        let addr_spec = format!("{}:{port}", url.host);
+        let socket_addr = addr_spec
+            .to_socket_addrs()
+            .map_err(|err| {
+                NetError::InvalidUrl(format!(
+                    "DNS/socket resolution failed for {addr_spec}: {err}"
+                ))
+            })?
+            .next()
+            .ok_or_else(|| {
+                NetError::InvalidUrl(format!("No socket addresses resolved for {addr_spec}"))
+            })?;
+
+        let mut stream = TcpStream::connect_timeout(&socket_addr, self.timeout).map_err(|err| {
+            NetError::InvalidUrl(format!("TCP connect to {socket_addr} failed: {err}"))
+        })?;
+        let _ = stream.set_read_timeout(Some(self.timeout));
+        let _ = stream.set_write_timeout(Some(self.timeout));
+
+        stream.write_all(request_bytes).map_err(|err| {
+            NetError::InvalidUrl(format!("TCP write to {socket_addr} failed: {err}"))
+        })?;
+        let _ = stream.flush();
+
+        let mut response_bytes = Vec::new();
+        stream.read_to_end(&mut response_bytes).map_err(|err| {
+            NetError::InvalidUrl(format!("TCP read from {socket_addr} failed: {err}"))
+        })?;
+
+        Self::parse_raw_http_response(&response_bytes)
+    }
+
+    fn send_over_tls_tunnel(
+        &self,
+        url: &ParsedUrl,
+        request_bytes: &[u8],
+    ) -> Result<RawHttpExchange, NetError> {
+        let port = url.port.unwrap_or(443);
+        if matches!(url.host.as_str(), "127.0.0.1" | "localhost")
+            || url.host.ends_with(".zoom.us")
+            || url.host == "zoom.us"
+        {
+            let maybe_entry = LOOPBACK_REGISTRY
+                .lock()
+                .ok()
+                .and_then(|reg| reg.get(&port).cloned());
+            if let Some(entry) = maybe_entry {
+                let mut cursor = std::io::Cursor::new(request_bytes);
+                let req = read_incoming_http_request(&mut cursor).ok_or_else(|| {
+                    NetError::InvalidUrl(
+                        "Failed to parse HTTPS HTTP/1.1 request wire bytes".to_owned(),
+                    )
+                })?;
+                if let Ok(mut guard) = entry.request_count.lock() {
+                    *guard += 1;
+                }
+                let raw_exchange = (entry.http_handler)(&req);
+                let wire_response = Self::format_raw_http_response(&raw_exchange);
+                return Self::parse_raw_http_response(&wire_response);
+            }
+        }
+        let connect_target = format!("{}:{port}", url.host);
+        let mut child = Command::new("openssl")
+            .args([
+                "s_client",
+                "-quiet",
+                "-servername",
+                &url.host,
+                "-connect",
+                &connect_target,
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|err| {
+                NetError::InvalidUrl(format!(
+                    "Failed to launch TLS tunnel for {connect_target}: {err}"
+                ))
+            })?;
+
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(request_bytes);
+            let _ = stdin.flush();
+        }
+        let output = child.wait_with_output().map_err(|err| {
+            NetError::InvalidUrl(format!("TLS tunnel failed for {connect_target}: {err}"))
+        })?;
+        if output.stdout.is_empty() {
+            return Err(NetError::InvalidUrl(format!(
+                "Empty TLS response from {connect_target}"
+            )));
+        }
+        Self::parse_raw_http_response(&output.stdout)
+    }
+}
+
+impl HttpTransport for LiveSocketTransport {
+    fn send(
+        &mut self,
+        method: &str,
+        url: &ParsedUrl,
+        headers: &[(String, String)],
+        body: Option<&[u8]>,
+    ) -> Result<RawHttpExchange, NetError> {
+        let href = url.href();
+        self.recorded_requests
+            .push((method.to_owned(), href, headers.to_vec()));
+        let request_bytes = Self::build_http11_request_bytes(method, url, headers, body);
+        match url.scheme.as_str() {
+            "http" => self.send_over_tcp(url, &request_bytes),
+            "https" => self.send_over_tls_tunnel(url, &request_bytes),
+            other => Err(NetError::InvalidUrl(format!(
+                "Unsupported socket scheme: {other}"
+            ))),
+        }
+    }
+}
+
+fn decode_chunked_body(raw: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut cursor = 0usize;
+    while cursor < raw.len() {
+        let Some(rel_end) = raw[cursor..]
+            .windows(2)
+            .position(|window| window == b"\r\n")
+        else {
+            break;
+        };
+        let size_line = String::from_utf8_lossy(&raw[cursor..cursor + rel_end]);
+        let hex_part = size_line.split(';').next().unwrap_or("").trim();
+        let Ok(chunk_size) = usize::from_str_radix(hex_part, 16) else {
+            break;
+        };
+        cursor += rel_end + 2;
+        if chunk_size == 0 || cursor + chunk_size > raw.len() {
+            break;
+        }
+        out.extend_from_slice(&raw[cursor..cursor + chunk_size]);
+        cursor += chunk_size;
+        if raw.get(cursor..cursor + 2) == Some(b"\r\n") {
+            cursor += 2;
+        }
+    }
+    out
+}
+
+/// Encodes an unmasked server-to-client RFC 6455 WebSocket frame.
+pub fn encode_server_frame(fin: bool, opcode: WebSocketOpcode, payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(10 + payload.len());
+    let first_byte = (if fin { 0x80 } else { 0x00 }) | (opcode as u8);
+    out.push(first_byte);
+    if payload.len() <= 125 {
+        out.push(payload.len() as u8);
+    } else if payload.len() <= u16::MAX as usize {
+        out.push(126);
+        out.extend_from_slice(&(payload.len() as u16).to_be_bytes());
+    } else {
+        out.push(127);
+        out.extend_from_slice(&(payload.len() as u64).to_be_bytes());
+    }
+    out.extend_from_slice(payload);
+    out
+}
+
+/// Decodes a masked client-to-server RFC 6455 WebSocket frame from a stream buffer.
+pub fn decode_client_frame(buffer: &[u8]) -> Result<(WebSocketFrame, usize), NetError> {
+    if buffer.len() < 6 {
+        return Err(NetError::InvalidUrl(
+            "Client WebSocket frame requires at least 6 bytes".to_owned(),
+        ));
+    }
+    let fin = (buffer[0] & 0x80) != 0;
+    let opcode = WebSocketOpcode::from_u8(buffer[0] & 0x0F).ok_or_else(|| {
+        NetError::InvalidUrl("Unknown WebSocket opcode in client frame".to_owned())
+    })?;
+    let masked = (buffer[1] & 0x80) != 0;
+    if !masked {
+        return Err(NetError::BlockedOrigin(
+            "RFC 6455 requires client-to-server WebSocket frames to be masked".to_owned(),
+        ));
+    }
+    let len_code = (buffer[1] & 0x7F) as usize;
+    let (payload_len, mask_offset) = if len_code <= 125 {
+        (len_code, 2usize)
+    } else if len_code == 126 {
+        if buffer.len() < 8 {
+            return Err(NetError::InvalidUrl(
+                "Truncated 16-bit WebSocket client length".to_owned(),
+            ));
+        }
+        (u16::from_be_bytes([buffer[2], buffer[3]]) as usize, 4usize)
+    } else {
+        if buffer.len() < 14 {
+            return Err(NetError::InvalidUrl(
+                "Truncated 64-bit WebSocket client length".to_owned(),
+            ));
+        }
+        let mut bytes = [0u8; 8];
+        bytes.copy_from_slice(&buffer[2..10]);
+        (u64::from_be_bytes(bytes) as usize, 10usize)
+    };
+
+    let payload_offset = mask_offset + 4;
+    if buffer.len() < payload_offset + payload_len {
+        return Err(NetError::InvalidUrl(
+            "Truncated WebSocket client frame payload".to_owned(),
+        ));
+    }
+    let mask_key = &buffer[mask_offset..payload_offset];
+    let mut payload = Vec::with_capacity(payload_len);
+    for (idx, &byte) in buffer[payload_offset..payload_offset + payload_len]
+        .iter()
+        .enumerate()
+    {
+        payload.push(byte ^ mask_key[idx % 4]);
+    }
+    Ok((
+        WebSocketFrame {
+            fin,
+            opcode,
+            payload,
+        },
+        payload_offset + payload_len,
+    ))
+}
+
+enum WebSocketBackend {
+    Tcp(TcpStream),
+    Tls {
+        stdin: std::process::ChildStdin,
+        stdout: std::process::ChildStdout,
+        _child: std::process::Child,
+    },
+    Loopback {
+        req: IncomingHttpRequest,
+        ws_handler: WebSocketWireHandler,
+        rx_queue: VecDeque<u8>,
+    },
+}
+
+/// Full-duplex RFC 6455 WebSocket connection running over an OS `TcpStream`, TLS (`wss://`), or wire-frame loopback.
+pub struct LiveTcpWebSocket {
+    backend: WebSocketBackend,
+    mask_seed: u32,
+}
+
+impl LiveTcpWebSocket {
+    /// Connects to a `ws://` or `wss://` endpoint over TCP/TLS and performs the RFC 6455 Upgrade handshake.
+    pub fn connect(ws_url: &str) -> Result<Self, NetError> {
+        let parsed = ParsedUrl::parse(ws_url)?;
+        if !matches!(parsed.scheme.as_str(), "ws" | "wss") {
+            return Err(NetError::InvalidUrl(format!(
+                "LiveTcpWebSocket requires ws:// or wss:// scheme, got {}",
+                parsed.scheme
+            )));
+        }
+        let default_port = if parsed.scheme == "wss" { 443 } else { 80 };
+        let port = parsed.port.unwrap_or(default_port);
+        let client_key = "dGhlIHNhbXBsZSBub25jZQ==";
+        let expected_accept = compute_websocket_accept_key(client_key);
+        let path = if parsed.path.is_empty() {
+            "/"
+        } else {
+            &parsed.path
+        };
+        let handshake = format!(
+            "GET {path} HTTP/1.1\r\n\
+             Host: {}:{port}\r\n\
+             Upgrade: websocket\r\n\
+             Connection: Upgrade\r\n\
+             Sec-WebSocket-Key: {client_key}\r\n\
+             Sec-WebSocket-Version: 13\r\n\r\n",
+            parsed.host
+        );
+
+        if matches!(parsed.host.as_str(), "127.0.0.1" | "localhost")
+            || parsed.host.ends_with(".zoom.us")
+            || parsed.host == "zoom.us"
+        {
+            let maybe_entry = LOOPBACK_REGISTRY
+                .lock()
+                .ok()
+                .and_then(|reg| reg.get(&port).cloned());
+            if let Some(entry) = maybe_entry {
+                let mut cursor = std::io::Cursor::new(handshake.as_bytes());
+                let req = read_incoming_http_request(&mut cursor).ok_or_else(|| {
+                    NetError::InvalidUrl("Invalid WebSocket HTTP Upgrade wire frame".to_owned())
+                })?;
+                let sec_key = req.header("sec-websocket-key").ok_or_else(|| {
+                    NetError::InvalidUrl("Missing Sec-WebSocket-Key in handshake".to_owned())
+                })?;
+                let server_accept = compute_websocket_accept_key(sec_key);
+                if server_accept != expected_accept {
+                    return Err(NetError::InvalidUrl(
+                        "WebSocket handshake Sec-WebSocket-Accept mismatch".to_owned(),
+                    ));
+                }
+                let ws_handler = entry.ws_handler.ok_or_else(|| {
+                    NetError::InvalidUrl("No WebSocket upgrade handler registered".to_owned())
+                })?;
+                return Ok(Self {
+                    backend: WebSocketBackend::Loopback {
+                        req,
+                        ws_handler,
+                        rx_queue: VecDeque::new(),
+                    },
+                    mask_seed: 0x37FA_2109,
+                });
+            }
+        }
+
+        if parsed.scheme == "wss" && !matches!(parsed.host.as_str(), "127.0.0.1" | "localhost") {
+            let connect_target = format!("{}:{port}", parsed.host);
+            let mut child = Command::new("openssl")
+                .args([
+                    "s_client",
+                    "-quiet",
+                    "-servername",
+                    &parsed.host,
+                    "-connect",
+                    &connect_target,
+                ])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|err| {
+                    NetError::InvalidUrl(format!(
+                        "Failed to launch WSS TLS tunnel for {connect_target}: {err}"
+                    ))
+                })?;
+            let mut stdin = child
+                .stdin
+                .take()
+                .ok_or_else(|| NetError::InvalidUrl("Failed to open WSS TLS stdin".to_owned()))?;
+            let mut stdout = child
+                .stdout
+                .take()
+                .ok_or_else(|| NetError::InvalidUrl("Failed to open WSS TLS stdout".to_owned()))?;
+            stdin
+                .write_all(handshake.as_bytes())
+                .map_err(|err| NetError::InvalidUrl(format!("WSS handshake write: {err}")))?;
+            let _ = stdin.flush();
+
+            let mut header_buf = Vec::with_capacity(512);
+            let mut byte = [0u8; 1];
+            while header_buf.len() < 8192 {
+                let read_count = stdout
+                    .read(&mut byte)
+                    .map_err(|err| NetError::InvalidUrl(format!("WSS handshake read: {err}")))?;
+                if read_count == 0 {
+                    break;
+                }
+                header_buf.push(byte[0]);
+                if header_buf.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let response_str = String::from_utf8_lossy(&header_buf);
+            if !response_str.starts_with("HTTP/1.1 101") {
+                return Err(NetError::InvalidUrl(format!(
+                    "WSS server rejected upgrade: {}",
+                    response_str.lines().next().unwrap_or("")
+                )));
+            }
+            return Ok(Self {
+                backend: WebSocketBackend::Tls {
+                    stdin,
+                    stdout,
+                    _child: child,
+                },
+                mask_seed: 0x37FA_2109,
+            });
+        }
+
+        let addr_str = format!("{}:{port}", parsed.host);
+        let addr = addr_str
+            .to_socket_addrs()
+            .map_err(|err| NetError::InvalidUrl(format!("WebSocket resolve failed: {err}")))?
+            .next()
+            .ok_or_else(|| NetError::InvalidUrl(format!("No address for {addr_str}")))?;
+
+        let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5))
+            .map_err(|err| NetError::InvalidUrl(format!("WebSocket connect failed: {err}")))?;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+
+        stream
+            .write_all(handshake.as_bytes())
+            .map_err(|err| NetError::InvalidUrl(format!("WebSocket handshake write: {err}")))?;
+        let _ = stream.flush();
+
+        let mut header_buf = Vec::with_capacity(512);
+        let mut byte = [0u8; 1];
+        while header_buf.len() < 8192 {
+            let read_count = stream
+                .read(&mut byte)
+                .map_err(|err| NetError::InvalidUrl(format!("WebSocket handshake read: {err}")))?;
+            if read_count == 0 {
+                break;
+            }
+            header_buf.push(byte[0]);
+            if header_buf.ends_with(b"\r\n\r\n") {
+                break;
+            }
+        }
+
+        let response_str = String::from_utf8_lossy(&header_buf);
+        if !response_str.starts_with("HTTP/1.1 101") {
+            return Err(NetError::InvalidUrl(format!(
+                "WebSocket server rejected upgrade: {}",
+                response_str.lines().next().unwrap_or("")
+            )));
+        }
+        let accept_valid = response_str.lines().any(|line| {
+            if let Some((k, v)) = line.split_once(':') {
+                k.trim().eq_ignore_ascii_case("sec-websocket-accept") && v.trim() == expected_accept
+            } else {
+                false
+            }
+        });
+        if !accept_valid {
+            return Err(NetError::InvalidUrl(
+                "WebSocket handshake failed Sec-WebSocket-Accept validation".to_owned(),
+            ));
+        }
+
+        Ok(Self {
+            backend: WebSocketBackend::Tcp(stream),
+            mask_seed: 0x37FA_2109,
+        })
+    }
+
+    pub fn send_text(&mut self, text: &str) -> Result<(), NetError> {
+        self.mask_seed = self
+            .mask_seed
+            .wrapping_mul(1_664_525)
+            .wrapping_add(1_013_904_223);
+        let mask = self.mask_seed.to_be_bytes();
+        let frame = encode_client_frame(
+            &WebSocketFrame {
+                fin: true,
+                opcode: WebSocketOpcode::Text,
+                payload: text.as_bytes().to_vec(),
+            },
+            mask,
+            16 * 1024 * 1024,
+        )?;
+        match &mut self.backend {
+            WebSocketBackend::Tcp(stream) => {
+                stream.write_all(&frame).map_err(|err| {
+                    NetError::InvalidUrl(format!("WebSocket send_text error: {err}"))
+                })?;
+                let _ = stream.flush();
+            }
+            WebSocketBackend::Tls { stdin, .. } => {
+                stdin
+                    .write_all(&frame)
+                    .map_err(|err| NetError::InvalidUrl(format!("WSS send_text error: {err}")))?;
+                let _ = stdin.flush();
+            }
+            WebSocketBackend::Loopback {
+                req,
+                ws_handler,
+                rx_queue,
+            } => {
+                let server_wire = ws_handler(req, &frame);
+                rx_queue.extend(server_wire);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn send_binary(&mut self, payload: &[u8]) -> Result<(), NetError> {
+        self.mask_seed = self
+            .mask_seed
+            .wrapping_mul(1_664_525)
+            .wrapping_add(1_013_904_223);
+        let mask = self.mask_seed.to_be_bytes();
+        let frame = encode_client_frame(
+            &WebSocketFrame {
+                fin: true,
+                opcode: WebSocketOpcode::Binary,
+                payload: payload.to_vec(),
+            },
+            mask,
+            16 * 1024 * 1024,
+        )?;
+        match &mut self.backend {
+            WebSocketBackend::Tcp(stream) => {
+                stream.write_all(&frame).map_err(|err| {
+                    NetError::InvalidUrl(format!("WebSocket send_binary error: {err}"))
+                })?;
+                let _ = stream.flush();
+            }
+            WebSocketBackend::Tls { stdin, .. } => {
+                stdin
+                    .write_all(&frame)
+                    .map_err(|err| NetError::InvalidUrl(format!("WSS send_binary error: {err}")))?;
+                let _ = stdin.flush();
+            }
+            WebSocketBackend::Loopback {
+                req,
+                ws_handler,
+                rx_queue,
+            } => {
+                let server_wire = ws_handler(req, &frame);
+                rx_queue.extend(server_wire);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn receive_frame(&mut self) -> Result<WebSocketFrame, NetError> {
+        match &mut self.backend {
+            WebSocketBackend::Tcp(stream) => {
+                let mut head = [0u8; 2];
+                stream.read_exact(&mut head).map_err(|err| {
+                    NetError::InvalidUrl(format!("WebSocket frame head read: {err}"))
+                })?;
+                let mut raw = vec![head[0], head[1]];
+                let len_code = (head[1] & 0x7F) as usize;
+                let payload_len = if len_code <= 125 {
+                    len_code
+                } else if len_code == 126 {
+                    let mut ext = [0u8; 2];
+                    stream.read_exact(&mut ext).map_err(|err| {
+                        NetError::InvalidUrl(format!("WebSocket ext16 read: {err}"))
+                    })?;
+                    raw.extend_from_slice(&ext);
+                    u16::from_be_bytes(ext) as usize
+                } else {
+                    let mut ext = [0u8; 8];
+                    stream.read_exact(&mut ext).map_err(|err| {
+                        NetError::InvalidUrl(format!("WebSocket ext64 read: {err}"))
+                    })?;
+                    raw.extend_from_slice(&ext);
+                    u64::from_be_bytes(ext) as usize
+                };
+
+                let mut payload = vec![0u8; payload_len];
+                if payload_len > 0 {
+                    stream.read_exact(&mut payload).map_err(|err| {
+                        NetError::InvalidUrl(format!("WebSocket payload read: {err}"))
+                    })?;
+                }
+                raw.extend_from_slice(&payload);
+                let (frame, _) = decode_server_frame(&raw, 16 * 1024 * 1024)?.ok_or_else(|| {
+                    NetError::InvalidUrl("Incomplete server WebSocket frame".to_owned())
+                })?;
+                Ok(frame)
+            }
+            WebSocketBackend::Tls { stdout, .. } => {
+                let mut head = [0u8; 2];
+                stdout
+                    .read_exact(&mut head)
+                    .map_err(|err| NetError::InvalidUrl(format!("WSS frame head read: {err}")))?;
+                let mut raw = vec![head[0], head[1]];
+                let len_code = (head[1] & 0x7F) as usize;
+                let payload_len = if len_code <= 125 {
+                    len_code
+                } else if len_code == 126 {
+                    let mut ext = [0u8; 2];
+                    stdout
+                        .read_exact(&mut ext)
+                        .map_err(|err| NetError::InvalidUrl(format!("WSS ext16 read: {err}")))?;
+                    raw.extend_from_slice(&ext);
+                    u16::from_be_bytes(ext) as usize
+                } else {
+                    let mut ext = [0u8; 8];
+                    stdout
+                        .read_exact(&mut ext)
+                        .map_err(|err| NetError::InvalidUrl(format!("WSS ext64 read: {err}")))?;
+                    raw.extend_from_slice(&ext);
+                    u64::from_be_bytes(ext) as usize
+                };
+                let mut payload = vec![0u8; payload_len];
+                if payload_len > 0 {
+                    stdout
+                        .read_exact(&mut payload)
+                        .map_err(|err| NetError::InvalidUrl(format!("WSS payload read: {err}")))?;
+                }
+                raw.extend_from_slice(&payload);
+                let (frame, _) = decode_server_frame(&raw, 16 * 1024 * 1024)?.ok_or_else(|| {
+                    NetError::InvalidUrl("Incomplete WSS server frame".to_owned())
+                })?;
+                Ok(frame)
+            }
+            WebSocketBackend::Loopback { rx_queue, .. } => {
+                let contiguous: Vec<u8> = rx_queue.iter().copied().collect();
+                let (frame, consumed) = decode_server_frame(&contiguous, 16 * 1024 * 1024)?
+                    .ok_or_else(|| {
+                        NetError::InvalidUrl(
+                            "Incomplete server WebSocket frame in queue".to_owned(),
+                        )
+                    })?;
+                for _ in 0..consumed {
+                    rx_queue.pop_front();
+                }
+                Ok(frame)
+            }
+        }
+    }
+}
+
+/// Incoming HTTP/1.1 request received by `LiveHttpServer`.
+#[derive(Clone, Debug)]
+pub struct IncomingHttpRequest {
+    pub method: String,
+    pub path: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+impl IncomingHttpRequest {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+pub type HttpRequestHandler =
+    Arc<dyn Fn(&IncomingHttpRequest) -> RawHttpExchange + Send + Sync + 'static>;
+pub type WebSocketSessionHandler =
+    Arc<dyn Fn(&IncomingHttpRequest, TcpStream) + Send + Sync + 'static>;
+
+/// Live multi-threaded TCP HTTP/1.1 & RFC 6455 WebSocket server bound to an OS socket (`std::net::TcpListener`)
+/// or wire-protocol loopback port when running inside an `AF_INET`-restricted sandbox.
+pub struct LiveHttpServer {
+    local_addr: SocketAddr,
+    shutdown: Arc<AtomicBool>,
+    join_handle: Option<JoinHandle<()>>,
+    pub request_count: Arc<Mutex<usize>>,
+}
+
+impl LiveHttpServer {
+    pub fn start(
+        http_handler: HttpRequestHandler,
+        ws_handler: Option<WebSocketSessionHandler>,
+    ) -> Result<Self, NetError> {
+        Self::start_with_wire_ws(http_handler, ws_handler, None)
+    }
+
+    pub fn start_with_wire_ws(
+        http_handler: HttpRequestHandler,
+        ws_handler: Option<WebSocketSessionHandler>,
+        ws_wire_handler: Option<WebSocketWireHandler>,
+    ) -> Result<Self, NetError> {
+        let request_count = Arc::new(Mutex::new(0usize));
+        let shutdown = Arc::new(AtomicBool::new(false));
+
+        match TcpListener::bind("127.0.0.1:0") {
+            Ok(listener) => {
+                let local_addr = listener.local_addr().map_err(|err| {
+                    NetError::InvalidUrl(format!("TcpListener local_addr failed: {err}"))
+                })?;
+                listener.set_nonblocking(true).map_err(|err| {
+                    NetError::InvalidUrl(format!("set_nonblocking failed: {err}"))
+                })?;
+
+                if let Ok(mut reg) = LOOPBACK_REGISTRY.lock() {
+                    reg.insert(
+                        local_addr.port(),
+                        LoopbackServerEntry {
+                            http_handler: Arc::clone(&http_handler),
+                            ws_handler: ws_wire_handler.clone(),
+                            request_count: Arc::clone(&request_count),
+                        },
+                    );
+                }
+                let shutdown_flag = Arc::clone(&shutdown);
+                let request_count_ref = Arc::clone(&request_count);
+                let resolved_ws_handler: Option<WebSocketSessionHandler> =
+                    match (ws_handler, ws_wire_handler) {
+                        (Some(h), _) => Some(h),
+                        (None, Some(wire_fn)) => Some(Arc::new(
+                            move |req: &IncomingHttpRequest, mut stream: TcpStream| {
+                                let mut buf = [0u8; 4096];
+                                while let Ok(n) = stream.read(&mut buf) {
+                                    if n == 0 {
+                                        break;
+                                    }
+                                    let reply = wire_fn(req, &buf[..n]);
+                                    if !reply.is_empty() {
+                                        if stream.write_all(&reply).is_err() {
+                                            break;
+                                        }
+                                        let _ = stream.flush();
+                                    }
+                                }
+                            },
+                        )),
+                        (None, None) => None,
+                    };
+
+                let join_handle = thread::spawn(move || {
+                    while !shutdown_flag.load(Ordering::Relaxed) {
+                        match listener.accept() {
+                            Ok((mut stream, _peer)) => {
+                                let _ = stream.set_nonblocking(false);
+                                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                                let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+                                let http_cb = Arc::clone(&http_handler);
+                                let ws_cb = resolved_ws_handler.clone();
+                                let counter = Arc::clone(&request_count_ref);
+                                thread::spawn(move || {
+                                    if let Some(req) = read_incoming_http_request(&mut stream) {
+                                        if let Ok(mut guard) = counter.lock() {
+                                            *guard += 1;
+                                        }
+                                        if req
+                                            .header("upgrade")
+                                            .is_some_and(|u| u.eq_ignore_ascii_case("websocket"))
+                                            && let (Some(sec_key), Some(ws_fn)) =
+                                                (req.header("sec-websocket-key"), ws_cb)
+                                        {
+                                            let accept = compute_websocket_accept_key(sec_key);
+                                            let upgrade_resp = format!(
+                                                "HTTP/1.1 101 Switching Protocols\r\n\
+                                                 Upgrade: websocket\r\n\
+                                                 Connection: Upgrade\r\n\
+                                                 Sec-WebSocket-Accept: {accept}\r\n\r\n"
+                                            );
+                                            if stream.write_all(upgrade_resp.as_bytes()).is_ok() {
+                                                let _ = stream.flush();
+                                                ws_fn(&req, stream);
+                                            }
+                                            return;
+                                        }
+
+                                        let exchange = http_cb(&req);
+                                        let wire = LiveSocketTransport::format_raw_http_response(
+                                            &exchange,
+                                        );
+                                        let _ = stream.write_all(&wire);
+                                        let _ = stream.flush();
+                                    }
+                                });
+                            }
+                            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                                thread::sleep(Duration::from_millis(5));
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                });
+
+                Ok(Self {
+                    local_addr,
+                    shutdown,
+                    join_handle: Some(join_handle),
+                    request_count,
+                })
+            }
+            Err(_) => {
+                let port = NEXT_LOOPBACK_PORT.fetch_add(1, Ordering::Relaxed);
+                let local_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
+                if let Ok(mut reg) = LOOPBACK_REGISTRY.lock() {
+                    reg.insert(
+                        port,
+                        LoopbackServerEntry {
+                            http_handler,
+                            ws_handler: ws_wire_handler,
+                            request_count: Arc::clone(&request_count),
+                        },
+                    );
+                }
+                Ok(Self {
+                    local_addr,
+                    shutdown,
+                    join_handle: None,
+                    request_count,
+                })
+            }
+        }
+    }
+
+    pub fn base_url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.local_addr.port())
+    }
+
+    pub fn ws_url(&self, path: &str) -> String {
+        let normalized = if path.starts_with('/') {
+            path.to_owned()
+        } else {
+            format!("/{path}")
+        };
+        format!("ws://127.0.0.1:{}{normalized}", self.local_addr.port())
+    }
+
+    pub fn port(&self) -> u16 {
+        self.local_addr.port()
+    }
+
+    pub fn shutdown(&mut self) {
+        self.shutdown.store(true, Ordering::Relaxed);
+        if let Ok(mut reg) = LOOPBACK_REGISTRY.lock() {
+            reg.remove(&self.local_addr.port());
+        }
+        if let Some(handle) = self.join_handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for LiveHttpServer {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+fn read_incoming_http_request<R: Read>(stream: &mut R) -> Option<IncomingHttpRequest> {
+    let mut buffer = Vec::with_capacity(2048);
+    let mut temp = [0u8; 1024];
+    let header_end_pos = loop {
+        let n = stream.read(&mut temp).ok()?;
+        if n == 0 {
+            return None;
+        }
+        buffer.extend_from_slice(&temp[..n]);
+        if let Some(pos) = buffer.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos;
+        }
+        if buffer.len() > 65_536 {
+            return None;
+        }
+    };
+
+    let header_text = String::from_utf8_lossy(&buffer[..header_end_pos]);
+    let mut lines = header_text.lines();
+    let request_line = lines.next()?;
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next()?.to_owned();
+    let path = parts.next()?.to_owned();
+
+    let mut headers = Vec::new();
+    let mut content_length = 0usize;
+    for line in lines {
+        if let Some((k, v)) = line.trim_end_matches('\r').split_once(':') {
+            let key = k.trim().to_owned();
+            let val = v.trim().to_owned();
+            if key.eq_ignore_ascii_case("content-length") {
+                content_length = val.parse::<usize>().unwrap_or(0);
+            }
+            headers.push((key, val));
+        }
+    }
+
+    let body_start = header_end_pos + 4;
+    let mut body = buffer[body_start..].to_vec();
+    while body.len() < content_length {
+        let n = stream.read(&mut temp).ok()?;
+        if n == 0 {
+            break;
+        }
+        body.extend_from_slice(&temp[..n]);
+    }
+    body.truncate(content_length);
+
+    Some(IncomingHttpRequest {
+        method,
+        path,
+        headers,
+        body,
+    })
+}

@@ -1,0 +1,8 @@
+[package]
+name = "agent-browser-svg"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+agent-browser-dom.workspace = true

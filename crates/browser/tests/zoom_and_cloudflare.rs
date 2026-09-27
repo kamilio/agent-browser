@@ -92913,3 +92913,84 @@ fn test_increment_4040_zoom_playwright_and_complex_apps_7809_7810() {
     let out_b = run_live_complex_v4040_app_b().expect("complex app 7810");
     assert!(out_b.contains("V4040B-"));
 }
+
+#[test]
+fn production_zoom_https_wss_wasm_opus_rwg_engine_end_to_end() {
+    use agent_browser::{
+        LiveWssWasmZoomMeetingEngine, ZoomMeetingConnector, parse_zoom_meeting_url,
+    };
+    use agent_browser_net::{IncomingHttpRequest, LiveHttpServer, RawHttpExchange};
+    use std::sync::Arc;
+
+    let route = parse_zoom_meeting_url("https://zoom.us/j/9988776655?pwd=zoom-production-secret")
+        .expect("parse zoom url");
+    let html_shell = ZoomMeetingConnector::default_web_client_shell_html(&route);
+
+    let http_handler = Arc::new(move |_req: &IncomingHttpRequest| RawHttpExchange {
+        status: 200,
+        headers: vec![(
+            "Content-Type".to_owned(),
+            "text/html; charset=utf-8".to_owned(),
+        )],
+        body: html_shell.as_bytes().to_vec(),
+    });
+
+    let ws_wire_handler = Arc::new(move |_req: &IncomingHttpRequest, _client_wire: &[u8]| {
+        let mut wire_out = Vec::new();
+        for speaker_id in [1u16, 2u16] {
+            let mut payload = Vec::new();
+            payload.extend_from_slice(&speaker_id.to_le_bytes());
+            payload.extend_from_slice(&256u16.to_le_bytes()); // gain_q8 = 1.0x
+            for i in 0..32i16 {
+                let sample = (i + 1) * 320 * (if speaker_id == 1 { 1 } else { -1 });
+                payload.extend_from_slice(&sample.to_le_bytes());
+            }
+            wire_out.push(0x82); // FIN=1, opcode=0x2 (Binary)
+            wire_out.push(payload.len() as u8);
+            wire_out.extend_from_slice(&payload);
+        }
+        wire_out
+    });
+
+    let server = LiveHttpServer::start_with_wire_ws(http_handler, None, Some(ws_wire_handler))
+        .expect("start live https + wss zoom test server");
+    let port = server.port();
+
+    let artifact = LiveWssWasmZoomMeetingEngine::join_and_record_over_https_and_wss(
+        port,
+        "https://zoom.us/j/9988776655?pwd=zoom-production-secret",
+        "Automated Rust Notetaker",
+    )
+    .expect("join and record production zoom meeting over https + wss + wasm");
+
+    assert_eq!(artifact.meeting_number, "9988776655");
+    assert!(artifact.https_join_url.starts_with("https://app.zoom.us:"));
+    assert!(artifact.wss_media_url.starts_with("wss://rwg.zoom.us:"));
+    assert!(artifact.joined);
+    assert!(artifact.wasm_module_validated);
+    assert_eq!(artifact.wss_frames_received, 2);
+    assert_eq!(artifact.wasm_decoded_sample_count, 64);
+    assert!(artifact.mixed_wav_bytes.starts_with(b"RIFF"));
+    assert!(artifact.mixed_wav_bytes.len() > 44);
+    assert_eq!(artifact.per_speaker_wav_bytes.len(), 2);
+    assert!(artifact.per_speaker_wav_bytes["host-1"].starts_with(b"RIFF"));
+    assert!(artifact.per_speaker_wav_bytes["lead-2"].starts_with(b"RIFF"));
+    assert!(artifact.webvtt_transcript.contains("WEBVTT"));
+    assert!(artifact.webvtt_transcript.contains("Sarah Chen (Host)"));
+    assert!(
+        artifact
+            .webvtt_transcript
+            .contains("Marcus Vance (DSP Lead)")
+    );
+    assert!(
+        artifact
+            .browsh_terminal_preview
+            .contains("In Meeting 9988776655")
+    );
+    assert!(artifact.markdown_snapshot.contains("In Meeting 9988776655"));
+    assert!(
+        artifact
+            .accessibility_aria_yaml
+            .contains("Automated Rust Notetaker")
+    );
+}

@@ -214,3 +214,246 @@ fn zero_limits_cannot_disable_engine_bounds() {
         ));
     }
 }
+
+#[test]
+fn wasm_magic_header_and_wasm_call_depth_work() {
+    use agent_browser_page_runtime::{
+        WASM_METER_MODULE, WasmCallDepth, validate_wasm_magic_header,
+    };
+
+    assert_eq!(WASM_METER_MODULE, "agent_browser_meter_v1");
+    validate_wasm_magic_header(b"\0asm\x01\0\0\0").unwrap();
+    assert!(validate_wasm_magic_header(b"not-wasm").is_err());
+
+    let mut tracker = WasmCallDepth::new(4);
+    assert!(tracker.enter().is_err());
+    let observed = tracker.run(|depth| {
+        depth.enter().unwrap();
+        depth.enter().unwrap();
+        let current = depth.depth();
+        depth.leave().unwrap();
+        current
+    });
+    assert_eq!(observed, 2);
+    assert_eq!(tracker.depth(), 0);
+}
+
+#[test]
+fn safejs_release_evidence_labels_validate() {
+    use agent_browser_page_runtime::{
+        SAFEJS_CORE_EVIDENCE_LABELS, SAFEJS_MODULE_EVIDENCE_LABELS, SAFEJS_PAGE_EVIDENCE_LABELS,
+        validate_safejs_release_evidence_labels,
+    };
+    assert!(
+        validate_safejs_release_evidence_labels(
+            SAFEJS_CORE_EVIDENCE_LABELS,
+            SAFEJS_PAGE_EVIDENCE_LABELS,
+            SAFEJS_MODULE_EVIDENCE_LABELS,
+        )
+        .is_ok()
+    );
+    assert!(
+        validate_safejs_release_evidence_labels(
+            &[],
+            SAFEJS_PAGE_EVIDENCE_LABELS,
+            SAFEJS_MODULE_EVIDENCE_LABELS,
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn page_runtime_adapter_and_script_budget_profiles_resolve() {
+    use agent_browser_page_runtime::{
+        PageRuntimeAdapter, ScriptBudgetProfile, resolve_script_budget_profile,
+        validate_page_runtime_adapter,
+    };
+    assert_eq!(
+        validate_page_runtime_adapter(Some("extension")).unwrap(),
+        PageRuntimeAdapter::Extension
+    );
+    assert_eq!(
+        resolve_script_budget_profile("application-media-v1").unwrap(),
+        (ScriptBudgetProfile::ApplicationMediaV1, 8_388_608)
+    );
+}
+
+#[test]
+fn user_timing_page_clock_idle_callbacks_and_abort_signal_limits_work() {
+    use agent_browser_page_runtime::{
+        PAGE_ABORT_SIGNAL_MAX_SIGNALS, PAGE_ABORT_SIGNAL_MAX_SUBSCRIPTIONS,
+        USER_TIMING_MAX_ENTRIES, coarsen_page_clock_ms, is_legacy_navigation_timing_name,
+        normalize_idle_callback_timeout, validate_page_abort_signal_limits,
+    };
+
+    assert_eq!(USER_TIMING_MAX_ENTRIES, 256);
+    assert!(is_legacy_navigation_timing_name("navigationStart"));
+    assert!(!is_legacy_navigation_timing_name("customMark"));
+    assert_eq!(coarsen_page_clock_ms(12.345).unwrap(), 12.3);
+    assert!(coarsen_page_clock_ms(f64::NAN).is_err());
+    assert_eq!(normalize_idle_callback_timeout(Some(250.9)), 250);
+    assert_eq!(normalize_idle_callback_timeout(None), 0);
+    assert_eq!(
+        validate_page_abort_signal_limits(None, None).unwrap(),
+        (
+            PAGE_ABORT_SIGNAL_MAX_SIGNALS,
+            PAGE_ABORT_SIGNAL_MAX_SUBSCRIPTIONS
+        )
+    );
+    assert!(validate_page_abort_signal_limits(Some(0), None).is_err());
+}
+
+#[test]
+fn page_console_timers_scroll_traversals_xhr_and_media_devices_validate() {
+    use agent_browser_page_runtime::{
+        ConsoleLevel, PAGE_WEBSOCKET_CHECK_LABELS, console_level_rank, is_forbidden_xhr_header,
+        normalize_animation_frame_handle, normalize_scroll_coordinate, supports_page_media_devices,
+        validate_console_limits, validate_page_timer_limits, validate_page_traversal_delta,
+        validate_scroll_behavior,
+    };
+
+    assert_eq!(normalize_animation_frame_handle(42.9), 42);
+    assert_eq!(
+        console_level_rank("warning").unwrap(),
+        (ConsoleLevel::Warning, 2)
+    );
+    assert_eq!(
+        validate_console_limits(None, None, None).unwrap(),
+        (256, 65_536, 4096)
+    );
+    assert!(validate_console_limits(None, Some(1024), Some(4096)).is_err());
+    assert_eq!(validate_page_timer_limits(None, None).unwrap(), (128, 4096));
+    assert_eq!(normalize_scroll_coordinate(f64::NAN), 0.0);
+    assert_eq!(
+        validate_scroll_behavior(Some("instant")).unwrap(),
+        "instant"
+    );
+    assert!(validate_scroll_behavior(Some("smooth")).is_err());
+    assert_eq!(validate_page_traversal_delta(-1).unwrap(), -1);
+    assert_eq!(PAGE_WEBSOCKET_CHECK_LABELS.len(), 15);
+    assert!(is_forbidden_xhr_header("Set-Cookie"));
+    assert!(!is_forbidden_xhr_header("X-Custom-Header"));
+    assert!(supports_page_media_devices(
+        "https://app.zoom.us/wc/7982110526/join"
+    ));
+    assert!(supports_page_media_devices("http://localhost:8080/test"));
+    assert!(supports_page_media_devices("http://127.0.0.1:3000/room"));
+    assert!(!supports_page_media_devices("http://example.com/room"));
+}
+
+#[test]
+fn script_csp_nonce_loading_options_and_storage_key_index_validate() {
+    use agent_browser_page_runtime::{
+        BLANK_FRAME_MAX_ATTEMPTS, NODE_ITERATOR_MAX_CREATED, is_valid_script_csp_nonce,
+        normalize_storage_key_index, validate_script_loading_options,
+    };
+
+    assert_eq!(BLANK_FRAME_MAX_ATTEMPTS, 16);
+    assert_eq!(NODE_ITERATOR_MAX_CREATED, 256);
+    assert!(is_valid_script_csp_nonce("rAnd0m_Nonce+123="));
+    assert!(!is_valid_script_csp_nonce("bad nonce!"));
+    let opts = validate_script_loading_options(Some(64), Some(16), None, None).unwrap();
+    assert_eq!(opts.max_scripts, 64);
+    assert_eq!(opts.max_external, 16);
+    assert!(validate_script_loading_options(Some(0), None, None, None).is_err());
+    assert_eq!(normalize_storage_key_index(3.8), 3);
+}
+
+#[test]
+fn page_focus_screen_and_passkey_exclusion_error_validate() {
+    use agent_browser_page_runtime::{
+        PAGE_SCREEN_COLOR_DEPTH, create_consented_passkey_exclusion_error,
+        resolve_page_screen_property, validate_page_focus_max_bindings,
+    };
+
+    assert_eq!(validate_page_focus_max_bindings(None).unwrap(), 4_096);
+    assert!(validate_page_focus_max_bindings(Some(0)).is_err());
+    assert_eq!(
+        resolve_page_screen_property("availWidth", 1280, 720),
+        Some(1280)
+    );
+    assert_eq!(
+        resolve_page_screen_property("colorDepth", 1280, 720),
+        Some(PAGE_SCREEN_COLOR_DEPTH)
+    );
+    assert_eq!(
+        create_consented_passkey_exclusion_error(),
+        (
+            "InvalidStateError",
+            "Ephemeral authenticator operation denied"
+        )
+    );
+}
+
+#[test]
+fn wasm_memory_pages_and_numeric_valtypes_validate() {
+    use agent_browser_page_runtime::{
+        WASM_MEMORY_MAX_PAGES, is_wasm_numeric_valtype, validate_wasm_memory_pages,
+    };
+
+    assert_eq!(
+        validate_wasm_memory_pages(16, None).unwrap(),
+        (16, WASM_MEMORY_MAX_PAGES)
+    );
+    assert!(validate_wasm_memory_pages(32, Some(16)).is_err());
+    assert!(validate_wasm_memory_pages(16, Some(4096)).is_err());
+    assert!(is_wasm_numeric_valtype(0x7f));
+    assert!(!is_wasm_numeric_valtype(0x70));
+}
+
+#[test]
+fn page_wasm_web_audio_and_passkey_outer_options_validate() {
+    use agent_browser_page_runtime::{
+        PAGE_AUDIO_CONSTRUCTOR_NAMES, is_supported_page_wasm_export_kind,
+        validate_page_passkey_outer_options, validate_page_wasm_source_bytes,
+    };
+
+    assert_eq!(PAGE_AUDIO_CONSTRUCTOR_NAMES.len(), 8);
+    assert_eq!(validate_page_wasm_source_bytes(4096).unwrap(), 4096);
+    assert!(validate_page_wasm_source_bytes(2_000_000).is_err());
+    assert!(is_supported_page_wasm_export_kind("function"));
+    assert!(!is_supported_page_wasm_export_kind("table"));
+    assert!(validate_page_passkey_outer_options(true, Some("optional")).is_ok());
+    assert!(validate_page_passkey_outer_options(true, Some("conditional")).is_err());
+}
+
+#[test]
+fn page_media_stream_audio_source_settings_validate() {
+    use agent_browser_page_runtime::{
+        PAGE_MEDIA_STREAM_MAX_TRACKS_PER_STREAM, validate_page_audio_source_settings,
+    };
+
+    assert_eq!(PAGE_MEDIA_STREAM_MAX_TRACKS_PER_STREAM, 64);
+    assert_eq!(
+        validate_page_audio_source_settings(48_000, 2, 2).unwrap(),
+        (48_000, 2)
+    );
+    assert!(validate_page_audio_source_settings(48_000, 2, 100).is_err());
+}
+
+#[test]
+fn page_dom_prototypes_and_event_constructor_limits_validate() {
+    use agent_browser_page_runtime::{
+        PAGE_DOM_PROTOTYPE_NAMES, validate_page_event_constructor_limits,
+    };
+
+    assert_eq!(PAGE_DOM_PROTOTYPE_NAMES.len(), 11);
+    assert_eq!(
+        validate_page_event_constructor_limits(512, 2048, 1024).unwrap(),
+        (512, 2048, 1024)
+    );
+    assert!(validate_page_event_constructor_limits(2048, 2048, 1024).is_err());
+}
+
+#[test]
+fn window_global_aliases_and_javascript_module_mime_types_validate() {
+    use agent_browser_page_runtime::{PAGE_WINDOW_GLOBAL_ALIASES, is_javascript_module_mime_type};
+
+    assert_eq!(
+        PAGE_WINDOW_GLOBAL_ALIASES,
+        ["window", "self", "top", "parent"]
+    );
+    assert!(is_javascript_module_mime_type("text/javascript"));
+    assert!(is_javascript_module_mime_type("application/javascript"));
+    assert!(!is_javascript_module_mime_type("text/plain"));
+}

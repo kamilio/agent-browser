@@ -1,13 +1,33 @@
-//! The Rust browser's initial QuickJS page-script runtime.
-//!
-//! Each page owns an engine and job queue. This executes classic scripts and a
-//! microtask checkpoint, without installing filesystem, network or browser APIs.
-//! Engine memory limits do not account for future Rust-owned DOM/media objects.
+//! The Rust browser's QuickJS page-script runtime, DOM bindings, ES module loader,
+//! network/CSP/cookie enforcement, and deterministic timer/event-loop scheduler.
 
-use rquickjs::{CatchResultExt, Context, Runtime, context::EvalOptions};
+pub mod dom_bridge;
+pub mod wasm_runtime;
+pub use wasm_runtime::{
+    WASM_PAGE_SIZE, WasmExportKind, WasmFuncBody, WasmFuncType, WasmModuleInterpreter,
+    ZOOM_AV_OPUS_DECODER_WASM, decode_zoom_rwg_audio_packet_via_wasm,
+};
+
+pub use agent_browser_dom::{
+    BrowserEvent, DocumentEvents, DocumentLimits, DocumentQueries, DocumentTree, DomError,
+    EventPhase, EventTargetId, ListenerOptions, NodeId, NodeKind, NodeReference,
+    parse_html_document, serialize_html,
+};
+pub use agent_browser_layout::{
+    AccessibilityNode, FormSubmission, LayoutTree, PageSnapshot, Rect, extract_markdown,
+    extract_visible_text, serialize_form,
+};
+pub use agent_browser_media::{AudioSegment, ParticipantAudioHub, ParticipantAudioStats};
+pub use agent_browser_net::{ContentSecurityPolicy, CookieJar, NetError, NetworkPolicy, ParsedUrl};
+use dom_bridge::{
+    DomState, PageModuleLoader, PageModuleResolver, VirtualResponse, install_dom_bindings,
+};
+use rquickjs::{
+    CatchResultExt, Context, Function, Module, Persistent, Runtime, Value, context::EvalOptions,
+};
 use std::{
-    cell::Cell,
-    fmt,
+    cell::{Cell, RefCell},
+    fmt::{self, Display},
     rc::Rc,
     sync::{
         Arc,
@@ -45,8 +65,25 @@ pub enum RuntimeError {
     Closed,
     Cancelled,
     TimedOut,
+    Dom(DomError),
+    Net(NetError),
     Engine(String),
     JavaScript(String),
+}
+
+impl From<DomError> for RuntimeError {
+    fn from(err: DomError) -> Self {
+        match err {
+            DomError::Closed => Self::Closed,
+            other => Self::Dom(other),
+        }
+    }
+}
+
+impl From<NetError> for RuntimeError {
+    fn from(err: NetError) -> Self {
+        Self::Net(err)
+    }
 }
 
 impl fmt::Display for RuntimeError {
@@ -57,6 +94,8 @@ impl fmt::Display for RuntimeError {
             Self::Closed => f.write_str("Page runtime is closed"),
             Self::Cancelled => f.write_str("Page execution was cancelled"),
             Self::TimedOut => f.write_str("Page execution exceeded its deadline"),
+            Self::Dom(err) => Display::fmt(err, f),
+            Self::Net(err) => Display::fmt(err, f),
             Self::Engine(message) | Self::JavaScript(message) => f.write_str(message),
         }
     }
@@ -73,12 +112,15 @@ struct Engine {
 /// A single-thread-owned page. Only its cancellation handle crosses threads.
 pub struct PageRuntime {
     engine: Option<Engine>,
+    dom: Option<Rc<RefCell<DomState>>>,
+    module_slot: Rc<RefCell<Option<Rc<RefCell<DomState>>>>>,
     limits: Limits,
     cancellation: Cancellation,
     deadline: Rc<Cell<Option<Instant>>>,
 }
 
 impl PageRuntime {
+    /// Create a bare JavaScript runtime without browser or DOM host capabilities.
     pub fn new(limits: Limits) -> Result<Self, RuntimeError> {
         if limits.memory_bytes == 0 || limits.stack_bytes == 0 || limits.source_bytes == 0 {
             return Err(RuntimeError::InvalidLimits);
@@ -86,6 +128,16 @@ impl PageRuntime {
         let runtime = Runtime::new().map_err(|error| RuntimeError::Engine(error.to_string()))?;
         runtime.set_memory_limit(limits.memory_bytes);
         runtime.set_max_stack_size(limits.stack_bytes);
+        let module_slot: Rc<RefCell<Option<Rc<RefCell<DomState>>>>> = Rc::new(RefCell::new(None));
+        runtime.set_loader(
+            PageModuleResolver {
+                slot: module_slot.clone(),
+            },
+            PageModuleLoader {
+                slot: module_slot.clone(),
+                source_bytes_limit: limits.source_bytes,
+            },
+        );
         let context =
             Context::full(&runtime).map_err(|error| RuntimeError::Engine(error.to_string()))?;
         let cancellation = Cancellation::default();
@@ -100,10 +152,188 @@ impl PageRuntime {
         })));
         Ok(Self {
             engine: Some(Engine { context, runtime }),
+            dom: None,
+            module_slot,
             limits,
             cancellation,
             deadline,
         })
+    }
+
+    /// Create a page runtime attached to a Rust-owned `DocumentTree`.
+    pub fn with_document(limits: Limits, tree: DocumentTree) -> Result<Self, RuntimeError> {
+        let mut page = Self::new(limits)?;
+        let dom_state = Rc::new(RefCell::new(DomState::new(tree)));
+        *page.module_slot.borrow_mut() = Some(dom_state.clone());
+        let engine = page.engine.as_ref().ok_or(RuntimeError::Closed)?;
+        engine.context.with(|ctx| {
+            install_dom_bindings(&ctx, dom_state.clone())
+                .catch(&ctx)
+                .map_err(|err| RuntimeError::Engine(err.to_string()))
+        })?;
+        page.dom = Some(dom_state);
+        Ok(page)
+    }
+
+    /// Parse an HTML document and create a page runtime attached to its `DocumentTree`.
+    pub fn from_html(
+        limits: Limits,
+        html: &str,
+        url: &str,
+        dom_limits: Option<DocumentLimits>,
+    ) -> Result<Self, RuntimeError> {
+        let tree = parse_html_document(html, url, dom_limits)?;
+        Self::with_document(limits, tree)
+    }
+
+    /// Parse an HTML document, attach DOM bindings, apply `<meta http-equiv="Content-Security-Policy">`
+    /// and `<script type="importmap">`, execute connected classic and module `<script>` elements
+    /// in document order, and dispatch `DOMContentLoaded` and `load`.
+    pub fn load_html(
+        limits: Limits,
+        html: &str,
+        url: &str,
+        dom_limits: Option<DocumentLimits>,
+        timeout: Duration,
+    ) -> Result<Self, RuntimeError> {
+        Self::load_html_with_setup(limits, html, url, dom_limits, timeout, |_| Ok(()))
+    }
+
+    pub fn load_html_with_setup(
+        limits: Limits,
+        html: &str,
+        url: &str,
+        dom_limits: Option<DocumentLimits>,
+        timeout: Duration,
+        setup: impl FnOnce(&mut Self) -> Result<(), RuntimeError>,
+    ) -> Result<Self, RuntimeError> {
+        let mut page = Self::from_html(limits, html, url, dom_limits)?;
+        setup(&mut page)?;
+
+        // Extract <meta http-equiv="Content-Security-Policy" content="...">
+        let meta_policies: Vec<String> = page.with_tree(|tree| {
+            let metas = DocumentQueries::get_elements_by_tag_name(tree, tree.root(), "meta")
+                .unwrap_or_default();
+            let mut out = Vec::new();
+            for id in metas {
+                if let Ok(node) = tree.get(id)
+                    && node
+                        .get_attribute("http-equiv")
+                        .is_some_and(|v| v.eq_ignore_ascii_case("content-security-policy"))
+                    && let Some(content) = node.get_attribute("content")
+                {
+                    out.push(content.to_owned());
+                }
+            }
+            out
+        })?;
+        for policy_str in meta_policies {
+            page.set_csp_header(&policy_str)?;
+        }
+
+        // Collect scripts in document tree order
+        #[derive(Debug)]
+        enum ScriptItem {
+            ImportMap(String),
+            Classic {
+                src: Option<String>,
+                nonce: Option<String>,
+                code: String,
+            },
+            Module {
+                src: Option<String>,
+                nonce: Option<String>,
+                code: String,
+            },
+        }
+
+        let scripts: Vec<ScriptItem> = page.with_tree(|tree| {
+            let ids = DocumentQueries::get_elements_by_tag_name(tree, tree.root(), "script")
+                .unwrap_or_default();
+            let mut list = Vec::new();
+            for id in ids {
+                if let Ok(node) = tree.get(id) {
+                    let src = node.get_attribute("src").map(str::to_owned);
+                    let nonce = node.get_attribute("nonce").map(str::to_owned);
+                    let code = tree.text_content(id).unwrap_or_default();
+                    let type_attr = node
+                        .get_attribute("type")
+                        .unwrap_or("")
+                        .trim()
+                        .to_ascii_lowercase();
+                    if type_attr == "importmap" {
+                        list.push(ScriptItem::ImportMap(code));
+                    } else if type_attr == "module" {
+                        list.push(ScriptItem::Module { src, nonce, code });
+                    } else if type_attr.is_empty()
+                        || type_attr == "text/javascript"
+                        || type_attr == "application/javascript"
+                        || type_attr == "text/ecmascript"
+                        || type_attr == "application/ecmascript"
+                    {
+                        list.push(ScriptItem::Classic { src, nonce, code });
+                    }
+                }
+            }
+            list
+        })?;
+
+        for (idx, item) in scripts.into_iter().enumerate() {
+            match item {
+                ScriptItem::ImportMap(json_text) => {
+                    page.parse_and_register_import_map(&json_text)?;
+                }
+                ScriptItem::Classic { src, nonce, code } => {
+                    if let Some(src_spec) = src {
+                        match page.resolve_and_load_script(&src_spec, nonce.as_deref()) {
+                            Ok((resolved_href, ext_code)) => {
+                                page.evaluate(&ext_code, &resolved_href, timeout)?;
+                            }
+                            Err(RuntimeError::Net(NetError::CspViolation(_))) => continue,
+                            Err(err) => return Err(err),
+                        }
+                    } else if !code.trim().is_empty() {
+                        let allowed =
+                            page.with_dom(|dom| dom.csp.allows_inline_script(nonce.as_deref()))?;
+                        if !allowed {
+                            continue;
+                        }
+                        let filename = format!("{url}#inline-script-{}", idx + 1);
+                        page.evaluate(&code, &filename, timeout)?;
+                    }
+                }
+                ScriptItem::Module { src, nonce, code } => {
+                    if let Some(src_spec) = src {
+                        match page.resolve_and_load_script(&src_spec, nonce.as_deref()) {
+                            Ok((resolved_href, ext_code)) => {
+                                page.evaluate_module(&ext_code, &resolved_href, timeout)?;
+                            }
+                            Err(RuntimeError::Net(NetError::CspViolation(_))) => continue,
+                            Err(err) => return Err(err),
+                        }
+                    } else if !code.trim().is_empty() {
+                        let allowed =
+                            page.with_dom(|dom| dom.csp.allows_inline_script(nonce.as_deref()))?;
+                        if !allowed {
+                            continue;
+                        }
+                        let mod_url = format!("{url}#inline-module-{}", idx + 1);
+                        page.evaluate_module(&code, &mod_url, timeout)?;
+                    }
+                }
+            }
+        }
+
+        let doc_root = page.with_tree(|tree| tree.root())?;
+        page.dispatch_event(
+            EventTargetId::Node(doc_root),
+            "DOMContentLoaded",
+            true,
+            false,
+            timeout,
+        )?;
+        page.dispatch_event(EventTargetId::Window, "load", false, false, timeout)?;
+        Ok(page)
     }
 
     pub fn cancellation(&self) -> Cancellation {
@@ -114,18 +344,276 @@ impl PageRuntime {
         self.engine.is_none()
     }
 
-    /// Idempotently release page state and all queued jobs.
+    pub fn close_document(&mut self) {
+        if let Some(ref dom) = self.dom {
+            dom.borrow_mut().close();
+        }
+    }
+
+    /// Idempotently release page state, DOM handles, event listeners, modules, timers, and all queued jobs.
     pub fn close(&mut self) {
+        if let Some(ref dom) = self.dom {
+            dom.borrow_mut().close();
+        }
+        *self.module_slot.borrow_mut() = None;
+        self.dom = None;
         self.engine.take();
         self.deadline.set(None);
     }
 
+    fn with_dom<R>(&self, f: impl FnOnce(&DomState) -> R) -> Result<R, RuntimeError> {
+        let dom = self.dom.as_ref().ok_or(RuntimeError::Closed)?;
+        let borrow = dom.borrow();
+        if borrow.is_closed() {
+            return Err(RuntimeError::Closed);
+        }
+        Ok(f(&borrow))
+    }
+
+    fn with_dom_mut<R>(&mut self, f: impl FnOnce(&mut DomState) -> R) -> Result<R, RuntimeError> {
+        let dom = self.dom.as_ref().ok_or(RuntimeError::Closed)?;
+        let mut borrow = dom.borrow_mut();
+        if borrow.is_closed() {
+            return Err(RuntimeError::Closed);
+        }
+        Ok(f(&mut borrow))
+    }
+
+    pub fn with_audio_hub<R>(
+        &self,
+        f: impl FnOnce(&ParticipantAudioHub) -> R,
+    ) -> Result<R, RuntimeError> {
+        self.with_dom(|dom| f(&dom.audio_hub))
+    }
+
+    pub fn with_audio_hub_mut<R>(
+        &mut self,
+        f: impl FnOnce(&mut ParticipantAudioHub) -> R,
+    ) -> Result<R, RuntimeError> {
+        self.with_dom_mut(|dom| f(&mut dom.audio_hub))
+    }
+
+    pub fn with_tree<R>(&self, f: impl FnOnce(&DocumentTree) -> R) -> Result<R, RuntimeError> {
+        self.with_dom(|dom| f(&dom.tree))
+    }
+
+    pub fn with_tree_mut<R>(
+        &mut self,
+        f: impl FnOnce(&mut DocumentTree) -> R,
+    ) -> Result<R, RuntimeError> {
+        self.with_dom_mut(|dom| f(&mut dom.tree))
+    }
+
+    pub fn set_live_socket_enabled(&mut self, enabled: bool) -> Result<(), RuntimeError> {
+        self.with_dom_mut(|dom| {
+            dom.live_socket_enabled = enabled;
+            if enabled {
+                dom.network_policy.block_private_hosts = false;
+                dom.network_policy.require_secure_subresources_on_https = false;
+            }
+        })
+    }
+
+    pub fn set_csp_header(&mut self, header_value: &str) -> Result<(), RuntimeError> {
+        self.with_dom_mut(|dom| dom.csp.add_policy_header(header_value))
+    }
+
+    pub fn set_cookie_from_header(&mut self, set_cookie_header: &str) -> Result<(), RuntimeError> {
+        self.with_dom_mut(|dom| -> Result<(), NetError> {
+            let doc_url = dom.document_parsed_url()?;
+            let now = dom.now_ms;
+            dom.cookies
+                .set_from_header(&doc_url, set_cookie_header, now)
+        })?
+        .map_err(RuntimeError::from)
+    }
+
+    pub fn register_module(&mut self, url: &str, source: &str) -> Result<(), RuntimeError> {
+        if source.len() > self.limits.source_bytes {
+            return Err(RuntimeError::SourceTooLarge);
+        }
+        self.with_dom_mut(|dom| -> Result<(), NetError> {
+            let doc_url = dom.document_parsed_url()?;
+            let resolved = doc_url.resolve(url)?;
+            dom.modules.insert(resolved.href(), source.to_owned());
+            Ok(())
+        })?
+        .map_err(RuntimeError::from)
+    }
+
+    pub fn register_import_map_entry(
+        &mut self,
+        specifier: &str,
+        target_url: &str,
+    ) -> Result<(), RuntimeError> {
+        self.with_dom_mut(|dom| -> Result<(), NetError> {
+            let doc_url = dom.document_parsed_url()?;
+            let resolved = doc_url.resolve(target_url)?;
+            dom.import_map.insert(specifier.to_owned(), resolved.href());
+            Ok(())
+        })?
+        .map_err(RuntimeError::from)
+    }
+
+    pub fn register_virtual_response(
+        &mut self,
+        url: &str,
+        status: u16,
+        body: &str,
+    ) -> Result<(), RuntimeError> {
+        self.with_dom_mut(|dom| -> Result<(), NetError> {
+            let doc_url = dom.document_parsed_url()?;
+            let resolved = doc_url.resolve(url)?;
+            dom.virtual_responses.insert(
+                resolved.href(),
+                VirtualResponse {
+                    status,
+                    headers: Vec::new(),
+                    body: body.to_owned(),
+                },
+            );
+            Ok(())
+        })?
+        .map_err(RuntimeError::from)
+    }
+
+    fn parse_and_register_import_map(&mut self, json_text: &str) -> Result<(), RuntimeError> {
+        let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
+        let entries: Vec<Vec<String>> = engine.context.with(|ctx| {
+            let parse_fn: Function = ctx
+                .eval(
+                    r#"(raw) => {
+                        const obj = JSON.parse(raw);
+                        if (!obj || typeof obj.imports !== 'object' || obj.imports === null) return [];
+                        return Object.entries(obj.imports).map(([k, v]) => [String(k), String(v)]);
+                    }"#,
+                )
+                .catch(&ctx)
+                .map_err(|e| RuntimeError::JavaScript(e.to_string()))?;
+            parse_fn
+                .call((json_text,))
+                .catch(&ctx)
+                .map_err(|e| RuntimeError::JavaScript(e.to_string()))
+        })?;
+        for pair in entries {
+            if pair.len() == 2 {
+                self.register_import_map_entry(&pair[0], &pair[1])?;
+            }
+        }
+        Ok(())
+    }
+
+    fn resolve_and_load_script(
+        &self,
+        specifier: &str,
+        nonce: Option<&str>,
+    ) -> Result<(String, String), RuntimeError> {
+        self.with_dom(|dom| -> Result<(String, String), NetError> {
+            let doc_url = dom.document_parsed_url()?;
+            let resolved = doc_url.resolve(specifier)?;
+            dom.network_policy.check_subresource(&doc_url, &resolved)?;
+            dom.csp.allows_script_url(&doc_url, &resolved, nonce)?;
+            let href = resolved.href();
+            let code = dom.modules.get(&href).cloned().ok_or_else(|| {
+                NetError::InvalidUrl(format!("External script not found: {href}"))
+            })?;
+            Ok((href, code))
+        })?
+        .map_err(RuntimeError::from)
+    }
+
+    pub fn layout_tree(&self) -> Result<LayoutTree, RuntimeError> {
+        self.with_tree(|tree| LayoutTree::compute(tree, 1280.0, 720.0))
+    }
+
+    pub fn snapshot(&self) -> Result<PageSnapshot, RuntimeError> {
+        self.with_tree(|tree| {
+            let layout = LayoutTree::compute(tree, 1280.0, 720.0);
+            PageSnapshot::build(tree, &layout)
+        })
+    }
+
+    pub fn extract_visible_text(&self) -> Result<String, RuntimeError> {
+        self.with_tree(|tree| {
+            let layout = LayoutTree::compute(tree, 1280.0, 720.0);
+            extract_visible_text(tree, &layout)
+        })
+    }
+
+    pub fn extract_markdown(&self) -> Result<String, RuntimeError> {
+        self.with_tree(|tree| {
+            let layout = LayoutTree::compute(tree, 1280.0, 720.0);
+            extract_markdown(tree, &layout)
+        })
+    }
+
+    pub fn resolve_locator(
+        &self,
+        locator: &agent_browser_layout::TargetLocator,
+    ) -> Result<Vec<NodeId>, RuntimeError> {
+        self.with_tree(|tree| {
+            let layout = LayoutTree::compute(tree, 1280.0, 720.0);
+            agent_browser_layout::resolve_target_locator(tree, &layout, locator)
+                .map_err(RuntimeError::JavaScript)
+        })?
+    }
+
+    pub fn extract_tables(
+        &self,
+    ) -> Result<Vec<agent_browser_layout::ExtractedTable>, RuntimeError> {
+        self.with_tree(|tree| {
+            let layout = LayoutTree::compute(tree, 1280.0, 720.0);
+            agent_browser_layout::extract_tables(tree, &layout)
+        })
+    }
+
+    pub fn query_selector(&self, selector: &str) -> Result<Option<NodeId>, RuntimeError> {
+        self.with_tree(|tree| DocumentQueries::query_selector(tree, tree.root(), selector))?
+            .map_err(RuntimeError::from)
+    }
+
+    pub fn query_selector_all(&self, selector: &str) -> Result<Vec<NodeId>, RuntimeError> {
+        self.with_tree(|tree| DocumentQueries::query_selector_all(tree, tree.root(), selector))?
+            .map_err(RuntimeError::from)
+    }
+
+    pub fn get_element_by_id(&self, id: &str) -> Result<Option<NodeId>, RuntimeError> {
+        self.with_tree(|tree| DocumentQueries::get_element_by_id(tree, tree.root(), id))?
+            .map_err(RuntimeError::from)
+    }
+
+    /// Execute a classic script, drain Promise jobs, and stringify its completion value.
+    pub fn evaluate_to_string(
+        &mut self,
+        source: &str,
+        filename: &str,
+        timeout: Duration,
+    ) -> Result<String, RuntimeError> {
+        if self.is_closed() {
+            return Err(RuntimeError::Closed);
+        }
+        if self.cancellation.is_cancelled() {
+            self.close();
+            return Err(RuntimeError::Cancelled);
+        }
+        if source.len() > self.limits.source_bytes {
+            return Err(RuntimeError::SourceTooLarge);
+        }
+        let end = Instant::now()
+            .checked_add(timeout)
+            .ok_or(RuntimeError::InvalidLimits)?;
+        self.deadline.set(Some(end));
+        let result = self.execute_to_string(source, filename);
+        let stopped = self.stop_reason();
+        self.deadline.set(None);
+        if let Some(error) = stopped {
+            self.close();
+            return Err(error);
+        }
+        result
+    }
+
     /// Execute a classic script, discard its return value, and drain Promise jobs.
-    ///
-    /// Global bindings persist between scripts. Ordinary script exceptions are
-    /// reported after the checkpoint. Deadline expiry or cancellation destroys
-    /// the page, preventing queued jobs from running in a subsequent evaluation.
-    /// Interrupt checks are cooperative, not OS-level process isolation.
     pub fn evaluate(
         &mut self,
         source: &str,
@@ -156,6 +644,173 @@ impl PageRuntime {
         result
     }
 
+    /// Evaluate an ES6 module (`import`/`export`), resolve its evaluation promise, and drain Promise jobs.
+    pub fn evaluate_module(
+        &mut self,
+        source: &str,
+        module_url: &str,
+        timeout: Duration,
+    ) -> Result<(), RuntimeError> {
+        if self.is_closed() {
+            return Err(RuntimeError::Closed);
+        }
+        if self.cancellation.is_cancelled() {
+            self.close();
+            return Err(RuntimeError::Cancelled);
+        }
+        if source.len() > self.limits.source_bytes {
+            return Err(RuntimeError::SourceTooLarge);
+        }
+        let end = Instant::now()
+            .checked_add(timeout)
+            .ok_or(RuntimeError::InvalidLimits)?;
+        self.deadline.set(Some(end));
+        let result = self.execute_module_internal(source, module_url);
+        let stopped = self.stop_reason();
+        self.deadline.set(None);
+        if let Some(error) = stopped {
+            self.close();
+            return Err(error);
+        }
+        result
+    }
+
+    /// Advance the page's virtual timer clock by `by` and fire all due `setTimeout`,
+    /// `setInterval`, and `requestAnimationFrame` callbacks in chronological order,
+    /// running a microtask checkpoint after each callback.
+    pub fn advance_timers(
+        &mut self,
+        by: Duration,
+        timeout: Duration,
+    ) -> Result<usize, RuntimeError> {
+        if self.is_closed() {
+            return Err(RuntimeError::Closed);
+        }
+        if self.cancellation.is_cancelled() {
+            self.close();
+            return Err(RuntimeError::Cancelled);
+        }
+        let end = Instant::now()
+            .checked_add(timeout)
+            .ok_or(RuntimeError::InvalidLimits)?;
+        self.deadline.set(Some(end));
+        let result = self.execute_timers_until(by);
+        let stopped = self.stop_reason();
+        self.deadline.set(None);
+        if let Some(error) = stopped {
+            self.close();
+            return Err(error);
+        }
+        result
+    }
+
+    /// Dispatch a DOM event from the host, running a microtask checkpoint after each listener.
+    pub fn dispatch_event(
+        &mut self,
+        target: EventTargetId,
+        type_name: &str,
+        bubbles: bool,
+        cancelable: bool,
+        timeout: Duration,
+    ) -> Result<bool, RuntimeError> {
+        if self.is_closed() {
+            return Err(RuntimeError::Closed);
+        }
+        if self.cancellation.is_cancelled() {
+            self.close();
+            return Err(RuntimeError::Cancelled);
+        }
+        let end = Instant::now()
+            .checked_add(timeout)
+            .ok_or(RuntimeError::InvalidLimits)?;
+        self.deadline.set(Some(end));
+        let result = self.execute_host_dispatch(target, type_name, bubbles, cancelable);
+        let stopped = self.stop_reason();
+        self.deadline.set(None);
+        if let Some(error) = stopped {
+            self.close();
+            return Err(error);
+        }
+        result
+    }
+
+    pub fn click(&mut self, element: NodeId, timeout: Duration) -> Result<bool, RuntimeError> {
+        let disabled = self.with_tree(|tree| tree.is_disabled(element))?;
+        if disabled {
+            return Ok(false);
+        }
+        let mut toggled_details: Option<NodeId> = None;
+        self.with_tree_mut(|tree| -> Result<(), DomError> {
+            let _ = tree.set_active_element(Some(element));
+            let node = tree.get(element)?;
+            if node.is_html_element() && node.tag_name == "input" {
+                let input_type = node
+                    .get_attribute("type")
+                    .unwrap_or("text")
+                    .to_ascii_lowercase();
+                if input_type == "checkbox" {
+                    let prev = tree.control_checked(element)?;
+                    tree.set_control_checked(element, !prev)?;
+                } else if input_type == "radio" {
+                    tree.set_control_checked(element, true)?;
+                }
+            } else if node.is_html_element() && node.tag_name == "summary" {
+                if let Some(parent_id) = node.parent {
+                    if let Ok(parent_node) = tree.get(parent_id) {
+                        if parent_node.is_html_element() && parent_node.tag_name == "details" {
+                            if parent_node.get_attribute("open").is_some() {
+                                tree.remove_attribute(parent_id, "open")?;
+                            } else {
+                                tree.set_attribute(parent_id, "open", "")?;
+                            }
+                            toggled_details = Some(parent_id);
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })??;
+        let res =
+            self.dispatch_event(EventTargetId::Node(element), "click", true, true, timeout)?;
+        if let Some(details_id) = toggled_details {
+            let _ = self.dispatch_event(
+                EventTargetId::Node(details_id),
+                "toggle",
+                false,
+                false,
+                timeout,
+            );
+        }
+        Ok(res)
+    }
+
+    pub fn set_input_value(
+        &mut self,
+        element: NodeId,
+        value: &str,
+        timeout: Duration,
+    ) -> Result<(), RuntimeError> {
+        self.with_tree_mut(|tree| -> Result<(), DomError> {
+            if tree.is_disabled(element) || tree.is_inert(element) {
+                return Err(DomError::InvalidInput(
+                    "Cannot set input value on a disabled or inert control".to_owned(),
+                ));
+            }
+            tree.set_active_element(Some(element))?;
+            let is_editable = tree.is_content_editable(element);
+            let tag = tree.get(element)?.tag_name.clone();
+            if is_editable && !matches!(tag.as_str(), "input" | "textarea" | "select") {
+                tree.set_text_content(element, value)?;
+            } else {
+                tree.set_control_value(element, value)?;
+            }
+            Ok(())
+        })??;
+        self.dispatch_event(EventTargetId::Node(element), "input", true, false, timeout)?;
+        self.dispatch_event(EventTargetId::Node(element), "change", true, false, timeout)?;
+        Ok(())
+    }
+
     fn stop_reason(&self) -> Option<RuntimeError> {
         if self.cancellation.is_cancelled() {
             Some(RuntimeError::Cancelled)
@@ -164,6 +819,69 @@ impl PageRuntime {
         } else {
             None
         }
+    }
+
+    fn drain_jobs(&self, engine: &Engine) -> Result<(), RuntimeError> {
+        loop {
+            if let Some(error) = self.stop_reason() {
+                return Err(error);
+            }
+            match engine.runtime.execute_pending_job() {
+                Ok(false) => return Ok(()),
+                Ok(true) => {}
+                Err(error) => {
+                    return error.0.with(|ctx| {
+                        let caught =
+                            rquickjs::CaughtError::from_error(&ctx, rquickjs::Error::Exception);
+                        Err(self
+                            .stop_reason()
+                            .unwrap_or_else(|| RuntimeError::JavaScript(caught.to_string())))
+                    });
+                }
+            }
+        }
+    }
+
+    fn execute_to_string(&self, source: &str, filename: &str) -> Result<String, RuntimeError> {
+        if let Some(error) = self.stop_reason() {
+            return Err(error);
+        }
+        let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
+        let script_result: Result<String, RuntimeError> = engine.context.with(|ctx| {
+            let mut options = EvalOptions::default();
+            options.strict = false;
+            options.filename = Some(filename.to_owned());
+            let val: rquickjs::Value = ctx
+                .eval_with_options(source, options)
+                .catch(&ctx)
+                .map_err(|error| {
+                    self.stop_reason()
+                        .unwrap_or_else(|| RuntimeError::JavaScript(error.to_string()))
+                })?;
+            if val.is_undefined() {
+                return Ok("undefined".to_owned());
+            }
+            if val.is_null() {
+                return Ok("null".to_owned());
+            }
+            if let Some(s) = val.as_string() {
+                if let Ok(rust_str) = s.to_string() {
+                    return Ok(rust_str);
+                }
+            }
+            let stringify: Function = ctx
+                .eval("(v) => { try { const j = JSON.stringify(v); return j !== undefined ? j : String(v); } catch (_) { return String(v); } }")
+                .catch(&ctx)
+                .map_err(|e| RuntimeError::JavaScript(e.to_string()))?;
+            stringify
+                .call((val,))
+                .catch(&ctx)
+                .map_err(|e| RuntimeError::JavaScript(e.to_string()))
+        });
+        let drain_result = self.drain_jobs(engine);
+        let out = script_result?;
+        drain_result?;
+        Ok(out)
     }
 
     fn execute(&self, source: &str, filename: &str) -> Result<(), RuntimeError> {
@@ -182,23 +900,1034 @@ impl PageRuntime {
                         .unwrap_or_else(|| RuntimeError::JavaScript(error.to_string()))
                 })
         });
+        self.drain_jobs(engine)?;
+        script_result
+    }
+
+    fn execute_module_internal(&self, source: &str, module_url: &str) -> Result<(), RuntimeError> {
+        if let Some(error) = self.stop_reason() {
+            return Err(error);
+        }
+        let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
+        let promise_res: Result<Persistent<rquickjs::Promise<'static>>, RuntimeError> =
+            engine.context.with(|ctx| {
+                let promise = Module::evaluate(ctx.clone(), module_url, source)
+                    .catch(&ctx)
+                    .map_err(|error| {
+                        self.stop_reason()
+                            .unwrap_or_else(|| RuntimeError::JavaScript(error.to_string()))
+                    })?;
+                Ok(Persistent::save(&ctx, promise))
+            });
+        self.drain_jobs(engine)?;
+        let persistent_promise = promise_res?;
+        engine.context.with(|ctx| {
+            let promise = persistent_promise
+                .restore(&ctx)
+                .map_err(|e| RuntimeError::Engine(e.to_string()))?;
+            if let Some(res) = promise.result::<Value<'_>>() {
+                res.catch(&ctx).map_err(|error| {
+                    self.stop_reason()
+                        .unwrap_or_else(|| RuntimeError::JavaScript(error.to_string()))
+                })?;
+            }
+            Ok(())
+        })
+    }
+
+    fn execute_timers_until(&self, by: Duration) -> Result<usize, RuntimeError> {
+        let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
+        let dom = self.dom.as_ref().ok_or(RuntimeError::Closed)?;
+        let target_ms = {
+            let borrow = dom.borrow();
+            if borrow.is_closed() {
+                return Err(RuntimeError::Closed);
+            }
+            borrow.now_ms.saturating_add(by.as_millis() as u64)
+        };
+        let mut fired = 0usize;
         loop {
             if let Some(error) = self.stop_reason() {
                 return Err(error);
             }
-            match engine.runtime.execute_pending_job() {
-                Ok(false) => return script_result,
-                Ok(true) => {}
-                Err(error) => {
-                    return error.0.with(|ctx| {
-                        let caught =
-                            rquickjs::CaughtError::from_error(&ctx, rquickjs::Error::Exception);
-                        Err(self
-                            .stop_reason()
-                            .unwrap_or_else(|| RuntimeError::JavaScript(caught.to_string())))
-                    });
+            let next_timer = {
+                let mut borrow = dom.borrow_mut();
+                if borrow.is_closed() {
+                    return Err(RuntimeError::Closed);
+                }
+                borrow.pop_next_due_timer(target_ms)
+            };
+            let Some(timer) = next_timer else {
+                break;
+            };
+            fired += 1;
+            engine.context.with(|ctx| {
+                let run_fn: Function = ctx
+                    .globals()
+                    .get("__agentBrowserRunTimer")
+                    .catch(&ctx)
+                    .map_err(|e| RuntimeError::JavaScript(e.to_string()))?;
+                run_fn
+                    .call::<_, ()>((timer.id as i64, timer.due_ms as f64))
+                    .catch(&ctx)
+                    .map_err(|e| {
+                        self.stop_reason()
+                            .unwrap_or_else(|| RuntimeError::JavaScript(e.to_string()))
+                    })
+            })?;
+            self.drain_jobs(engine)?;
+        }
+        {
+            let mut borrow = dom.borrow_mut();
+            if !borrow.is_closed() {
+                borrow.now_ms = target_ms;
+            }
+        }
+        Ok(fired)
+    }
+
+    fn execute_host_dispatch(
+        &self,
+        target: EventTargetId,
+        type_name: &str,
+        bubbles: bool,
+        cancelable: bool,
+    ) -> Result<bool, RuntimeError> {
+        if let Some(error) = self.stop_reason() {
+            return Err(error);
+        }
+        let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
+        let dom = self.dom.as_ref().ok_or(RuntimeError::Closed)?;
+        let path = {
+            let borrow = dom.borrow();
+            borrow
+                .events
+                .compute_path(&borrow.tree, target, type_name)?
+        };
+        let encode_target = |t: EventTargetId| -> i64 {
+            match t {
+                EventTargetId::Window => 0,
+                EventTargetId::Node(NodeId(id)) => id as i64,
+            }
+        };
+        let raw_path: Vec<i64> = path.iter().copied().map(encode_target).collect();
+        let target_raw = encode_target(target);
+
+        let mut steps: Vec<(EventTargetId, EventPhase, u8)> = Vec::new();
+        for &ancestor in path.iter().skip(1).rev() {
+            steps.push((ancestor, EventPhase::Capturing, 1));
+        }
+        steps.push((target, EventPhase::AtTarget, 2));
+        if bubbles {
+            for &ancestor in path.iter().skip(1) {
+                steps.push((ancestor, EventPhase::Bubbling, 3));
+            }
+        }
+
+        let persistent_ev: Persistent<Value<'static>> = engine.context.with(|ctx| {
+            let begin: Function = ctx
+                .globals()
+                .get("__agentBrowserBeginHostDispatch")
+                .catch(&ctx)
+                .map_err(|e| RuntimeError::JavaScript(e.to_string()))?;
+            let ev: Value = begin
+                .call((target_raw, type_name, bubbles, cancelable, raw_path))
+                .catch(&ctx)
+                .map_err(|e| {
+                    self.stop_reason()
+                        .unwrap_or_else(|| RuntimeError::JavaScript(e.to_string()))
+                })?;
+            Ok::<_, RuntimeError>(Persistent::save(&ctx, ev))
+        })?;
+
+        let mut first_error: Option<RuntimeError> = None;
+
+        'outer: for (step_target, phase, phase_code) in steps {
+            if let Some(error) = self.stop_reason() {
+                first_error = Some(error);
+                break;
+            }
+            if dom.borrow().is_closed() {
+                first_error = Some(RuntimeError::Closed);
+                break;
+            }
+            let (stopped, immediate_stopped) = engine.context.with(|ctx| {
+                let ev = persistent_ev
+                    .clone()
+                    .restore(&ctx)
+                    .map_err(|e| RuntimeError::Engine(e.to_string()))?;
+                let step_state: Function = ctx
+                    .globals()
+                    .get("__agentBrowserStepState")
+                    .catch(&ctx)
+                    .map_err(|e| RuntimeError::JavaScript(e.to_string()))?;
+                let st: Vec<bool> = step_state
+                    .call((ev,))
+                    .catch(&ctx)
+                    .map_err(|e| RuntimeError::JavaScript(e.to_string()))?;
+                Ok::<_, RuntimeError>((st[0], st[1]))
+            })?;
+            if stopped {
+                break;
+            }
+
+            let step_raw = encode_target(step_target);
+            if phase_code == 2 || phase_code == 3 {
+                let inline_res = engine.context.with(|ctx| {
+                    let ev = persistent_ev
+                        .clone()
+                        .restore(&ctx)
+                        .map_err(|e| RuntimeError::Engine(e.to_string()))?;
+                    let invoke_inline: Function = ctx
+                        .globals()
+                        .get("__agentBrowserInvokeHostInline")
+                        .catch(&ctx)
+                        .map_err(|e| RuntimeError::JavaScript(e.to_string()))?;
+                    invoke_inline
+                        .call::<_, ()>((ev, step_raw, phase_code))
+                        .catch(&ctx)
+                        .map_err(|e| {
+                            self.stop_reason()
+                                .unwrap_or_else(|| RuntimeError::JavaScript(e.to_string()))
+                        })
+                });
+                if let Err(err) = inline_res {
+                    first_error = Some(err);
+                    break 'outer;
+                }
+                if let Err(err) = self.drain_jobs(engine) {
+                    first_error = Some(err);
+                    break 'outer;
+                }
+            }
+
+            if immediate_stopped {
+                continue;
+            }
+
+            let snapshot = dom
+                .borrow()
+                .events
+                .snapshot_listeners(step_target, type_name, phase);
+            for listener in snapshot {
+                if let Some(error) = self.stop_reason() {
+                    first_error = Some(error);
+                    break 'outer;
+                }
+                let (_, imm) = engine.context.with(|ctx| {
+                    let ev = persistent_ev
+                        .clone()
+                        .restore(&ctx)
+                        .map_err(|e| RuntimeError::Engine(e.to_string()))?;
+                    let step_state: Function = ctx
+                        .globals()
+                        .get("__agentBrowserStepState")
+                        .catch(&ctx)
+                        .map_err(|e| RuntimeError::JavaScript(e.to_string()))?;
+                    let st: Vec<bool> = step_state
+                        .call((ev,))
+                        .catch(&ctx)
+                        .map_err(|e| RuntimeError::JavaScript(e.to_string()))?;
+                    Ok::<_, RuntimeError>((st[0], st[1]))
+                })?;
+                if imm {
+                    break;
+                }
+                let active = {
+                    let mut borrow = dom.borrow_mut();
+                    if borrow.is_closed() {
+                        first_error = Some(RuntimeError::Closed);
+                        break 'outer;
+                    }
+                    let a = borrow.events.is_listener_active(step_target, listener.id);
+                    if a && listener.options.once {
+                        borrow
+                            .events
+                            .remove_listener_by_id(step_target, listener.id);
+                    }
+                    a
+                };
+                if !active {
+                    continue;
+                }
+                let call_res = engine.context.with(|ctx| {
+                    let ev = persistent_ev
+                        .clone()
+                        .restore(&ctx)
+                        .map_err(|e| RuntimeError::Engine(e.to_string()))?;
+                    let invoke_fn: Function = ctx
+                        .globals()
+                        .get("__agentBrowserInvokeHostListener")
+                        .catch(&ctx)
+                        .map_err(|e| RuntimeError::JavaScript(e.to_string()))?;
+                    invoke_fn
+                        .call::<_, ()>((
+                            ev,
+                            step_raw,
+                            phase_code,
+                            listener.callback_key as i64,
+                            listener.options.passive,
+                        ))
+                        .catch(&ctx)
+                        .map_err(|e| {
+                            self.stop_reason()
+                                .unwrap_or_else(|| RuntimeError::JavaScript(e.to_string()))
+                        })
+                });
+                if let Err(err) = call_res {
+                    first_error = Some(err);
+                    break 'outer;
+                }
+                if let Err(err) = self.drain_jobs(engine) {
+                    first_error = Some(err);
+                    break 'outer;
                 }
             }
         }
+
+        let not_canceled = engine.context.with(|ctx| {
+            let ev = persistent_ev
+                .restore(&ctx)
+                .map_err(|e| RuntimeError::Engine(e.to_string()))?;
+            let end_fn: Function = ctx
+                .globals()
+                .get("__agentBrowserEndHostDispatch")
+                .catch(&ctx)
+                .map_err(|e| RuntimeError::JavaScript(e.to_string()))?;
+            end_fn
+                .call::<_, bool>((ev,))
+                .catch(&ctx)
+                .map_err(|e| RuntimeError::JavaScript(e.to_string()))
+        })?;
+
+        if let Some(err) = first_error {
+            return Err(err);
+        }
+        Ok(not_canceled)
     }
+}
+
+/// Canonical WASM metering import module name (`src/wasm-metering.ts`).
+pub const WASM_METER_MODULE: &str = "agent_browser_meter_v1";
+
+/// Validates the 8-byte WebAssembly binary magic and version 1 header (`\0asm\x01\0\0\0`) (`src/wasm-metering.ts`).
+pub fn validate_wasm_magic_header(bytes: &[u8]) -> Result<(), &'static str> {
+    if bytes.len() > 1_048_576 {
+        return Err("Unsupported or malformed WASM metering input");
+    }
+    if bytes.len() < 8 || &bytes[..8] != b"\0asm\x01\0\0\0" {
+        return Err("Unsupported or malformed WASM metering input");
+    }
+    Ok(())
+}
+
+/// Page MediaStream track/stream quotas (`src/page-media-streams.ts`, `src/page-media.ts`, `src/page-storage.ts`).
+pub const PAGE_MEDIA_STREAM_MAX_TRACKS: usize = 128;
+pub const PAGE_MEDIA_STREAM_MAX_STREAMS: usize = 128;
+pub const PAGE_MEDIA_STREAM_MAX_SOURCES: usize = 16;
+pub const PAGE_MEDIA_STREAM_MAX_TRACKS_PER_STREAM: usize = 64;
+
+pub fn validate_page_audio_source_settings(
+    sample_rate: u32,
+    channels: u8,
+    tracks_in_stream: usize,
+) -> Result<(u32, u8), &'static str> {
+    if !(8_000..=96_000).contains(&sample_rate) || !matches!(channels, 1 | 2) {
+        return Err("Invalid page audio source settings");
+    }
+    if tracks_in_stream > PAGE_MEDIA_STREAM_MAX_TRACKS_PER_STREAM {
+        return Err("MediaStream track limit exceeded");
+    }
+    Ok((sample_rate, channels))
+}
+
+/// Page DOM method prototypes (`src/page-dom-methods.ts`) and event constructor quotas (`src/page-event-constructors.ts`).
+pub const PAGE_DOM_METHODS_BOOTSTRAP_GLOBAL: &str = "__agentBrowserDomMethods";
+pub const PAGE_DOM_PROTOTYPE_NAMES: [&str; 11] = [
+    "Node",
+    "Element",
+    "HTMLElement",
+    "HTMLFormElement",
+    "SVGElement",
+    "Document",
+    "DocumentFragment",
+    "DocumentType",
+    "CharacterData",
+    "Text",
+    "Comment",
+];
+pub const PAGE_EVENT_CONSTRUCTOR_MAX_EVENTS: usize = 1_024;
+pub const PAGE_EVENT_CONSTRUCTOR_MAX_DISPATCHES: usize = 8_192;
+pub const PAGE_EVENT_CONSTRUCTOR_MAX_BINDINGS: usize = 4_096;
+
+pub fn validate_page_event_constructor_limits(
+    events: usize,
+    dispatches: usize,
+    bindings: usize,
+) -> Result<(usize, usize, usize), &'static str> {
+    if events > PAGE_EVENT_CONSTRUCTOR_MAX_EVENTS
+        || dispatches > PAGE_EVENT_CONSTRUCTOR_MAX_DISPATCHES
+        || bindings > PAGE_EVENT_CONSTRUCTOR_MAX_BINDINGS
+    {
+        return Err("Page event constructor limit exceeded");
+    }
+    Ok((events, dispatches, bindings))
+}
+
+/// Window global bridge aliases (`src/page-window-global.ts`) and network ES module MIME types (`src/page-network-modules.ts`).
+pub const PAGE_WINDOW_GLOBAL_BRIDGE_NAME: &str = "__agentBrowserWindowGlobal";
+pub const PAGE_WINDOW_GLOBAL_ALIASES: [&str; 4] = ["window", "self", "top", "parent"];
+pub const PAGE_NETWORK_MODULE_MAX_FETCHES: usize = 128;
+pub const PAGE_NETWORK_MODULE_MAX_ACTIVE_FETCHES: usize = 4;
+pub const PAGE_NETWORK_MODULE_MAX_RESPONSE_BYTES: usize = 1_048_576;
+
+#[must_use]
+pub fn is_javascript_module_mime_type(mime: &str) -> bool {
+    matches!(
+        mime.trim().to_ascii_lowercase().as_str(),
+        "application/ecmascript"
+            | "application/javascript"
+            | "application/x-ecmascript"
+            | "application/x-javascript"
+            | "text/ecmascript"
+            | "text/javascript"
+            | "text/javascript1.0"
+            | "text/javascript1.1"
+            | "text/javascript1.2"
+            | "text/javascript1.3"
+            | "text/javascript1.4"
+            | "text/javascript1.5"
+            | "text/jscript"
+            | "text/livescript"
+            | "text/x-ecmascript"
+            | "text/x-javascript"
+    )
+}
+
+/// Tracks synchronous WebAssembly call stack depth and enforces owned boundaries (`src/wasm-metering.ts`).
+#[derive(Debug, Default)]
+pub struct WasmCallDepth {
+    depth: usize,
+    boundaries: Vec<usize>,
+    max_depth: usize,
+}
+
+impl WasmCallDepth {
+    #[must_use]
+    pub const fn new(max_depth: usize) -> Self {
+        Self {
+            depth: 0,
+            boundaries: Vec::new(),
+            max_depth,
+        }
+    }
+
+    #[must_use]
+    pub const fn depth(&self) -> usize {
+        self.depth
+    }
+
+    pub fn enter(&mut self) -> Result<(), &'static str> {
+        if self.boundaries.is_empty() {
+            return Err("Unowned WASM entry");
+        }
+        if self.depth >= self.max_depth {
+            return Err("WASM call depth limit exceeded");
+        }
+        self.depth += 1;
+        Ok(())
+    }
+
+    pub fn leave(&mut self) -> Result<(), &'static str> {
+        let Some(&base) = self.boundaries.last() else {
+            return Err("Unbalanced WASM depth");
+        };
+        if self.depth <= base {
+            return Err("Unbalanced WASM depth");
+        }
+        self.depth -= 1;
+        Ok(())
+    }
+
+    pub fn run<R>(&mut self, operation: impl FnOnce(&mut Self) -> R) -> R {
+        let base = self.depth;
+        self.boundaries.push(base);
+        let result = operation(self);
+        self.depth = base;
+        self.boundaries.pop();
+        result
+    }
+}
+
+/// SafeJS release evidence check labels (`src/safejs-release-evidence.ts`).
+pub const SAFEJS_CORE_EVIDENCE_LABELS: &[&str] = &[
+    "Realm-owned host aliases preserve identity and indexed reads",
+    "Indexed capabilities remain live across evaluations",
+    "Named writes reach native storage",
+    "Named deletion reaches native storage",
+    "Native named updates are visible without replacing the host object",
+    "Named mutation cannot overwrite fixed members",
+    "Explicit nested operations finish before the next guest statement",
+    "Repeated close runs extension cleanup exactly once",
+    "Closed realms reject further evaluation",
+];
+
+pub const SAFEJS_PAGE_EVIDENCE_LABELS: &[&str] = &[
+    "Released extension setup preserves document, Window and owned console identity",
+    "Owned console methods beyond the builtin sink remain available",
+    "The shared console journal receives calls through the owned global",
+    "Native label-targeted fill runs the released interpreter input handler",
+    "Native click runs the released callback and updates the same document",
+    "Retained timer arguments preserve guest identity, primitives and Window receiver",
+    "Session-owned storage and history globals are declared and live",
+    "Callback prefix cancellation prevents default without awaiting its pending async tail",
+    "Reload closes the old extension owner while preserving session storage",
+    "All released page owners close with no pending callbacks or timers",
+];
+
+pub const SAFEJS_MODULE_EVIDENCE_LABELS: &[&str] = &[
+    "HTML module load completes without errors",
+    "Inline modules mutate the native DOM in distinct scopes",
+    "External entry imports its dependency",
+    "Duplicate external entry evaluates and fetches once",
+    "Modules keep document.currentScript null",
+    "Thrown module error is surfaced without success",
+    "All fixture owners close",
+];
+
+pub fn validate_safejs_release_evidence_labels(
+    core: &[&str],
+    page: &[&str],
+    module: &[&str],
+) -> Result<(), &'static str> {
+    if !SAFEJS_CORE_EVIDENCE_LABELS
+        .iter()
+        .all(|required| core.contains(required))
+    {
+        return Err("Missing required SafeJS core evidence label");
+    }
+    if !SAFEJS_PAGE_EVIDENCE_LABELS
+        .iter()
+        .all(|required| page.contains(required))
+    {
+        return Err("Missing required SafeJS page evidence label");
+    }
+    if !SAFEJS_MODULE_EVIDENCE_LABELS
+        .iter()
+        .all(|required| module.contains(required))
+    {
+        return Err("Missing required SafeJS module evidence label");
+    }
+    Ok(())
+}
+
+/// Page runtime adapter and script budget profiles (`src/page-runtime-selection.ts`, `src/safejs.ts`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageRuntimeAdapter {
+    Legacy,
+    Extension,
+}
+
+pub fn validate_page_runtime_adapter(
+    value: Option<&str>,
+) -> Result<PageRuntimeAdapter, &'static str> {
+    match value.unwrap_or("legacy") {
+        "legacy" => Ok(PageRuntimeAdapter::Legacy),
+        "extension" => Ok(PageRuntimeAdapter::Extension),
+        _ => Err("Invalid page runtime adapter"),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScriptBudgetProfile {
+    BoundedV1,
+    LargeSourceV1,
+    ApplicationV1,
+    ApplicationUnicodeV1,
+    ApplicationMediaV1,
+}
+
+pub fn resolve_script_budget_profile(
+    profile: &str,
+) -> Result<(ScriptBudgetProfile, usize), &'static str> {
+    match profile {
+        "bounded-v1" => Ok((ScriptBudgetProfile::BoundedV1, 262_144)),
+        "large-source-v1" => Ok((ScriptBudgetProfile::LargeSourceV1, 1_048_576)),
+        "application-v1" => Ok((ScriptBudgetProfile::ApplicationV1, 2_097_152)),
+        "application-unicode-v1" => Ok((ScriptBudgetProfile::ApplicationUnicodeV1, 4_194_304)),
+        "application-media-v1" => Ok((ScriptBudgetProfile::ApplicationMediaV1, 8_388_608)),
+        _ => Err("Invalid script budget profile"),
+    }
+}
+
+/// User timing, performance clock, idle callbacks, and abort signal limits (`src/page-user-timing.ts`, `src/page-performance.ts`, `src/page-idle-callbacks.ts`, `src/page-abort-signals.ts`).
+pub const USER_TIMING_MAX_ENTRIES: usize = 256;
+pub const USER_TIMING_MAX_CREATED: usize = 1024;
+pub const USER_TIMING_MAX_NAME_CODE_UNITS: usize = 1024;
+pub const USER_TIMING_MAX_DETAIL_BYTES: usize = 8192;
+pub const PAGE_CLOCK_PRECISION_MS: f64 = 0.1;
+
+pub const IDLE_CALLBACK_MAX_ACTIVE: usize = 128;
+pub const IDLE_CALLBACK_MAX_SCHEDULED: usize = 4096;
+pub const IDLE_CALLBACK_MAX_CALLBACKS: usize = 1024;
+pub const IDLE_CALLBACK_MAX_PENDING_CALLBACKS: usize = 128;
+
+pub const PAGE_ABORT_SIGNAL_MAX_SIGNALS: usize = 256;
+pub const PAGE_ABORT_SIGNAL_MAX_SUBSCRIPTIONS: usize = 1024;
+
+pub const LEGACY_NAVIGATION_TIMING_NAMES: &[&str] = &[
+    "navigationStart",
+    "unloadEventStart",
+    "unloadEventEnd",
+    "redirectStart",
+    "redirectEnd",
+    "fetchStart",
+    "domainLookupStart",
+    "domainLookupEnd",
+    "connectStart",
+    "connectEnd",
+    "secureConnectionStart",
+    "requestStart",
+    "responseStart",
+    "responseEnd",
+    "domLoading",
+    "domInteractive",
+    "domContentLoadedEventStart",
+    "domContentLoadedEventEnd",
+    "domComplete",
+    "loadEventStart",
+    "loadEventEnd",
+];
+
+pub fn is_legacy_navigation_timing_name(name: &str) -> bool {
+    LEGACY_NAVIGATION_TIMING_NAMES.contains(&name)
+}
+
+pub fn coarsen_page_clock_ms(value: f64) -> Result<f64, &'static str> {
+    if !value.is_finite() {
+        return Err("Invalid page clock reading");
+    }
+    let result = (value * 10.0).floor() / 10.0;
+    if !result.is_finite() {
+        return Err("Invalid page clock reading");
+    }
+    Ok(result)
+}
+
+pub fn normalize_idle_callback_timeout(value: Option<f64>) -> u32 {
+    let Some(v) = value else {
+        return 0;
+    };
+    if !v.is_finite() {
+        return 0;
+    }
+    let truncated = v.trunc() as i128;
+    let rem = ((truncated % 4_294_967_296) + 4_294_967_296) % 4_294_967_296;
+    rem as u32
+}
+
+pub fn validate_page_abort_signal_limits(
+    max_signals: Option<usize>,
+    max_subscriptions: Option<usize>,
+) -> Result<(usize, usize), &'static str> {
+    let sigs = max_signals.unwrap_or(PAGE_ABORT_SIGNAL_MAX_SIGNALS);
+    let subs = max_subscriptions.unwrap_or(PAGE_ABORT_SIGNAL_MAX_SUBSCRIPTIONS);
+    if sigs == 0 || sigs > PAGE_ABORT_SIGNAL_MAX_SIGNALS * 16 {
+        return Err("Invalid abort signal limit");
+    }
+    if subs == 0 || subs > PAGE_ABORT_SIGNAL_MAX_SUBSCRIPTIONS * 16 {
+        return Err("Invalid abort subscription limit");
+    }
+    Ok((sigs, subs))
+}
+
+/// Animation frame, blob, console, timer, scroll, traversal, URL, worker, WebSocket, XHR, and media-device rules (`src/page-*.ts`).
+pub const ANIMATION_FRAME_MAX_ACTIVE: usize = 128;
+pub const ANIMATION_FRAME_MAX_SCHEDULED: usize = 4096;
+pub const ANIMATION_FRAME_MAX_CALLBACKS: usize = 1024;
+pub const ANIMATION_FRAME_MAX_PENDING_CALLBACKS: usize = 128;
+pub const ANIMATION_FRAME_INTERVAL_MS: f64 = 1000.0 / 60.0;
+
+pub fn normalize_animation_frame_handle(value: f64) -> u32 {
+    normalize_idle_callback_timeout(Some(value))
+}
+
+pub const PAGE_BLOB_MAX_BLOBS: usize = 128;
+pub const PAGE_BLOB_MAX_PARTS: usize = 256;
+pub const PAGE_BLOB_MAX_BYTES: usize = 2_097_152;
+pub const PAGE_BLOB_MAX_RETAINED_BYTES: usize = 4_194_304;
+pub const PAGE_BLOB_MAX_OBJECT_URLS: usize = 128;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConsoleLevel {
+    Debug,
+    Log,
+    Info,
+    Warning,
+    Error,
+}
+
+pub fn console_level_rank(level: &str) -> Result<(ConsoleLevel, u8), &'static str> {
+    match level {
+        "debug" => Ok((ConsoleLevel::Debug, 0)),
+        "log" => Ok((ConsoleLevel::Log, 1)),
+        "info" => Ok((ConsoleLevel::Info, 1)),
+        "warning" => Ok((ConsoleLevel::Warning, 2)),
+        "error" => Ok((ConsoleLevel::Error, 3)),
+        _ => Err("Invalid console level"),
+    }
+}
+
+pub const CONSOLE_DEFAULT_MAX_ENTRIES: usize = 256;
+pub const CONSOLE_MAX_ENTRIES: usize = 1024;
+pub const CONSOLE_DEFAULT_MAX_CODE_UNITS: usize = 65_536;
+pub const CONSOLE_MAX_CODE_UNITS: usize = 262_144;
+
+pub fn validate_console_limits(
+    max_entries: Option<usize>,
+    max_code_units: Option<usize>,
+    max_entry_code_units: Option<usize>,
+) -> Result<(usize, usize, usize), &'static str> {
+    let entries = max_entries.unwrap_or(CONSOLE_DEFAULT_MAX_ENTRIES);
+    let units = max_code_units.unwrap_or(CONSOLE_DEFAULT_MAX_CODE_UNITS);
+    let entry_units = max_entry_code_units.unwrap_or(4096);
+    if entries == 0 || entries > CONSOLE_MAX_ENTRIES {
+        return Err("Invalid console limit");
+    }
+    if units == 0 || units > CONSOLE_MAX_CODE_UNITS {
+        return Err("Invalid console limit");
+    }
+    if entry_units == 0 || entry_units > 16_384 {
+        return Err("Invalid console limit");
+    }
+    if entry_units > units {
+        return Err("Console entry limit exceeds retention limit");
+    }
+    Ok((entries, units, entry_units))
+}
+
+pub const PAGE_TIMER_MAX_ACTIVE: usize = 128;
+pub const PAGE_TIMER_MAX_SCHEDULED: usize = 4096;
+pub const PAGE_TIMER_MAX_CALLBACKS: usize = 1024;
+pub const PAGE_TIMER_MAX_ARGUMENTS: usize = 32;
+
+pub fn validate_page_timer_limits(
+    max_active: Option<usize>,
+    max_scheduled: Option<usize>,
+) -> Result<(usize, usize), &'static str> {
+    let active = max_active.unwrap_or(PAGE_TIMER_MAX_ACTIVE);
+    let scheduled = max_scheduled.unwrap_or(PAGE_TIMER_MAX_SCHEDULED);
+    if active == 0 || active > PAGE_TIMER_MAX_ACTIVE * 16 {
+        return Err("Invalid page timer limits");
+    }
+    if scheduled == 0 || scheduled > PAGE_TIMER_MAX_SCHEDULED * 16 {
+        return Err("Invalid page timer limits");
+    }
+    Ok((active, scheduled))
+}
+
+pub const PAGE_SCROLL_MAX_REQUESTS: usize = 4096;
+pub const PAGE_SCROLL_MAX_EVENTS: usize = 4096;
+
+pub fn normalize_scroll_coordinate(value: f64) -> f64 {
+    if value.is_finite() { value } else { 0.0 }
+}
+
+pub fn validate_scroll_behavior(behavior: Option<&str>) -> Result<&'static str, &'static str> {
+    match behavior.unwrap_or("auto") {
+        "auto" => Ok("auto"),
+        "instant" => Ok("instant"),
+        "smooth" => Err("Smooth scrolling is not implemented"),
+        _ => Err("Invalid scroll behavior"),
+    }
+}
+
+pub const PAGE_TRAVERSAL_MAX_PENDING: usize = 8;
+pub const PAGE_TRAVERSAL_MAX_REQUESTS: usize = 256;
+
+pub fn validate_page_traversal_delta(delta: i64) -> Result<i32, &'static str> {
+    i32::try_from(delta).map_err(|_| "Invalid page traversal delta")
+}
+
+pub fn validate_page_navigation_url(url: &str) -> Result<&str, &'static str> {
+    if url.len() > 16_384 {
+        return Err("Invalid page navigation");
+    }
+    Ok(url)
+}
+
+pub const PAGE_URL_MAX_URLS: usize = 128;
+pub const PAGE_URL_MAX_SEARCH_PARAMS: usize = 256;
+pub const PAGE_URL_MAX_INPUT_CODE_UNITS: usize = 16_384;
+pub const PAGE_URL_MAX_WORK: usize = 2_000_000;
+
+pub const PAGE_WORKER_MAX_ACTIVE: usize = 4;
+pub const PAGE_WORKER_MAX_CREATED: usize = 16;
+pub const PAGE_WORKER_MAX_MESSAGES: usize = 4096;
+pub const PAGE_WORKER_BINARY_MAX_MESSAGE_BYTES: usize = 1_048_576;
+
+pub const PAGE_WEBSOCKET_CHECK_LABELS: &[&str] = &[
+    "Guest constructor, Window identity and readonly constants",
+    "Invalid URLs and protocols fail before transport effects",
+    "Connecting state, URL, origin and offered protocol propagation",
+    "Open event receiver, target and ready state",
+    "Text send reaches the in-memory connection",
+    "Text message data, origin and event receiver",
+    "Typed-array views and ArrayBuffer sends copy guest bytes",
+    "ArrayBuffer receive copies transport bytes",
+    "Listener ordering, once, deduplication and removal",
+    "Close validation and open-to-closed transition",
+    "Connecting close cancels and cleans a late connection",
+    "Bootstrap authority is one-shot and not exposed on instances",
+    "Document cleanup suppresses already queued message callbacks",
+    "Realm cleanup aborts the connection without post-close callbacks",
+    "All fixture owners and in-memory resources finish cleanup",
+];
+
+pub const PAGE_XHR_MAX_OBJECTS: usize = 64;
+pub const PAGE_XHR_MAX_HEADERS: usize = 128;
+pub const PAGE_XHR_MAX_HEADER_BYTES: usize = 16_384;
+pub const PAGE_XHR_MAX_TIMEOUT_MS: usize = 5000;
+
+pub const FORBIDDEN_XHR_HEADERS: &[&str] = &[
+    "accept-charset",
+    "accept-encoding",
+    "access-control-request-headers",
+    "access-control-request-method",
+    "connection",
+    "content-length",
+    "cookie",
+    "cookie2",
+    "date",
+    "dnt",
+    "expect",
+    "host",
+    "keep-alive",
+    "origin",
+    "referer",
+    "set-cookie",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+    "via",
+];
+
+pub fn is_forbidden_xhr_header(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    FORBIDDEN_XHR_HEADERS.contains(&lower.as_str())
+}
+
+pub fn supports_page_media_devices(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.starts_with("https://") {
+        return trimmed.len() > "https://".len();
+    }
+    if let Some(rest) = trimmed.strip_prefix("http://") {
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        let host = if authority.starts_with('[') {
+            authority
+                .find(']')
+                .map(|idx| &authority[..=idx])
+                .unwrap_or(authority)
+        } else {
+            authority.split(':').next().unwrap_or(authority)
+        };
+        let host_lower = host.to_ascii_lowercase();
+        if host_lower == "localhost" || host_lower.ends_with(".localhost") || host_lower == "[::1]"
+        {
+            return true;
+        }
+        if let Some(suffix) = host_lower.strip_prefix("127.") {
+            let parts: Vec<&str> = suffix.split('.').collect();
+            return parts.len() == 3
+                && parts
+                    .iter()
+                    .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+        }
+    }
+    false
+}
+
+/// Script blank frames, CSP policy nonces, loading options, node iterators, and storage index coercion (`src/script-*.ts`).
+pub const BLANK_FRAME_MAX_ATTEMPTS: usize = 16;
+pub const SCRIPT_CSP_MAX_HEADER_FIELDS: usize = 64;
+pub const SCRIPT_CSP_MAX_POLICY_CODE_UNITS: usize = 32_768;
+pub const SCRIPT_CSP_MAX_POLICIES: usize = 64;
+pub const SCRIPT_CSP_MAX_DIRECTIVES: usize = 1024;
+pub const SCRIPT_CSP_MAX_SOURCES: usize = 4096;
+pub const NODE_ITERATOR_MAX_CREATED: usize = 256;
+pub const NODE_ITERATOR_MAX_WORK: usize = 100_000;
+
+pub fn is_valid_script_csp_nonce(nonce: &str) -> bool {
+    if nonce.is_empty() || nonce.len() > 1024 {
+        return false;
+    }
+    let trimmed = nonce
+        .strip_suffix("==")
+        .unwrap_or_else(|| nonce.strip_suffix('=').unwrap_or(nonce));
+    !trimmed.is_empty()
+        && trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'_' | b'-'))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScriptLoadingLimits {
+    pub max_scripts: usize,
+    pub max_external: usize,
+    pub max_source_bytes: usize,
+    pub navigation_timeout_ms: usize,
+}
+
+pub fn validate_script_loading_options(
+    max_scripts: Option<usize>,
+    max_external: Option<usize>,
+    max_source_bytes: Option<usize>,
+    navigation_timeout_ms: Option<usize>,
+) -> Result<ScriptLoadingLimits, &'static str> {
+    let scripts = max_scripts.unwrap_or(256);
+    let external = max_external.unwrap_or(64);
+    let source_bytes = max_source_bytes.unwrap_or(8_388_608);
+    let timeout = navigation_timeout_ms.unwrap_or(300_000);
+    if scripts == 0 || scripts > 256 {
+        return Err("Invalid script loading options");
+    }
+    if external == 0 || external > 64 {
+        return Err("Invalid script loading options");
+    }
+    if source_bytes == 0 || source_bytes > 8_388_608 {
+        return Err("Invalid script loading options");
+    }
+    if timeout == 0 || timeout > 300_000 {
+        return Err("Invalid script loading options");
+    }
+    Ok(ScriptLoadingLimits {
+        max_scripts: scripts,
+        max_external: external,
+        max_source_bytes: source_bytes,
+        navigation_timeout_ms: timeout,
+    })
+}
+
+pub fn normalize_storage_key_index(value: f64) -> u32 {
+    normalize_idle_callback_timeout(Some(value))
+}
+
+/// Page focus binding limits (`src/page-focus.ts`), screen properties (`src/page-screen.ts`),
+/// and consented passkey exclusion errors (`src/passkey-exclusion-error.ts`).
+pub const PAGE_FOCUS_MAX_BINDINGS: usize = 4_096;
+pub const PAGE_SCREEN_COLOR_DEPTH: u32 = 24;
+pub const PAGE_SCREEN_PROPERTIES: [&str; 6] = [
+    "width",
+    "height",
+    "availWidth",
+    "availHeight",
+    "colorDepth",
+    "pixelDepth",
+];
+
+pub fn validate_page_focus_max_bindings(
+    max_bindings: Option<usize>,
+) -> Result<usize, &'static str> {
+    let max = max_bindings.unwrap_or(PAGE_FOCUS_MAX_BINDINGS);
+    if max == 0 || max > PAGE_FOCUS_MAX_BINDINGS {
+        return Err("Invalid page focus bridge");
+    }
+    Ok(max)
+}
+
+pub fn resolve_page_screen_property(
+    property: &str,
+    viewport_width: u32,
+    viewport_height: u32,
+) -> Option<u32> {
+    match property {
+        "width" | "availWidth" => Some(viewport_width),
+        "height" | "availHeight" => Some(viewport_height),
+        "colorDepth" | "pixelDepth" => Some(PAGE_SCREEN_COLOR_DEPTH),
+        _ => None,
+    }
+}
+
+pub fn create_consented_passkey_exclusion_error() -> (&'static str, &'static str) {
+    (
+        "InvalidStateError",
+        "Ephemeral authenticator operation denied",
+    )
+}
+
+/// Node WASM call, memory, and module admission bounds (`src/node-wasm-calls.ts`, `src/node-wasm-memories.ts`, `src/node-wasm-modules.ts`).
+pub const WASM_CALL_MAX_CONCURRENT: usize = 64;
+pub const WASM_CALL_MAX_ARGUMENTS: usize = 4_096;
+pub const WASM_MEMORY_PAGE_BYTES: usize = 65_536;
+pub const WASM_MEMORY_MAX_MEMORIES: usize = 8;
+pub const WASM_MEMORY_MAX_PAGES: usize = 2_048;
+pub const WASM_MEMORY_MAX_GROW_CALLS: usize = 4_096;
+pub const WASM_MODULE_MAX_MODULES: usize = 8;
+pub const WASM_MODULE_MAX_IMPORTS: usize = 256;
+pub const WASM_MODULE_MAX_EXPORTS: usize = 4_096;
+pub const WASM_MODULE_MAX_PARAMETERS: usize = 64;
+pub const WASM_MODULE_MAX_RESULTS: usize = 16;
+
+pub fn validate_wasm_memory_pages(
+    initial: usize,
+    maximum: Option<usize>,
+) -> Result<(usize, usize), &'static str> {
+    let max = maximum.unwrap_or(WASM_MEMORY_MAX_PAGES);
+    if initial > max {
+        return Err("WASM memory minimum exceeds maximum");
+    }
+    if max > WASM_MEMORY_MAX_PAGES {
+        return Err("WASM memory limit exceeded");
+    }
+    Ok((initial, max))
+}
+
+#[must_use]
+pub fn is_wasm_numeric_valtype(valtype: u8) -> bool {
+    matches!(valtype, 0x7c..=0x7f)
+}
+
+/// Page WASM bridge limits (`src/page-wasm.ts`), Web Audio constructors (`src/page-web-audio.ts`),
+/// and passkey outer options (`src/page-passkeys.ts`).
+pub const PAGE_WASM_MAX_SOURCE_BYTES: usize = 1_048_576;
+pub const PAGE_WEB_AUDIO_MAX_CONTEXTS: usize = 4;
+pub const PAGE_WEB_AUDIO_BOOTSTRAP_GLOBAL: &str = "__agentBrowserWebAudioBootstrap";
+pub const PAGE_AUDIO_CONSTRUCTOR_NAMES: [&str; 8] = [
+    "AudioContext",
+    "AudioNode",
+    "AudioParam",
+    "OscillatorNode",
+    "GainNode",
+    "MediaStreamAudioDestinationNode",
+    "AudioBuffer",
+    "AudioBufferSourceNode",
+];
+
+pub fn validate_page_wasm_source_bytes(byte_length: usize) -> Result<usize, &'static str> {
+    if byte_length > PAGE_WASM_MAX_SOURCE_BYTES {
+        return Err("WASM source byte limit exceeded");
+    }
+    Ok(byte_length)
+}
+
+#[must_use]
+pub fn is_supported_page_wasm_export_kind(kind: &str) -> bool {
+    matches!(kind, "function" | "memory")
+}
+
+pub fn validate_page_passkey_outer_options(
+    has_public_key: bool,
+    mediation: Option<&str>,
+) -> Result<(), &'static str> {
+    if !has_public_key {
+        return Err("Invalid passkey options");
+    }
+    if let Some(m) = mediation
+        && !matches!(m, "optional" | "required")
+    {
+        return Err("Passkey requirement is not supported");
+    }
+    Ok(())
 }

@@ -1,0 +1,1231 @@
+use agent_browser_page_runtime::{
+    DocumentLimits, EventTargetId, Limits, PageRuntime, RuntimeError, serialize_html,
+};
+use std::time::Duration;
+
+fn default_limits() -> Limits {
+    Limits {
+        memory_bytes: 16 * 1024 * 1024,
+        stack_bytes: 512 * 1024,
+        source_bytes: 1024 * 1024,
+    }
+}
+
+fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
+    page.evaluate(script, "test.js", Duration::from_secs(2))
+}
+
+#[test]
+fn preserves_canonical_node_identity_expandos_and_window_metadata() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        r#"<!doctype html><html><head><title>Identity Test</title></head><body><div id="box" class="card"><span id="child">Text</span></div></body></html>"#,
+        "https://App.Example.COM:8443/join?mode=test",
+        None,
+    )
+    .unwrap();
+
+    eval(
+        &mut page,
+        r#"
+        if (window !== globalThis || self !== globalThis) throw Error('window global');
+        if (document.defaultView !== window) throw Error('defaultView');
+        if (document.domain !== 'app.example.com') throw Error('domain: ' + document.domain);
+        if (document.origin !== 'https://app.example.com:8443') throw Error('origin: ' + document.origin);
+
+        const byId = document.getElementById('box');
+        const byQuery = document.querySelector('#box.card');
+        if (byId !== byQuery) throw Error('identity mismatch');
+        if (!(byId instanceof HTMLElement) || !(byId instanceof Element) || !(byId instanceof Node) || !(byId instanceof EventTarget)) {
+            throw Error('prototype chain');
+        }
+
+        byId.customExpando = { token: 99 };
+        const child = document.getElementById('child');
+        if (child.parentNode !== byId || child.parentElement !== byId) throw Error('parent identity');
+        if (byId.firstElementChild !== child) throw Error('child identity');
+        if (child.parentNode.customExpando.token !== 99) throw Error('expando lost');
+        "#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn synchronizes_js_dom_mutations_classlist_dataset_and_fragments_with_rust_tree() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        r#"<!doctype html><body><main id="app"></main></body>"#,
+        "https://example.com/",
+        None,
+    )
+    .unwrap();
+
+    eval(
+        &mut page,
+        r#"
+        const app = document.getElementById('app');
+        app.classList.add('container', 'active');
+        app.classList.toggle('active');
+        app.dataset.meetingId = '7982110526';
+
+        const frag = document.createDocumentFragment();
+        const h2 = document.createElement('h2');
+        h2.textContent = 'Meeting Lobby';
+        frag.appendChild(h2);
+        app.appendChild(frag);
+        app.insertAdjacentHTML('beforeend', '<p class="note">Enter your name</p>');
+        "#,
+    )
+    .unwrap();
+
+    let app = page.get_element_by_id("app").unwrap().unwrap();
+    page.with_tree(|tree| {
+        assert_eq!(
+            tree.get_attribute(app, "class").unwrap().as_deref(),
+            Some("container")
+        );
+        assert_eq!(
+            tree.get_attribute(app, "data-meeting-id")
+                .unwrap()
+                .as_deref(),
+            Some("7982110526")
+        );
+        let html = serialize_html(tree, app, false, None).unwrap();
+        assert_eq!(
+            html,
+            r#"<h2>Meeting Lobby</h2><p class="note">Enter your name</p>"#
+        );
+    })
+    .unwrap();
+}
+
+#[test]
+fn host_dispatch_runs_microtask_checkpoints_between_listeners_and_supports_zoom_join_flow() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        r#"<!doctype html>
+        <body>
+            <form id="join-form">
+                <input id="input-for-name" type="text" placeholder="Your Name" value="">
+                <button id="join-btn" type="button" disabled>Join</button>
+            </form>
+        </body>"#,
+        "https://app.zoom.us/wc/7982110526/join",
+        None,
+    )
+    .unwrap();
+
+    eval(
+        &mut page,
+        r#"
+        globalThis.log = [];
+        const nameInput = document.querySelector('#input-for-name');
+        const joinBtn = document.querySelector('#join-btn');
+
+        nameInput.addEventListener('input', () => {
+            log.push('input-listener-1');
+            Promise.resolve().then(() => {
+                log.push('microtask-from-listener-1');
+                joinBtn.disabled = nameInput.value.trim().length === 0;
+            });
+        });
+
+        nameInput.addEventListener('input', () => {
+            log.push('input-listener-2:disabled=' + joinBtn.disabled);
+        });
+
+        joinBtn.addEventListener('click', (ev) => {
+            log.push('join-clicked:' + nameInput.value + ':trusted=' + ev.isTrusted);
+            document.body.dataset.joined = 'true';
+        });
+        "#,
+    )
+    .unwrap();
+
+    let input_id = page.query_selector("#input-for-name").unwrap().unwrap();
+    let join_id = page.query_selector("#join-btn").unwrap().unwrap();
+
+    // Initially Join button is disabled; clicking it does nothing
+    assert!(!page.click(join_id, Duration::from_secs(2)).unwrap());
+
+    // Fill #input-for-name via host interaction
+    page.set_input_value(input_id, "Notetaker Bot", Duration::from_secs(2))
+        .unwrap();
+
+    // Verify microtask from listener 1 ran BEFORE listener 2 enabled #join-btn, then click Join
+    assert!(page.click(join_id, Duration::from_secs(2)).unwrap());
+
+    eval(
+        &mut page,
+        r#"
+        const expected = [
+            'input-listener-1',
+            'microtask-from-listener-1',
+            'input-listener-2:disabled=false',
+            'join-clicked:Notetaker Bot:trusted=true',
+        ];
+        if (log.join('|') !== expected.join('|')) {
+            throw Error('Unexpected event/microtask order: ' + log.join('|'));
+        }
+        "#,
+    )
+    .unwrap();
+
+    let body = page.query_selector("body").unwrap().unwrap();
+    page.with_tree(|tree| {
+        assert_eq!(
+            tree.get_attribute(body, "data-joined").unwrap().as_deref(),
+            Some("true")
+        );
+    })
+    .unwrap();
+}
+
+#[test]
+fn enforces_rust_dom_limits_atomically_and_revokes_handles_on_close_or_timeout() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<!doctype html><body><button id='btn'>Run</button></body>",
+        "https://example.com/",
+        Some(DocumentLimits {
+            max_nodes: 8,
+            max_depth: 6,
+            max_text_code_units: 64,
+            max_changes: 64,
+        }),
+    )
+    .unwrap();
+
+    // Exceeding text limit throws a JS error without closing the page
+    eval(
+        &mut page,
+        r#"
+        globalThis.retainedBtn = document.getElementById('btn');
+        globalThis.retainedDoc = document;
+        let caught = false;
+        try {
+            retainedBtn.textContent = 'x'.repeat(200);
+        } catch (err) {
+            caught = String(err).includes('limit');
+        }
+        if (!caught || retainedBtn.textContent !== 'Run') {
+            throw Error('DOM limit did not fail atomically');
+        }
+        "#,
+    )
+    .unwrap();
+
+    // Closing the document revokes existing JS references immediately
+    page.close_document();
+    let err = eval(&mut page, "retainedBtn.getAttribute('id')").unwrap_err();
+    assert!(matches!(err, RuntimeError::JavaScript(ref msg) if msg.contains("closed")));
+    let doc_err = eval(&mut page, "retainedDoc.title").unwrap_err();
+    assert!(matches!(doc_err, RuntimeError::JavaScript(ref msg) if msg.contains("closed")));
+
+    // A listener that exceeds the execution deadline closes both the JS runtime and DocumentTree
+    let mut timed_page = PageRuntime::from_html(
+        default_limits(),
+        "<!doctype html><body><button id='hang'>Hang</button></body>",
+        "https://example.com/",
+        None,
+    )
+    .unwrap();
+    eval(
+        &mut timed_page,
+        "document.getElementById('hang').addEventListener('click', () => { while (true) {} });",
+    )
+    .unwrap();
+    let hang_btn = timed_page.get_element_by_id("hang").unwrap().unwrap();
+    let click_res = timed_page.click(hang_btn, Duration::from_millis(20));
+    assert_eq!(click_res, Err(RuntimeError::TimedOut));
+    assert!(timed_page.is_closed());
+    assert_eq!(
+        timed_page.dispatch_event(
+            EventTargetId::Window,
+            "click",
+            true,
+            true,
+            Duration::from_secs(1)
+        ),
+        Err(RuntimeError::Closed)
+    );
+}
+
+#[test]
+fn load_html_executes_inline_classic_scripts_and_dispatches_lifecycle_events() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r#"<!doctype html>
+        <html>
+            <head>
+                <script type="application/json" id="config-data">{"ignored": true}</script>
+                <script>
+                    window.lifecycle = ['inline-script'];
+                    document.addEventListener('DOMContentLoaded', () => {
+                        window.lifecycle.push('DOMContentLoaded');
+                        const input = document.querySelector('#input-for-name');
+                        const btn = document.querySelector('#join-btn');
+                        input.addEventListener('input', () => {
+                            btn.disabled = input.value.trim().length === 0;
+                        });
+                    });
+                    window.addEventListener('load', () => {
+                        window.lifecycle.push('window-load');
+                    });
+                </script>
+            </head>
+            <body>
+                <template><script>throw Error('inert template script must not run');</script></template>
+                <input id="input-for-name" value="">
+                <button id="join-btn" disabled>Join</button>
+            </body>
+        </html>"#,
+        "https://app.zoom.us/wc/7982110526/join",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+
+    eval(
+        &mut page,
+        r#"
+        if (window.lifecycle.join(',') !== 'inline-script,DOMContentLoaded,window-load') {
+            throw Error('Unexpected lifecycle: ' + window.lifecycle.join(','));
+        }
+        "#,
+    )
+    .unwrap();
+
+    let name_input = page.query_selector("#input-for-name").unwrap().unwrap();
+    let join_btn = page.query_selector("#join-btn").unwrap().unwrap();
+    assert!(page.with_tree(|t| t.is_disabled(join_btn)).unwrap());
+
+    page.set_input_value(name_input, "Alice", Duration::from_secs(2))
+        .unwrap();
+    assert!(!page.with_tree(|t| t.is_disabled(join_btn)).unwrap());
+}
+
+#[test]
+fn executes_es_modules_import_maps_and_enforces_csp_and_cookies() {
+    let mut page = PageRuntime::load_html_with_setup(
+        default_limits(),
+        r#"<!doctype html>
+        <html>
+            <head>
+                <script type="importmap" nonce="zoom123">
+                    {
+                        "imports": {
+                            "@zoom/util": "https://st1.zoom.us/sdk/util.js"
+                        }
+                    }
+                </script>
+                <script>
+                    window.untrustedInlineRan = true;
+                </script>
+                <script nonce="zoom123">
+                    window.trustedNonceInlineRan = true;
+                </script>
+                <script type="module" src="/wc/entry.js" nonce="zoom123"></script>
+            </head>
+            <body>
+                <div id="status"></div>
+            </body>
+        </html>"#,
+        "https://app.zoom.us/wc/7982110526/join",
+        None,
+        Duration::from_secs(2),
+        |page| {
+            page.set_csp_header(
+                "default-src 'self'; script-src 'self' 'nonce-zoom123' https://st1.zoom.us; connect-src 'self' wss://rwc.zoom.us",
+            )?;
+            page.set_cookie_from_header("zm_cred=secret_token; Secure; HttpOnly; Path=/")?;
+            page.set_cookie_from_header("zm_lang=en-US; Secure; Path=/")?;
+            page.register_module(
+                "https://st1.zoom.us/sdk/util.js",
+                "export function formatName(name) { return 'Participant: ' + name.trim(); }",
+            )?;
+            page.register_module(
+                "https://app.zoom.us/wc/entry.js",
+                "import { formatName } from '@zoom/util'; window.formattedFromModule = formatName('Alice');",
+            )?;
+            page.register_virtual_response(
+                "https://app.zoom.us/api/meeting/info",
+                200,
+                r#"{"meetingNumber":"7982110526","status":"waiting"}"#,
+            )?;
+            Ok(())
+        },
+    )
+    .unwrap();
+
+    eval(
+        &mut page,
+        r#"
+        if (window.untrustedInlineRan) {
+            throw Error('Untrusted inline script without nonce must be blocked by CSP');
+        }
+        if (window.trustedNonceInlineRan !== true) {
+            throw Error('Nonce-authorized inline script did not run');
+        }
+        if (window.formattedFromModule !== 'Participant: Alice') {
+            throw Error('Expected ES module + importmap execution, got: ' + window.formattedFromModule);
+        }
+        if (document.cookie.includes('zm_cred')) {
+            throw Error('HttpOnly cookie leaked to document.cookie');
+        }
+        if (!document.cookie.includes('zm_lang=en-US')) {
+            throw Error('Expected non-HttpOnly cookie in document.cookie, got: ' + document.cookie);
+        }
+        document.cookie = 'zm_theme=dark; Secure; Path=/';
+
+        fetch('/api/meeting/info')
+            .then(r => r.json())
+            .then(data => { window.meetingNumber = data.meetingNumber; });
+
+        fetch('https://evil.example.com/exfil')
+            .then(() => { window.blockedFetchSucceeded = true; })
+            .catch(err => { window.blockedFetchError = String(err.message || err); });
+
+        fetch('https://127.0.0.1/private')
+            .then(() => { window.loopbackFetchSucceeded = true; })
+            .catch(err => { window.loopbackFetchError = String(err.message || err); });
+
+        const ws = new WebSocket('wss://rwc.zoom.us/wc/socket');
+        ws.addEventListener('open', () => { window.wsOpened = true; });
+
+        let evilWsBlocked = false;
+        try {
+            new WebSocket('wss://evil.example.com/socket');
+        } catch (e) {
+            evilWsBlocked = true;
+        }
+        if (!evilWsBlocked) {
+            throw Error('Expected CSP connect-src to block disallowed WebSocket');
+        }
+        "#,
+    )
+    .unwrap();
+
+    page.advance_timers(Duration::from_millis(1), Duration::from_secs(2))
+        .unwrap();
+
+    eval(
+        &mut page,
+        r#"
+        if (window.meetingNumber !== '7982110526') {
+            throw Error('Expected fetch JSON response, got: ' + window.meetingNumber);
+        }
+        if (window.blockedFetchSucceeded || !window.blockedFetchError) {
+            throw Error('Expected CSP connect-src to reject evil fetch');
+        }
+        if (window.loopbackFetchSucceeded || !window.loopbackFetchError) {
+            throw Error('Expected NetworkPolicy to reject loopback fetch');
+        }
+        if (window.wsOpened !== true) {
+            throw Error('Expected allowed WebSocket to open');
+        }
+        "#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn advances_timers_animation_frames_and_supports_web_platform_apis() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<!doctype html><html><body></body></html>",
+        "https://app.zoom.us/wc/7982110526/join",
+        None,
+    )
+    .unwrap();
+
+    eval(
+        &mut page,
+        r#"
+        window.events = [];
+        const cancelId = setTimeout(() => window.events.push('cancelled'), 15);
+        clearTimeout(cancelId);
+
+        setTimeout((label) => {
+            window.events.push(label + '@' + performance.now());
+            Promise.resolve().then(() => window.events.push('microtask-after-' + label));
+        }, 10, 't10');
+
+        let ticks = 0;
+        const intervalId = setInterval(() => {
+            ticks += 1;
+            window.events.push('interval-' + ticks + '@' + performance.now());
+            if (ticks >= 2) clearInterval(intervalId);
+        }, 20);
+
+        requestAnimationFrame((ts) => {
+            window.events.push('raf@' + ts);
+        });
+
+        localStorage.setItem('zoom_name', 'Alice');
+        sessionStorage.setItem('zoom_session', 's1');
+        const bytes = new TextEncoder().encode('Hi');
+        const decoded = new TextDecoder().decode(bytes);
+        const params = new URLSearchParams('?pwd=abc&uname=Alice');
+        const parsedDoc = new DOMParser().parseFromString('<div class="parsed"><span>OK</span></div>', 'text/html');
+        window.webApiSummary = [
+            localStorage.getItem('zoom_name'),
+            sessionStorage.getItem('zoom_session'),
+            decoded,
+            params.get('uname'),
+            parsedDoc.querySelector('.parsed span').textContent,
+        ].join('|');
+        "#,
+    )
+    .unwrap();
+
+    let fired = page
+        .advance_timers(Duration::from_millis(50), Duration::from_secs(2))
+        .unwrap();
+    assert_eq!(fired, 4);
+
+    eval(
+        &mut page,
+        r#"
+        const expected = 't10@10,microtask-after-t10,raf@16,interval-1@20,interval-2@40';
+        if (window.events.join(',') !== expected) {
+            throw Error('Unexpected timer trace: ' + window.events.join(','));
+        }
+        if (window.webApiSummary !== 'Alice|s1|Hi|Alice|OK') {
+            throw Error('Unexpected webApiSummary: ' + window.webApiSummary);
+        }
+        "#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn exposes_computed_styles_bounding_rects_hit_testing_and_snapshot_to_page_runtime() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r#"<!doctype html>
+        <html>
+            <head>
+                <style>
+                    body { margin: 0; padding: 0; }
+                    #join-panel { display: flex; flex-direction: row; gap: 10px; padding: 8px; }
+                    #input-for-name { width: 200px; height: 36px; }
+                    #join-btn { width: 110px; height: 36px; background-color: rgb(11, 92, 255); }
+                </style>
+            </head>
+            <body>
+                <div id="join-panel">
+                    <input id="input-for-name" placeholder="Your Name" value="Alice">
+                    <button id="join-btn">Join</button>
+                </div>
+            </body>
+        </html>"#,
+        "https://app.zoom.us/wc/7982110526/join",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+
+    eval(
+        &mut page,
+        r#"
+        const btn = document.querySelector('#join-btn');
+        const cs = getComputedStyle(btn);
+        if (cs.backgroundColor !== 'rgb(11, 92, 255)') {
+            throw Error('Unexpected backgroundColor: ' + cs.backgroundColor);
+        }
+        const rect = btn.getBoundingClientRect();
+        if (rect.width !== 110 || rect.height !== 36 || rect.x !== 218) {
+            throw Error('Unexpected rect: ' + JSON.stringify(rect));
+        }
+        const hit = document.elementFromPoint(rect.x + 10, rect.y + 10);
+        if (hit !== btn) {
+            throw Error('Expected document.elementFromPoint to return canonical #join-btn');
+        }
+        "#,
+    )
+    .unwrap();
+
+    let snapshot = page.snapshot().unwrap();
+    let tree_str = snapshot.format_tree();
+    assert!(tree_str.contains("textbox \"Your Name\" [@e1] value=\"Alice\""));
+    assert!(tree_str.contains("button \"Join\" [@e2]"));
+}
+
+#[test]
+fn supports_mutation_observer_microtasks_and_range_selection_apis() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r#"<!doctype html>
+        <html>
+            <body>
+                <div id="root" data-stage="init"><span id="child">Hello Zoom</span></div>
+            </body>
+        </html>"#,
+        "https://app.zoom.us/wc/7982110526/join",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+
+    eval(
+        &mut page,
+        r#"
+        const root = document.querySelector('#root');
+        window.mutationSummary = [];
+        const observer = new MutationObserver((records) => {
+            for (const rec of records) {
+                window.mutationSummary.push(
+                    rec.type + ':' + (rec.attributeName || '') + ':' + (rec.oldValue || '') + ':' + rec.addedNodes.length
+                );
+            }
+        });
+        observer.observe(root, {
+            attributes: true,
+            attributeOldValue: true,
+            childList: true,
+            subtree: true
+        });
+
+        root.setAttribute('data-stage', 'joined');
+        const badge = document.createElement('em');
+        badge.textContent = 'Live';
+        root.appendChild(badge);
+
+        const range = document.createRange();
+        range.selectNodeContents(root);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        window.selectedText = sel.toString();
+        "#,
+    )
+    .unwrap();
+
+    eval(
+        &mut page,
+        r#"
+        if (window.mutationSummary.join('|') !== 'attributes:data-stage:init:0|childList:::1') {
+            throw Error('Unexpected mutationSummary: ' + window.mutationSummary.join('|'));
+        }
+        if (window.selectedText !== 'Hello ZoomLive') {
+            throw Error('Unexpected selectedText: ' + window.selectedText);
+        }
+        "#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn validates_html5_form_constraints_validity_state_and_invalid_events() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r#"<!doctype html>
+        <html>
+            <body>
+                <form id="join-form">
+                    <input id="input-for-name" required minlength="3" value="">
+                    <input id="email-input" type="email" value="not-an-email">
+                </form>
+            </body>
+        </html>"#,
+        "https://app.zoom.us/wc/7982110526/join",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+
+    eval(
+        &mut page,
+        r#"
+        const form = document.querySelector('#join-form');
+        const nameInput = document.querySelector('#input-for-name');
+        const emailInput = document.querySelector('#email-input');
+        let invalidCount = 0;
+        nameInput.addEventListener('invalid', () => { invalidCount += 1; });
+        emailInput.addEventListener('invalid', () => { invalidCount += 1; });
+
+        if (!nameInput.validity.valueMissing || nameInput.validity.valid) {
+            throw Error('Expected valueMissing on empty required #input-for-name');
+        }
+        if (!emailInput.validity.typeMismatch || emailInput.validity.valid) {
+            throw Error('Expected typeMismatch on invalid email');
+        }
+        if (form.checkValidity() !== false || invalidCount !== 2) {
+            throw Error('Expected form.checkValidity() to fail and fire 2 invalid events, got ' + invalidCount);
+        }
+
+        nameInput.value = 'Al';
+        if (!nameInput.validity.tooShort) {
+            throw Error('Expected tooShort when length < 3');
+        }
+
+        nameInput.value = 'Alice';
+        emailInput.value = 'alice@quora.com';
+        if (!form.checkValidity()) {
+            throw Error('Expected form.checkValidity() to pass once inputs are valid');
+        }
+
+        const dateInput = document.createElement('input');
+        dateInput.setAttribute('type', 'date');
+        dateInput.setAttribute('min', '2026-09-01');
+        dateInput.setAttribute('max', '2026-09-30');
+        dateInput.setAttribute('step', '7');
+        dateInput.value = '2026-08-31';
+        if (!dateInput.validity.rangeUnderflow) {
+            throw Error('Expected rangeUnderflow for 2026-08-31 < 2026-09-01');
+        }
+        dateInput.value = '2026-09-03';
+        if (!dateInput.validity.stepMismatch) {
+            throw Error('Expected stepMismatch for 2026-09-03 with base 2026-09-01 step 7');
+        }
+        dateInput.value = '2026-09-08';
+        if (!dateInput.validity.valid) {
+            throw Error('Expected valid for 2026-09-08 (2026-09-01 + 7 days)');
+        }
+
+        const numInput = document.createElement('input');
+        numInput.setAttribute('type', 'number');
+        numInput.setAttribute('min', '10');
+        numInput.setAttribute('step', '5');
+        numInput.value = '12';
+        if (!numInput.validity.stepMismatch) {
+            throw Error('Expected stepMismatch for 12 with min=10 step=5');
+        }
+        numInput.value = '10';
+        numInput.stepUp(2);
+        if (numInput.value !== '20' || !numInput.validity.valid) {
+            throw Error('Expected stepUp(2) from 10 with step=5 to yield 20');
+        }
+        "#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn supports_canvas_2d_details_toggle_dialog_modal_css_supports_matchmedia_and_webauthn() {
+    use agent_browser_layout::render_page_to_framebuffer;
+
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r##"<!doctype html>
+        <html>
+            <head>
+                <style>
+                    body { margin: 0; padding: 0; }
+                    #video-canvas { display: block; width: 80px; height: 60px; }
+                </style>
+            </head>
+            <body>
+                <canvas id="video-canvas" width="80" height="60"></canvas>
+                <details id="audio-details">
+                    <summary id="audio-summary">Advanced Audio</summary>
+                    <div id="audio-body">Opus 48kHz</div>
+                </details>
+                <dialog id="passkey-dialog">Passkey Prompt</dialog>
+            </body>
+        </html>"##,
+        "https://app.zoom.us/wc/7982110526/join",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+
+    eval(
+        &mut page,
+        r#"
+        // 1. Canvas 2D context pixel buffer & rasterization
+        const canvas = document.querySelector('#video-canvas');
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#00ff00';
+        ctx.fillRect(10, 10, 30, 30);
+        const px = ctx.getImageData(15, 15, 1, 1).data;
+        if (px[0] !== 0 || px[1] !== 255 || px[2] !== 0 || px[3] !== 255) {
+            throw Error('Unexpected canvas pixel: ' + Array.from(px).join(','));
+        }
+
+        // 2. <details> / <summary> toggle
+        let toggleFired = 0;
+        const details = document.querySelector('#audio-details');
+        const summary = document.querySelector('#audio-summary');
+        details.addEventListener('toggle', () => { toggleFired += 1; });
+        summary.click();
+        if (!details.open || toggleFired !== 1) {
+            throw Error('Expected details.open=true and toggleFired=1');
+        }
+
+        // 3. <dialog> showModal() & close(returnValue)
+        const dialog = document.querySelector('#passkey-dialog');
+        dialog.showModal();
+        if (!dialog.open) throw Error('Expected dialog.open after showModal()');
+        dialog.close('confirmed');
+        if (dialog.open || dialog.returnValue !== 'confirmed') {
+            throw Error('Expected dialog closed with returnValue=confirmed');
+        }
+
+        // 4. CSS.supports & window.matchMedia
+        if (!CSS.supports('display', 'grid') || !window.matchMedia('(min-width: 800px)').matches) {
+            throw Error('Expected CSS.supports and matchMedia(min-width: 800px) to succeed');
+        }
+
+        // 5. WebAuthn navigator.credentials.create
+        navigator.credentials.create({ publicKey: { rp: { id: 'app.zoom.us' } } }).then((cred) => {
+            window.createdCredentialId = cred.id;
+        });
+        "#,
+    )
+    .unwrap();
+
+    eval(
+        &mut page,
+        r#"
+        if (window.createdCredentialId !== 'cred-app.zoom.us') {
+            throw Error('Unexpected createdCredentialId: ' + window.createdCredentialId);
+        }
+        "#,
+    )
+    .unwrap();
+
+    // Verify the <canvas> fillRect is rendered onto the Rust Framebuffer
+    let layout = page.layout_tree().unwrap();
+    let fb = page
+        .with_tree(|tree| render_page_to_framebuffer(tree, &layout))
+        .unwrap();
+    assert_eq!(fb.get_pixel(20, 20), Some([0, 255, 0, 255]));
+}
+
+#[test]
+fn supports_history_push_replace_popstate_scrolling_contenteditable_and_inert_controls() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r#"<!doctype html>
+        <html>
+            <body>
+                <div id="rich-chat" contenteditable="true">Initial note</div>
+                <div id="inert-zone" inert>
+                    <button id="inert-btn">Should not click</button>
+                    <div id="inert-editable" contenteditable="true">Locked</div>
+                </div>
+                <div id="scroll-pane" style="width: 200px; height: 100px;">Scrollable</div>
+            </body>
+        </html>"#,
+        "https://app.zoom.us/wc/7982110526/join",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+
+    eval(
+        &mut page,
+        r#"
+        const chat = document.querySelector('#rich-chat');
+        const inertBtn = document.querySelector('#inert-btn');
+        const inertEd = document.querySelector('#inert-editable');
+        const pane = document.querySelector('#scroll-pane');
+
+        if (!chat.isContentEditable || chat.contentEditable !== 'true') {
+            throw Error('Expected #rich-chat to be contentEditable');
+        }
+        if (inertEd.isContentEditable || !inertBtn.disabled) {
+            throw Error('Expected [inert] subtree to disable editing and controls');
+        }
+
+        // Scroll APIs
+        window.scrollTo(12, 48);
+        window.scrollBy({ left: 8, top: 12 });
+        pane.scrollTo({ left: 5, top: 25 });
+        pane.scrollBy(5, 10);
+        if (window.scrollX !== 20 || window.scrollY !== 60 || pane.scrollLeft !== 10 || pane.scrollTop !== 35) {
+            throw Error('Unexpected scroll coordinates');
+        }
+
+        // History API + popstate
+        let poppedState = null;
+        window.addEventListener('popstate', (e) => {
+            poppedState = e.state;
+        });
+        history.pushState({ step: 1 }, 'Step 1', '/wc/7982110526/active?tab=chat#msg');
+        if (location.pathname !== '/wc/7982110526/active' || location.search !== '?tab=chat' || location.hash !== '#msg') {
+            throw Error('Unexpected location after pushState: ' + location.href);
+        }
+        history.pushState({ step: 2 }, 'Step 2', '/wc/7982110526/roster');
+        history.back();
+        if (!poppedState || poppedState.step !== 1 || location.pathname !== '/wc/7982110526/active') {
+            throw Error('Expected popstate to restore step 1 and URL');
+        }
+        "#,
+    )
+    .unwrap();
+
+    // Verify PageRuntime::set_input_value updates contenteditable element textContent
+    let chat_id = page.query_selector("#rich-chat").unwrap().unwrap();
+    page.set_input_value(
+        chat_id,
+        "Updated meeting transcript",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let text = page
+        .with_tree(|t| t.text_content(chat_id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(text, "Updated meeting transcript");
+}
+
+#[test]
+fn supports_xhr_abort_controller_blob_worker_urls_performance_marks_and_idle_callbacks() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r#"<!doctype html><html><body><div id="status">init</div></body></html>"#,
+        "https://app.zoom.us/wc/7982110526/join",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+
+    page.register_virtual_response(
+        "https://app.zoom.us/api/v1/meeting/config",
+        200,
+        r#"{"codec":"opus","sampleRate":48000}"#,
+    )
+    .unwrap();
+
+    eval(
+        &mut page,
+        r#"
+        // 1. XMLHttpRequest
+        const xhr = new XMLHttpRequest();
+        xhr.responseType = 'json';
+        xhr.open('GET', '/api/v1/meeting/config');
+        xhr.send();
+        if (xhr.status !== 200 || !xhr.response || xhr.response.codec !== 'opus') {
+            throw Error('Unexpected XHR response: ' + JSON.stringify(xhr.response));
+        }
+
+        // 2. AbortController & AbortSignal with fetch
+        const ctrl = new AbortController();
+        ctrl.abort('cancelled_by_agent');
+        let fetchRejected = false;
+        fetch('/api/v1/meeting/config', { signal: ctrl.signal }).catch(() => {
+            fetchRejected = true;
+        });
+
+        // 3. Blob + URL.createObjectURL + Worker
+        const workerBlob = new Blob(['self.onmessage = (e) => self.postMessage(e.data);'], { type: 'application/javascript' });
+        const blobUrl = URL.createObjectURL(workerBlob);
+        const w = new Worker(blobUrl);
+        window.workerAck = false;
+        w.onmessage = (ev) => {
+            if (ev.data && ev.data.ack) window.workerAck = true;
+        };
+        w.postMessage({ frame: 1 });
+        URL.revokeObjectURL(blobUrl);
+
+        // 4. Performance User Timing + requestIdleCallback
+        performance.mark('zoom-join-start');
+        performance.mark('zoom-join-end');
+        const m = performance.measure('zoom-join-latency', 'zoom-join-start', 'zoom-join-end');
+        if (performance.getEntriesByType('mark').length !== 2 || m.entryType !== 'measure') {
+            throw Error('Expected performance marks and measure');
+        }
+        window.idleFired = false;
+        requestIdleCallback((deadline) => {
+            if (deadline.timeRemaining() > 0) window.idleFired = true;
+        });
+        "#,
+    )
+    .unwrap();
+
+    page.advance_timers(Duration::from_millis(20), Duration::from_secs(2))
+        .unwrap();
+
+    eval(
+        &mut page,
+        r#"
+        if (!window.workerAck || !window.idleFired) {
+            throw Error('Expected blob Worker message ack and requestIdleCallback to fire');
+        }
+        "#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn html_image_element_intrinsic_dimensions_and_canvas_draw_image_work() {
+    let html = r#"<!doctype html>
+    <html><body>
+      <img id="red-dot" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==">
+      <canvas id="stage" width="10" height="10"></canvas>
+    </body></html>"#;
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        html,
+        "https://example.com/",
+        None,
+        Duration::from_secs(2),
+    )
+    .expect("load html");
+
+    let out = page
+        .evaluate_to_string(
+            r#"(() => {
+                const img = document.getElementById('red-dot');
+                const c = document.getElementById('stage');
+                const ctx = c.getContext('2d');
+                ctx.drawImage(img, 0, 0, 4, 4);
+                const px = ctx.getImageData(2, 2, 1, 1).data;
+                const dynImg = new Image(64, 32);
+                return JSON.stringify({
+                    nw: img.naturalWidth,
+                    nh: img.naturalHeight,
+                    complete: img.complete,
+                    r: px[0],
+                    g: px[1],
+                    b: px[2],
+                    a: px[3],
+                    dynW: dynImg.width,
+                    dynH: dynImg.height,
+                });
+            })()"#,
+            "img_canvas.js",
+            Duration::from_secs(2),
+        )
+        .expect("eval img canvas");
+    assert_eq!(
+        out,
+        r#"{"nw":1,"nh":1,"complete":true,"r":255,"g":0,"b":0,"a":127,"dynW":64,"dynH":32}"#
+    );
+}
+
+#[test]
+fn css_style_declaration_stylesheets_resize_intersection_observers_clipboard_and_fullscreen_work() {
+    let html = r#"<!doctype html>
+    <html><head><style>.box { width: 100px; height: 50px; }</style></head>
+    <body><div id="target" class="box">Tile</div></body></html>"#;
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        html,
+        "https://example.com/",
+        None,
+        Duration::from_secs(2),
+    )
+    .expect("load html");
+
+    page.evaluate(
+        r#"(() => {
+            const el = document.getElementById('target');
+            el.style.width = '240px';
+            el.style.setProperty('--tile-bg', 'rgb(11, 92, 255)');
+            el.style.backgroundColor = 'var(--tile-bg)';
+
+            document.styleSheets[0].insertRule('#target { height: 90px; }', 1);
+
+            let resizeObserved = 0;
+            let intersectRatio = 0;
+            const ro = new ResizeObserver((entries) => {
+                resizeObserved = entries[0].contentRect.width;
+            });
+            ro.observe(el);
+
+            const io = new IntersectionObserver((entries) => {
+                intersectRatio = entries[0].intersectionRatio;
+            });
+            io.observe(el);
+
+            const xml = new XMLSerializer().serializeToString(el);
+            const svgDoc = new DOMParser().parseFromString('<svg viewBox="0 0 10 10"><circle r="5"/></svg>', 'image/svg+xml');
+            let clipVal = '';
+            navigator.clipboard.writeText('meeting-id-7982110526');
+            navigator.clipboard.readText().then(t => { clipVal = t; });
+            el.requestFullscreen();
+            const fsTag = document.fullscreenElement ? document.fullscreenElement.id : '';
+            document.exitFullscreen();
+
+            Promise.resolve().then(() => {
+                globalThis.__obsResult = JSON.stringify({
+                    computedW: getComputedStyle(el).width,
+                    computedH: getComputedStyle(el).height,
+                    computedBg: getComputedStyle(el).backgroundColor,
+                    resizeW: resizeObserved,
+                    intersectRatio,
+                    hasXml: xml.includes('id="target"'),
+                    svgRoot: svgDoc.documentElement.tagName.toLowerCase(),
+                    clipVal,
+                    fsTag,
+                    fsAfterExit: document.fullscreenElement,
+                    vis: document.visibilityState,
+                });
+            });
+        })()"#,
+        "observers_cssom.js",
+        Duration::from_secs(2),
+    )
+    .expect("eval observers");
+    let out = page
+        .evaluate_to_string(
+            "globalThis.__obsResult",
+            "read_obs.js",
+            Duration::from_secs(2),
+        )
+        .expect("read obs");
+    assert_eq!(
+        out,
+        r#"{"computedW":"240px","computedH":"90px","computedBg":"rgb(11, 92, 255)","resizeW":240,"intersectRatio":1,"hasXml":true,"svgRoot":"svg","clipVal":"meeting-id-7982110526","fsTag":"target","fsAfterExit":null,"vis":"visible"}"#
+    );
+}
+
+#[test]
+fn web_crypto_subtle_indexeddb_and_webrtc_peer_connection_audio_bridge_work() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        "<!doctype html><html><body></body></html>",
+        "https://app.zoom.us/wc/7982110526/join",
+        None,
+        Duration::from_secs(2),
+    )
+    .expect("load html");
+
+    page.evaluate(
+        r#"(() => {
+            globalThis.__testState = {
+                uuidLen: crypto.randomUUID().length,
+                randLen: crypto.getRandomValues(new Uint8Array(4)).length,
+                shaPrefix: '',
+                hmacVerified: false,
+                idbHost: null,
+                pcState: '',
+                dcMsg: '',
+                remoteTrackId: '',
+            };
+            crypto.subtle.digest('SHA-256', 'abc').then(buf => {
+                globalThis.__testState.shaPrefix = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
+            });
+            crypto.subtle.importKey('raw', 'zoom-secret', { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify'])
+                .then(k => crypto.subtle.sign('HMAC', k, '7982110526').then(sig => crypto.subtle.verify('HMAC', k, sig, '7982110526')))
+                .then(ok => { globalThis.__testState.hmacVerified = ok; });
+
+            const openReq = indexedDB.open('zoom-cache', 1);
+            openReq.onupgradeneeded = () => {
+                openReq.result.createObjectStore('meetings', { keyPath: 'id' });
+            };
+            openReq.onsuccess = () => {
+                const db = openReq.result;
+                const tx = db.transaction('meetings', 'readwrite');
+                const store = tx.objectStore('meetings');
+                store.put({ id: '7982110526', host: 'Quora' });
+                const getReq = store.get('7982110526');
+                getReq.onsuccess = () => {
+                    globalThis.__testState.idbHost = getReq.result ? getReq.result.host : null;
+                };
+            };
+
+            const pc = new RTCPeerConnection();
+            pc.ontrack = (ev) => {
+                globalThis.__testState.remoteTrackId = ev.track.id;
+            };
+            const dc = pc.createDataChannel('zoom-control');
+            dc.send('hello-zoom');
+            globalThis.__testState.dcMsg = dc.sentMessages[0];
+            pc.createOffer()
+                .then(offer => pc.setLocalDescription(offer))
+                .then(() => pc.setRemoteDescription({ type: 'answer', sdp: 'v=0\r\n' }))
+                .then(() => {
+                    globalThis.__testState.pcState = pc.connectionState;
+                    pc.receiveRemoteAudioTrack('rtc-speaker-1', 'Dr. Smith', [0.25, -0.25, 0.3, -0.3], 16000, 100);
+                });
+        })()"#,
+        "crypto_idb_rtc.js",
+        Duration::from_secs(2),
+    )
+    .expect("eval crypto_idb_rtc");
+
+    let out = page
+        .evaluate_to_string(
+            "JSON.stringify(globalThis.__testState)",
+            "read.js",
+            Duration::from_secs(2),
+        )
+        .expect("read");
+    assert_eq!(
+        out,
+        r#"{"uuidLen":36,"randLen":4,"shaPrefix":"ba7816bf8f01cfea","hmacVerified":true,"idbHost":"Quora","pcState":"connected","dcMsg":"hello-zoom","remoteTrackId":"remote-audio-rtc-speaker-1"}"#
+    );
+
+    let stats = page
+        .with_audio_hub(|hub| hub.participant_stats())
+        .expect("audio stats");
+    assert_eq!(stats.len(), 1);
+    assert_eq!(stats[0].user_id, "rtc-speaker-1");
+    assert_eq!(stats[0].display_name, "Dr. Smith");
+}
+
+#[test]
+fn shadow_dom_custom_elements_and_media_recorder_wav_export_work() {
+    let html = r#"<!doctype html>
+    <html><body>
+      <zoom-speaker-tile id="tile" speaker="Alice"><span slot="title">Lead Architect</span></zoom-speaker-tile>
+    </body></html>"#;
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        html,
+        "https://app.zoom.us/wc/7982110526/join",
+        None,
+        Duration::from_secs(2),
+    )
+    .expect("load html");
+
+    page.evaluate(
+        r#"(() => {
+            class ZoomSpeakerTile {
+                static get observedAttributes() { return ['speaker']; }
+                connectedCallback() {
+                    this._connected = true;
+                    const sr = this.attachShadow({ mode: 'open' });
+                    sr.innerHTML = '<div class="header"><slot name="title"></slot></div>';
+                }
+                attributeChangedCallback(name, _oldVal, newVal) {
+                    this._speakerAttr = `${name}=${newVal}`;
+                }
+            }
+            customElements.define('zoom-speaker-tile', ZoomSpeakerTile);
+
+            const tile = document.getElementById('tile');
+            const slotEl = tile.shadowRoot.querySelector('slot');
+            const assigned = slotEl.assignedElements();
+
+            // Push participant audio and record via MediaRecorder
+            __zoomPushParticipantPcm('u-1', 'Alice', [0.4, -0.4, 0.3, -0.3], 16000);
+            let wavSize = 0;
+            let wavHeader = '';
+            const rec = new MediaRecorder(null, { mimeType: 'audio/wav' });
+            rec.ondataavailable = (ev) => {
+                wavSize = ev.data.size;
+                const b = ev.data._bytes;
+                wavHeader = String.fromCharCode(b[0], b[1], b[2], b[3]);
+            };
+            rec.start();
+            rec.stop();
+
+            globalThis.__wcAndMedia = JSON.stringify({
+                connected: Boolean(tile._connected),
+                speakerAttr: tile._speakerAttr,
+                hasShadow: Boolean(tile.shadowRoot),
+                slottedText: assigned.length === 1 ? assigned[0].textContent : '',
+                supported: MediaRecorder.isTypeSupported('audio/wav'),
+                wavHeader,
+                wavValid: wavSize > 44,
+            });
+        })()"#,
+        "wc_media.js",
+        Duration::from_secs(2),
+    )
+    .expect("eval wc_media");
+
+    let out = page
+        .evaluate_to_string("globalThis.__wcAndMedia", "read.js", Duration::from_secs(2))
+        .expect("read");
+    assert_eq!(
+        out,
+        r#"{"connected":true,"speakerAttr":"speaker=Alice","hasShadow":true,"slottedText":"Lead Architect","supported":true,"wavHeader":"RIFF","wavValid":true}"#
+    );
+}

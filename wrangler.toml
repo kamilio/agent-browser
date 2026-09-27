@@ -1,0 +1,15 @@
+name = "agent-browser-rust"
+main = "crates/browser/src/main.rs"
+compatibility_date = "2026-09-25"
+workers_dev = true
+
+[build]
+command = "cargo build --release -p agent-browser"
+
+[[durable_objects.bindings]]
+name = "BROWSER_SESSION"
+class_name = "AgentBrowserSession"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AgentBrowserSession"]
