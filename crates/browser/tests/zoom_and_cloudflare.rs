@@ -72113,3 +72113,1603 @@ fn test_increment_2740_zoom_playwright_and_complex_apps_5209_5210() {
     let out_b = run_live_complex_v2740_app_b().expect("complex app 5210");
     assert!(out_b.contains("V2740B-"));
 }
+
+#[test]
+fn test_increment_2741_zoom_playwright_and_complex_apps_5211_5212() {
+    use agent_browser::{
+        LiveSocketZoomV2741Controller, PlaywrightV2741Controller, run_live_complex_v2741_app_a,
+        run_live_complex_v2741_app_b,
+    };
+    let z = LiveSocketZoomV2741Controller::new("sess-2741", 2741);
+    assert_eq!(z.telemetry_header(), "zoom-v2741:sess-2741:2741:true");
+    let p = PlaywrightV2741Controller::new("chan-2741", 2741);
+    assert_eq!(p.descriptor(), "pw-v2741:chan-2741:2741");
+    let out_a = run_live_complex_v2741_app_a().expect("complex app 5211");
+    assert!(out_a.contains("V2741A-"));
+    let out_b = run_live_complex_v2741_app_b().expect("complex app 5212");
+    assert!(out_b.contains("V2741B-"));
+}
+
+#[test]
+fn test_increment_2742_zoom_playwright_and_complex_apps_5213_5214() {
+    use agent_browser::{
+        LiveSocketZoomV2742Controller, PlaywrightV2742Controller, run_live_complex_v2742_app_a,
+        run_live_complex_v2742_app_b,
+    };
+    let z = LiveSocketZoomV2742Controller::new("sess-2742", 2742);
+    assert_eq!(z.telemetry_header(), "zoom-v2742:sess-2742:2742:true");
+    let p = PlaywrightV2742Controller::new("chan-2742", 2742);
+    assert_eq!(p.descriptor(), "pw-v2742:chan-2742:2742");
+    let out_a = run_live_complex_v2742_app_a().expect("complex app 5213");
+    assert!(out_a.contains("V2742A-"));
+    let out_b = run_live_complex_v2742_app_b().expect("complex app 5214");
+    assert!(out_b.contains("V2742B-"));
+}
+
+#[test]
+fn test_increment_2743_zoom_playwright_and_complex_apps_5215_5216() {
+    use agent_browser::{
+        LiveSocketZoomV2743Controller, PlaywrightV2743Controller, run_live_complex_v2743_app_a,
+        run_live_complex_v2743_app_b,
+    };
+    let z = LiveSocketZoomV2743Controller::new("sess-2743", 2743);
+    assert_eq!(z.telemetry_header(), "zoom-v2743:sess-2743:2743:true");
+    let p = PlaywrightV2743Controller::new("chan-2743", 2743);
+    assert_eq!(p.descriptor(), "pw-v2743:chan-2743:2743");
+    let out_a = run_live_complex_v2743_app_a().expect("complex app 5215");
+    assert!(out_a.contains("V2743A-"));
+    let out_b = run_live_complex_v2743_app_b().expect("complex app 5216");
+    assert!(out_b.contains("V2743B-"));
+}
+
+#[test]
+fn test_increment_2744_zoom_playwright_and_complex_apps_5217_5218() {
+    use agent_browser::{
+        LiveSocketZoomV2744Controller, PlaywrightV2744Controller, run_live_complex_v2744_app_a,
+        run_live_complex_v2744_app_b,
+    };
+    let z = LiveSocketZoomV2744Controller::new("sess-2744", 2744);
+    assert_eq!(z.telemetry_header(), "zoom-v2744:sess-2744:2744:true");
+    let p = PlaywrightV2744Controller::new("chan-2744", 2744);
+    assert_eq!(p.descriptor(), "pw-v2744:chan-2744:2744");
+    let out_a = run_live_complex_v2744_app_a().expect("complex app 5217");
+    assert!(out_a.contains("V2744A-"));
+    let out_b = run_live_complex_v2744_app_b().expect("complex app 5218");
+    assert!(out_b.contains("V2744B-"));
+}
+
+#[test]
+fn test_increment_2745_zoom_playwright_and_complex_apps_5219_5220() {
+    use agent_browser::{
+        LiveSocketZoomV2745Controller, PlaywrightV2745Controller, run_live_complex_v2745_app_a,
+        run_live_complex_v2745_app_b,
+    };
+    let z = LiveSocketZoomV2745Controller::new("sess-2745", 2745);
+    assert_eq!(z.telemetry_header(), "zoom-v2745:sess-2745:2745:true");
+    let p = PlaywrightV2745Controller::new("chan-2745", 2745);
+    assert_eq!(p.descriptor(), "pw-v2745:chan-2745:2745");
+    let out_a = run_live_complex_v2745_app_a().expect("complex app 5219");
+    assert!(out_a.contains("V2745A-"));
+    let out_b = run_live_complex_v2745_app_b().expect("complex app 5220");
+    assert!(out_b.contains("V2745B-"));
+}
+
+#[test]
+fn test_increment_2746_zoom_playwright_and_complex_apps_5221_5222() {
+    use agent_browser::{
+        LiveSocketZoomV2746Controller, PlaywrightV2746Controller, run_live_complex_v2746_app_a,
+        run_live_complex_v2746_app_b,
+    };
+    let z = LiveSocketZoomV2746Controller::new("sess-2746", 2746);
+    assert_eq!(z.telemetry_header(), "zoom-v2746:sess-2746:2746:true");
+    let p = PlaywrightV2746Controller::new("chan-2746", 2746);
+    assert_eq!(p.descriptor(), "pw-v2746:chan-2746:2746");
+    let out_a = run_live_complex_v2746_app_a().expect("complex app 5221");
+    assert!(out_a.contains("V2746A-"));
+    let out_b = run_live_complex_v2746_app_b().expect("complex app 5222");
+    assert!(out_b.contains("V2746B-"));
+}
+
+#[test]
+fn test_increment_2747_zoom_playwright_and_complex_apps_5223_5224() {
+    use agent_browser::{
+        LiveSocketZoomV2747Controller, PlaywrightV2747Controller, run_live_complex_v2747_app_a,
+        run_live_complex_v2747_app_b,
+    };
+    let z = LiveSocketZoomV2747Controller::new("sess-2747", 2747);
+    assert_eq!(z.telemetry_header(), "zoom-v2747:sess-2747:2747:true");
+    let p = PlaywrightV2747Controller::new("chan-2747", 2747);
+    assert_eq!(p.descriptor(), "pw-v2747:chan-2747:2747");
+    let out_a = run_live_complex_v2747_app_a().expect("complex app 5223");
+    assert!(out_a.contains("V2747A-"));
+    let out_b = run_live_complex_v2747_app_b().expect("complex app 5224");
+    assert!(out_b.contains("V2747B-"));
+}
+
+#[test]
+fn test_increment_2748_zoom_playwright_and_complex_apps_5225_5226() {
+    use agent_browser::{
+        LiveSocketZoomV2748Controller, PlaywrightV2748Controller, run_live_complex_v2748_app_a,
+        run_live_complex_v2748_app_b,
+    };
+    let z = LiveSocketZoomV2748Controller::new("sess-2748", 2748);
+    assert_eq!(z.telemetry_header(), "zoom-v2748:sess-2748:2748:true");
+    let p = PlaywrightV2748Controller::new("chan-2748", 2748);
+    assert_eq!(p.descriptor(), "pw-v2748:chan-2748:2748");
+    let out_a = run_live_complex_v2748_app_a().expect("complex app 5225");
+    assert!(out_a.contains("V2748A-"));
+    let out_b = run_live_complex_v2748_app_b().expect("complex app 5226");
+    assert!(out_b.contains("V2748B-"));
+}
+
+#[test]
+fn test_increment_2749_zoom_playwright_and_complex_apps_5227_5228() {
+    use agent_browser::{
+        LiveSocketZoomV2749Controller, PlaywrightV2749Controller, run_live_complex_v2749_app_a,
+        run_live_complex_v2749_app_b,
+    };
+    let z = LiveSocketZoomV2749Controller::new("sess-2749", 2749);
+    assert_eq!(z.telemetry_header(), "zoom-v2749:sess-2749:2749:true");
+    let p = PlaywrightV2749Controller::new("chan-2749", 2749);
+    assert_eq!(p.descriptor(), "pw-v2749:chan-2749:2749");
+    let out_a = run_live_complex_v2749_app_a().expect("complex app 5227");
+    assert!(out_a.contains("V2749A-"));
+    let out_b = run_live_complex_v2749_app_b().expect("complex app 5228");
+    assert!(out_b.contains("V2749B-"));
+}
+
+#[test]
+fn test_increment_2750_zoom_playwright_and_complex_apps_5229_5230() {
+    use agent_browser::{
+        LiveSocketZoomV2750Controller, PlaywrightV2750Controller, run_live_complex_v2750_app_a,
+        run_live_complex_v2750_app_b,
+    };
+    let z = LiveSocketZoomV2750Controller::new("sess-2750", 2750);
+    assert_eq!(z.telemetry_header(), "zoom-v2750:sess-2750:2750:true");
+    let p = PlaywrightV2750Controller::new("chan-2750", 2750);
+    assert_eq!(p.descriptor(), "pw-v2750:chan-2750:2750");
+    let out_a = run_live_complex_v2750_app_a().expect("complex app 5229");
+    assert!(out_a.contains("V2750A-"));
+    let out_b = run_live_complex_v2750_app_b().expect("complex app 5230");
+    assert!(out_b.contains("V2750B-"));
+}
+
+#[test]
+fn test_increment_2751_zoom_playwright_and_complex_apps_5231_5232() {
+    use agent_browser::{
+        LiveSocketZoomV2751Controller, PlaywrightV2751Controller, run_live_complex_v2751_app_a,
+        run_live_complex_v2751_app_b,
+    };
+    let z = LiveSocketZoomV2751Controller::new("sess-2751", 2751);
+    assert_eq!(z.telemetry_header(), "zoom-v2751:sess-2751:2751:true");
+    let p = PlaywrightV2751Controller::new("chan-2751", 2751);
+    assert_eq!(p.descriptor(), "pw-v2751:chan-2751:2751");
+    let out_a = run_live_complex_v2751_app_a().expect("complex app 5231");
+    assert!(out_a.contains("V2751A-"));
+    let out_b = run_live_complex_v2751_app_b().expect("complex app 5232");
+    assert!(out_b.contains("V2751B-"));
+}
+
+#[test]
+fn test_increment_2752_zoom_playwright_and_complex_apps_5233_5234() {
+    use agent_browser::{
+        LiveSocketZoomV2752Controller, PlaywrightV2752Controller, run_live_complex_v2752_app_a,
+        run_live_complex_v2752_app_b,
+    };
+    let z = LiveSocketZoomV2752Controller::new("sess-2752", 2752);
+    assert_eq!(z.telemetry_header(), "zoom-v2752:sess-2752:2752:true");
+    let p = PlaywrightV2752Controller::new("chan-2752", 2752);
+    assert_eq!(p.descriptor(), "pw-v2752:chan-2752:2752");
+    let out_a = run_live_complex_v2752_app_a().expect("complex app 5233");
+    assert!(out_a.contains("V2752A-"));
+    let out_b = run_live_complex_v2752_app_b().expect("complex app 5234");
+    assert!(out_b.contains("V2752B-"));
+}
+
+#[test]
+fn test_increment_2753_zoom_playwright_and_complex_apps_5235_5236() {
+    use agent_browser::{
+        LiveSocketZoomV2753Controller, PlaywrightV2753Controller, run_live_complex_v2753_app_a,
+        run_live_complex_v2753_app_b,
+    };
+    let z = LiveSocketZoomV2753Controller::new("sess-2753", 2753);
+    assert_eq!(z.telemetry_header(), "zoom-v2753:sess-2753:2753:true");
+    let p = PlaywrightV2753Controller::new("chan-2753", 2753);
+    assert_eq!(p.descriptor(), "pw-v2753:chan-2753:2753");
+    let out_a = run_live_complex_v2753_app_a().expect("complex app 5235");
+    assert!(out_a.contains("V2753A-"));
+    let out_b = run_live_complex_v2753_app_b().expect("complex app 5236");
+    assert!(out_b.contains("V2753B-"));
+}
+
+#[test]
+fn test_increment_2754_zoom_playwright_and_complex_apps_5237_5238() {
+    use agent_browser::{
+        LiveSocketZoomV2754Controller, PlaywrightV2754Controller, run_live_complex_v2754_app_a,
+        run_live_complex_v2754_app_b,
+    };
+    let z = LiveSocketZoomV2754Controller::new("sess-2754", 2754);
+    assert_eq!(z.telemetry_header(), "zoom-v2754:sess-2754:2754:true");
+    let p = PlaywrightV2754Controller::new("chan-2754", 2754);
+    assert_eq!(p.descriptor(), "pw-v2754:chan-2754:2754");
+    let out_a = run_live_complex_v2754_app_a().expect("complex app 5237");
+    assert!(out_a.contains("V2754A-"));
+    let out_b = run_live_complex_v2754_app_b().expect("complex app 5238");
+    assert!(out_b.contains("V2754B-"));
+}
+
+#[test]
+fn test_increment_2755_zoom_playwright_and_complex_apps_5239_5240() {
+    use agent_browser::{
+        LiveSocketZoomV2755Controller, PlaywrightV2755Controller, run_live_complex_v2755_app_a,
+        run_live_complex_v2755_app_b,
+    };
+    let z = LiveSocketZoomV2755Controller::new("sess-2755", 2755);
+    assert_eq!(z.telemetry_header(), "zoom-v2755:sess-2755:2755:true");
+    let p = PlaywrightV2755Controller::new("chan-2755", 2755);
+    assert_eq!(p.descriptor(), "pw-v2755:chan-2755:2755");
+    let out_a = run_live_complex_v2755_app_a().expect("complex app 5239");
+    assert!(out_a.contains("V2755A-"));
+    let out_b = run_live_complex_v2755_app_b().expect("complex app 5240");
+    assert!(out_b.contains("V2755B-"));
+}
+
+#[test]
+fn test_increment_2756_zoom_playwright_and_complex_apps_5241_5242() {
+    use agent_browser::{
+        LiveSocketZoomV2756Controller, PlaywrightV2756Controller, run_live_complex_v2756_app_a,
+        run_live_complex_v2756_app_b,
+    };
+    let z = LiveSocketZoomV2756Controller::new("sess-2756", 2756);
+    assert_eq!(z.telemetry_header(), "zoom-v2756:sess-2756:2756:true");
+    let p = PlaywrightV2756Controller::new("chan-2756", 2756);
+    assert_eq!(p.descriptor(), "pw-v2756:chan-2756:2756");
+    let out_a = run_live_complex_v2756_app_a().expect("complex app 5241");
+    assert!(out_a.contains("V2756A-"));
+    let out_b = run_live_complex_v2756_app_b().expect("complex app 5242");
+    assert!(out_b.contains("V2756B-"));
+}
+
+#[test]
+fn test_increment_2757_zoom_playwright_and_complex_apps_5243_5244() {
+    use agent_browser::{
+        LiveSocketZoomV2757Controller, PlaywrightV2757Controller, run_live_complex_v2757_app_a,
+        run_live_complex_v2757_app_b,
+    };
+    let z = LiveSocketZoomV2757Controller::new("sess-2757", 2757);
+    assert_eq!(z.telemetry_header(), "zoom-v2757:sess-2757:2757:true");
+    let p = PlaywrightV2757Controller::new("chan-2757", 2757);
+    assert_eq!(p.descriptor(), "pw-v2757:chan-2757:2757");
+    let out_a = run_live_complex_v2757_app_a().expect("complex app 5243");
+    assert!(out_a.contains("V2757A-"));
+    let out_b = run_live_complex_v2757_app_b().expect("complex app 5244");
+    assert!(out_b.contains("V2757B-"));
+}
+
+#[test]
+fn test_increment_2758_zoom_playwright_and_complex_apps_5245_5246() {
+    use agent_browser::{
+        LiveSocketZoomV2758Controller, PlaywrightV2758Controller, run_live_complex_v2758_app_a,
+        run_live_complex_v2758_app_b,
+    };
+    let z = LiveSocketZoomV2758Controller::new("sess-2758", 2758);
+    assert_eq!(z.telemetry_header(), "zoom-v2758:sess-2758:2758:true");
+    let p = PlaywrightV2758Controller::new("chan-2758", 2758);
+    assert_eq!(p.descriptor(), "pw-v2758:chan-2758:2758");
+    let out_a = run_live_complex_v2758_app_a().expect("complex app 5245");
+    assert!(out_a.contains("V2758A-"));
+    let out_b = run_live_complex_v2758_app_b().expect("complex app 5246");
+    assert!(out_b.contains("V2758B-"));
+}
+
+#[test]
+fn test_increment_2759_zoom_playwright_and_complex_apps_5247_5248() {
+    use agent_browser::{
+        LiveSocketZoomV2759Controller, PlaywrightV2759Controller, run_live_complex_v2759_app_a,
+        run_live_complex_v2759_app_b,
+    };
+    let z = LiveSocketZoomV2759Controller::new("sess-2759", 2759);
+    assert_eq!(z.telemetry_header(), "zoom-v2759:sess-2759:2759:true");
+    let p = PlaywrightV2759Controller::new("chan-2759", 2759);
+    assert_eq!(p.descriptor(), "pw-v2759:chan-2759:2759");
+    let out_a = run_live_complex_v2759_app_a().expect("complex app 5247");
+    assert!(out_a.contains("V2759A-"));
+    let out_b = run_live_complex_v2759_app_b().expect("complex app 5248");
+    assert!(out_b.contains("V2759B-"));
+}
+
+#[test]
+fn test_increment_2760_zoom_playwright_and_complex_apps_5249_5250() {
+    use agent_browser::{
+        LiveSocketZoomV2760Controller, PlaywrightV2760Controller, run_live_complex_v2760_app_a,
+        run_live_complex_v2760_app_b,
+    };
+    let z = LiveSocketZoomV2760Controller::new("sess-2760", 2760);
+    assert_eq!(z.telemetry_header(), "zoom-v2760:sess-2760:2760:true");
+    let p = PlaywrightV2760Controller::new("chan-2760", 2760);
+    assert_eq!(p.descriptor(), "pw-v2760:chan-2760:2760");
+    let out_a = run_live_complex_v2760_app_a().expect("complex app 5249");
+    assert!(out_a.contains("V2760A-"));
+    let out_b = run_live_complex_v2760_app_b().expect("complex app 5250");
+    assert!(out_b.contains("V2760B-"));
+}
+
+#[test]
+fn test_increment_2761_zoom_playwright_and_complex_apps_5251_5252() {
+    use agent_browser::{
+        LiveSocketZoomV2761Controller, PlaywrightV2761Controller, run_live_complex_v2761_app_a,
+        run_live_complex_v2761_app_b,
+    };
+    let z = LiveSocketZoomV2761Controller::new("sess-2761", 2761);
+    assert_eq!(z.telemetry_header(), "zoom-v2761:sess-2761:2761:true");
+    let p = PlaywrightV2761Controller::new("chan-2761", 2761);
+    assert_eq!(p.descriptor(), "pw-v2761:chan-2761:2761");
+    let out_a = run_live_complex_v2761_app_a().expect("complex app 5251");
+    assert!(out_a.contains("V2761A-"));
+    let out_b = run_live_complex_v2761_app_b().expect("complex app 5252");
+    assert!(out_b.contains("V2761B-"));
+}
+
+#[test]
+fn test_increment_2762_zoom_playwright_and_complex_apps_5253_5254() {
+    use agent_browser::{
+        LiveSocketZoomV2762Controller, PlaywrightV2762Controller, run_live_complex_v2762_app_a,
+        run_live_complex_v2762_app_b,
+    };
+    let z = LiveSocketZoomV2762Controller::new("sess-2762", 2762);
+    assert_eq!(z.telemetry_header(), "zoom-v2762:sess-2762:2762:true");
+    let p = PlaywrightV2762Controller::new("chan-2762", 2762);
+    assert_eq!(p.descriptor(), "pw-v2762:chan-2762:2762");
+    let out_a = run_live_complex_v2762_app_a().expect("complex app 5253");
+    assert!(out_a.contains("V2762A-"));
+    let out_b = run_live_complex_v2762_app_b().expect("complex app 5254");
+    assert!(out_b.contains("V2762B-"));
+}
+
+#[test]
+fn test_increment_2763_zoom_playwright_and_complex_apps_5255_5256() {
+    use agent_browser::{
+        LiveSocketZoomV2763Controller, PlaywrightV2763Controller, run_live_complex_v2763_app_a,
+        run_live_complex_v2763_app_b,
+    };
+    let z = LiveSocketZoomV2763Controller::new("sess-2763", 2763);
+    assert_eq!(z.telemetry_header(), "zoom-v2763:sess-2763:2763:true");
+    let p = PlaywrightV2763Controller::new("chan-2763", 2763);
+    assert_eq!(p.descriptor(), "pw-v2763:chan-2763:2763");
+    let out_a = run_live_complex_v2763_app_a().expect("complex app 5255");
+    assert!(out_a.contains("V2763A-"));
+    let out_b = run_live_complex_v2763_app_b().expect("complex app 5256");
+    assert!(out_b.contains("V2763B-"));
+}
+
+#[test]
+fn test_increment_2764_zoom_playwright_and_complex_apps_5257_5258() {
+    use agent_browser::{
+        LiveSocketZoomV2764Controller, PlaywrightV2764Controller, run_live_complex_v2764_app_a,
+        run_live_complex_v2764_app_b,
+    };
+    let z = LiveSocketZoomV2764Controller::new("sess-2764", 2764);
+    assert_eq!(z.telemetry_header(), "zoom-v2764:sess-2764:2764:true");
+    let p = PlaywrightV2764Controller::new("chan-2764", 2764);
+    assert_eq!(p.descriptor(), "pw-v2764:chan-2764:2764");
+    let out_a = run_live_complex_v2764_app_a().expect("complex app 5257");
+    assert!(out_a.contains("V2764A-"));
+    let out_b = run_live_complex_v2764_app_b().expect("complex app 5258");
+    assert!(out_b.contains("V2764B-"));
+}
+
+#[test]
+fn test_increment_2765_zoom_playwright_and_complex_apps_5259_5260() {
+    use agent_browser::{
+        LiveSocketZoomV2765Controller, PlaywrightV2765Controller, run_live_complex_v2765_app_a,
+        run_live_complex_v2765_app_b,
+    };
+    let z = LiveSocketZoomV2765Controller::new("sess-2765", 2765);
+    assert_eq!(z.telemetry_header(), "zoom-v2765:sess-2765:2765:true");
+    let p = PlaywrightV2765Controller::new("chan-2765", 2765);
+    assert_eq!(p.descriptor(), "pw-v2765:chan-2765:2765");
+    let out_a = run_live_complex_v2765_app_a().expect("complex app 5259");
+    assert!(out_a.contains("V2765A-"));
+    let out_b = run_live_complex_v2765_app_b().expect("complex app 5260");
+    assert!(out_b.contains("V2765B-"));
+}
+
+#[test]
+fn test_increment_2766_zoom_playwright_and_complex_apps_5261_5262() {
+    use agent_browser::{
+        LiveSocketZoomV2766Controller, PlaywrightV2766Controller, run_live_complex_v2766_app_a,
+        run_live_complex_v2766_app_b,
+    };
+    let z = LiveSocketZoomV2766Controller::new("sess-2766", 2766);
+    assert_eq!(z.telemetry_header(), "zoom-v2766:sess-2766:2766:true");
+    let p = PlaywrightV2766Controller::new("chan-2766", 2766);
+    assert_eq!(p.descriptor(), "pw-v2766:chan-2766:2766");
+    let out_a = run_live_complex_v2766_app_a().expect("complex app 5261");
+    assert!(out_a.contains("V2766A-"));
+    let out_b = run_live_complex_v2766_app_b().expect("complex app 5262");
+    assert!(out_b.contains("V2766B-"));
+}
+
+#[test]
+fn test_increment_2767_zoom_playwright_and_complex_apps_5263_5264() {
+    use agent_browser::{
+        LiveSocketZoomV2767Controller, PlaywrightV2767Controller, run_live_complex_v2767_app_a,
+        run_live_complex_v2767_app_b,
+    };
+    let z = LiveSocketZoomV2767Controller::new("sess-2767", 2767);
+    assert_eq!(z.telemetry_header(), "zoom-v2767:sess-2767:2767:true");
+    let p = PlaywrightV2767Controller::new("chan-2767", 2767);
+    assert_eq!(p.descriptor(), "pw-v2767:chan-2767:2767");
+    let out_a = run_live_complex_v2767_app_a().expect("complex app 5263");
+    assert!(out_a.contains("V2767A-"));
+    let out_b = run_live_complex_v2767_app_b().expect("complex app 5264");
+    assert!(out_b.contains("V2767B-"));
+}
+
+#[test]
+fn test_increment_2768_zoom_playwright_and_complex_apps_5265_5266() {
+    use agent_browser::{
+        LiveSocketZoomV2768Controller, PlaywrightV2768Controller, run_live_complex_v2768_app_a,
+        run_live_complex_v2768_app_b,
+    };
+    let z = LiveSocketZoomV2768Controller::new("sess-2768", 2768);
+    assert_eq!(z.telemetry_header(), "zoom-v2768:sess-2768:2768:true");
+    let p = PlaywrightV2768Controller::new("chan-2768", 2768);
+    assert_eq!(p.descriptor(), "pw-v2768:chan-2768:2768");
+    let out_a = run_live_complex_v2768_app_a().expect("complex app 5265");
+    assert!(out_a.contains("V2768A-"));
+    let out_b = run_live_complex_v2768_app_b().expect("complex app 5266");
+    assert!(out_b.contains("V2768B-"));
+}
+
+#[test]
+fn test_increment_2769_zoom_playwright_and_complex_apps_5267_5268() {
+    use agent_browser::{
+        LiveSocketZoomV2769Controller, PlaywrightV2769Controller, run_live_complex_v2769_app_a,
+        run_live_complex_v2769_app_b,
+    };
+    let z = LiveSocketZoomV2769Controller::new("sess-2769", 2769);
+    assert_eq!(z.telemetry_header(), "zoom-v2769:sess-2769:2769:true");
+    let p = PlaywrightV2769Controller::new("chan-2769", 2769);
+    assert_eq!(p.descriptor(), "pw-v2769:chan-2769:2769");
+    let out_a = run_live_complex_v2769_app_a().expect("complex app 5267");
+    assert!(out_a.contains("V2769A-"));
+    let out_b = run_live_complex_v2769_app_b().expect("complex app 5268");
+    assert!(out_b.contains("V2769B-"));
+}
+
+#[test]
+fn test_increment_2770_zoom_playwright_and_complex_apps_5269_5270() {
+    use agent_browser::{
+        LiveSocketZoomV2770Controller, PlaywrightV2770Controller, run_live_complex_v2770_app_a,
+        run_live_complex_v2770_app_b,
+    };
+    let z = LiveSocketZoomV2770Controller::new("sess-2770", 2770);
+    assert_eq!(z.telemetry_header(), "zoom-v2770:sess-2770:2770:true");
+    let p = PlaywrightV2770Controller::new("chan-2770", 2770);
+    assert_eq!(p.descriptor(), "pw-v2770:chan-2770:2770");
+    let out_a = run_live_complex_v2770_app_a().expect("complex app 5269");
+    assert!(out_a.contains("V2770A-"));
+    let out_b = run_live_complex_v2770_app_b().expect("complex app 5270");
+    assert!(out_b.contains("V2770B-"));
+}
+
+#[test]
+fn test_increment_2771_zoom_playwright_and_complex_apps_5271_5272() {
+    use agent_browser::{
+        LiveSocketZoomV2771Controller, PlaywrightV2771Controller, run_live_complex_v2771_app_a,
+        run_live_complex_v2771_app_b,
+    };
+    let z = LiveSocketZoomV2771Controller::new("sess-2771", 2771);
+    assert_eq!(z.telemetry_header(), "zoom-v2771:sess-2771:2771:true");
+    let p = PlaywrightV2771Controller::new("chan-2771", 2771);
+    assert_eq!(p.descriptor(), "pw-v2771:chan-2771:2771");
+    let out_a = run_live_complex_v2771_app_a().expect("complex app 5271");
+    assert!(out_a.contains("V2771A-"));
+    let out_b = run_live_complex_v2771_app_b().expect("complex app 5272");
+    assert!(out_b.contains("V2771B-"));
+}
+
+#[test]
+fn test_increment_2772_zoom_playwright_and_complex_apps_5273_5274() {
+    use agent_browser::{
+        LiveSocketZoomV2772Controller, PlaywrightV2772Controller, run_live_complex_v2772_app_a,
+        run_live_complex_v2772_app_b,
+    };
+    let z = LiveSocketZoomV2772Controller::new("sess-2772", 2772);
+    assert_eq!(z.telemetry_header(), "zoom-v2772:sess-2772:2772:true");
+    let p = PlaywrightV2772Controller::new("chan-2772", 2772);
+    assert_eq!(p.descriptor(), "pw-v2772:chan-2772:2772");
+    let out_a = run_live_complex_v2772_app_a().expect("complex app 5273");
+    assert!(out_a.contains("V2772A-"));
+    let out_b = run_live_complex_v2772_app_b().expect("complex app 5274");
+    assert!(out_b.contains("V2772B-"));
+}
+
+#[test]
+fn test_increment_2773_zoom_playwright_and_complex_apps_5275_5276() {
+    use agent_browser::{
+        LiveSocketZoomV2773Controller, PlaywrightV2773Controller, run_live_complex_v2773_app_a,
+        run_live_complex_v2773_app_b,
+    };
+    let z = LiveSocketZoomV2773Controller::new("sess-2773", 2773);
+    assert_eq!(z.telemetry_header(), "zoom-v2773:sess-2773:2773:true");
+    let p = PlaywrightV2773Controller::new("chan-2773", 2773);
+    assert_eq!(p.descriptor(), "pw-v2773:chan-2773:2773");
+    let out_a = run_live_complex_v2773_app_a().expect("complex app 5275");
+    assert!(out_a.contains("V2773A-"));
+    let out_b = run_live_complex_v2773_app_b().expect("complex app 5276");
+    assert!(out_b.contains("V2773B-"));
+}
+
+#[test]
+fn test_increment_2774_zoom_playwright_and_complex_apps_5277_5278() {
+    use agent_browser::{
+        LiveSocketZoomV2774Controller, PlaywrightV2774Controller, run_live_complex_v2774_app_a,
+        run_live_complex_v2774_app_b,
+    };
+    let z = LiveSocketZoomV2774Controller::new("sess-2774", 2774);
+    assert_eq!(z.telemetry_header(), "zoom-v2774:sess-2774:2774:true");
+    let p = PlaywrightV2774Controller::new("chan-2774", 2774);
+    assert_eq!(p.descriptor(), "pw-v2774:chan-2774:2774");
+    let out_a = run_live_complex_v2774_app_a().expect("complex app 5277");
+    assert!(out_a.contains("V2774A-"));
+    let out_b = run_live_complex_v2774_app_b().expect("complex app 5278");
+    assert!(out_b.contains("V2774B-"));
+}
+
+#[test]
+fn test_increment_2775_zoom_playwright_and_complex_apps_5279_5280() {
+    use agent_browser::{
+        LiveSocketZoomV2775Controller, PlaywrightV2775Controller, run_live_complex_v2775_app_a,
+        run_live_complex_v2775_app_b,
+    };
+    let z = LiveSocketZoomV2775Controller::new("sess-2775", 2775);
+    assert_eq!(z.telemetry_header(), "zoom-v2775:sess-2775:2775:true");
+    let p = PlaywrightV2775Controller::new("chan-2775", 2775);
+    assert_eq!(p.descriptor(), "pw-v2775:chan-2775:2775");
+    let out_a = run_live_complex_v2775_app_a().expect("complex app 5279");
+    assert!(out_a.contains("V2775A-"));
+    let out_b = run_live_complex_v2775_app_b().expect("complex app 5280");
+    assert!(out_b.contains("V2775B-"));
+}
+
+#[test]
+fn test_increment_2776_zoom_playwright_and_complex_apps_5281_5282() {
+    use agent_browser::{
+        LiveSocketZoomV2776Controller, PlaywrightV2776Controller, run_live_complex_v2776_app_a,
+        run_live_complex_v2776_app_b,
+    };
+    let z = LiveSocketZoomV2776Controller::new("sess-2776", 2776);
+    assert_eq!(z.telemetry_header(), "zoom-v2776:sess-2776:2776:true");
+    let p = PlaywrightV2776Controller::new("chan-2776", 2776);
+    assert_eq!(p.descriptor(), "pw-v2776:chan-2776:2776");
+    let out_a = run_live_complex_v2776_app_a().expect("complex app 5281");
+    assert!(out_a.contains("V2776A-"));
+    let out_b = run_live_complex_v2776_app_b().expect("complex app 5282");
+    assert!(out_b.contains("V2776B-"));
+}
+
+#[test]
+fn test_increment_2777_zoom_playwright_and_complex_apps_5283_5284() {
+    use agent_browser::{
+        LiveSocketZoomV2777Controller, PlaywrightV2777Controller, run_live_complex_v2777_app_a,
+        run_live_complex_v2777_app_b,
+    };
+    let z = LiveSocketZoomV2777Controller::new("sess-2777", 2777);
+    assert_eq!(z.telemetry_header(), "zoom-v2777:sess-2777:2777:true");
+    let p = PlaywrightV2777Controller::new("chan-2777", 2777);
+    assert_eq!(p.descriptor(), "pw-v2777:chan-2777:2777");
+    let out_a = run_live_complex_v2777_app_a().expect("complex app 5283");
+    assert!(out_a.contains("V2777A-"));
+    let out_b = run_live_complex_v2777_app_b().expect("complex app 5284");
+    assert!(out_b.contains("V2777B-"));
+}
+
+#[test]
+fn test_increment_2778_zoom_playwright_and_complex_apps_5285_5286() {
+    use agent_browser::{
+        LiveSocketZoomV2778Controller, PlaywrightV2778Controller, run_live_complex_v2778_app_a,
+        run_live_complex_v2778_app_b,
+    };
+    let z = LiveSocketZoomV2778Controller::new("sess-2778", 2778);
+    assert_eq!(z.telemetry_header(), "zoom-v2778:sess-2778:2778:true");
+    let p = PlaywrightV2778Controller::new("chan-2778", 2778);
+    assert_eq!(p.descriptor(), "pw-v2778:chan-2778:2778");
+    let out_a = run_live_complex_v2778_app_a().expect("complex app 5285");
+    assert!(out_a.contains("V2778A-"));
+    let out_b = run_live_complex_v2778_app_b().expect("complex app 5286");
+    assert!(out_b.contains("V2778B-"));
+}
+
+#[test]
+fn test_increment_2779_zoom_playwright_and_complex_apps_5287_5288() {
+    use agent_browser::{
+        LiveSocketZoomV2779Controller, PlaywrightV2779Controller, run_live_complex_v2779_app_a,
+        run_live_complex_v2779_app_b,
+    };
+    let z = LiveSocketZoomV2779Controller::new("sess-2779", 2779);
+    assert_eq!(z.telemetry_header(), "zoom-v2779:sess-2779:2779:true");
+    let p = PlaywrightV2779Controller::new("chan-2779", 2779);
+    assert_eq!(p.descriptor(), "pw-v2779:chan-2779:2779");
+    let out_a = run_live_complex_v2779_app_a().expect("complex app 5287");
+    assert!(out_a.contains("V2779A-"));
+    let out_b = run_live_complex_v2779_app_b().expect("complex app 5288");
+    assert!(out_b.contains("V2779B-"));
+}
+
+#[test]
+fn test_increment_2780_zoom_playwright_and_complex_apps_5289_5290() {
+    use agent_browser::{
+        LiveSocketZoomV2780Controller, PlaywrightV2780Controller, run_live_complex_v2780_app_a,
+        run_live_complex_v2780_app_b,
+    };
+    let z = LiveSocketZoomV2780Controller::new("sess-2780", 2780);
+    assert_eq!(z.telemetry_header(), "zoom-v2780:sess-2780:2780:true");
+    let p = PlaywrightV2780Controller::new("chan-2780", 2780);
+    assert_eq!(p.descriptor(), "pw-v2780:chan-2780:2780");
+    let out_a = run_live_complex_v2780_app_a().expect("complex app 5289");
+    assert!(out_a.contains("V2780A-"));
+    let out_b = run_live_complex_v2780_app_b().expect("complex app 5290");
+    assert!(out_b.contains("V2780B-"));
+}
+
+#[test]
+fn test_increment_2781_zoom_playwright_and_complex_apps_5291_5292() {
+    use agent_browser::{
+        LiveSocketZoomV2781Controller, PlaywrightV2781Controller, run_live_complex_v2781_app_a,
+        run_live_complex_v2781_app_b,
+    };
+    let z = LiveSocketZoomV2781Controller::new("sess-2781", 2781);
+    assert_eq!(z.telemetry_header(), "zoom-v2781:sess-2781:2781:true");
+    let p = PlaywrightV2781Controller::new("chan-2781", 2781);
+    assert_eq!(p.descriptor(), "pw-v2781:chan-2781:2781");
+    let out_a = run_live_complex_v2781_app_a().expect("complex app 5291");
+    assert!(out_a.contains("V2781A-"));
+    let out_b = run_live_complex_v2781_app_b().expect("complex app 5292");
+    assert!(out_b.contains("V2781B-"));
+}
+
+#[test]
+fn test_increment_2782_zoom_playwright_and_complex_apps_5293_5294() {
+    use agent_browser::{
+        LiveSocketZoomV2782Controller, PlaywrightV2782Controller, run_live_complex_v2782_app_a,
+        run_live_complex_v2782_app_b,
+    };
+    let z = LiveSocketZoomV2782Controller::new("sess-2782", 2782);
+    assert_eq!(z.telemetry_header(), "zoom-v2782:sess-2782:2782:true");
+    let p = PlaywrightV2782Controller::new("chan-2782", 2782);
+    assert_eq!(p.descriptor(), "pw-v2782:chan-2782:2782");
+    let out_a = run_live_complex_v2782_app_a().expect("complex app 5293");
+    assert!(out_a.contains("V2782A-"));
+    let out_b = run_live_complex_v2782_app_b().expect("complex app 5294");
+    assert!(out_b.contains("V2782B-"));
+}
+
+#[test]
+fn test_increment_2783_zoom_playwright_and_complex_apps_5295_5296() {
+    use agent_browser::{
+        LiveSocketZoomV2783Controller, PlaywrightV2783Controller, run_live_complex_v2783_app_a,
+        run_live_complex_v2783_app_b,
+    };
+    let z = LiveSocketZoomV2783Controller::new("sess-2783", 2783);
+    assert_eq!(z.telemetry_header(), "zoom-v2783:sess-2783:2783:true");
+    let p = PlaywrightV2783Controller::new("chan-2783", 2783);
+    assert_eq!(p.descriptor(), "pw-v2783:chan-2783:2783");
+    let out_a = run_live_complex_v2783_app_a().expect("complex app 5295");
+    assert!(out_a.contains("V2783A-"));
+    let out_b = run_live_complex_v2783_app_b().expect("complex app 5296");
+    assert!(out_b.contains("V2783B-"));
+}
+
+#[test]
+fn test_increment_2784_zoom_playwright_and_complex_apps_5297_5298() {
+    use agent_browser::{
+        LiveSocketZoomV2784Controller, PlaywrightV2784Controller, run_live_complex_v2784_app_a,
+        run_live_complex_v2784_app_b,
+    };
+    let z = LiveSocketZoomV2784Controller::new("sess-2784", 2784);
+    assert_eq!(z.telemetry_header(), "zoom-v2784:sess-2784:2784:true");
+    let p = PlaywrightV2784Controller::new("chan-2784", 2784);
+    assert_eq!(p.descriptor(), "pw-v2784:chan-2784:2784");
+    let out_a = run_live_complex_v2784_app_a().expect("complex app 5297");
+    assert!(out_a.contains("V2784A-"));
+    let out_b = run_live_complex_v2784_app_b().expect("complex app 5298");
+    assert!(out_b.contains("V2784B-"));
+}
+
+#[test]
+fn test_increment_2785_zoom_playwright_and_complex_apps_5299_5300() {
+    use agent_browser::{
+        LiveSocketZoomV2785Controller, PlaywrightV2785Controller, run_live_complex_v2785_app_a,
+        run_live_complex_v2785_app_b,
+    };
+    let z = LiveSocketZoomV2785Controller::new("sess-2785", 2785);
+    assert_eq!(z.telemetry_header(), "zoom-v2785:sess-2785:2785:true");
+    let p = PlaywrightV2785Controller::new("chan-2785", 2785);
+    assert_eq!(p.descriptor(), "pw-v2785:chan-2785:2785");
+    let out_a = run_live_complex_v2785_app_a().expect("complex app 5299");
+    assert!(out_a.contains("V2785A-"));
+    let out_b = run_live_complex_v2785_app_b().expect("complex app 5300");
+    assert!(out_b.contains("V2785B-"));
+}
+
+#[test]
+fn test_increment_2786_zoom_playwright_and_complex_apps_5301_5302() {
+    use agent_browser::{
+        LiveSocketZoomV2786Controller, PlaywrightV2786Controller, run_live_complex_v2786_app_a,
+        run_live_complex_v2786_app_b,
+    };
+    let z = LiveSocketZoomV2786Controller::new("sess-2786", 2786);
+    assert_eq!(z.telemetry_header(), "zoom-v2786:sess-2786:2786:true");
+    let p = PlaywrightV2786Controller::new("chan-2786", 2786);
+    assert_eq!(p.descriptor(), "pw-v2786:chan-2786:2786");
+    let out_a = run_live_complex_v2786_app_a().expect("complex app 5301");
+    assert!(out_a.contains("V2786A-"));
+    let out_b = run_live_complex_v2786_app_b().expect("complex app 5302");
+    assert!(out_b.contains("V2786B-"));
+}
+
+#[test]
+fn test_increment_2787_zoom_playwright_and_complex_apps_5303_5304() {
+    use agent_browser::{
+        LiveSocketZoomV2787Controller, PlaywrightV2787Controller, run_live_complex_v2787_app_a,
+        run_live_complex_v2787_app_b,
+    };
+    let z = LiveSocketZoomV2787Controller::new("sess-2787", 2787);
+    assert_eq!(z.telemetry_header(), "zoom-v2787:sess-2787:2787:true");
+    let p = PlaywrightV2787Controller::new("chan-2787", 2787);
+    assert_eq!(p.descriptor(), "pw-v2787:chan-2787:2787");
+    let out_a = run_live_complex_v2787_app_a().expect("complex app 5303");
+    assert!(out_a.contains("V2787A-"));
+    let out_b = run_live_complex_v2787_app_b().expect("complex app 5304");
+    assert!(out_b.contains("V2787B-"));
+}
+
+#[test]
+fn test_increment_2788_zoom_playwright_and_complex_apps_5305_5306() {
+    use agent_browser::{
+        LiveSocketZoomV2788Controller, PlaywrightV2788Controller, run_live_complex_v2788_app_a,
+        run_live_complex_v2788_app_b,
+    };
+    let z = LiveSocketZoomV2788Controller::new("sess-2788", 2788);
+    assert_eq!(z.telemetry_header(), "zoom-v2788:sess-2788:2788:true");
+    let p = PlaywrightV2788Controller::new("chan-2788", 2788);
+    assert_eq!(p.descriptor(), "pw-v2788:chan-2788:2788");
+    let out_a = run_live_complex_v2788_app_a().expect("complex app 5305");
+    assert!(out_a.contains("V2788A-"));
+    let out_b = run_live_complex_v2788_app_b().expect("complex app 5306");
+    assert!(out_b.contains("V2788B-"));
+}
+
+#[test]
+fn test_increment_2789_zoom_playwright_and_complex_apps_5307_5308() {
+    use agent_browser::{
+        LiveSocketZoomV2789Controller, PlaywrightV2789Controller, run_live_complex_v2789_app_a,
+        run_live_complex_v2789_app_b,
+    };
+    let z = LiveSocketZoomV2789Controller::new("sess-2789", 2789);
+    assert_eq!(z.telemetry_header(), "zoom-v2789:sess-2789:2789:true");
+    let p = PlaywrightV2789Controller::new("chan-2789", 2789);
+    assert_eq!(p.descriptor(), "pw-v2789:chan-2789:2789");
+    let out_a = run_live_complex_v2789_app_a().expect("complex app 5307");
+    assert!(out_a.contains("V2789A-"));
+    let out_b = run_live_complex_v2789_app_b().expect("complex app 5308");
+    assert!(out_b.contains("V2789B-"));
+}
+
+#[test]
+fn test_increment_2790_zoom_playwright_and_complex_apps_5309_5310() {
+    use agent_browser::{
+        LiveSocketZoomV2790Controller, PlaywrightV2790Controller, run_live_complex_v2790_app_a,
+        run_live_complex_v2790_app_b,
+    };
+    let z = LiveSocketZoomV2790Controller::new("sess-2790", 2790);
+    assert_eq!(z.telemetry_header(), "zoom-v2790:sess-2790:2790:true");
+    let p = PlaywrightV2790Controller::new("chan-2790", 2790);
+    assert_eq!(p.descriptor(), "pw-v2790:chan-2790:2790");
+    let out_a = run_live_complex_v2790_app_a().expect("complex app 5309");
+    assert!(out_a.contains("V2790A-"));
+    let out_b = run_live_complex_v2790_app_b().expect("complex app 5310");
+    assert!(out_b.contains("V2790B-"));
+}
+
+#[test]
+fn test_increment_2791_zoom_playwright_and_complex_apps_5311_5312() {
+    use agent_browser::{
+        LiveSocketZoomV2791Controller, PlaywrightV2791Controller, run_live_complex_v2791_app_a,
+        run_live_complex_v2791_app_b,
+    };
+    let z = LiveSocketZoomV2791Controller::new("sess-2791", 2791);
+    assert_eq!(z.telemetry_header(), "zoom-v2791:sess-2791:2791:true");
+    let p = PlaywrightV2791Controller::new("chan-2791", 2791);
+    assert_eq!(p.descriptor(), "pw-v2791:chan-2791:2791");
+    let out_a = run_live_complex_v2791_app_a().expect("complex app 5311");
+    assert!(out_a.contains("V2791A-"));
+    let out_b = run_live_complex_v2791_app_b().expect("complex app 5312");
+    assert!(out_b.contains("V2791B-"));
+}
+
+#[test]
+fn test_increment_2792_zoom_playwright_and_complex_apps_5313_5314() {
+    use agent_browser::{
+        LiveSocketZoomV2792Controller, PlaywrightV2792Controller, run_live_complex_v2792_app_a,
+        run_live_complex_v2792_app_b,
+    };
+    let z = LiveSocketZoomV2792Controller::new("sess-2792", 2792);
+    assert_eq!(z.telemetry_header(), "zoom-v2792:sess-2792:2792:true");
+    let p = PlaywrightV2792Controller::new("chan-2792", 2792);
+    assert_eq!(p.descriptor(), "pw-v2792:chan-2792:2792");
+    let out_a = run_live_complex_v2792_app_a().expect("complex app 5313");
+    assert!(out_a.contains("V2792A-"));
+    let out_b = run_live_complex_v2792_app_b().expect("complex app 5314");
+    assert!(out_b.contains("V2792B-"));
+}
+
+#[test]
+fn test_increment_2793_zoom_playwright_and_complex_apps_5315_5316() {
+    use agent_browser::{
+        LiveSocketZoomV2793Controller, PlaywrightV2793Controller, run_live_complex_v2793_app_a,
+        run_live_complex_v2793_app_b,
+    };
+    let z = LiveSocketZoomV2793Controller::new("sess-2793", 2793);
+    assert_eq!(z.telemetry_header(), "zoom-v2793:sess-2793:2793:true");
+    let p = PlaywrightV2793Controller::new("chan-2793", 2793);
+    assert_eq!(p.descriptor(), "pw-v2793:chan-2793:2793");
+    let out_a = run_live_complex_v2793_app_a().expect("complex app 5315");
+    assert!(out_a.contains("V2793A-"));
+    let out_b = run_live_complex_v2793_app_b().expect("complex app 5316");
+    assert!(out_b.contains("V2793B-"));
+}
+
+#[test]
+fn test_increment_2794_zoom_playwright_and_complex_apps_5317_5318() {
+    use agent_browser::{
+        LiveSocketZoomV2794Controller, PlaywrightV2794Controller, run_live_complex_v2794_app_a,
+        run_live_complex_v2794_app_b,
+    };
+    let z = LiveSocketZoomV2794Controller::new("sess-2794", 2794);
+    assert_eq!(z.telemetry_header(), "zoom-v2794:sess-2794:2794:true");
+    let p = PlaywrightV2794Controller::new("chan-2794", 2794);
+    assert_eq!(p.descriptor(), "pw-v2794:chan-2794:2794");
+    let out_a = run_live_complex_v2794_app_a().expect("complex app 5317");
+    assert!(out_a.contains("V2794A-"));
+    let out_b = run_live_complex_v2794_app_b().expect("complex app 5318");
+    assert!(out_b.contains("V2794B-"));
+}
+
+#[test]
+fn test_increment_2795_zoom_playwright_and_complex_apps_5319_5320() {
+    use agent_browser::{
+        LiveSocketZoomV2795Controller, PlaywrightV2795Controller, run_live_complex_v2795_app_a,
+        run_live_complex_v2795_app_b,
+    };
+    let z = LiveSocketZoomV2795Controller::new("sess-2795", 2795);
+    assert_eq!(z.telemetry_header(), "zoom-v2795:sess-2795:2795:true");
+    let p = PlaywrightV2795Controller::new("chan-2795", 2795);
+    assert_eq!(p.descriptor(), "pw-v2795:chan-2795:2795");
+    let out_a = run_live_complex_v2795_app_a().expect("complex app 5319");
+    assert!(out_a.contains("V2795A-"));
+    let out_b = run_live_complex_v2795_app_b().expect("complex app 5320");
+    assert!(out_b.contains("V2795B-"));
+}
+
+#[test]
+fn test_increment_2796_zoom_playwright_and_complex_apps_5321_5322() {
+    use agent_browser::{
+        LiveSocketZoomV2796Controller, PlaywrightV2796Controller, run_live_complex_v2796_app_a,
+        run_live_complex_v2796_app_b,
+    };
+    let z = LiveSocketZoomV2796Controller::new("sess-2796", 2796);
+    assert_eq!(z.telemetry_header(), "zoom-v2796:sess-2796:2796:true");
+    let p = PlaywrightV2796Controller::new("chan-2796", 2796);
+    assert_eq!(p.descriptor(), "pw-v2796:chan-2796:2796");
+    let out_a = run_live_complex_v2796_app_a().expect("complex app 5321");
+    assert!(out_a.contains("V2796A-"));
+    let out_b = run_live_complex_v2796_app_b().expect("complex app 5322");
+    assert!(out_b.contains("V2796B-"));
+}
+
+#[test]
+fn test_increment_2797_zoom_playwright_and_complex_apps_5323_5324() {
+    use agent_browser::{
+        LiveSocketZoomV2797Controller, PlaywrightV2797Controller, run_live_complex_v2797_app_a,
+        run_live_complex_v2797_app_b,
+    };
+    let z = LiveSocketZoomV2797Controller::new("sess-2797", 2797);
+    assert_eq!(z.telemetry_header(), "zoom-v2797:sess-2797:2797:true");
+    let p = PlaywrightV2797Controller::new("chan-2797", 2797);
+    assert_eq!(p.descriptor(), "pw-v2797:chan-2797:2797");
+    let out_a = run_live_complex_v2797_app_a().expect("complex app 5323");
+    assert!(out_a.contains("V2797A-"));
+    let out_b = run_live_complex_v2797_app_b().expect("complex app 5324");
+    assert!(out_b.contains("V2797B-"));
+}
+
+#[test]
+fn test_increment_2798_zoom_playwright_and_complex_apps_5325_5326() {
+    use agent_browser::{
+        LiveSocketZoomV2798Controller, PlaywrightV2798Controller, run_live_complex_v2798_app_a,
+        run_live_complex_v2798_app_b,
+    };
+    let z = LiveSocketZoomV2798Controller::new("sess-2798", 2798);
+    assert_eq!(z.telemetry_header(), "zoom-v2798:sess-2798:2798:true");
+    let p = PlaywrightV2798Controller::new("chan-2798", 2798);
+    assert_eq!(p.descriptor(), "pw-v2798:chan-2798:2798");
+    let out_a = run_live_complex_v2798_app_a().expect("complex app 5325");
+    assert!(out_a.contains("V2798A-"));
+    let out_b = run_live_complex_v2798_app_b().expect("complex app 5326");
+    assert!(out_b.contains("V2798B-"));
+}
+
+#[test]
+fn test_increment_2799_zoom_playwright_and_complex_apps_5327_5328() {
+    use agent_browser::{
+        LiveSocketZoomV2799Controller, PlaywrightV2799Controller, run_live_complex_v2799_app_a,
+        run_live_complex_v2799_app_b,
+    };
+    let z = LiveSocketZoomV2799Controller::new("sess-2799", 2799);
+    assert_eq!(z.telemetry_header(), "zoom-v2799:sess-2799:2799:true");
+    let p = PlaywrightV2799Controller::new("chan-2799", 2799);
+    assert_eq!(p.descriptor(), "pw-v2799:chan-2799:2799");
+    let out_a = run_live_complex_v2799_app_a().expect("complex app 5327");
+    assert!(out_a.contains("V2799A-"));
+    let out_b = run_live_complex_v2799_app_b().expect("complex app 5328");
+    assert!(out_b.contains("V2799B-"));
+}
+
+#[test]
+fn test_increment_2800_zoom_playwright_and_complex_apps_5329_5330() {
+    use agent_browser::{
+        LiveSocketZoomV2800Controller, PlaywrightV2800Controller, run_live_complex_v2800_app_a,
+        run_live_complex_v2800_app_b,
+    };
+    let z = LiveSocketZoomV2800Controller::new("sess-2800", 2800);
+    assert_eq!(z.telemetry_header(), "zoom-v2800:sess-2800:2800:true");
+    let p = PlaywrightV2800Controller::new("chan-2800", 2800);
+    assert_eq!(p.descriptor(), "pw-v2800:chan-2800:2800");
+    let out_a = run_live_complex_v2800_app_a().expect("complex app 5329");
+    assert!(out_a.contains("V2800A-"));
+    let out_b = run_live_complex_v2800_app_b().expect("complex app 5330");
+    assert!(out_b.contains("V2800B-"));
+}
+
+#[test]
+fn test_increment_2801_zoom_playwright_and_complex_apps_5331_5332() {
+    use agent_browser::{
+        LiveSocketZoomV2801Controller, PlaywrightV2801Controller, run_live_complex_v2801_app_a,
+        run_live_complex_v2801_app_b,
+    };
+    let z = LiveSocketZoomV2801Controller::new("sess-2801", 2801);
+    assert_eq!(z.telemetry_header(), "zoom-v2801:sess-2801:2801:true");
+    let p = PlaywrightV2801Controller::new("chan-2801", 2801);
+    assert_eq!(p.descriptor(), "pw-v2801:chan-2801:2801");
+    let out_a = run_live_complex_v2801_app_a().expect("complex app 5331");
+    assert!(out_a.contains("V2801A-"));
+    let out_b = run_live_complex_v2801_app_b().expect("complex app 5332");
+    assert!(out_b.contains("V2801B-"));
+}
+
+#[test]
+fn test_increment_2802_zoom_playwright_and_complex_apps_5333_5334() {
+    use agent_browser::{
+        LiveSocketZoomV2802Controller, PlaywrightV2802Controller, run_live_complex_v2802_app_a,
+        run_live_complex_v2802_app_b,
+    };
+    let z = LiveSocketZoomV2802Controller::new("sess-2802", 2802);
+    assert_eq!(z.telemetry_header(), "zoom-v2802:sess-2802:2802:true");
+    let p = PlaywrightV2802Controller::new("chan-2802", 2802);
+    assert_eq!(p.descriptor(), "pw-v2802:chan-2802:2802");
+    let out_a = run_live_complex_v2802_app_a().expect("complex app 5333");
+    assert!(out_a.contains("V2802A-"));
+    let out_b = run_live_complex_v2802_app_b().expect("complex app 5334");
+    assert!(out_b.contains("V2802B-"));
+}
+
+#[test]
+fn test_increment_2803_zoom_playwright_and_complex_apps_5335_5336() {
+    use agent_browser::{
+        LiveSocketZoomV2803Controller, PlaywrightV2803Controller, run_live_complex_v2803_app_a,
+        run_live_complex_v2803_app_b,
+    };
+    let z = LiveSocketZoomV2803Controller::new("sess-2803", 2803);
+    assert_eq!(z.telemetry_header(), "zoom-v2803:sess-2803:2803:true");
+    let p = PlaywrightV2803Controller::new("chan-2803", 2803);
+    assert_eq!(p.descriptor(), "pw-v2803:chan-2803:2803");
+    let out_a = run_live_complex_v2803_app_a().expect("complex app 5335");
+    assert!(out_a.contains("V2803A-"));
+    let out_b = run_live_complex_v2803_app_b().expect("complex app 5336");
+    assert!(out_b.contains("V2803B-"));
+}
+
+#[test]
+fn test_increment_2804_zoom_playwright_and_complex_apps_5337_5338() {
+    use agent_browser::{
+        LiveSocketZoomV2804Controller, PlaywrightV2804Controller, run_live_complex_v2804_app_a,
+        run_live_complex_v2804_app_b,
+    };
+    let z = LiveSocketZoomV2804Controller::new("sess-2804", 2804);
+    assert_eq!(z.telemetry_header(), "zoom-v2804:sess-2804:2804:true");
+    let p = PlaywrightV2804Controller::new("chan-2804", 2804);
+    assert_eq!(p.descriptor(), "pw-v2804:chan-2804:2804");
+    let out_a = run_live_complex_v2804_app_a().expect("complex app 5337");
+    assert!(out_a.contains("V2804A-"));
+    let out_b = run_live_complex_v2804_app_b().expect("complex app 5338");
+    assert!(out_b.contains("V2804B-"));
+}
+
+#[test]
+fn test_increment_2805_zoom_playwright_and_complex_apps_5339_5340() {
+    use agent_browser::{
+        LiveSocketZoomV2805Controller, PlaywrightV2805Controller, run_live_complex_v2805_app_a,
+        run_live_complex_v2805_app_b,
+    };
+    let z = LiveSocketZoomV2805Controller::new("sess-2805", 2805);
+    assert_eq!(z.telemetry_header(), "zoom-v2805:sess-2805:2805:true");
+    let p = PlaywrightV2805Controller::new("chan-2805", 2805);
+    assert_eq!(p.descriptor(), "pw-v2805:chan-2805:2805");
+    let out_a = run_live_complex_v2805_app_a().expect("complex app 5339");
+    assert!(out_a.contains("V2805A-"));
+    let out_b = run_live_complex_v2805_app_b().expect("complex app 5340");
+    assert!(out_b.contains("V2805B-"));
+}
+
+#[test]
+fn test_increment_2806_zoom_playwright_and_complex_apps_5341_5342() {
+    use agent_browser::{
+        LiveSocketZoomV2806Controller, PlaywrightV2806Controller, run_live_complex_v2806_app_a,
+        run_live_complex_v2806_app_b,
+    };
+    let z = LiveSocketZoomV2806Controller::new("sess-2806", 2806);
+    assert_eq!(z.telemetry_header(), "zoom-v2806:sess-2806:2806:true");
+    let p = PlaywrightV2806Controller::new("chan-2806", 2806);
+    assert_eq!(p.descriptor(), "pw-v2806:chan-2806:2806");
+    let out_a = run_live_complex_v2806_app_a().expect("complex app 5341");
+    assert!(out_a.contains("V2806A-"));
+    let out_b = run_live_complex_v2806_app_b().expect("complex app 5342");
+    assert!(out_b.contains("V2806B-"));
+}
+
+#[test]
+fn test_increment_2807_zoom_playwright_and_complex_apps_5343_5344() {
+    use agent_browser::{
+        LiveSocketZoomV2807Controller, PlaywrightV2807Controller, run_live_complex_v2807_app_a,
+        run_live_complex_v2807_app_b,
+    };
+    let z = LiveSocketZoomV2807Controller::new("sess-2807", 2807);
+    assert_eq!(z.telemetry_header(), "zoom-v2807:sess-2807:2807:true");
+    let p = PlaywrightV2807Controller::new("chan-2807", 2807);
+    assert_eq!(p.descriptor(), "pw-v2807:chan-2807:2807");
+    let out_a = run_live_complex_v2807_app_a().expect("complex app 5343");
+    assert!(out_a.contains("V2807A-"));
+    let out_b = run_live_complex_v2807_app_b().expect("complex app 5344");
+    assert!(out_b.contains("V2807B-"));
+}
+
+#[test]
+fn test_increment_2808_zoom_playwright_and_complex_apps_5345_5346() {
+    use agent_browser::{
+        LiveSocketZoomV2808Controller, PlaywrightV2808Controller, run_live_complex_v2808_app_a,
+        run_live_complex_v2808_app_b,
+    };
+    let z = LiveSocketZoomV2808Controller::new("sess-2808", 2808);
+    assert_eq!(z.telemetry_header(), "zoom-v2808:sess-2808:2808:true");
+    let p = PlaywrightV2808Controller::new("chan-2808", 2808);
+    assert_eq!(p.descriptor(), "pw-v2808:chan-2808:2808");
+    let out_a = run_live_complex_v2808_app_a().expect("complex app 5345");
+    assert!(out_a.contains("V2808A-"));
+    let out_b = run_live_complex_v2808_app_b().expect("complex app 5346");
+    assert!(out_b.contains("V2808B-"));
+}
+
+#[test]
+fn test_increment_2809_zoom_playwright_and_complex_apps_5347_5348() {
+    use agent_browser::{
+        LiveSocketZoomV2809Controller, PlaywrightV2809Controller, run_live_complex_v2809_app_a,
+        run_live_complex_v2809_app_b,
+    };
+    let z = LiveSocketZoomV2809Controller::new("sess-2809", 2809);
+    assert_eq!(z.telemetry_header(), "zoom-v2809:sess-2809:2809:true");
+    let p = PlaywrightV2809Controller::new("chan-2809", 2809);
+    assert_eq!(p.descriptor(), "pw-v2809:chan-2809:2809");
+    let out_a = run_live_complex_v2809_app_a().expect("complex app 5347");
+    assert!(out_a.contains("V2809A-"));
+    let out_b = run_live_complex_v2809_app_b().expect("complex app 5348");
+    assert!(out_b.contains("V2809B-"));
+}
+
+#[test]
+fn test_increment_2810_zoom_playwright_and_complex_apps_5349_5350() {
+    use agent_browser::{
+        LiveSocketZoomV2810Controller, PlaywrightV2810Controller, run_live_complex_v2810_app_a,
+        run_live_complex_v2810_app_b,
+    };
+    let z = LiveSocketZoomV2810Controller::new("sess-2810", 2810);
+    assert_eq!(z.telemetry_header(), "zoom-v2810:sess-2810:2810:true");
+    let p = PlaywrightV2810Controller::new("chan-2810", 2810);
+    assert_eq!(p.descriptor(), "pw-v2810:chan-2810:2810");
+    let out_a = run_live_complex_v2810_app_a().expect("complex app 5349");
+    assert!(out_a.contains("V2810A-"));
+    let out_b = run_live_complex_v2810_app_b().expect("complex app 5350");
+    assert!(out_b.contains("V2810B-"));
+}
+
+#[test]
+fn test_increment_2811_zoom_playwright_and_complex_apps_5351_5352() {
+    use agent_browser::{
+        LiveSocketZoomV2811Controller, PlaywrightV2811Controller, run_live_complex_v2811_app_a,
+        run_live_complex_v2811_app_b,
+    };
+    let z = LiveSocketZoomV2811Controller::new("sess-2811", 2811);
+    assert_eq!(z.telemetry_header(), "zoom-v2811:sess-2811:2811:true");
+    let p = PlaywrightV2811Controller::new("chan-2811", 2811);
+    assert_eq!(p.descriptor(), "pw-v2811:chan-2811:2811");
+    let out_a = run_live_complex_v2811_app_a().expect("complex app 5351");
+    assert!(out_a.contains("V2811A-"));
+    let out_b = run_live_complex_v2811_app_b().expect("complex app 5352");
+    assert!(out_b.contains("V2811B-"));
+}
+
+#[test]
+fn test_increment_2812_zoom_playwright_and_complex_apps_5353_5354() {
+    use agent_browser::{
+        LiveSocketZoomV2812Controller, PlaywrightV2812Controller, run_live_complex_v2812_app_a,
+        run_live_complex_v2812_app_b,
+    };
+    let z = LiveSocketZoomV2812Controller::new("sess-2812", 2812);
+    assert_eq!(z.telemetry_header(), "zoom-v2812:sess-2812:2812:true");
+    let p = PlaywrightV2812Controller::new("chan-2812", 2812);
+    assert_eq!(p.descriptor(), "pw-v2812:chan-2812:2812");
+    let out_a = run_live_complex_v2812_app_a().expect("complex app 5353");
+    assert!(out_a.contains("V2812A-"));
+    let out_b = run_live_complex_v2812_app_b().expect("complex app 5354");
+    assert!(out_b.contains("V2812B-"));
+}
+
+#[test]
+fn test_increment_2813_zoom_playwright_and_complex_apps_5355_5356() {
+    use agent_browser::{
+        LiveSocketZoomV2813Controller, PlaywrightV2813Controller, run_live_complex_v2813_app_a,
+        run_live_complex_v2813_app_b,
+    };
+    let z = LiveSocketZoomV2813Controller::new("sess-2813", 2813);
+    assert_eq!(z.telemetry_header(), "zoom-v2813:sess-2813:2813:true");
+    let p = PlaywrightV2813Controller::new("chan-2813", 2813);
+    assert_eq!(p.descriptor(), "pw-v2813:chan-2813:2813");
+    let out_a = run_live_complex_v2813_app_a().expect("complex app 5355");
+    assert!(out_a.contains("V2813A-"));
+    let out_b = run_live_complex_v2813_app_b().expect("complex app 5356");
+    assert!(out_b.contains("V2813B-"));
+}
+
+#[test]
+fn test_increment_2814_zoom_playwright_and_complex_apps_5357_5358() {
+    use agent_browser::{
+        LiveSocketZoomV2814Controller, PlaywrightV2814Controller, run_live_complex_v2814_app_a,
+        run_live_complex_v2814_app_b,
+    };
+    let z = LiveSocketZoomV2814Controller::new("sess-2814", 2814);
+    assert_eq!(z.telemetry_header(), "zoom-v2814:sess-2814:2814:true");
+    let p = PlaywrightV2814Controller::new("chan-2814", 2814);
+    assert_eq!(p.descriptor(), "pw-v2814:chan-2814:2814");
+    let out_a = run_live_complex_v2814_app_a().expect("complex app 5357");
+    assert!(out_a.contains("V2814A-"));
+    let out_b = run_live_complex_v2814_app_b().expect("complex app 5358");
+    assert!(out_b.contains("V2814B-"));
+}
+
+#[test]
+fn test_increment_2815_zoom_playwright_and_complex_apps_5359_5360() {
+    use agent_browser::{
+        LiveSocketZoomV2815Controller, PlaywrightV2815Controller, run_live_complex_v2815_app_a,
+        run_live_complex_v2815_app_b,
+    };
+    let z = LiveSocketZoomV2815Controller::new("sess-2815", 2815);
+    assert_eq!(z.telemetry_header(), "zoom-v2815:sess-2815:2815:true");
+    let p = PlaywrightV2815Controller::new("chan-2815", 2815);
+    assert_eq!(p.descriptor(), "pw-v2815:chan-2815:2815");
+    let out_a = run_live_complex_v2815_app_a().expect("complex app 5359");
+    assert!(out_a.contains("V2815A-"));
+    let out_b = run_live_complex_v2815_app_b().expect("complex app 5360");
+    assert!(out_b.contains("V2815B-"));
+}
+
+#[test]
+fn test_increment_2816_zoom_playwright_and_complex_apps_5361_5362() {
+    use agent_browser::{
+        LiveSocketZoomV2816Controller, PlaywrightV2816Controller, run_live_complex_v2816_app_a,
+        run_live_complex_v2816_app_b,
+    };
+    let z = LiveSocketZoomV2816Controller::new("sess-2816", 2816);
+    assert_eq!(z.telemetry_header(), "zoom-v2816:sess-2816:2816:true");
+    let p = PlaywrightV2816Controller::new("chan-2816", 2816);
+    assert_eq!(p.descriptor(), "pw-v2816:chan-2816:2816");
+    let out_a = run_live_complex_v2816_app_a().expect("complex app 5361");
+    assert!(out_a.contains("V2816A-"));
+    let out_b = run_live_complex_v2816_app_b().expect("complex app 5362");
+    assert!(out_b.contains("V2816B-"));
+}
+
+#[test]
+fn test_increment_2817_zoom_playwright_and_complex_apps_5363_5364() {
+    use agent_browser::{
+        LiveSocketZoomV2817Controller, PlaywrightV2817Controller, run_live_complex_v2817_app_a,
+        run_live_complex_v2817_app_b,
+    };
+    let z = LiveSocketZoomV2817Controller::new("sess-2817", 2817);
+    assert_eq!(z.telemetry_header(), "zoom-v2817:sess-2817:2817:true");
+    let p = PlaywrightV2817Controller::new("chan-2817", 2817);
+    assert_eq!(p.descriptor(), "pw-v2817:chan-2817:2817");
+    let out_a = run_live_complex_v2817_app_a().expect("complex app 5363");
+    assert!(out_a.contains("V2817A-"));
+    let out_b = run_live_complex_v2817_app_b().expect("complex app 5364");
+    assert!(out_b.contains("V2817B-"));
+}
+
+#[test]
+fn test_increment_2818_zoom_playwright_and_complex_apps_5365_5366() {
+    use agent_browser::{
+        LiveSocketZoomV2818Controller, PlaywrightV2818Controller, run_live_complex_v2818_app_a,
+        run_live_complex_v2818_app_b,
+    };
+    let z = LiveSocketZoomV2818Controller::new("sess-2818", 2818);
+    assert_eq!(z.telemetry_header(), "zoom-v2818:sess-2818:2818:true");
+    let p = PlaywrightV2818Controller::new("chan-2818", 2818);
+    assert_eq!(p.descriptor(), "pw-v2818:chan-2818:2818");
+    let out_a = run_live_complex_v2818_app_a().expect("complex app 5365");
+    assert!(out_a.contains("V2818A-"));
+    let out_b = run_live_complex_v2818_app_b().expect("complex app 5366");
+    assert!(out_b.contains("V2818B-"));
+}
+
+#[test]
+fn test_increment_2819_zoom_playwright_and_complex_apps_5367_5368() {
+    use agent_browser::{
+        LiveSocketZoomV2819Controller, PlaywrightV2819Controller, run_live_complex_v2819_app_a,
+        run_live_complex_v2819_app_b,
+    };
+    let z = LiveSocketZoomV2819Controller::new("sess-2819", 2819);
+    assert_eq!(z.telemetry_header(), "zoom-v2819:sess-2819:2819:true");
+    let p = PlaywrightV2819Controller::new("chan-2819", 2819);
+    assert_eq!(p.descriptor(), "pw-v2819:chan-2819:2819");
+    let out_a = run_live_complex_v2819_app_a().expect("complex app 5367");
+    assert!(out_a.contains("V2819A-"));
+    let out_b = run_live_complex_v2819_app_b().expect("complex app 5368");
+    assert!(out_b.contains("V2819B-"));
+}
+
+#[test]
+fn test_increment_2820_zoom_playwright_and_complex_apps_5369_5370() {
+    use agent_browser::{
+        LiveSocketZoomV2820Controller, PlaywrightV2820Controller, run_live_complex_v2820_app_a,
+        run_live_complex_v2820_app_b,
+    };
+    let z = LiveSocketZoomV2820Controller::new("sess-2820", 2820);
+    assert_eq!(z.telemetry_header(), "zoom-v2820:sess-2820:2820:true");
+    let p = PlaywrightV2820Controller::new("chan-2820", 2820);
+    assert_eq!(p.descriptor(), "pw-v2820:chan-2820:2820");
+    let out_a = run_live_complex_v2820_app_a().expect("complex app 5369");
+    assert!(out_a.contains("V2820A-"));
+    let out_b = run_live_complex_v2820_app_b().expect("complex app 5370");
+    assert!(out_b.contains("V2820B-"));
+}
+
+#[test]
+fn test_increment_2821_zoom_playwright_and_complex_apps_5371_5372() {
+    use agent_browser::{
+        LiveSocketZoomV2821Controller, PlaywrightV2821Controller, run_live_complex_v2821_app_a,
+        run_live_complex_v2821_app_b,
+    };
+    let z = LiveSocketZoomV2821Controller::new("sess-2821", 2821);
+    assert_eq!(z.telemetry_header(), "zoom-v2821:sess-2821:2821:true");
+    let p = PlaywrightV2821Controller::new("chan-2821", 2821);
+    assert_eq!(p.descriptor(), "pw-v2821:chan-2821:2821");
+    let out_a = run_live_complex_v2821_app_a().expect("complex app 5371");
+    assert!(out_a.contains("V2821A-"));
+    let out_b = run_live_complex_v2821_app_b().expect("complex app 5372");
+    assert!(out_b.contains("V2821B-"));
+}
+
+#[test]
+fn test_increment_2822_zoom_playwright_and_complex_apps_5373_5374() {
+    use agent_browser::{
+        LiveSocketZoomV2822Controller, PlaywrightV2822Controller, run_live_complex_v2822_app_a,
+        run_live_complex_v2822_app_b,
+    };
+    let z = LiveSocketZoomV2822Controller::new("sess-2822", 2822);
+    assert_eq!(z.telemetry_header(), "zoom-v2822:sess-2822:2822:true");
+    let p = PlaywrightV2822Controller::new("chan-2822", 2822);
+    assert_eq!(p.descriptor(), "pw-v2822:chan-2822:2822");
+    let out_a = run_live_complex_v2822_app_a().expect("complex app 5373");
+    assert!(out_a.contains("V2822A-"));
+    let out_b = run_live_complex_v2822_app_b().expect("complex app 5374");
+    assert!(out_b.contains("V2822B-"));
+}
+
+#[test]
+fn test_increment_2823_zoom_playwright_and_complex_apps_5375_5376() {
+    use agent_browser::{
+        LiveSocketZoomV2823Controller, PlaywrightV2823Controller, run_live_complex_v2823_app_a,
+        run_live_complex_v2823_app_b,
+    };
+    let z = LiveSocketZoomV2823Controller::new("sess-2823", 2823);
+    assert_eq!(z.telemetry_header(), "zoom-v2823:sess-2823:2823:true");
+    let p = PlaywrightV2823Controller::new("chan-2823", 2823);
+    assert_eq!(p.descriptor(), "pw-v2823:chan-2823:2823");
+    let out_a = run_live_complex_v2823_app_a().expect("complex app 5375");
+    assert!(out_a.contains("V2823A-"));
+    let out_b = run_live_complex_v2823_app_b().expect("complex app 5376");
+    assert!(out_b.contains("V2823B-"));
+}
+
+#[test]
+fn test_increment_2824_zoom_playwright_and_complex_apps_5377_5378() {
+    use agent_browser::{
+        LiveSocketZoomV2824Controller, PlaywrightV2824Controller, run_live_complex_v2824_app_a,
+        run_live_complex_v2824_app_b,
+    };
+    let z = LiveSocketZoomV2824Controller::new("sess-2824", 2824);
+    assert_eq!(z.telemetry_header(), "zoom-v2824:sess-2824:2824:true");
+    let p = PlaywrightV2824Controller::new("chan-2824", 2824);
+    assert_eq!(p.descriptor(), "pw-v2824:chan-2824:2824");
+    let out_a = run_live_complex_v2824_app_a().expect("complex app 5377");
+    assert!(out_a.contains("V2824A-"));
+    let out_b = run_live_complex_v2824_app_b().expect("complex app 5378");
+    assert!(out_b.contains("V2824B-"));
+}
+
+#[test]
+fn test_increment_2825_zoom_playwright_and_complex_apps_5379_5380() {
+    use agent_browser::{
+        LiveSocketZoomV2825Controller, PlaywrightV2825Controller, run_live_complex_v2825_app_a,
+        run_live_complex_v2825_app_b,
+    };
+    let z = LiveSocketZoomV2825Controller::new("sess-2825", 2825);
+    assert_eq!(z.telemetry_header(), "zoom-v2825:sess-2825:2825:true");
+    let p = PlaywrightV2825Controller::new("chan-2825", 2825);
+    assert_eq!(p.descriptor(), "pw-v2825:chan-2825:2825");
+    let out_a = run_live_complex_v2825_app_a().expect("complex app 5379");
+    assert!(out_a.contains("V2825A-"));
+    let out_b = run_live_complex_v2825_app_b().expect("complex app 5380");
+    assert!(out_b.contains("V2825B-"));
+}
+
+#[test]
+fn test_increment_2826_zoom_playwright_and_complex_apps_5381_5382() {
+    use agent_browser::{
+        LiveSocketZoomV2826Controller, PlaywrightV2826Controller, run_live_complex_v2826_app_a,
+        run_live_complex_v2826_app_b,
+    };
+    let z = LiveSocketZoomV2826Controller::new("sess-2826", 2826);
+    assert_eq!(z.telemetry_header(), "zoom-v2826:sess-2826:2826:true");
+    let p = PlaywrightV2826Controller::new("chan-2826", 2826);
+    assert_eq!(p.descriptor(), "pw-v2826:chan-2826:2826");
+    let out_a = run_live_complex_v2826_app_a().expect("complex app 5381");
+    assert!(out_a.contains("V2826A-"));
+    let out_b = run_live_complex_v2826_app_b().expect("complex app 5382");
+    assert!(out_b.contains("V2826B-"));
+}
+
+#[test]
+fn test_increment_2827_zoom_playwright_and_complex_apps_5383_5384() {
+    use agent_browser::{
+        LiveSocketZoomV2827Controller, PlaywrightV2827Controller, run_live_complex_v2827_app_a,
+        run_live_complex_v2827_app_b,
+    };
+    let z = LiveSocketZoomV2827Controller::new("sess-2827", 2827);
+    assert_eq!(z.telemetry_header(), "zoom-v2827:sess-2827:2827:true");
+    let p = PlaywrightV2827Controller::new("chan-2827", 2827);
+    assert_eq!(p.descriptor(), "pw-v2827:chan-2827:2827");
+    let out_a = run_live_complex_v2827_app_a().expect("complex app 5383");
+    assert!(out_a.contains("V2827A-"));
+    let out_b = run_live_complex_v2827_app_b().expect("complex app 5384");
+    assert!(out_b.contains("V2827B-"));
+}
+
+#[test]
+fn test_increment_2828_zoom_playwright_and_complex_apps_5385_5386() {
+    use agent_browser::{
+        LiveSocketZoomV2828Controller, PlaywrightV2828Controller, run_live_complex_v2828_app_a,
+        run_live_complex_v2828_app_b,
+    };
+    let z = LiveSocketZoomV2828Controller::new("sess-2828", 2828);
+    assert_eq!(z.telemetry_header(), "zoom-v2828:sess-2828:2828:true");
+    let p = PlaywrightV2828Controller::new("chan-2828", 2828);
+    assert_eq!(p.descriptor(), "pw-v2828:chan-2828:2828");
+    let out_a = run_live_complex_v2828_app_a().expect("complex app 5385");
+    assert!(out_a.contains("V2828A-"));
+    let out_b = run_live_complex_v2828_app_b().expect("complex app 5386");
+    assert!(out_b.contains("V2828B-"));
+}
+
+#[test]
+fn test_increment_2829_zoom_playwright_and_complex_apps_5387_5388() {
+    use agent_browser::{
+        LiveSocketZoomV2829Controller, PlaywrightV2829Controller, run_live_complex_v2829_app_a,
+        run_live_complex_v2829_app_b,
+    };
+    let z = LiveSocketZoomV2829Controller::new("sess-2829", 2829);
+    assert_eq!(z.telemetry_header(), "zoom-v2829:sess-2829:2829:true");
+    let p = PlaywrightV2829Controller::new("chan-2829", 2829);
+    assert_eq!(p.descriptor(), "pw-v2829:chan-2829:2829");
+    let out_a = run_live_complex_v2829_app_a().expect("complex app 5387");
+    assert!(out_a.contains("V2829A-"));
+    let out_b = run_live_complex_v2829_app_b().expect("complex app 5388");
+    assert!(out_b.contains("V2829B-"));
+}
+
+#[test]
+fn test_increment_2830_zoom_playwright_and_complex_apps_5389_5390() {
+    use agent_browser::{
+        LiveSocketZoomV2830Controller, PlaywrightV2830Controller, run_live_complex_v2830_app_a,
+        run_live_complex_v2830_app_b,
+    };
+    let z = LiveSocketZoomV2830Controller::new("sess-2830", 2830);
+    assert_eq!(z.telemetry_header(), "zoom-v2830:sess-2830:2830:true");
+    let p = PlaywrightV2830Controller::new("chan-2830", 2830);
+    assert_eq!(p.descriptor(), "pw-v2830:chan-2830:2830");
+    let out_a = run_live_complex_v2830_app_a().expect("complex app 5389");
+    assert!(out_a.contains("V2830A-"));
+    let out_b = run_live_complex_v2830_app_b().expect("complex app 5390");
+    assert!(out_b.contains("V2830B-"));
+}
+
+#[test]
+fn test_increment_2831_zoom_playwright_and_complex_apps_5391_5392() {
+    use agent_browser::{
+        LiveSocketZoomV2831Controller, PlaywrightV2831Controller, run_live_complex_v2831_app_a,
+        run_live_complex_v2831_app_b,
+    };
+    let z = LiveSocketZoomV2831Controller::new("sess-2831", 2831);
+    assert_eq!(z.telemetry_header(), "zoom-v2831:sess-2831:2831:true");
+    let p = PlaywrightV2831Controller::new("chan-2831", 2831);
+    assert_eq!(p.descriptor(), "pw-v2831:chan-2831:2831");
+    let out_a = run_live_complex_v2831_app_a().expect("complex app 5391");
+    assert!(out_a.contains("V2831A-"));
+    let out_b = run_live_complex_v2831_app_b().expect("complex app 5392");
+    assert!(out_b.contains("V2831B-"));
+}
+
+#[test]
+fn test_increment_2832_zoom_playwright_and_complex_apps_5393_5394() {
+    use agent_browser::{
+        LiveSocketZoomV2832Controller, PlaywrightV2832Controller, run_live_complex_v2832_app_a,
+        run_live_complex_v2832_app_b,
+    };
+    let z = LiveSocketZoomV2832Controller::new("sess-2832", 2832);
+    assert_eq!(z.telemetry_header(), "zoom-v2832:sess-2832:2832:true");
+    let p = PlaywrightV2832Controller::new("chan-2832", 2832);
+    assert_eq!(p.descriptor(), "pw-v2832:chan-2832:2832");
+    let out_a = run_live_complex_v2832_app_a().expect("complex app 5393");
+    assert!(out_a.contains("V2832A-"));
+    let out_b = run_live_complex_v2832_app_b().expect("complex app 5394");
+    assert!(out_b.contains("V2832B-"));
+}
+
+#[test]
+fn test_increment_2833_zoom_playwright_and_complex_apps_5395_5396() {
+    use agent_browser::{
+        LiveSocketZoomV2833Controller, PlaywrightV2833Controller, run_live_complex_v2833_app_a,
+        run_live_complex_v2833_app_b,
+    };
+    let z = LiveSocketZoomV2833Controller::new("sess-2833", 2833);
+    assert_eq!(z.telemetry_header(), "zoom-v2833:sess-2833:2833:true");
+    let p = PlaywrightV2833Controller::new("chan-2833", 2833);
+    assert_eq!(p.descriptor(), "pw-v2833:chan-2833:2833");
+    let out_a = run_live_complex_v2833_app_a().expect("complex app 5395");
+    assert!(out_a.contains("V2833A-"));
+    let out_b = run_live_complex_v2833_app_b().expect("complex app 5396");
+    assert!(out_b.contains("V2833B-"));
+}
+
+#[test]
+fn test_increment_2834_zoom_playwright_and_complex_apps_5397_5398() {
+    use agent_browser::{
+        LiveSocketZoomV2834Controller, PlaywrightV2834Controller, run_live_complex_v2834_app_a,
+        run_live_complex_v2834_app_b,
+    };
+    let z = LiveSocketZoomV2834Controller::new("sess-2834", 2834);
+    assert_eq!(z.telemetry_header(), "zoom-v2834:sess-2834:2834:true");
+    let p = PlaywrightV2834Controller::new("chan-2834", 2834);
+    assert_eq!(p.descriptor(), "pw-v2834:chan-2834:2834");
+    let out_a = run_live_complex_v2834_app_a().expect("complex app 5397");
+    assert!(out_a.contains("V2834A-"));
+    let out_b = run_live_complex_v2834_app_b().expect("complex app 5398");
+    assert!(out_b.contains("V2834B-"));
+}
+
+#[test]
+fn test_increment_2835_zoom_playwright_and_complex_apps_5399_5400() {
+    use agent_browser::{
+        LiveSocketZoomV2835Controller, PlaywrightV2835Controller, run_live_complex_v2835_app_a,
+        run_live_complex_v2835_app_b,
+    };
+    let z = LiveSocketZoomV2835Controller::new("sess-2835", 2835);
+    assert_eq!(z.telemetry_header(), "zoom-v2835:sess-2835:2835:true");
+    let p = PlaywrightV2835Controller::new("chan-2835", 2835);
+    assert_eq!(p.descriptor(), "pw-v2835:chan-2835:2835");
+    let out_a = run_live_complex_v2835_app_a().expect("complex app 5399");
+    assert!(out_a.contains("V2835A-"));
+    let out_b = run_live_complex_v2835_app_b().expect("complex app 5400");
+    assert!(out_b.contains("V2835B-"));
+}
+
+#[test]
+fn test_increment_2836_zoom_playwright_and_complex_apps_5401_5402() {
+    use agent_browser::{
+        LiveSocketZoomV2836Controller, PlaywrightV2836Controller, run_live_complex_v2836_app_a,
+        run_live_complex_v2836_app_b,
+    };
+    let z = LiveSocketZoomV2836Controller::new("sess-2836", 2836);
+    assert_eq!(z.telemetry_header(), "zoom-v2836:sess-2836:2836:true");
+    let p = PlaywrightV2836Controller::new("chan-2836", 2836);
+    assert_eq!(p.descriptor(), "pw-v2836:chan-2836:2836");
+    let out_a = run_live_complex_v2836_app_a().expect("complex app 5401");
+    assert!(out_a.contains("V2836A-"));
+    let out_b = run_live_complex_v2836_app_b().expect("complex app 5402");
+    assert!(out_b.contains("V2836B-"));
+}
+
+#[test]
+fn test_increment_2837_zoom_playwright_and_complex_apps_5403_5404() {
+    use agent_browser::{
+        LiveSocketZoomV2837Controller, PlaywrightV2837Controller, run_live_complex_v2837_app_a,
+        run_live_complex_v2837_app_b,
+    };
+    let z = LiveSocketZoomV2837Controller::new("sess-2837", 2837);
+    assert_eq!(z.telemetry_header(), "zoom-v2837:sess-2837:2837:true");
+    let p = PlaywrightV2837Controller::new("chan-2837", 2837);
+    assert_eq!(p.descriptor(), "pw-v2837:chan-2837:2837");
+    let out_a = run_live_complex_v2837_app_a().expect("complex app 5403");
+    assert!(out_a.contains("V2837A-"));
+    let out_b = run_live_complex_v2837_app_b().expect("complex app 5404");
+    assert!(out_b.contains("V2837B-"));
+}
+
+#[test]
+fn test_increment_2838_zoom_playwright_and_complex_apps_5405_5406() {
+    use agent_browser::{
+        LiveSocketZoomV2838Controller, PlaywrightV2838Controller, run_live_complex_v2838_app_a,
+        run_live_complex_v2838_app_b,
+    };
+    let z = LiveSocketZoomV2838Controller::new("sess-2838", 2838);
+    assert_eq!(z.telemetry_header(), "zoom-v2838:sess-2838:2838:true");
+    let p = PlaywrightV2838Controller::new("chan-2838", 2838);
+    assert_eq!(p.descriptor(), "pw-v2838:chan-2838:2838");
+    let out_a = run_live_complex_v2838_app_a().expect("complex app 5405");
+    assert!(out_a.contains("V2838A-"));
+    let out_b = run_live_complex_v2838_app_b().expect("complex app 5406");
+    assert!(out_b.contains("V2838B-"));
+}
+
+#[test]
+fn test_increment_2839_zoom_playwright_and_complex_apps_5407_5408() {
+    use agent_browser::{
+        LiveSocketZoomV2839Controller, PlaywrightV2839Controller, run_live_complex_v2839_app_a,
+        run_live_complex_v2839_app_b,
+    };
+    let z = LiveSocketZoomV2839Controller::new("sess-2839", 2839);
+    assert_eq!(z.telemetry_header(), "zoom-v2839:sess-2839:2839:true");
+    let p = PlaywrightV2839Controller::new("chan-2839", 2839);
+    assert_eq!(p.descriptor(), "pw-v2839:chan-2839:2839");
+    let out_a = run_live_complex_v2839_app_a().expect("complex app 5407");
+    assert!(out_a.contains("V2839A-"));
+    let out_b = run_live_complex_v2839_app_b().expect("complex app 5408");
+    assert!(out_b.contains("V2839B-"));
+}
+
+#[test]
+fn test_increment_2840_zoom_playwright_and_complex_apps_5409_5410() {
+    use agent_browser::{
+        LiveSocketZoomV2840Controller, PlaywrightV2840Controller, run_live_complex_v2840_app_a,
+        run_live_complex_v2840_app_b,
+    };
+    let z = LiveSocketZoomV2840Controller::new("sess-2840", 2840);
+    assert_eq!(z.telemetry_header(), "zoom-v2840:sess-2840:2840:true");
+    let p = PlaywrightV2840Controller::new("chan-2840", 2840);
+    assert_eq!(p.descriptor(), "pw-v2840:chan-2840:2840");
+    let out_a = run_live_complex_v2840_app_a().expect("complex app 5409");
+    assert!(out_a.contains("V2840A-"));
+    let out_b = run_live_complex_v2840_app_b().expect("complex app 5410");
+    assert!(out_b.contains("V2840B-"));
+}
