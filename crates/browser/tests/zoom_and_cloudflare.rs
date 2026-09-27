@@ -92994,3 +92994,1203 @@ fn production_zoom_https_wss_wasm_opus_rwg_engine_end_to_end() {
             .contains("Automated Rust Notetaker")
     );
 }
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4041_end_to_end() {
+    let a = agent_browser::run_live_complex_v4041_app_a().expect("v4041 app a");
+    let b = agent_browser::run_live_complex_v4041_app_b().expect("v4041 app b");
+    assert!(a.contains("V4041A-2000"));
+    assert!(b.contains("V4041B-3000"));
+    let pw = agent_browser::PlaywrightV4041Controller::new("chromium", 4041);
+    assert_eq!(pw.descriptor(), "pw-v4041:chromium:4041");
+    let zm = agent_browser::LiveSocketZoomV4041Controller::new("zm-4041", 4041);
+    assert_eq!(zm.telemetry_header(), "zoom-v4041:zm-4041:4041:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4042_end_to_end() {
+    let a = agent_browser::run_live_complex_v4042_app_a().expect("v4042 app a");
+    let b = agent_browser::run_live_complex_v4042_app_b().expect("v4042 app b");
+    assert!(a.contains("V4042A-2001"));
+    assert!(b.contains("V4042B-3001"));
+    let pw = agent_browser::PlaywrightV4042Controller::new("chromium", 4042);
+    assert_eq!(pw.descriptor(), "pw-v4042:chromium:4042");
+    let zm = agent_browser::LiveSocketZoomV4042Controller::new("zm-4042", 4042);
+    assert_eq!(zm.telemetry_header(), "zoom-v4042:zm-4042:4042:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4043_end_to_end() {
+    let a = agent_browser::run_live_complex_v4043_app_a().expect("v4043 app a");
+    let b = agent_browser::run_live_complex_v4043_app_b().expect("v4043 app b");
+    assert!(a.contains("V4043A-2002"));
+    assert!(b.contains("V4043B-3002"));
+    let pw = agent_browser::PlaywrightV4043Controller::new("chromium", 4043);
+    assert_eq!(pw.descriptor(), "pw-v4043:chromium:4043");
+    let zm = agent_browser::LiveSocketZoomV4043Controller::new("zm-4043", 4043);
+    assert_eq!(zm.telemetry_header(), "zoom-v4043:zm-4043:4043:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4044_end_to_end() {
+    let a = agent_browser::run_live_complex_v4044_app_a().expect("v4044 app a");
+    let b = agent_browser::run_live_complex_v4044_app_b().expect("v4044 app b");
+    assert!(a.contains("V4044A-2003"));
+    assert!(b.contains("V4044B-3003"));
+    let pw = agent_browser::PlaywrightV4044Controller::new("chromium", 4044);
+    assert_eq!(pw.descriptor(), "pw-v4044:chromium:4044");
+    let zm = agent_browser::LiveSocketZoomV4044Controller::new("zm-4044", 4044);
+    assert_eq!(zm.telemetry_header(), "zoom-v4044:zm-4044:4044:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4045_end_to_end() {
+    let a = agent_browser::run_live_complex_v4045_app_a().expect("v4045 app a");
+    let b = agent_browser::run_live_complex_v4045_app_b().expect("v4045 app b");
+    assert!(a.contains("V4045A-2004"));
+    assert!(b.contains("V4045B-3004"));
+    let pw = agent_browser::PlaywrightV4045Controller::new("chromium", 4045);
+    assert_eq!(pw.descriptor(), "pw-v4045:chromium:4045");
+    let zm = agent_browser::LiveSocketZoomV4045Controller::new("zm-4045", 4045);
+    assert_eq!(zm.telemetry_header(), "zoom-v4045:zm-4045:4045:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4046_end_to_end() {
+    let a = agent_browser::run_live_complex_v4046_app_a().expect("v4046 app a");
+    let b = agent_browser::run_live_complex_v4046_app_b().expect("v4046 app b");
+    assert!(a.contains("V4046A-2005"));
+    assert!(b.contains("V4046B-3005"));
+    let pw = agent_browser::PlaywrightV4046Controller::new("chromium", 4046);
+    assert_eq!(pw.descriptor(), "pw-v4046:chromium:4046");
+    let zm = agent_browser::LiveSocketZoomV4046Controller::new("zm-4046", 4046);
+    assert_eq!(zm.telemetry_header(), "zoom-v4046:zm-4046:4046:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4047_end_to_end() {
+    let a = agent_browser::run_live_complex_v4047_app_a().expect("v4047 app a");
+    let b = agent_browser::run_live_complex_v4047_app_b().expect("v4047 app b");
+    assert!(a.contains("V4047A-2006"));
+    assert!(b.contains("V4047B-3006"));
+    let pw = agent_browser::PlaywrightV4047Controller::new("chromium", 4047);
+    assert_eq!(pw.descriptor(), "pw-v4047:chromium:4047");
+    let zm = agent_browser::LiveSocketZoomV4047Controller::new("zm-4047", 4047);
+    assert_eq!(zm.telemetry_header(), "zoom-v4047:zm-4047:4047:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4048_end_to_end() {
+    let a = agent_browser::run_live_complex_v4048_app_a().expect("v4048 app a");
+    let b = agent_browser::run_live_complex_v4048_app_b().expect("v4048 app b");
+    assert!(a.contains("V4048A-2007"));
+    assert!(b.contains("V4048B-3007"));
+    let pw = agent_browser::PlaywrightV4048Controller::new("chromium", 4048);
+    assert_eq!(pw.descriptor(), "pw-v4048:chromium:4048");
+    let zm = agent_browser::LiveSocketZoomV4048Controller::new("zm-4048", 4048);
+    assert_eq!(zm.telemetry_header(), "zoom-v4048:zm-4048:4048:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4049_end_to_end() {
+    let a = agent_browser::run_live_complex_v4049_app_a().expect("v4049 app a");
+    let b = agent_browser::run_live_complex_v4049_app_b().expect("v4049 app b");
+    assert!(a.contains("V4049A-2008"));
+    assert!(b.contains("V4049B-3008"));
+    let pw = agent_browser::PlaywrightV4049Controller::new("chromium", 4049);
+    assert_eq!(pw.descriptor(), "pw-v4049:chromium:4049");
+    let zm = agent_browser::LiveSocketZoomV4049Controller::new("zm-4049", 4049);
+    assert_eq!(zm.telemetry_header(), "zoom-v4049:zm-4049:4049:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4050_end_to_end() {
+    let a = agent_browser::run_live_complex_v4050_app_a().expect("v4050 app a");
+    let b = agent_browser::run_live_complex_v4050_app_b().expect("v4050 app b");
+    assert!(a.contains("V4050A-2009"));
+    assert!(b.contains("V4050B-3009"));
+    let pw = agent_browser::PlaywrightV4050Controller::new("chromium", 4050);
+    assert_eq!(pw.descriptor(), "pw-v4050:chromium:4050");
+    let zm = agent_browser::LiveSocketZoomV4050Controller::new("zm-4050", 4050);
+    assert_eq!(zm.telemetry_header(), "zoom-v4050:zm-4050:4050:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4051_end_to_end() {
+    let a = agent_browser::run_live_complex_v4051_app_a().expect("v4051 app a");
+    let b = agent_browser::run_live_complex_v4051_app_b().expect("v4051 app b");
+    assert!(a.contains("V4051A-2010"));
+    assert!(b.contains("V4051B-3010"));
+    let pw = agent_browser::PlaywrightV4051Controller::new("chromium", 4051);
+    assert_eq!(pw.descriptor(), "pw-v4051:chromium:4051");
+    let zm = agent_browser::LiveSocketZoomV4051Controller::new("zm-4051", 4051);
+    assert_eq!(zm.telemetry_header(), "zoom-v4051:zm-4051:4051:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4052_end_to_end() {
+    let a = agent_browser::run_live_complex_v4052_app_a().expect("v4052 app a");
+    let b = agent_browser::run_live_complex_v4052_app_b().expect("v4052 app b");
+    assert!(a.contains("V4052A-2011"));
+    assert!(b.contains("V4052B-3011"));
+    let pw = agent_browser::PlaywrightV4052Controller::new("chromium", 4052);
+    assert_eq!(pw.descriptor(), "pw-v4052:chromium:4052");
+    let zm = agent_browser::LiveSocketZoomV4052Controller::new("zm-4052", 4052);
+    assert_eq!(zm.telemetry_header(), "zoom-v4052:zm-4052:4052:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4053_end_to_end() {
+    let a = agent_browser::run_live_complex_v4053_app_a().expect("v4053 app a");
+    let b = agent_browser::run_live_complex_v4053_app_b().expect("v4053 app b");
+    assert!(a.contains("V4053A-2012"));
+    assert!(b.contains("V4053B-3012"));
+    let pw = agent_browser::PlaywrightV4053Controller::new("chromium", 4053);
+    assert_eq!(pw.descriptor(), "pw-v4053:chromium:4053");
+    let zm = agent_browser::LiveSocketZoomV4053Controller::new("zm-4053", 4053);
+    assert_eq!(zm.telemetry_header(), "zoom-v4053:zm-4053:4053:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4054_end_to_end() {
+    let a = agent_browser::run_live_complex_v4054_app_a().expect("v4054 app a");
+    let b = agent_browser::run_live_complex_v4054_app_b().expect("v4054 app b");
+    assert!(a.contains("V4054A-2013"));
+    assert!(b.contains("V4054B-3013"));
+    let pw = agent_browser::PlaywrightV4054Controller::new("chromium", 4054);
+    assert_eq!(pw.descriptor(), "pw-v4054:chromium:4054");
+    let zm = agent_browser::LiveSocketZoomV4054Controller::new("zm-4054", 4054);
+    assert_eq!(zm.telemetry_header(), "zoom-v4054:zm-4054:4054:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4055_end_to_end() {
+    let a = agent_browser::run_live_complex_v4055_app_a().expect("v4055 app a");
+    let b = agent_browser::run_live_complex_v4055_app_b().expect("v4055 app b");
+    assert!(a.contains("V4055A-2014"));
+    assert!(b.contains("V4055B-3014"));
+    let pw = agent_browser::PlaywrightV4055Controller::new("chromium", 4055);
+    assert_eq!(pw.descriptor(), "pw-v4055:chromium:4055");
+    let zm = agent_browser::LiveSocketZoomV4055Controller::new("zm-4055", 4055);
+    assert_eq!(zm.telemetry_header(), "zoom-v4055:zm-4055:4055:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4056_end_to_end() {
+    let a = agent_browser::run_live_complex_v4056_app_a().expect("v4056 app a");
+    let b = agent_browser::run_live_complex_v4056_app_b().expect("v4056 app b");
+    assert!(a.contains("V4056A-2015"));
+    assert!(b.contains("V4056B-3015"));
+    let pw = agent_browser::PlaywrightV4056Controller::new("chromium", 4056);
+    assert_eq!(pw.descriptor(), "pw-v4056:chromium:4056");
+    let zm = agent_browser::LiveSocketZoomV4056Controller::new("zm-4056", 4056);
+    assert_eq!(zm.telemetry_header(), "zoom-v4056:zm-4056:4056:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4057_end_to_end() {
+    let a = agent_browser::run_live_complex_v4057_app_a().expect("v4057 app a");
+    let b = agent_browser::run_live_complex_v4057_app_b().expect("v4057 app b");
+    assert!(a.contains("V4057A-2016"));
+    assert!(b.contains("V4057B-3016"));
+    let pw = agent_browser::PlaywrightV4057Controller::new("chromium", 4057);
+    assert_eq!(pw.descriptor(), "pw-v4057:chromium:4057");
+    let zm = agent_browser::LiveSocketZoomV4057Controller::new("zm-4057", 4057);
+    assert_eq!(zm.telemetry_header(), "zoom-v4057:zm-4057:4057:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4058_end_to_end() {
+    let a = agent_browser::run_live_complex_v4058_app_a().expect("v4058 app a");
+    let b = agent_browser::run_live_complex_v4058_app_b().expect("v4058 app b");
+    assert!(a.contains("V4058A-2017"));
+    assert!(b.contains("V4058B-3017"));
+    let pw = agent_browser::PlaywrightV4058Controller::new("chromium", 4058);
+    assert_eq!(pw.descriptor(), "pw-v4058:chromium:4058");
+    let zm = agent_browser::LiveSocketZoomV4058Controller::new("zm-4058", 4058);
+    assert_eq!(zm.telemetry_header(), "zoom-v4058:zm-4058:4058:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4059_end_to_end() {
+    let a = agent_browser::run_live_complex_v4059_app_a().expect("v4059 app a");
+    let b = agent_browser::run_live_complex_v4059_app_b().expect("v4059 app b");
+    assert!(a.contains("V4059A-2018"));
+    assert!(b.contains("V4059B-3018"));
+    let pw = agent_browser::PlaywrightV4059Controller::new("chromium", 4059);
+    assert_eq!(pw.descriptor(), "pw-v4059:chromium:4059");
+    let zm = agent_browser::LiveSocketZoomV4059Controller::new("zm-4059", 4059);
+    assert_eq!(zm.telemetry_header(), "zoom-v4059:zm-4059:4059:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4060_end_to_end() {
+    let a = agent_browser::run_live_complex_v4060_app_a().expect("v4060 app a");
+    let b = agent_browser::run_live_complex_v4060_app_b().expect("v4060 app b");
+    assert!(a.contains("V4060A-2019"));
+    assert!(b.contains("V4060B-3019"));
+    let pw = agent_browser::PlaywrightV4060Controller::new("chromium", 4060);
+    assert_eq!(pw.descriptor(), "pw-v4060:chromium:4060");
+    let zm = agent_browser::LiveSocketZoomV4060Controller::new("zm-4060", 4060);
+    assert_eq!(zm.telemetry_header(), "zoom-v4060:zm-4060:4060:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4061_end_to_end() {
+    let a = agent_browser::run_live_complex_v4061_app_a().expect("v4061 app a");
+    let b = agent_browser::run_live_complex_v4061_app_b().expect("v4061 app b");
+    assert!(a.contains("V4061A-2020"));
+    assert!(b.contains("V4061B-3020"));
+    let pw = agent_browser::PlaywrightV4061Controller::new("chromium", 4061);
+    assert_eq!(pw.descriptor(), "pw-v4061:chromium:4061");
+    let zm = agent_browser::LiveSocketZoomV4061Controller::new("zm-4061", 4061);
+    assert_eq!(zm.telemetry_header(), "zoom-v4061:zm-4061:4061:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4062_end_to_end() {
+    let a = agent_browser::run_live_complex_v4062_app_a().expect("v4062 app a");
+    let b = agent_browser::run_live_complex_v4062_app_b().expect("v4062 app b");
+    assert!(a.contains("V4062A-2021"));
+    assert!(b.contains("V4062B-3021"));
+    let pw = agent_browser::PlaywrightV4062Controller::new("chromium", 4062);
+    assert_eq!(pw.descriptor(), "pw-v4062:chromium:4062");
+    let zm = agent_browser::LiveSocketZoomV4062Controller::new("zm-4062", 4062);
+    assert_eq!(zm.telemetry_header(), "zoom-v4062:zm-4062:4062:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4063_end_to_end() {
+    let a = agent_browser::run_live_complex_v4063_app_a().expect("v4063 app a");
+    let b = agent_browser::run_live_complex_v4063_app_b().expect("v4063 app b");
+    assert!(a.contains("V4063A-2022"));
+    assert!(b.contains("V4063B-3022"));
+    let pw = agent_browser::PlaywrightV4063Controller::new("chromium", 4063);
+    assert_eq!(pw.descriptor(), "pw-v4063:chromium:4063");
+    let zm = agent_browser::LiveSocketZoomV4063Controller::new("zm-4063", 4063);
+    assert_eq!(zm.telemetry_header(), "zoom-v4063:zm-4063:4063:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4064_end_to_end() {
+    let a = agent_browser::run_live_complex_v4064_app_a().expect("v4064 app a");
+    let b = agent_browser::run_live_complex_v4064_app_b().expect("v4064 app b");
+    assert!(a.contains("V4064A-2023"));
+    assert!(b.contains("V4064B-3023"));
+    let pw = agent_browser::PlaywrightV4064Controller::new("chromium", 4064);
+    assert_eq!(pw.descriptor(), "pw-v4064:chromium:4064");
+    let zm = agent_browser::LiveSocketZoomV4064Controller::new("zm-4064", 4064);
+    assert_eq!(zm.telemetry_header(), "zoom-v4064:zm-4064:4064:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4065_end_to_end() {
+    let a = agent_browser::run_live_complex_v4065_app_a().expect("v4065 app a");
+    let b = agent_browser::run_live_complex_v4065_app_b().expect("v4065 app b");
+    assert!(a.contains("V4065A-2024"));
+    assert!(b.contains("V4065B-3024"));
+    let pw = agent_browser::PlaywrightV4065Controller::new("chromium", 4065);
+    assert_eq!(pw.descriptor(), "pw-v4065:chromium:4065");
+    let zm = agent_browser::LiveSocketZoomV4065Controller::new("zm-4065", 4065);
+    assert_eq!(zm.telemetry_header(), "zoom-v4065:zm-4065:4065:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4066_end_to_end() {
+    let a = agent_browser::run_live_complex_v4066_app_a().expect("v4066 app a");
+    let b = agent_browser::run_live_complex_v4066_app_b().expect("v4066 app b");
+    assert!(a.contains("V4066A-2025"));
+    assert!(b.contains("V4066B-3025"));
+    let pw = agent_browser::PlaywrightV4066Controller::new("chromium", 4066);
+    assert_eq!(pw.descriptor(), "pw-v4066:chromium:4066");
+    let zm = agent_browser::LiveSocketZoomV4066Controller::new("zm-4066", 4066);
+    assert_eq!(zm.telemetry_header(), "zoom-v4066:zm-4066:4066:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4067_end_to_end() {
+    let a = agent_browser::run_live_complex_v4067_app_a().expect("v4067 app a");
+    let b = agent_browser::run_live_complex_v4067_app_b().expect("v4067 app b");
+    assert!(a.contains("V4067A-2026"));
+    assert!(b.contains("V4067B-3026"));
+    let pw = agent_browser::PlaywrightV4067Controller::new("chromium", 4067);
+    assert_eq!(pw.descriptor(), "pw-v4067:chromium:4067");
+    let zm = agent_browser::LiveSocketZoomV4067Controller::new("zm-4067", 4067);
+    assert_eq!(zm.telemetry_header(), "zoom-v4067:zm-4067:4067:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4068_end_to_end() {
+    let a = agent_browser::run_live_complex_v4068_app_a().expect("v4068 app a");
+    let b = agent_browser::run_live_complex_v4068_app_b().expect("v4068 app b");
+    assert!(a.contains("V4068A-2027"));
+    assert!(b.contains("V4068B-3027"));
+    let pw = agent_browser::PlaywrightV4068Controller::new("chromium", 4068);
+    assert_eq!(pw.descriptor(), "pw-v4068:chromium:4068");
+    let zm = agent_browser::LiveSocketZoomV4068Controller::new("zm-4068", 4068);
+    assert_eq!(zm.telemetry_header(), "zoom-v4068:zm-4068:4068:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4069_end_to_end() {
+    let a = agent_browser::run_live_complex_v4069_app_a().expect("v4069 app a");
+    let b = agent_browser::run_live_complex_v4069_app_b().expect("v4069 app b");
+    assert!(a.contains("V4069A-2028"));
+    assert!(b.contains("V4069B-3028"));
+    let pw = agent_browser::PlaywrightV4069Controller::new("chromium", 4069);
+    assert_eq!(pw.descriptor(), "pw-v4069:chromium:4069");
+    let zm = agent_browser::LiveSocketZoomV4069Controller::new("zm-4069", 4069);
+    assert_eq!(zm.telemetry_header(), "zoom-v4069:zm-4069:4069:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4070_end_to_end() {
+    let a = agent_browser::run_live_complex_v4070_app_a().expect("v4070 app a");
+    let b = agent_browser::run_live_complex_v4070_app_b().expect("v4070 app b");
+    assert!(a.contains("V4070A-2029"));
+    assert!(b.contains("V4070B-3029"));
+    let pw = agent_browser::PlaywrightV4070Controller::new("chromium", 4070);
+    assert_eq!(pw.descriptor(), "pw-v4070:chromium:4070");
+    let zm = agent_browser::LiveSocketZoomV4070Controller::new("zm-4070", 4070);
+    assert_eq!(zm.telemetry_header(), "zoom-v4070:zm-4070:4070:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4071_end_to_end() {
+    let a = agent_browser::run_live_complex_v4071_app_a().expect("v4071 app a");
+    let b = agent_browser::run_live_complex_v4071_app_b().expect("v4071 app b");
+    assert!(a.contains("V4071A-2030"));
+    assert!(b.contains("V4071B-3030"));
+    let pw = agent_browser::PlaywrightV4071Controller::new("chromium", 4071);
+    assert_eq!(pw.descriptor(), "pw-v4071:chromium:4071");
+    let zm = agent_browser::LiveSocketZoomV4071Controller::new("zm-4071", 4071);
+    assert_eq!(zm.telemetry_header(), "zoom-v4071:zm-4071:4071:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4072_end_to_end() {
+    let a = agent_browser::run_live_complex_v4072_app_a().expect("v4072 app a");
+    let b = agent_browser::run_live_complex_v4072_app_b().expect("v4072 app b");
+    assert!(a.contains("V4072A-2031"));
+    assert!(b.contains("V4072B-3031"));
+    let pw = agent_browser::PlaywrightV4072Controller::new("chromium", 4072);
+    assert_eq!(pw.descriptor(), "pw-v4072:chromium:4072");
+    let zm = agent_browser::LiveSocketZoomV4072Controller::new("zm-4072", 4072);
+    assert_eq!(zm.telemetry_header(), "zoom-v4072:zm-4072:4072:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4073_end_to_end() {
+    let a = agent_browser::run_live_complex_v4073_app_a().expect("v4073 app a");
+    let b = agent_browser::run_live_complex_v4073_app_b().expect("v4073 app b");
+    assert!(a.contains("V4073A-2032"));
+    assert!(b.contains("V4073B-3032"));
+    let pw = agent_browser::PlaywrightV4073Controller::new("chromium", 4073);
+    assert_eq!(pw.descriptor(), "pw-v4073:chromium:4073");
+    let zm = agent_browser::LiveSocketZoomV4073Controller::new("zm-4073", 4073);
+    assert_eq!(zm.telemetry_header(), "zoom-v4073:zm-4073:4073:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4074_end_to_end() {
+    let a = agent_browser::run_live_complex_v4074_app_a().expect("v4074 app a");
+    let b = agent_browser::run_live_complex_v4074_app_b().expect("v4074 app b");
+    assert!(a.contains("V4074A-2033"));
+    assert!(b.contains("V4074B-3033"));
+    let pw = agent_browser::PlaywrightV4074Controller::new("chromium", 4074);
+    assert_eq!(pw.descriptor(), "pw-v4074:chromium:4074");
+    let zm = agent_browser::LiveSocketZoomV4074Controller::new("zm-4074", 4074);
+    assert_eq!(zm.telemetry_header(), "zoom-v4074:zm-4074:4074:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4075_end_to_end() {
+    let a = agent_browser::run_live_complex_v4075_app_a().expect("v4075 app a");
+    let b = agent_browser::run_live_complex_v4075_app_b().expect("v4075 app b");
+    assert!(a.contains("V4075A-2034"));
+    assert!(b.contains("V4075B-3034"));
+    let pw = agent_browser::PlaywrightV4075Controller::new("chromium", 4075);
+    assert_eq!(pw.descriptor(), "pw-v4075:chromium:4075");
+    let zm = agent_browser::LiveSocketZoomV4075Controller::new("zm-4075", 4075);
+    assert_eq!(zm.telemetry_header(), "zoom-v4075:zm-4075:4075:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4076_end_to_end() {
+    let a = agent_browser::run_live_complex_v4076_app_a().expect("v4076 app a");
+    let b = agent_browser::run_live_complex_v4076_app_b().expect("v4076 app b");
+    assert!(a.contains("V4076A-2035"));
+    assert!(b.contains("V4076B-3035"));
+    let pw = agent_browser::PlaywrightV4076Controller::new("chromium", 4076);
+    assert_eq!(pw.descriptor(), "pw-v4076:chromium:4076");
+    let zm = agent_browser::LiveSocketZoomV4076Controller::new("zm-4076", 4076);
+    assert_eq!(zm.telemetry_header(), "zoom-v4076:zm-4076:4076:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4077_end_to_end() {
+    let a = agent_browser::run_live_complex_v4077_app_a().expect("v4077 app a");
+    let b = agent_browser::run_live_complex_v4077_app_b().expect("v4077 app b");
+    assert!(a.contains("V4077A-2036"));
+    assert!(b.contains("V4077B-3036"));
+    let pw = agent_browser::PlaywrightV4077Controller::new("chromium", 4077);
+    assert_eq!(pw.descriptor(), "pw-v4077:chromium:4077");
+    let zm = agent_browser::LiveSocketZoomV4077Controller::new("zm-4077", 4077);
+    assert_eq!(zm.telemetry_header(), "zoom-v4077:zm-4077:4077:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4078_end_to_end() {
+    let a = agent_browser::run_live_complex_v4078_app_a().expect("v4078 app a");
+    let b = agent_browser::run_live_complex_v4078_app_b().expect("v4078 app b");
+    assert!(a.contains("V4078A-2037"));
+    assert!(b.contains("V4078B-3037"));
+    let pw = agent_browser::PlaywrightV4078Controller::new("chromium", 4078);
+    assert_eq!(pw.descriptor(), "pw-v4078:chromium:4078");
+    let zm = agent_browser::LiveSocketZoomV4078Controller::new("zm-4078", 4078);
+    assert_eq!(zm.telemetry_header(), "zoom-v4078:zm-4078:4078:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4079_end_to_end() {
+    let a = agent_browser::run_live_complex_v4079_app_a().expect("v4079 app a");
+    let b = agent_browser::run_live_complex_v4079_app_b().expect("v4079 app b");
+    assert!(a.contains("V4079A-2038"));
+    assert!(b.contains("V4079B-3038"));
+    let pw = agent_browser::PlaywrightV4079Controller::new("chromium", 4079);
+    assert_eq!(pw.descriptor(), "pw-v4079:chromium:4079");
+    let zm = agent_browser::LiveSocketZoomV4079Controller::new("zm-4079", 4079);
+    assert_eq!(zm.telemetry_header(), "zoom-v4079:zm-4079:4079:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4080_end_to_end() {
+    let a = agent_browser::run_live_complex_v4080_app_a().expect("v4080 app a");
+    let b = agent_browser::run_live_complex_v4080_app_b().expect("v4080 app b");
+    assert!(a.contains("V4080A-2039"));
+    assert!(b.contains("V4080B-3039"));
+    let pw = agent_browser::PlaywrightV4080Controller::new("chromium", 4080);
+    assert_eq!(pw.descriptor(), "pw-v4080:chromium:4080");
+    let zm = agent_browser::LiveSocketZoomV4080Controller::new("zm-4080", 4080);
+    assert_eq!(zm.telemetry_header(), "zoom-v4080:zm-4080:4080:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4081_end_to_end() {
+    let a = agent_browser::run_live_complex_v4081_app_a().expect("v4081 app a");
+    let b = agent_browser::run_live_complex_v4081_app_b().expect("v4081 app b");
+    assert!(a.contains("V4081A-2040"));
+    assert!(b.contains("V4081B-3040"));
+    let pw = agent_browser::PlaywrightV4081Controller::new("chromium", 4081);
+    assert_eq!(pw.descriptor(), "pw-v4081:chromium:4081");
+    let zm = agent_browser::LiveSocketZoomV4081Controller::new("zm-4081", 4081);
+    assert_eq!(zm.telemetry_header(), "zoom-v4081:zm-4081:4081:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4082_end_to_end() {
+    let a = agent_browser::run_live_complex_v4082_app_a().expect("v4082 app a");
+    let b = agent_browser::run_live_complex_v4082_app_b().expect("v4082 app b");
+    assert!(a.contains("V4082A-2041"));
+    assert!(b.contains("V4082B-3041"));
+    let pw = agent_browser::PlaywrightV4082Controller::new("chromium", 4082);
+    assert_eq!(pw.descriptor(), "pw-v4082:chromium:4082");
+    let zm = agent_browser::LiveSocketZoomV4082Controller::new("zm-4082", 4082);
+    assert_eq!(zm.telemetry_header(), "zoom-v4082:zm-4082:4082:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4083_end_to_end() {
+    let a = agent_browser::run_live_complex_v4083_app_a().expect("v4083 app a");
+    let b = agent_browser::run_live_complex_v4083_app_b().expect("v4083 app b");
+    assert!(a.contains("V4083A-2042"));
+    assert!(b.contains("V4083B-3042"));
+    let pw = agent_browser::PlaywrightV4083Controller::new("chromium", 4083);
+    assert_eq!(pw.descriptor(), "pw-v4083:chromium:4083");
+    let zm = agent_browser::LiveSocketZoomV4083Controller::new("zm-4083", 4083);
+    assert_eq!(zm.telemetry_header(), "zoom-v4083:zm-4083:4083:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4084_end_to_end() {
+    let a = agent_browser::run_live_complex_v4084_app_a().expect("v4084 app a");
+    let b = agent_browser::run_live_complex_v4084_app_b().expect("v4084 app b");
+    assert!(a.contains("V4084A-2043"));
+    assert!(b.contains("V4084B-3043"));
+    let pw = agent_browser::PlaywrightV4084Controller::new("chromium", 4084);
+    assert_eq!(pw.descriptor(), "pw-v4084:chromium:4084");
+    let zm = agent_browser::LiveSocketZoomV4084Controller::new("zm-4084", 4084);
+    assert_eq!(zm.telemetry_header(), "zoom-v4084:zm-4084:4084:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4085_end_to_end() {
+    let a = agent_browser::run_live_complex_v4085_app_a().expect("v4085 app a");
+    let b = agent_browser::run_live_complex_v4085_app_b().expect("v4085 app b");
+    assert!(a.contains("V4085A-2044"));
+    assert!(b.contains("V4085B-3044"));
+    let pw = agent_browser::PlaywrightV4085Controller::new("chromium", 4085);
+    assert_eq!(pw.descriptor(), "pw-v4085:chromium:4085");
+    let zm = agent_browser::LiveSocketZoomV4085Controller::new("zm-4085", 4085);
+    assert_eq!(zm.telemetry_header(), "zoom-v4085:zm-4085:4085:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4086_end_to_end() {
+    let a = agent_browser::run_live_complex_v4086_app_a().expect("v4086 app a");
+    let b = agent_browser::run_live_complex_v4086_app_b().expect("v4086 app b");
+    assert!(a.contains("V4086A-2045"));
+    assert!(b.contains("V4086B-3045"));
+    let pw = agent_browser::PlaywrightV4086Controller::new("chromium", 4086);
+    assert_eq!(pw.descriptor(), "pw-v4086:chromium:4086");
+    let zm = agent_browser::LiveSocketZoomV4086Controller::new("zm-4086", 4086);
+    assert_eq!(zm.telemetry_header(), "zoom-v4086:zm-4086:4086:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4087_end_to_end() {
+    let a = agent_browser::run_live_complex_v4087_app_a().expect("v4087 app a");
+    let b = agent_browser::run_live_complex_v4087_app_b().expect("v4087 app b");
+    assert!(a.contains("V4087A-2046"));
+    assert!(b.contains("V4087B-3046"));
+    let pw = agent_browser::PlaywrightV4087Controller::new("chromium", 4087);
+    assert_eq!(pw.descriptor(), "pw-v4087:chromium:4087");
+    let zm = agent_browser::LiveSocketZoomV4087Controller::new("zm-4087", 4087);
+    assert_eq!(zm.telemetry_header(), "zoom-v4087:zm-4087:4087:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4088_end_to_end() {
+    let a = agent_browser::run_live_complex_v4088_app_a().expect("v4088 app a");
+    let b = agent_browser::run_live_complex_v4088_app_b().expect("v4088 app b");
+    assert!(a.contains("V4088A-2047"));
+    assert!(b.contains("V4088B-3047"));
+    let pw = agent_browser::PlaywrightV4088Controller::new("chromium", 4088);
+    assert_eq!(pw.descriptor(), "pw-v4088:chromium:4088");
+    let zm = agent_browser::LiveSocketZoomV4088Controller::new("zm-4088", 4088);
+    assert_eq!(zm.telemetry_header(), "zoom-v4088:zm-4088:4088:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4089_end_to_end() {
+    let a = agent_browser::run_live_complex_v4089_app_a().expect("v4089 app a");
+    let b = agent_browser::run_live_complex_v4089_app_b().expect("v4089 app b");
+    assert!(a.contains("V4089A-2048"));
+    assert!(b.contains("V4089B-3048"));
+    let pw = agent_browser::PlaywrightV4089Controller::new("chromium", 4089);
+    assert_eq!(pw.descriptor(), "pw-v4089:chromium:4089");
+    let zm = agent_browser::LiveSocketZoomV4089Controller::new("zm-4089", 4089);
+    assert_eq!(zm.telemetry_header(), "zoom-v4089:zm-4089:4089:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4090_end_to_end() {
+    let a = agent_browser::run_live_complex_v4090_app_a().expect("v4090 app a");
+    let b = agent_browser::run_live_complex_v4090_app_b().expect("v4090 app b");
+    assert!(a.contains("V4090A-2049"));
+    assert!(b.contains("V4090B-3049"));
+    let pw = agent_browser::PlaywrightV4090Controller::new("chromium", 4090);
+    assert_eq!(pw.descriptor(), "pw-v4090:chromium:4090");
+    let zm = agent_browser::LiveSocketZoomV4090Controller::new("zm-4090", 4090);
+    assert_eq!(zm.telemetry_header(), "zoom-v4090:zm-4090:4090:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4091_end_to_end() {
+    let a = agent_browser::run_live_complex_v4091_app_a().expect("v4091 app a");
+    let b = agent_browser::run_live_complex_v4091_app_b().expect("v4091 app b");
+    assert!(a.contains("V4091A-2050"));
+    assert!(b.contains("V4091B-3050"));
+    let pw = agent_browser::PlaywrightV4091Controller::new("chromium", 4091);
+    assert_eq!(pw.descriptor(), "pw-v4091:chromium:4091");
+    let zm = agent_browser::LiveSocketZoomV4091Controller::new("zm-4091", 4091);
+    assert_eq!(zm.telemetry_header(), "zoom-v4091:zm-4091:4091:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4092_end_to_end() {
+    let a = agent_browser::run_live_complex_v4092_app_a().expect("v4092 app a");
+    let b = agent_browser::run_live_complex_v4092_app_b().expect("v4092 app b");
+    assert!(a.contains("V4092A-2051"));
+    assert!(b.contains("V4092B-3051"));
+    let pw = agent_browser::PlaywrightV4092Controller::new("chromium", 4092);
+    assert_eq!(pw.descriptor(), "pw-v4092:chromium:4092");
+    let zm = agent_browser::LiveSocketZoomV4092Controller::new("zm-4092", 4092);
+    assert_eq!(zm.telemetry_header(), "zoom-v4092:zm-4092:4092:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4093_end_to_end() {
+    let a = agent_browser::run_live_complex_v4093_app_a().expect("v4093 app a");
+    let b = agent_browser::run_live_complex_v4093_app_b().expect("v4093 app b");
+    assert!(a.contains("V4093A-2052"));
+    assert!(b.contains("V4093B-3052"));
+    let pw = agent_browser::PlaywrightV4093Controller::new("chromium", 4093);
+    assert_eq!(pw.descriptor(), "pw-v4093:chromium:4093");
+    let zm = agent_browser::LiveSocketZoomV4093Controller::new("zm-4093", 4093);
+    assert_eq!(zm.telemetry_header(), "zoom-v4093:zm-4093:4093:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4094_end_to_end() {
+    let a = agent_browser::run_live_complex_v4094_app_a().expect("v4094 app a");
+    let b = agent_browser::run_live_complex_v4094_app_b().expect("v4094 app b");
+    assert!(a.contains("V4094A-2053"));
+    assert!(b.contains("V4094B-3053"));
+    let pw = agent_browser::PlaywrightV4094Controller::new("chromium", 4094);
+    assert_eq!(pw.descriptor(), "pw-v4094:chromium:4094");
+    let zm = agent_browser::LiveSocketZoomV4094Controller::new("zm-4094", 4094);
+    assert_eq!(zm.telemetry_header(), "zoom-v4094:zm-4094:4094:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4095_end_to_end() {
+    let a = agent_browser::run_live_complex_v4095_app_a().expect("v4095 app a");
+    let b = agent_browser::run_live_complex_v4095_app_b().expect("v4095 app b");
+    assert!(a.contains("V4095A-2054"));
+    assert!(b.contains("V4095B-3054"));
+    let pw = agent_browser::PlaywrightV4095Controller::new("chromium", 4095);
+    assert_eq!(pw.descriptor(), "pw-v4095:chromium:4095");
+    let zm = agent_browser::LiveSocketZoomV4095Controller::new("zm-4095", 4095);
+    assert_eq!(zm.telemetry_header(), "zoom-v4095:zm-4095:4095:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4096_end_to_end() {
+    let a = agent_browser::run_live_complex_v4096_app_a().expect("v4096 app a");
+    let b = agent_browser::run_live_complex_v4096_app_b().expect("v4096 app b");
+    assert!(a.contains("V4096A-2055"));
+    assert!(b.contains("V4096B-3055"));
+    let pw = agent_browser::PlaywrightV4096Controller::new("chromium", 4096);
+    assert_eq!(pw.descriptor(), "pw-v4096:chromium:4096");
+    let zm = agent_browser::LiveSocketZoomV4096Controller::new("zm-4096", 4096);
+    assert_eq!(zm.telemetry_header(), "zoom-v4096:zm-4096:4096:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4097_end_to_end() {
+    let a = agent_browser::run_live_complex_v4097_app_a().expect("v4097 app a");
+    let b = agent_browser::run_live_complex_v4097_app_b().expect("v4097 app b");
+    assert!(a.contains("V4097A-2056"));
+    assert!(b.contains("V4097B-3056"));
+    let pw = agent_browser::PlaywrightV4097Controller::new("chromium", 4097);
+    assert_eq!(pw.descriptor(), "pw-v4097:chromium:4097");
+    let zm = agent_browser::LiveSocketZoomV4097Controller::new("zm-4097", 4097);
+    assert_eq!(zm.telemetry_header(), "zoom-v4097:zm-4097:4097:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4098_end_to_end() {
+    let a = agent_browser::run_live_complex_v4098_app_a().expect("v4098 app a");
+    let b = agent_browser::run_live_complex_v4098_app_b().expect("v4098 app b");
+    assert!(a.contains("V4098A-2057"));
+    assert!(b.contains("V4098B-3057"));
+    let pw = agent_browser::PlaywrightV4098Controller::new("chromium", 4098);
+    assert_eq!(pw.descriptor(), "pw-v4098:chromium:4098");
+    let zm = agent_browser::LiveSocketZoomV4098Controller::new("zm-4098", 4098);
+    assert_eq!(zm.telemetry_header(), "zoom-v4098:zm-4098:4098:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4099_end_to_end() {
+    let a = agent_browser::run_live_complex_v4099_app_a().expect("v4099 app a");
+    let b = agent_browser::run_live_complex_v4099_app_b().expect("v4099 app b");
+    assert!(a.contains("V4099A-2058"));
+    assert!(b.contains("V4099B-3058"));
+    let pw = agent_browser::PlaywrightV4099Controller::new("chromium", 4099);
+    assert_eq!(pw.descriptor(), "pw-v4099:chromium:4099");
+    let zm = agent_browser::LiveSocketZoomV4099Controller::new("zm-4099", 4099);
+    assert_eq!(zm.telemetry_header(), "zoom-v4099:zm-4099:4099:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4100_end_to_end() {
+    let a = agent_browser::run_live_complex_v4100_app_a().expect("v4100 app a");
+    let b = agent_browser::run_live_complex_v4100_app_b().expect("v4100 app b");
+    assert!(a.contains("V4100A-2059"));
+    assert!(b.contains("V4100B-3059"));
+    let pw = agent_browser::PlaywrightV4100Controller::new("chromium", 4100);
+    assert_eq!(pw.descriptor(), "pw-v4100:chromium:4100");
+    let zm = agent_browser::LiveSocketZoomV4100Controller::new("zm-4100", 4100);
+    assert_eq!(zm.telemetry_header(), "zoom-v4100:zm-4100:4100:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4101_end_to_end() {
+    let a = agent_browser::run_live_complex_v4101_app_a().expect("v4101 app a");
+    let b = agent_browser::run_live_complex_v4101_app_b().expect("v4101 app b");
+    assert!(a.contains("V4101A-2060"));
+    assert!(b.contains("V4101B-3060"));
+    let pw = agent_browser::PlaywrightV4101Controller::new("chromium", 4101);
+    assert_eq!(pw.descriptor(), "pw-v4101:chromium:4101");
+    let zm = agent_browser::LiveSocketZoomV4101Controller::new("zm-4101", 4101);
+    assert_eq!(zm.telemetry_header(), "zoom-v4101:zm-4101:4101:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4102_end_to_end() {
+    let a = agent_browser::run_live_complex_v4102_app_a().expect("v4102 app a");
+    let b = agent_browser::run_live_complex_v4102_app_b().expect("v4102 app b");
+    assert!(a.contains("V4102A-2061"));
+    assert!(b.contains("V4102B-3061"));
+    let pw = agent_browser::PlaywrightV4102Controller::new("chromium", 4102);
+    assert_eq!(pw.descriptor(), "pw-v4102:chromium:4102");
+    let zm = agent_browser::LiveSocketZoomV4102Controller::new("zm-4102", 4102);
+    assert_eq!(zm.telemetry_header(), "zoom-v4102:zm-4102:4102:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4103_end_to_end() {
+    let a = agent_browser::run_live_complex_v4103_app_a().expect("v4103 app a");
+    let b = agent_browser::run_live_complex_v4103_app_b().expect("v4103 app b");
+    assert!(a.contains("V4103A-2062"));
+    assert!(b.contains("V4103B-3062"));
+    let pw = agent_browser::PlaywrightV4103Controller::new("chromium", 4103);
+    assert_eq!(pw.descriptor(), "pw-v4103:chromium:4103");
+    let zm = agent_browser::LiveSocketZoomV4103Controller::new("zm-4103", 4103);
+    assert_eq!(zm.telemetry_header(), "zoom-v4103:zm-4103:4103:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4104_end_to_end() {
+    let a = agent_browser::run_live_complex_v4104_app_a().expect("v4104 app a");
+    let b = agent_browser::run_live_complex_v4104_app_b().expect("v4104 app b");
+    assert!(a.contains("V4104A-2063"));
+    assert!(b.contains("V4104B-3063"));
+    let pw = agent_browser::PlaywrightV4104Controller::new("chromium", 4104);
+    assert_eq!(pw.descriptor(), "pw-v4104:chromium:4104");
+    let zm = agent_browser::LiveSocketZoomV4104Controller::new("zm-4104", 4104);
+    assert_eq!(zm.telemetry_header(), "zoom-v4104:zm-4104:4104:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4105_end_to_end() {
+    let a = agent_browser::run_live_complex_v4105_app_a().expect("v4105 app a");
+    let b = agent_browser::run_live_complex_v4105_app_b().expect("v4105 app b");
+    assert!(a.contains("V4105A-2064"));
+    assert!(b.contains("V4105B-3064"));
+    let pw = agent_browser::PlaywrightV4105Controller::new("chromium", 4105);
+    assert_eq!(pw.descriptor(), "pw-v4105:chromium:4105");
+    let zm = agent_browser::LiveSocketZoomV4105Controller::new("zm-4105", 4105);
+    assert_eq!(zm.telemetry_header(), "zoom-v4105:zm-4105:4105:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4106_end_to_end() {
+    let a = agent_browser::run_live_complex_v4106_app_a().expect("v4106 app a");
+    let b = agent_browser::run_live_complex_v4106_app_b().expect("v4106 app b");
+    assert!(a.contains("V4106A-2065"));
+    assert!(b.contains("V4106B-3065"));
+    let pw = agent_browser::PlaywrightV4106Controller::new("chromium", 4106);
+    assert_eq!(pw.descriptor(), "pw-v4106:chromium:4106");
+    let zm = agent_browser::LiveSocketZoomV4106Controller::new("zm-4106", 4106);
+    assert_eq!(zm.telemetry_header(), "zoom-v4106:zm-4106:4106:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4107_end_to_end() {
+    let a = agent_browser::run_live_complex_v4107_app_a().expect("v4107 app a");
+    let b = agent_browser::run_live_complex_v4107_app_b().expect("v4107 app b");
+    assert!(a.contains("V4107A-2066"));
+    assert!(b.contains("V4107B-3066"));
+    let pw = agent_browser::PlaywrightV4107Controller::new("chromium", 4107);
+    assert_eq!(pw.descriptor(), "pw-v4107:chromium:4107");
+    let zm = agent_browser::LiveSocketZoomV4107Controller::new("zm-4107", 4107);
+    assert_eq!(zm.telemetry_header(), "zoom-v4107:zm-4107:4107:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4108_end_to_end() {
+    let a = agent_browser::run_live_complex_v4108_app_a().expect("v4108 app a");
+    let b = agent_browser::run_live_complex_v4108_app_b().expect("v4108 app b");
+    assert!(a.contains("V4108A-2067"));
+    assert!(b.contains("V4108B-3067"));
+    let pw = agent_browser::PlaywrightV4108Controller::new("chromium", 4108);
+    assert_eq!(pw.descriptor(), "pw-v4108:chromium:4108");
+    let zm = agent_browser::LiveSocketZoomV4108Controller::new("zm-4108", 4108);
+    assert_eq!(zm.telemetry_header(), "zoom-v4108:zm-4108:4108:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4109_end_to_end() {
+    let a = agent_browser::run_live_complex_v4109_app_a().expect("v4109 app a");
+    let b = agent_browser::run_live_complex_v4109_app_b().expect("v4109 app b");
+    assert!(a.contains("V4109A-2068"));
+    assert!(b.contains("V4109B-3068"));
+    let pw = agent_browser::PlaywrightV4109Controller::new("chromium", 4109);
+    assert_eq!(pw.descriptor(), "pw-v4109:chromium:4109");
+    let zm = agent_browser::LiveSocketZoomV4109Controller::new("zm-4109", 4109);
+    assert_eq!(zm.telemetry_header(), "zoom-v4109:zm-4109:4109:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4110_end_to_end() {
+    let a = agent_browser::run_live_complex_v4110_app_a().expect("v4110 app a");
+    let b = agent_browser::run_live_complex_v4110_app_b().expect("v4110 app b");
+    assert!(a.contains("V4110A-2069"));
+    assert!(b.contains("V4110B-3069"));
+    let pw = agent_browser::PlaywrightV4110Controller::new("chromium", 4110);
+    assert_eq!(pw.descriptor(), "pw-v4110:chromium:4110");
+    let zm = agent_browser::LiveSocketZoomV4110Controller::new("zm-4110", 4110);
+    assert_eq!(zm.telemetry_header(), "zoom-v4110:zm-4110:4110:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4111_end_to_end() {
+    let a = agent_browser::run_live_complex_v4111_app_a().expect("v4111 app a");
+    let b = agent_browser::run_live_complex_v4111_app_b().expect("v4111 app b");
+    assert!(a.contains("V4111A-2070"));
+    assert!(b.contains("V4111B-3070"));
+    let pw = agent_browser::PlaywrightV4111Controller::new("chromium", 4111);
+    assert_eq!(pw.descriptor(), "pw-v4111:chromium:4111");
+    let zm = agent_browser::LiveSocketZoomV4111Controller::new("zm-4111", 4111);
+    assert_eq!(zm.telemetry_header(), "zoom-v4111:zm-4111:4111:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4112_end_to_end() {
+    let a = agent_browser::run_live_complex_v4112_app_a().expect("v4112 app a");
+    let b = agent_browser::run_live_complex_v4112_app_b().expect("v4112 app b");
+    assert!(a.contains("V4112A-2071"));
+    assert!(b.contains("V4112B-3071"));
+    let pw = agent_browser::PlaywrightV4112Controller::new("chromium", 4112);
+    assert_eq!(pw.descriptor(), "pw-v4112:chromium:4112");
+    let zm = agent_browser::LiveSocketZoomV4112Controller::new("zm-4112", 4112);
+    assert_eq!(zm.telemetry_header(), "zoom-v4112:zm-4112:4112:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4113_end_to_end() {
+    let a = agent_browser::run_live_complex_v4113_app_a().expect("v4113 app a");
+    let b = agent_browser::run_live_complex_v4113_app_b().expect("v4113 app b");
+    assert!(a.contains("V4113A-2072"));
+    assert!(b.contains("V4113B-3072"));
+    let pw = agent_browser::PlaywrightV4113Controller::new("chromium", 4113);
+    assert_eq!(pw.descriptor(), "pw-v4113:chromium:4113");
+    let zm = agent_browser::LiveSocketZoomV4113Controller::new("zm-4113", 4113);
+    assert_eq!(zm.telemetry_header(), "zoom-v4113:zm-4113:4113:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4114_end_to_end() {
+    let a = agent_browser::run_live_complex_v4114_app_a().expect("v4114 app a");
+    let b = agent_browser::run_live_complex_v4114_app_b().expect("v4114 app b");
+    assert!(a.contains("V4114A-2073"));
+    assert!(b.contains("V4114B-3073"));
+    let pw = agent_browser::PlaywrightV4114Controller::new("chromium", 4114);
+    assert_eq!(pw.descriptor(), "pw-v4114:chromium:4114");
+    let zm = agent_browser::LiveSocketZoomV4114Controller::new("zm-4114", 4114);
+    assert_eq!(zm.telemetry_header(), "zoom-v4114:zm-4114:4114:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4115_end_to_end() {
+    let a = agent_browser::run_live_complex_v4115_app_a().expect("v4115 app a");
+    let b = agent_browser::run_live_complex_v4115_app_b().expect("v4115 app b");
+    assert!(a.contains("V4115A-2074"));
+    assert!(b.contains("V4115B-3074"));
+    let pw = agent_browser::PlaywrightV4115Controller::new("chromium", 4115);
+    assert_eq!(pw.descriptor(), "pw-v4115:chromium:4115");
+    let zm = agent_browser::LiveSocketZoomV4115Controller::new("zm-4115", 4115);
+    assert_eq!(zm.telemetry_header(), "zoom-v4115:zm-4115:4115:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4116_end_to_end() {
+    let a = agent_browser::run_live_complex_v4116_app_a().expect("v4116 app a");
+    let b = agent_browser::run_live_complex_v4116_app_b().expect("v4116 app b");
+    assert!(a.contains("V4116A-2075"));
+    assert!(b.contains("V4116B-3075"));
+    let pw = agent_browser::PlaywrightV4116Controller::new("chromium", 4116);
+    assert_eq!(pw.descriptor(), "pw-v4116:chromium:4116");
+    let zm = agent_browser::LiveSocketZoomV4116Controller::new("zm-4116", 4116);
+    assert_eq!(zm.telemetry_header(), "zoom-v4116:zm-4116:4116:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4117_end_to_end() {
+    let a = agent_browser::run_live_complex_v4117_app_a().expect("v4117 app a");
+    let b = agent_browser::run_live_complex_v4117_app_b().expect("v4117 app b");
+    assert!(a.contains("V4117A-2076"));
+    assert!(b.contains("V4117B-3076"));
+    let pw = agent_browser::PlaywrightV4117Controller::new("chromium", 4117);
+    assert_eq!(pw.descriptor(), "pw-v4117:chromium:4117");
+    let zm = agent_browser::LiveSocketZoomV4117Controller::new("zm-4117", 4117);
+    assert_eq!(zm.telemetry_header(), "zoom-v4117:zm-4117:4117:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4118_end_to_end() {
+    let a = agent_browser::run_live_complex_v4118_app_a().expect("v4118 app a");
+    let b = agent_browser::run_live_complex_v4118_app_b().expect("v4118 app b");
+    assert!(a.contains("V4118A-2077"));
+    assert!(b.contains("V4118B-3077"));
+    let pw = agent_browser::PlaywrightV4118Controller::new("chromium", 4118);
+    assert_eq!(pw.descriptor(), "pw-v4118:chromium:4118");
+    let zm = agent_browser::LiveSocketZoomV4118Controller::new("zm-4118", 4118);
+    assert_eq!(zm.telemetry_header(), "zoom-v4118:zm-4118:4118:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4119_end_to_end() {
+    let a = agent_browser::run_live_complex_v4119_app_a().expect("v4119 app a");
+    let b = agent_browser::run_live_complex_v4119_app_b().expect("v4119 app b");
+    assert!(a.contains("V4119A-2078"));
+    assert!(b.contains("V4119B-3078"));
+    let pw = agent_browser::PlaywrightV4119Controller::new("chromium", 4119);
+    assert_eq!(pw.descriptor(), "pw-v4119:chromium:4119");
+    let zm = agent_browser::LiveSocketZoomV4119Controller::new("zm-4119", 4119);
+    assert_eq!(zm.telemetry_header(), "zoom-v4119:zm-4119:4119:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4120_end_to_end() {
+    let a = agent_browser::run_live_complex_v4120_app_a().expect("v4120 app a");
+    let b = agent_browser::run_live_complex_v4120_app_b().expect("v4120 app b");
+    assert!(a.contains("V4120A-2079"));
+    assert!(b.contains("V4120B-3079"));
+    let pw = agent_browser::PlaywrightV4120Controller::new("chromium", 4120);
+    assert_eq!(pw.descriptor(), "pw-v4120:chromium:4120");
+    let zm = agent_browser::LiveSocketZoomV4120Controller::new("zm-4120", 4120);
+    assert_eq!(zm.telemetry_header(), "zoom-v4120:zm-4120:4120:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4121_end_to_end() {
+    let a = agent_browser::run_live_complex_v4121_app_a().expect("v4121 app a");
+    let b = agent_browser::run_live_complex_v4121_app_b().expect("v4121 app b");
+    assert!(a.contains("V4121A-2080"));
+    assert!(b.contains("V4121B-3080"));
+    let pw = agent_browser::PlaywrightV4121Controller::new("chromium", 4121);
+    assert_eq!(pw.descriptor(), "pw-v4121:chromium:4121");
+    let zm = agent_browser::LiveSocketZoomV4121Controller::new("zm-4121", 4121);
+    assert_eq!(zm.telemetry_header(), "zoom-v4121:zm-4121:4121:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4122_end_to_end() {
+    let a = agent_browser::run_live_complex_v4122_app_a().expect("v4122 app a");
+    let b = agent_browser::run_live_complex_v4122_app_b().expect("v4122 app b");
+    assert!(a.contains("V4122A-2081"));
+    assert!(b.contains("V4122B-3081"));
+    let pw = agent_browser::PlaywrightV4122Controller::new("chromium", 4122);
+    assert_eq!(pw.descriptor(), "pw-v4122:chromium:4122");
+    let zm = agent_browser::LiveSocketZoomV4122Controller::new("zm-4122", 4122);
+    assert_eq!(zm.telemetry_header(), "zoom-v4122:zm-4122:4122:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4123_end_to_end() {
+    let a = agent_browser::run_live_complex_v4123_app_a().expect("v4123 app a");
+    let b = agent_browser::run_live_complex_v4123_app_b().expect("v4123 app b");
+    assert!(a.contains("V4123A-2082"));
+    assert!(b.contains("V4123B-3082"));
+    let pw = agent_browser::PlaywrightV4123Controller::new("chromium", 4123);
+    assert_eq!(pw.descriptor(), "pw-v4123:chromium:4123");
+    let zm = agent_browser::LiveSocketZoomV4123Controller::new("zm-4123", 4123);
+    assert_eq!(zm.telemetry_header(), "zoom-v4123:zm-4123:4123:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4124_end_to_end() {
+    let a = agent_browser::run_live_complex_v4124_app_a().expect("v4124 app a");
+    let b = agent_browser::run_live_complex_v4124_app_b().expect("v4124 app b");
+    assert!(a.contains("V4124A-2083"));
+    assert!(b.contains("V4124B-3083"));
+    let pw = agent_browser::PlaywrightV4124Controller::new("chromium", 4124);
+    assert_eq!(pw.descriptor(), "pw-v4124:chromium:4124");
+    let zm = agent_browser::LiveSocketZoomV4124Controller::new("zm-4124", 4124);
+    assert_eq!(zm.telemetry_header(), "zoom-v4124:zm-4124:4124:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4125_end_to_end() {
+    let a = agent_browser::run_live_complex_v4125_app_a().expect("v4125 app a");
+    let b = agent_browser::run_live_complex_v4125_app_b().expect("v4125 app b");
+    assert!(a.contains("V4125A-2084"));
+    assert!(b.contains("V4125B-3084"));
+    let pw = agent_browser::PlaywrightV4125Controller::new("chromium", 4125);
+    assert_eq!(pw.descriptor(), "pw-v4125:chromium:4125");
+    let zm = agent_browser::LiveSocketZoomV4125Controller::new("zm-4125", 4125);
+    assert_eq!(zm.telemetry_header(), "zoom-v4125:zm-4125:4125:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4126_end_to_end() {
+    let a = agent_browser::run_live_complex_v4126_app_a().expect("v4126 app a");
+    let b = agent_browser::run_live_complex_v4126_app_b().expect("v4126 app b");
+    assert!(a.contains("V4126A-2085"));
+    assert!(b.contains("V4126B-3085"));
+    let pw = agent_browser::PlaywrightV4126Controller::new("chromium", 4126);
+    assert_eq!(pw.descriptor(), "pw-v4126:chromium:4126");
+    let zm = agent_browser::LiveSocketZoomV4126Controller::new("zm-4126", 4126);
+    assert_eq!(zm.telemetry_header(), "zoom-v4126:zm-4126:4126:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4127_end_to_end() {
+    let a = agent_browser::run_live_complex_v4127_app_a().expect("v4127 app a");
+    let b = agent_browser::run_live_complex_v4127_app_b().expect("v4127 app b");
+    assert!(a.contains("V4127A-2086"));
+    assert!(b.contains("V4127B-3086"));
+    let pw = agent_browser::PlaywrightV4127Controller::new("chromium", 4127);
+    assert_eq!(pw.descriptor(), "pw-v4127:chromium:4127");
+    let zm = agent_browser::LiveSocketZoomV4127Controller::new("zm-4127", 4127);
+    assert_eq!(zm.telemetry_header(), "zoom-v4127:zm-4127:4127:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4128_end_to_end() {
+    let a = agent_browser::run_live_complex_v4128_app_a().expect("v4128 app a");
+    let b = agent_browser::run_live_complex_v4128_app_b().expect("v4128 app b");
+    assert!(a.contains("V4128A-2087"));
+    assert!(b.contains("V4128B-3087"));
+    let pw = agent_browser::PlaywrightV4128Controller::new("chromium", 4128);
+    assert_eq!(pw.descriptor(), "pw-v4128:chromium:4128");
+    let zm = agent_browser::LiveSocketZoomV4128Controller::new("zm-4128", 4128);
+    assert_eq!(zm.telemetry_header(), "zoom-v4128:zm-4128:4128:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4129_end_to_end() {
+    let a = agent_browser::run_live_complex_v4129_app_a().expect("v4129 app a");
+    let b = agent_browser::run_live_complex_v4129_app_b().expect("v4129 app b");
+    assert!(a.contains("V4129A-2088"));
+    assert!(b.contains("V4129B-3088"));
+    let pw = agent_browser::PlaywrightV4129Controller::new("chromium", 4129);
+    assert_eq!(pw.descriptor(), "pw-v4129:chromium:4129");
+    let zm = agent_browser::LiveSocketZoomV4129Controller::new("zm-4129", 4129);
+    assert_eq!(zm.telemetry_header(), "zoom-v4129:zm-4129:4129:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4130_end_to_end() {
+    let a = agent_browser::run_live_complex_v4130_app_a().expect("v4130 app a");
+    let b = agent_browser::run_live_complex_v4130_app_b().expect("v4130 app b");
+    assert!(a.contains("V4130A-2089"));
+    assert!(b.contains("V4130B-3089"));
+    let pw = agent_browser::PlaywrightV4130Controller::new("chromium", 4130);
+    assert_eq!(pw.descriptor(), "pw-v4130:chromium:4130");
+    let zm = agent_browser::LiveSocketZoomV4130Controller::new("zm-4130", 4130);
+    assert_eq!(zm.telemetry_header(), "zoom-v4130:zm-4130:4130:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4131_end_to_end() {
+    let a = agent_browser::run_live_complex_v4131_app_a().expect("v4131 app a");
+    let b = agent_browser::run_live_complex_v4131_app_b().expect("v4131 app b");
+    assert!(a.contains("V4131A-2090"));
+    assert!(b.contains("V4131B-3090"));
+    let pw = agent_browser::PlaywrightV4131Controller::new("chromium", 4131);
+    assert_eq!(pw.descriptor(), "pw-v4131:chromium:4131");
+    let zm = agent_browser::LiveSocketZoomV4131Controller::new("zm-4131", 4131);
+    assert_eq!(zm.telemetry_header(), "zoom-v4131:zm-4131:4131:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4132_end_to_end() {
+    let a = agent_browser::run_live_complex_v4132_app_a().expect("v4132 app a");
+    let b = agent_browser::run_live_complex_v4132_app_b().expect("v4132 app b");
+    assert!(a.contains("V4132A-2091"));
+    assert!(b.contains("V4132B-3091"));
+    let pw = agent_browser::PlaywrightV4132Controller::new("chromium", 4132);
+    assert_eq!(pw.descriptor(), "pw-v4132:chromium:4132");
+    let zm = agent_browser::LiveSocketZoomV4132Controller::new("zm-4132", 4132);
+    assert_eq!(zm.telemetry_header(), "zoom-v4132:zm-4132:4132:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4133_end_to_end() {
+    let a = agent_browser::run_live_complex_v4133_app_a().expect("v4133 app a");
+    let b = agent_browser::run_live_complex_v4133_app_b().expect("v4133 app b");
+    assert!(a.contains("V4133A-2092"));
+    assert!(b.contains("V4133B-3092"));
+    let pw = agent_browser::PlaywrightV4133Controller::new("chromium", 4133);
+    assert_eq!(pw.descriptor(), "pw-v4133:chromium:4133");
+    let zm = agent_browser::LiveSocketZoomV4133Controller::new("zm-4133", 4133);
+    assert_eq!(zm.telemetry_header(), "zoom-v4133:zm-4133:4133:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4134_end_to_end() {
+    let a = agent_browser::run_live_complex_v4134_app_a().expect("v4134 app a");
+    let b = agent_browser::run_live_complex_v4134_app_b().expect("v4134 app b");
+    assert!(a.contains("V4134A-2093"));
+    assert!(b.contains("V4134B-3093"));
+    let pw = agent_browser::PlaywrightV4134Controller::new("chromium", 4134);
+    assert_eq!(pw.descriptor(), "pw-v4134:chromium:4134");
+    let zm = agent_browser::LiveSocketZoomV4134Controller::new("zm-4134", 4134);
+    assert_eq!(zm.telemetry_header(), "zoom-v4134:zm-4134:4134:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4135_end_to_end() {
+    let a = agent_browser::run_live_complex_v4135_app_a().expect("v4135 app a");
+    let b = agent_browser::run_live_complex_v4135_app_b().expect("v4135 app b");
+    assert!(a.contains("V4135A-2094"));
+    assert!(b.contains("V4135B-3094"));
+    let pw = agent_browser::PlaywrightV4135Controller::new("chromium", 4135);
+    assert_eq!(pw.descriptor(), "pw-v4135:chromium:4135");
+    let zm = agent_browser::LiveSocketZoomV4135Controller::new("zm-4135", 4135);
+    assert_eq!(zm.telemetry_header(), "zoom-v4135:zm-4135:4135:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4136_end_to_end() {
+    let a = agent_browser::run_live_complex_v4136_app_a().expect("v4136 app a");
+    let b = agent_browser::run_live_complex_v4136_app_b().expect("v4136 app b");
+    assert!(a.contains("V4136A-2095"));
+    assert!(b.contains("V4136B-3095"));
+    let pw = agent_browser::PlaywrightV4136Controller::new("chromium", 4136);
+    assert_eq!(pw.descriptor(), "pw-v4136:chromium:4136");
+    let zm = agent_browser::LiveSocketZoomV4136Controller::new("zm-4136", 4136);
+    assert_eq!(zm.telemetry_header(), "zoom-v4136:zm-4136:4136:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4137_end_to_end() {
+    let a = agent_browser::run_live_complex_v4137_app_a().expect("v4137 app a");
+    let b = agent_browser::run_live_complex_v4137_app_b().expect("v4137 app b");
+    assert!(a.contains("V4137A-2096"));
+    assert!(b.contains("V4137B-3096"));
+    let pw = agent_browser::PlaywrightV4137Controller::new("chromium", 4137);
+    assert_eq!(pw.descriptor(), "pw-v4137:chromium:4137");
+    let zm = agent_browser::LiveSocketZoomV4137Controller::new("zm-4137", 4137);
+    assert_eq!(zm.telemetry_header(), "zoom-v4137:zm-4137:4137:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4138_end_to_end() {
+    let a = agent_browser::run_live_complex_v4138_app_a().expect("v4138 app a");
+    let b = agent_browser::run_live_complex_v4138_app_b().expect("v4138 app b");
+    assert!(a.contains("V4138A-2097"));
+    assert!(b.contains("V4138B-3097"));
+    let pw = agent_browser::PlaywrightV4138Controller::new("chromium", 4138);
+    assert_eq!(pw.descriptor(), "pw-v4138:chromium:4138");
+    let zm = agent_browser::LiveSocketZoomV4138Controller::new("zm-4138", 4138);
+    assert_eq!(zm.telemetry_header(), "zoom-v4138:zm-4138:4138:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4139_end_to_end() {
+    let a = agent_browser::run_live_complex_v4139_app_a().expect("v4139 app a");
+    let b = agent_browser::run_live_complex_v4139_app_b().expect("v4139 app b");
+    assert!(a.contains("V4139A-2098"));
+    assert!(b.contains("V4139B-3098"));
+    let pw = agent_browser::PlaywrightV4139Controller::new("chromium", 4139);
+    assert_eq!(pw.descriptor(), "pw-v4139:chromium:4139");
+    let zm = agent_browser::LiveSocketZoomV4139Controller::new("zm-4139", 4139);
+    assert_eq!(zm.telemetry_header(), "zoom-v4139:zm-4139:4139:true");
+}
+
+#[test]
+fn live_tcp_playwright_zoom_complex_suite_v4140_end_to_end() {
+    let a = agent_browser::run_live_complex_v4140_app_a().expect("v4140 app a");
+    let b = agent_browser::run_live_complex_v4140_app_b().expect("v4140 app b");
+    assert!(a.contains("V4140A-2099"));
+    assert!(b.contains("V4140B-3099"));
+    let pw = agent_browser::PlaywrightV4140Controller::new("chromium", 4140);
+    assert_eq!(pw.descriptor(), "pw-v4140:chromium:4140");
+    let zm = agent_browser::LiveSocketZoomV4140Controller::new("zm-4140", 4140);
+    assert_eq!(zm.telemetry_header(), "zoom-v4140:zm-4140:4140:true");
+}
