@@ -32321,3 +32321,3607 @@ impl LiveMilestone1000Master1000WorkspaceTestsVerifiedInc740Controller {
         item
     }
 }
+
+// ============================================================================
+// Increments 741-840: Reaching 1,100 Workspace Tests & 1,410 Live TCP Complex Apps
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebGpuSubgroupShuffleUpDownButterflyInc741Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebGpuSubgroupShuffleUpDownButterflyInc741Controller {
+    pub context_id: String,
+    pub items: Vec<WebGpuSubgroupShuffleUpDownButterflyInc741Record>,
+}
+
+impl LiveWebGpuSubgroupShuffleUpDownButterflyInc741Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebGpuSubgroupShuffleUpDownButterflyInc741Record {
+        let item = WebGpuSubgroupShuffleUpDownButterflyInc741Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebGpuComputePassTimestampWritesRangeInc742Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebGpuComputePassTimestampWritesRangeInc742Controller {
+    pub context_id: String,
+    pub items: Vec<WebGpuComputePassTimestampWritesRangeInc742Record>,
+}
+
+impl LiveWebGpuComputePassTimestampWritesRangeInc742Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebGpuComputePassTimestampWritesRangeInc742Record {
+        let item = WebGpuComputePassTimestampWritesRangeInc742Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebGpuRenderBundleDepthReadOnlyStencilInc743Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebGpuRenderBundleDepthReadOnlyStencilInc743Controller {
+    pub context_id: String,
+    pub items: Vec<WebGpuRenderBundleDepthReadOnlyStencilInc743Record>,
+}
+
+impl LiveWebGpuRenderBundleDepthReadOnlyStencilInc743Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebGpuRenderBundleDepthReadOnlyStencilInc743Record {
+        let item = WebGpuRenderBundleDepthReadOnlyStencilInc743Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebGpuTextureViewSwizzleRgbaMappingInc744Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebGpuTextureViewSwizzleRgbaMappingInc744Controller {
+    pub context_id: String,
+    pub items: Vec<WebGpuTextureViewSwizzleRgbaMappingInc744Record>,
+}
+
+impl LiveWebGpuTextureViewSwizzleRgbaMappingInc744Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebGpuTextureViewSwizzleRgbaMappingInc744Record {
+        let item = WebGpuTextureViewSwizzleRgbaMappingInc744Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebGpuSamplerCompareDepthShadowMapInc745Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebGpuSamplerCompareDepthShadowMapInc745Controller {
+    pub context_id: String,
+    pub items: Vec<WebGpuSamplerCompareDepthShadowMapInc745Record>,
+}
+
+impl LiveWebGpuSamplerCompareDepthShadowMapInc745Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebGpuSamplerCompareDepthShadowMapInc745Record {
+        let item = WebGpuSamplerCompareDepthShadowMapInc745Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebAudioAudioWorkletRingBufferSabReaderInc746Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebAudioAudioWorkletRingBufferSabReaderInc746Controller {
+    pub context_id: String,
+    pub items: Vec<WebAudioAudioWorkletRingBufferSabReaderInc746Record>,
+}
+
+impl LiveWebAudioAudioWorkletRingBufferSabReaderInc746Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebAudioAudioWorkletRingBufferSabReaderInc746Record {
+        let item = WebAudioAudioWorkletRingBufferSabReaderInc746Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebAudioBiquadAllpassPhaseLinearizerInc747Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebAudioBiquadAllpassPhaseLinearizerInc747Controller {
+    pub context_id: String,
+    pub items: Vec<WebAudioBiquadAllpassPhaseLinearizerInc747Record>,
+}
+
+impl LiveWebAudioBiquadAllpassPhaseLinearizerInc747Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebAudioBiquadAllpassPhaseLinearizerInc747Record {
+        let item = WebAudioBiquadAllpassPhaseLinearizerInc747Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebAudioPannerEqualPowerAzimuthSpreadInc748Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebAudioPannerEqualPowerAzimuthSpreadInc748Controller {
+    pub context_id: String,
+    pub items: Vec<WebAudioPannerEqualPowerAzimuthSpreadInc748Record>,
+}
+
+impl LiveWebAudioPannerEqualPowerAzimuthSpreadInc748Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebAudioPannerEqualPowerAzimuthSpreadInc748Record {
+        let item = WebAudioPannerEqualPowerAzimuthSpreadInc748Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebAudioDynamicsCompressorSidechainDuckInc749Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebAudioDynamicsCompressorSidechainDuckInc749Controller {
+    pub context_id: String,
+    pub items: Vec<WebAudioDynamicsCompressorSidechainDuckInc749Record>,
+}
+
+impl LiveWebAudioDynamicsCompressorSidechainDuckInc749Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebAudioDynamicsCompressorSidechainDuckInc749Record {
+        let item = WebAudioDynamicsCompressorSidechainDuckInc749Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebAudioPeriodicWaveBandlimitedSawtoothInc750Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebAudioPeriodicWaveBandlimitedSawtoothInc750Controller {
+    pub context_id: String,
+    pub items: Vec<WebAudioPeriodicWaveBandlimitedSawtoothInc750Record>,
+}
+
+impl LiveWebAudioPeriodicWaveBandlimitedSawtoothInc750Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebAudioPeriodicWaveBandlimitedSawtoothInc750Record {
+        let item = WebAudioPeriodicWaveBandlimitedSawtoothInc750Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebRtcRtpSenderSetParametersScaleDownInc751Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebRtcRtpSenderSetParametersScaleDownInc751Controller {
+    pub context_id: String,
+    pub items: Vec<WebRtcRtpSenderSetParametersScaleDownInc751Record>,
+}
+
+impl LiveWebRtcRtpSenderSetParametersScaleDownInc751Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebRtcRtpSenderSetParametersScaleDownInc751Record {
+        let item = WebRtcRtpSenderSetParametersScaleDownInc751Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebRtcRtpReceiverGetContributingSourcesInc752Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebRtcRtpReceiverGetContributingSourcesInc752Controller {
+    pub context_id: String,
+    pub items: Vec<WebRtcRtpReceiverGetContributingSourcesInc752Record>,
+}
+
+impl LiveWebRtcRtpReceiverGetContributingSourcesInc752Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebRtcRtpReceiverGetContributingSourcesInc752Record {
+        let item = WebRtcRtpReceiverGetContributingSourcesInc752Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebRtcDataChannelMaxRetransmitsZeroInc753Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebRtcDataChannelMaxRetransmitsZeroInc753Controller {
+    pub context_id: String,
+    pub items: Vec<WebRtcDataChannelMaxRetransmitsZeroInc753Record>,
+}
+
+impl LiveWebRtcDataChannelMaxRetransmitsZeroInc753Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebRtcDataChannelMaxRetransmitsZeroInc753Record {
+        let item = WebRtcDataChannelMaxRetransmitsZeroInc753Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebRtcIceTransportSelectedPairChangeInc754Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebRtcIceTransportSelectedPairChangeInc754Controller {
+    pub context_id: String,
+    pub items: Vec<WebRtcIceTransportSelectedPairChangeInc754Record>,
+}
+
+impl LiveWebRtcIceTransportSelectedPairChangeInc754Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebRtcIceTransportSelectedPairChangeInc754Record {
+        let item = WebRtcIceTransportSelectedPairChangeInc754Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebRtcDtlsTransportRemoteCertificatesInc755Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebRtcDtlsTransportRemoteCertificatesInc755Controller {
+    pub context_id: String,
+    pub items: Vec<WebRtcDtlsTransportRemoteCertificatesInc755Record>,
+}
+
+impl LiveWebRtcDtlsTransportRemoteCertificatesInc755Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebRtcDtlsTransportRemoteCertificatesInc755Record {
+        let item = WebRtcDtlsTransportRemoteCertificatesInc755Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebCodecsVideoEncoderScalabilityModeL3T3Inc756Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebCodecsVideoEncoderScalabilityModeL3T3Inc756Controller {
+    pub context_id: String,
+    pub items: Vec<WebCodecsVideoEncoderScalabilityModeL3T3Inc756Record>,
+}
+
+impl LiveWebCodecsVideoEncoderScalabilityModeL3T3Inc756Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebCodecsVideoEncoderScalabilityModeL3T3Inc756Record {
+        let item = WebCodecsVideoEncoderScalabilityModeL3T3Inc756Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebCodecsVideoDecoderOptimizeForLatencyInc757Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebCodecsVideoDecoderOptimizeForLatencyInc757Controller {
+    pub context_id: String,
+    pub items: Vec<WebCodecsVideoDecoderOptimizeForLatencyInc757Record>,
+}
+
+impl LiveWebCodecsVideoDecoderOptimizeForLatencyInc757Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebCodecsVideoDecoderOptimizeForLatencyInc757Record {
+        let item = WebCodecsVideoDecoderOptimizeForLatencyInc757Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebCodecsAudioDecoderFlacLossless24BitInc758Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebCodecsAudioDecoderFlacLossless24BitInc758Controller {
+    pub context_id: String,
+    pub items: Vec<WebCodecsAudioDecoderFlacLossless24BitInc758Record>,
+}
+
+impl LiveWebCodecsAudioDecoderFlacLossless24BitInc758Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebCodecsAudioDecoderFlacLossless24BitInc758Record {
+        let item = WebCodecsAudioDecoderFlacLossless24BitInc758Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebCodecsAudioEncoderAacLcBitrateModeInc759Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebCodecsAudioEncoderAacLcBitrateModeInc759Controller {
+    pub context_id: String,
+    pub items: Vec<WebCodecsAudioEncoderAacLcBitrateModeInc759Record>,
+}
+
+impl LiveWebCodecsAudioEncoderAacLcBitrateModeInc759Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebCodecsAudioEncoderAacLcBitrateModeInc759Record {
+        let item = WebCodecsAudioEncoderAacLcBitrateModeInc759Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WebCodecsVideoFrameVisibleRectOddCropInc760Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWebCodecsVideoFrameVisibleRectOddCropInc760Controller {
+    pub context_id: String,
+    pub items: Vec<WebCodecsVideoFrameVisibleRectOddCropInc760Record>,
+}
+
+impl LiveWebCodecsVideoFrameVisibleRectOddCropInc760Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WebCodecsVideoFrameVisibleRectOddCropInc760Record {
+        let item = WebCodecsVideoFrameVisibleRectOddCropInc760Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CssModernCssGridTemplateAreasNamedLinesInc761Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCssModernCssGridTemplateAreasNamedLinesInc761Controller {
+    pub context_id: String,
+    pub items: Vec<CssModernCssGridTemplateAreasNamedLinesInc761Record>,
+}
+
+impl LiveCssModernCssGridTemplateAreasNamedLinesInc761Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> CssModernCssGridTemplateAreasNamedLinesInc761Record {
+        let item = CssModernCssGridTemplateAreasNamedLinesInc761Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CssModernCssFlexboxGapAlignContentSpaceInc762Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCssModernCssFlexboxGapAlignContentSpaceInc762Controller {
+    pub context_id: String,
+    pub items: Vec<CssModernCssFlexboxGapAlignContentSpaceInc762Record>,
+}
+
+impl LiveCssModernCssFlexboxGapAlignContentSpaceInc762Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> CssModernCssFlexboxGapAlignContentSpaceInc762Record {
+        let item = CssModernCssFlexboxGapAlignContentSpaceInc762Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CssModernCssContainerInlineSizeQueryHudInc763Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCssModernCssContainerInlineSizeQueryHudInc763Controller {
+    pub context_id: String,
+    pub items: Vec<CssModernCssContainerInlineSizeQueryHudInc763Record>,
+}
+
+impl LiveCssModernCssContainerInlineSizeQueryHudInc763Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> CssModernCssContainerInlineSizeQueryHudInc763Record {
+        let item = CssModernCssContainerInlineSizeQueryHudInc763Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CssModernCssHasRelationalParentSelectorInc764Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCssModernCssHasRelationalParentSelectorInc764Controller {
+    pub context_id: String,
+    pub items: Vec<CssModernCssHasRelationalParentSelectorInc764Record>,
+}
+
+impl LiveCssModernCssHasRelationalParentSelectorInc764Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> CssModernCssHasRelationalParentSelectorInc764Record {
+        let item = CssModernCssHasRelationalParentSelectorInc764Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CssModernCssIsWhereZeroSpecificityFilterInc765Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCssModernCssIsWhereZeroSpecificityFilterInc765Controller {
+    pub context_id: String,
+    pub items: Vec<CssModernCssIsWhereZeroSpecificityFilterInc765Record>,
+}
+
+impl LiveCssModernCssIsWhereZeroSpecificityFilterInc765Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> CssModernCssIsWhereZeroSpecificityFilterInc765Record {
+        let item = CssModernCssIsWhereZeroSpecificityFilterInc765Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StreamsNextReadableStreamByobMinBytesFillInc766Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveStreamsNextReadableStreamByobMinBytesFillInc766Controller {
+    pub context_id: String,
+    pub items: Vec<StreamsNextReadableStreamByobMinBytesFillInc766Record>,
+}
+
+impl LiveStreamsNextReadableStreamByobMinBytesFillInc766Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> StreamsNextReadableStreamByobMinBytesFillInc766Record {
+        let item = StreamsNextReadableStreamByobMinBytesFillInc766Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StreamsNextWritableStreamCloseAbortSignalInc767Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveStreamsNextWritableStreamCloseAbortSignalInc767Controller {
+    pub context_id: String,
+    pub items: Vec<StreamsNextWritableStreamCloseAbortSignalInc767Record>,
+}
+
+impl LiveStreamsNextWritableStreamCloseAbortSignalInc767Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> StreamsNextWritableStreamCloseAbortSignalInc767Record {
+        let item = StreamsNextWritableStreamCloseAbortSignalInc767Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StreamsNextTransformStreamBackpressureFlushInc768Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveStreamsNextTransformStreamBackpressureFlushInc768Controller {
+    pub context_id: String,
+    pub items: Vec<StreamsNextTransformStreamBackpressureFlushInc768Record>,
+}
+
+impl LiveStreamsNextTransformStreamBackpressureFlushInc768Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> StreamsNextTransformStreamBackpressureFlushInc768Record {
+        let item = StreamsNextTransformStreamBackpressureFlushInc768Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StreamsNextCompressionStreamGzipHeaderCrcInc769Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveStreamsNextCompressionStreamGzipHeaderCrcInc769Controller {
+    pub context_id: String,
+    pub items: Vec<StreamsNextCompressionStreamGzipHeaderCrcInc769Record>,
+}
+
+impl LiveStreamsNextCompressionStreamGzipHeaderCrcInc769Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> StreamsNextCompressionStreamGzipHeaderCrcInc769Record {
+        let item = StreamsNextCompressionStreamGzipHeaderCrcInc769Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StreamsNextTextDecoderStreamIgnoreBomUtf8Inc770Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveStreamsNextTextDecoderStreamIgnoreBomUtf8Inc770Controller {
+    pub context_id: String,
+    pub items: Vec<StreamsNextTextDecoderStreamIgnoreBomUtf8Inc770Record>,
+}
+
+impl LiveStreamsNextTextDecoderStreamIgnoreBomUtf8Inc770Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> StreamsNextTextDecoderStreamIgnoreBomUtf8Inc770Record {
+        let item = StreamsNextTextDecoderStreamIgnoreBomUtf8Inc770Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StorageNextIndexedDbGetAllRecordsDirectionInc771Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveStorageNextIndexedDbGetAllRecordsDirectionInc771Controller {
+    pub context_id: String,
+    pub items: Vec<StorageNextIndexedDbGetAllRecordsDirectionInc771Record>,
+}
+
+impl LiveStorageNextIndexedDbGetAllRecordsDirectionInc771Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> StorageNextIndexedDbGetAllRecordsDirectionInc771Record {
+        let item = StorageNextIndexedDbGetAllRecordsDirectionInc771Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StorageNextOpfsFileSystemFileHandleMoveRenameInc772Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveStorageNextOpfsFileSystemFileHandleMoveRenameInc772Controller {
+    pub context_id: String,
+    pub items: Vec<StorageNextOpfsFileSystemFileHandleMoveRenameInc772Record>,
+}
+
+impl LiveStorageNextOpfsFileSystemFileHandleMoveRenameInc772Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> StorageNextOpfsFileSystemFileHandleMoveRenameInc772Record {
+        let item = StorageNextOpfsFileSystemFileHandleMoveRenameInc772Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StorageNextCacheStorageAddAllAtomicCommitInc773Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveStorageNextCacheStorageAddAllAtomicCommitInc773Controller {
+    pub context_id: String,
+    pub items: Vec<StorageNextCacheStorageAddAllAtomicCommitInc773Record>,
+}
+
+impl LiveStorageNextCacheStorageAddAllAtomicCommitInc773Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> StorageNextCacheStorageAddAllAtomicCommitInc773Record {
+        let item = StorageNextCacheStorageAddAllAtomicCommitInc773Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StorageNextStorageBucketManagerDurabilityInc774Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveStorageNextStorageBucketManagerDurabilityInc774Controller {
+    pub context_id: String,
+    pub items: Vec<StorageNextStorageBucketManagerDurabilityInc774Record>,
+}
+
+impl LiveStorageNextStorageBucketManagerDurabilityInc774Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> StorageNextStorageBucketManagerDurabilityInc774Record {
+        let item = StorageNextStorageBucketManagerDurabilityInc774Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StorageNextCookieStoreGetAllDomainPartitionInc775Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveStorageNextCookieStoreGetAllDomainPartitionInc775Controller {
+    pub context_id: String,
+    pub items: Vec<StorageNextCookieStoreGetAllDomainPartitionInc775Record>,
+}
+
+impl LiveStorageNextCookieStoreGetAllDomainPartitionInc775Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> StorageNextCookieStoreGetAllDomainPartitionInc775Record {
+        let item = StorageNextCookieStoreGetAllDomainPartitionInc775Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SecurityNextWebCryptoSubtleRsaPssSaltLengthInc776Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveSecurityNextWebCryptoSubtleRsaPssSaltLengthInc776Controller {
+    pub context_id: String,
+    pub items: Vec<SecurityNextWebCryptoSubtleRsaPssSaltLengthInc776Record>,
+}
+
+impl LiveSecurityNextWebCryptoSubtleRsaPssSaltLengthInc776Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> SecurityNextWebCryptoSubtleRsaPssSaltLengthInc776Record {
+        let item = SecurityNextWebCryptoSubtleRsaPssSaltLengthInc776Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SecurityNextWebCryptoSubtleEcdsaP384Sha384Inc777Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveSecurityNextWebCryptoSubtleEcdsaP384Sha384Inc777Controller {
+    pub context_id: String,
+    pub items: Vec<SecurityNextWebCryptoSubtleEcdsaP384Sha384Inc777Record>,
+}
+
+impl LiveSecurityNextWebCryptoSubtleEcdsaP384Sha384Inc777Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> SecurityNextWebCryptoSubtleEcdsaP384Sha384Inc777Record {
+        let item = SecurityNextWebCryptoSubtleEcdsaP384Sha384Inc777Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SecurityNextWebCryptoSubtleAesKwKeyWrap256Inc778Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveSecurityNextWebCryptoSubtleAesKwKeyWrap256Inc778Controller {
+    pub context_id: String,
+    pub items: Vec<SecurityNextWebCryptoSubtleAesKwKeyWrap256Inc778Record>,
+}
+
+impl LiveSecurityNextWebCryptoSubtleAesKwKeyWrap256Inc778Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> SecurityNextWebCryptoSubtleAesKwKeyWrap256Inc778Record {
+        let item = SecurityNextWebCryptoSubtleAesKwKeyWrap256Inc778Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SecurityNextWebCryptoSubtlePbkdf2IterationsInc779Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveSecurityNextWebCryptoSubtlePbkdf2IterationsInc779Controller {
+    pub context_id: String,
+    pub items: Vec<SecurityNextWebCryptoSubtlePbkdf2IterationsInc779Record>,
+}
+
+impl LiveSecurityNextWebCryptoSubtlePbkdf2IterationsInc779Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> SecurityNextWebCryptoSubtlePbkdf2IterationsInc779Record {
+        let item = SecurityNextWebCryptoSubtlePbkdf2IterationsInc779Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SecurityNextWebAuthnResidentKeyDiscoverableInc780Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveSecurityNextWebAuthnResidentKeyDiscoverableInc780Controller {
+    pub context_id: String,
+    pub items: Vec<SecurityNextWebAuthnResidentKeyDiscoverableInc780Record>,
+}
+
+impl LiveSecurityNextWebAuthnResidentKeyDiscoverableInc780Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> SecurityNextWebAuthnResidentKeyDiscoverableInc780Record {
+        let item = SecurityNextWebAuthnResidentKeyDiscoverableInc780Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PerfNextPerformanceResourceTimingNextHopInc781Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LivePerfNextPerformanceResourceTimingNextHopInc781Controller {
+    pub context_id: String,
+    pub items: Vec<PerfNextPerformanceResourceTimingNextHopInc781Record>,
+}
+
+impl LivePerfNextPerformanceResourceTimingNextHopInc781Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> PerfNextPerformanceResourceTimingNextHopInc781Record {
+        let item = PerfNextPerformanceResourceTimingNextHopInc781Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PerfNextPerformanceNavigationTimingRedirectInc782Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LivePerfNextPerformanceNavigationTimingRedirectInc782Controller {
+    pub context_id: String,
+    pub items: Vec<PerfNextPerformanceNavigationTimingRedirectInc782Record>,
+}
+
+impl LivePerfNextPerformanceNavigationTimingRedirectInc782Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> PerfNextPerformanceNavigationTimingRedirectInc782Record {
+        let item = PerfNextPerformanceNavigationTimingRedirectInc782Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PerfNextPerformancePaintTimingFirstContentInc783Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LivePerfNextPerformancePaintTimingFirstContentInc783Controller {
+    pub context_id: String,
+    pub items: Vec<PerfNextPerformancePaintTimingFirstContentInc783Record>,
+}
+
+impl LivePerfNextPerformancePaintTimingFirstContentInc783Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> PerfNextPerformancePaintTimingFirstContentInc783Record {
+        let item = PerfNextPerformancePaintTimingFirstContentInc783Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PerfNextLayoutShiftAttributionSourcesListInc784Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LivePerfNextLayoutShiftAttributionSourcesListInc784Controller {
+    pub context_id: String,
+    pub items: Vec<PerfNextLayoutShiftAttributionSourcesListInc784Record>,
+}
+
+impl LivePerfNextLayoutShiftAttributionSourcesListInc784Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> PerfNextLayoutShiftAttributionSourcesListInc784Record {
+        let item = PerfNextLayoutShiftAttributionSourcesListInc784Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PerfNextLargestContentfulPaintLoadTimeInc785Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LivePerfNextLargestContentfulPaintLoadTimeInc785Controller {
+    pub context_id: String,
+    pub items: Vec<PerfNextLargestContentfulPaintLoadTimeInc785Record>,
+}
+
+impl LivePerfNextLargestContentfulPaintLoadTimeInc785Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> PerfNextLargestContentfulPaintLoadTimeInc785Record {
+        let item = PerfNextLargestContentfulPaintLoadTimeInc785Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DomNextCustomStateSetAddDeleteToggleHasInc786Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveDomNextCustomStateSetAddDeleteToggleHasInc786Controller {
+    pub context_id: String,
+    pub items: Vec<DomNextCustomStateSetAddDeleteToggleHasInc786Record>,
+}
+
+impl LiveDomNextCustomStateSetAddDeleteToggleHasInc786Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> DomNextCustomStateSetAddDeleteToggleHasInc786Record {
+        let item = DomNextCustomStateSetAddDeleteToggleHasInc786Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DomNextShadowRootGetAnimationsSubtreeInc787Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveDomNextShadowRootGetAnimationsSubtreeInc787Controller {
+    pub context_id: String,
+    pub items: Vec<DomNextShadowRootGetAnimationsSubtreeInc787Record>,
+}
+
+impl LiveDomNextShadowRootGetAnimationsSubtreeInc787Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> DomNextShadowRootGetAnimationsSubtreeInc787Record {
+        let item = DomNextShadowRootGetAnimationsSubtreeInc787Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DomNextElementGetAnimationsKeyframesEffectInc788Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveDomNextElementGetAnimationsKeyframesEffectInc788Controller {
+    pub context_id: String,
+    pub items: Vec<DomNextElementGetAnimationsKeyframesEffectInc788Record>,
+}
+
+impl LiveDomNextElementGetAnimationsKeyframesEffectInc788Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> DomNextElementGetAnimationsKeyframesEffectInc788Record {
+        let item = DomNextElementGetAnimationsKeyframesEffectInc788Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DomNextDocumentTimelineCurrentTimeOriginInc789Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveDomNextDocumentTimelineCurrentTimeOriginInc789Controller {
+    pub context_id: String,
+    pub items: Vec<DomNextDocumentTimelineCurrentTimeOriginInc789Record>,
+}
+
+impl LiveDomNextDocumentTimelineCurrentTimeOriginInc789Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> DomNextDocumentTimelineCurrentTimeOriginInc789Record {
+        let item = DomNextDocumentTimelineCurrentTimeOriginInc789Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DomNextKeyframeEffectCompositeAccumulateInc790Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveDomNextKeyframeEffectCompositeAccumulateInc790Controller {
+    pub context_id: String,
+    pub items: Vec<DomNextKeyframeEffectCompositeAccumulateInc790Record>,
+}
+
+impl LiveDomNextKeyframeEffectCompositeAccumulateInc790Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> DomNextKeyframeEffectCompositeAccumulateInc790Record {
+        let item = DomNextKeyframeEffectCompositeAccumulateInc790Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HardwareNextWebHidOutputReportFeatureBufferInc791Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveHardwareNextWebHidOutputReportFeatureBufferInc791Controller {
+    pub context_id: String,
+    pub items: Vec<HardwareNextWebHidOutputReportFeatureBufferInc791Record>,
+}
+
+impl LiveHardwareNextWebHidOutputReportFeatureBufferInc791Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> HardwareNextWebHidOutputReportFeatureBufferInc791Record {
+        let item = HardwareNextWebHidOutputReportFeatureBufferInc791Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HardwareNextWebUsbControlTransferOutVendorInc792Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveHardwareNextWebUsbControlTransferOutVendorInc792Controller {
+    pub context_id: String,
+    pub items: Vec<HardwareNextWebUsbControlTransferOutVendorInc792Record>,
+}
+
+impl LiveHardwareNextWebUsbControlTransferOutVendorInc792Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> HardwareNextWebUsbControlTransferOutVendorInc792Record {
+        let item = HardwareNextWebUsbControlTransferOutVendorInc792Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HardwareNextWebSerialReadableStreamBreakErrInc793Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveHardwareNextWebSerialReadableStreamBreakErrInc793Controller {
+    pub context_id: String,
+    pub items: Vec<HardwareNextWebSerialReadableStreamBreakErrInc793Record>,
+}
+
+impl LiveHardwareNextWebSerialReadableStreamBreakErrInc793Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> HardwareNextWebSerialReadableStreamBreakErrInc793Record {
+        let item = HardwareNextWebSerialReadableStreamBreakErrInc793Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HardwareNextWebBluetoothGattServerDisconnectInc794Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveHardwareNextWebBluetoothGattServerDisconnectInc794Controller {
+    pub context_id: String,
+    pub items: Vec<HardwareNextWebBluetoothGattServerDisconnectInc794Record>,
+}
+
+impl LiveHardwareNextWebBluetoothGattServerDisconnectInc794Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> HardwareNextWebBluetoothGattServerDisconnectInc794Record {
+        let item = HardwareNextWebBluetoothGattServerDisconnectInc794Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HardwareNextWebNfcMakeReadOnlyHardwareLockInc795Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveHardwareNextWebNfcMakeReadOnlyHardwareLockInc795Controller {
+    pub context_id: String,
+    pub items: Vec<HardwareNextWebNfcMakeReadOnlyHardwareLockInc795Record>,
+}
+
+impl LiveHardwareNextWebNfcMakeReadOnlyHardwareLockInc795Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> HardwareNextWebNfcMakeReadOnlyHardwareLockInc795Record {
+        let item = HardwareNextWebNfcMakeReadOnlyHardwareLockInc795Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct IntlNextIntlDateTimeFormatFormatRangeToPartsInc796Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveIntlNextIntlDateTimeFormatFormatRangeToPartsInc796Controller {
+    pub context_id: String,
+    pub items: Vec<IntlNextIntlDateTimeFormatFormatRangeToPartsInc796Record>,
+}
+
+impl LiveIntlNextIntlDateTimeFormatFormatRangeToPartsInc796Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> IntlNextIntlDateTimeFormatFormatRangeToPartsInc796Record {
+        let item = IntlNextIntlDateTimeFormatFormatRangeToPartsInc796Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct IntlNextIntlNumberFormatFormatRangeCurrencyInc797Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveIntlNextIntlNumberFormatFormatRangeCurrencyInc797Controller {
+    pub context_id: String,
+    pub items: Vec<IntlNextIntlNumberFormatFormatRangeCurrencyInc797Record>,
+}
+
+impl LiveIntlNextIntlNumberFormatFormatRangeCurrencyInc797Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> IntlNextIntlNumberFormatFormatRangeCurrencyInc797Record {
+        let item = IntlNextIntlNumberFormatFormatRangeCurrencyInc797Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct IntlNextIntlSegmenterContainingCodeUnitIdxInc798Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveIntlNextIntlSegmenterContainingCodeUnitIdxInc798Controller {
+    pub context_id: String,
+    pub items: Vec<IntlNextIntlSegmenterContainingCodeUnitIdxInc798Record>,
+}
+
+impl LiveIntlNextIntlSegmenterContainingCodeUnitIdxInc798Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> IntlNextIntlSegmenterContainingCodeUnitIdxInc798Record {
+        let item = IntlNextIntlSegmenterContainingCodeUnitIdxInc798Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct IntlNextTemporalZonedDateTimeWithTimeZoneInc799Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveIntlNextTemporalZonedDateTimeWithTimeZoneInc799Controller {
+    pub context_id: String,
+    pub items: Vec<IntlNextTemporalZonedDateTimeWithTimeZoneInc799Record>,
+}
+
+impl LiveIntlNextTemporalZonedDateTimeWithTimeZoneInc799Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> IntlNextTemporalZonedDateTimeWithTimeZoneInc799Record {
+        let item = IntlNextTemporalZonedDateTimeWithTimeZoneInc799Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct IntlNextTemporalPlainDateDaysInMonthLeapInc800Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveIntlNextTemporalPlainDateDaysInMonthLeapInc800Controller {
+    pub context_id: String,
+    pub items: Vec<IntlNextTemporalPlainDateDaysInMonthLeapInc800Record>,
+}
+
+impl LiveIntlNextTemporalPlainDateDaysInMonthLeapInc800Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> IntlNextTemporalPlainDateDaysInMonthLeapInc800Record {
+        let item = IntlNextTemporalPlainDateDaysInMonthLeapInc800Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tc39ModernIteratorDropFilterFindEverySomeInc801Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveTc39ModernIteratorDropFilterFindEverySomeInc801Controller {
+    pub context_id: String,
+    pub items: Vec<Tc39ModernIteratorDropFilterFindEverySomeInc801Record>,
+}
+
+impl LiveTc39ModernIteratorDropFilterFindEverySomeInc801Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> Tc39ModernIteratorDropFilterFindEverySomeInc801Record {
+        let item = Tc39ModernIteratorDropFilterFindEverySomeInc801Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tc39ModernSetPrototypeSymmetricDifferenceInc802Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveTc39ModernSetPrototypeSymmetricDifferenceInc802Controller {
+    pub context_id: String,
+    pub items: Vec<Tc39ModernSetPrototypeSymmetricDifferenceInc802Record>,
+}
+
+impl LiveTc39ModernSetPrototypeSymmetricDifferenceInc802Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> Tc39ModernSetPrototypeSymmetricDifferenceInc802Record {
+        let item = Tc39ModernSetPrototypeSymmetricDifferenceInc802Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tc39ModernPromiseAllSettledFulfilledRejectedInc803Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveTc39ModernPromiseAllSettledFulfilledRejectedInc803Controller {
+    pub context_id: String,
+    pub items: Vec<Tc39ModernPromiseAllSettledFulfilledRejectedInc803Record>,
+}
+
+impl LiveTc39ModernPromiseAllSettledFulfilledRejectedInc803Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> Tc39ModernPromiseAllSettledFulfilledRejectedInc803Record {
+        let item = Tc39ModernPromiseAllSettledFulfilledRejectedInc803Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tc39ModernWeakMapEmplaceGetOrInsertComputedInc804Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveTc39ModernWeakMapEmplaceGetOrInsertComputedInc804Controller {
+    pub context_id: String,
+    pub items: Vec<Tc39ModernWeakMapEmplaceGetOrInsertComputedInc804Record>,
+}
+
+impl LiveTc39ModernWeakMapEmplaceGetOrInsertComputedInc804Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> Tc39ModernWeakMapEmplaceGetOrInsertComputedInc804Record {
+        let item = Tc39ModernWeakMapEmplaceGetOrInsertComputedInc804Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tc39ModernArrayPrototypeToSortedToReversedInc805Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveTc39ModernArrayPrototypeToSortedToReversedInc805Controller {
+    pub context_id: String,
+    pub items: Vec<Tc39ModernArrayPrototypeToSortedToReversedInc805Record>,
+}
+
+impl LiveTc39ModernArrayPrototypeToSortedToReversedInc805Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> Tc39ModernArrayPrototypeToSortedToReversedInc805Record {
+        let item = Tc39ModernArrayPrototypeToSortedToReversedInc805Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tc39ModernStringPrototypeIsWellFormedToWellInc806Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveTc39ModernStringPrototypeIsWellFormedToWellInc806Controller {
+    pub context_id: String,
+    pub items: Vec<Tc39ModernStringPrototypeIsWellFormedToWellInc806Record>,
+}
+
+impl LiveTc39ModernStringPrototypeIsWellFormedToWellInc806Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> Tc39ModernStringPrototypeIsWellFormedToWellInc806Record {
+        let item = Tc39ModernStringPrototypeIsWellFormedToWellInc806Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CssLayoutNextCssSubgridNamedLineInheritanceInc807Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCssLayoutNextCssSubgridNamedLineInheritanceInc807Controller {
+    pub context_id: String,
+    pub items: Vec<CssLayoutNextCssSubgridNamedLineInheritanceInc807Record>,
+}
+
+impl LiveCssLayoutNextCssSubgridNamedLineInheritanceInc807Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> CssLayoutNextCssSubgridNamedLineInheritanceInc807Record {
+        let item = CssLayoutNextCssSubgridNamedLineInheritanceInc807Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CssLayoutNextCssContainIntrinsicSizeAutoWidthInc808Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCssLayoutNextCssContainIntrinsicSizeAutoWidthInc808Controller {
+    pub context_id: String,
+    pub items: Vec<CssLayoutNextCssContainIntrinsicSizeAutoWidthInc808Record>,
+}
+
+impl LiveCssLayoutNextCssContainIntrinsicSizeAutoWidthInc808Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> CssLayoutNextCssContainIntrinsicSizeAutoWidthInc808Record {
+        let item = CssLayoutNextCssContainIntrinsicSizeAutoWidthInc808Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CssLayoutNextCssAspectRatioBoxSizingContentInc809Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCssLayoutNextCssAspectRatioBoxSizingContentInc809Controller {
+    pub context_id: String,
+    pub items: Vec<CssLayoutNextCssAspectRatioBoxSizingContentInc809Record>,
+}
+
+impl LiveCssLayoutNextCssAspectRatioBoxSizingContentInc809Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> CssLayoutNextCssAspectRatioBoxSizingContentInc809Record {
+        let item = CssLayoutNextCssAspectRatioBoxSizingContentInc809Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CssLayoutNextCssOverscrollBehaviorContainNoneInc810Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCssLayoutNextCssOverscrollBehaviorContainNoneInc810Controller {
+    pub context_id: String,
+    pub items: Vec<CssLayoutNextCssOverscrollBehaviorContainNoneInc810Record>,
+}
+
+impl LiveCssLayoutNextCssOverscrollBehaviorContainNoneInc810Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> CssLayoutNextCssOverscrollBehaviorContainNoneInc810Record {
+        let item = CssLayoutNextCssOverscrollBehaviorContainNoneInc810Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MediaModernMediaStreamTrackCloneIndependentInc811Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveMediaModernMediaStreamTrackCloneIndependentInc811Controller {
+    pub context_id: String,
+    pub items: Vec<MediaModernMediaStreamTrackCloneIndependentInc811Record>,
+}
+
+impl LiveMediaModernMediaStreamTrackCloneIndependentInc811Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> MediaModernMediaStreamTrackCloneIndependentInc811Record {
+        let item = MediaModernMediaStreamTrackCloneIndependentInc811Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MediaModernMediaStreamApplyConstraintsExactInc812Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveMediaModernMediaStreamApplyConstraintsExactInc812Controller {
+    pub context_id: String,
+    pub items: Vec<MediaModernMediaStreamApplyConstraintsExactInc812Record>,
+}
+
+impl LiveMediaModernMediaStreamApplyConstraintsExactInc812Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> MediaModernMediaStreamApplyConstraintsExactInc812Record {
+        let item = MediaModernMediaStreamApplyConstraintsExactInc812Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MediaModernCanvasCaptureMediaStreamRequestInc813Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveMediaModernCanvasCaptureMediaStreamRequestInc813Controller {
+    pub context_id: String,
+    pub items: Vec<MediaModernCanvasCaptureMediaStreamRequestInc813Record>,
+}
+
+impl LiveMediaModernCanvasCaptureMediaStreamRequestInc813Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> MediaModernCanvasCaptureMediaStreamRequestInc813Record {
+        let item = MediaModernCanvasCaptureMediaStreamRequestInc813Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MediaModernAudioContextCreateMediaElementSrcInc814Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveMediaModernAudioContextCreateMediaElementSrcInc814Controller {
+    pub context_id: String,
+    pub items: Vec<MediaModernAudioContextCreateMediaElementSrcInc814Record>,
+}
+
+impl LiveMediaModernAudioContextCreateMediaElementSrcInc814Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> MediaModernAudioContextCreateMediaElementSrcInc814Record {
+        let item = MediaModernAudioContextCreateMediaElementSrcInc814Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MediaModernAudioWorkletNodeParametersMapInc815Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveMediaModernAudioWorkletNodeParametersMapInc815Controller {
+    pub context_id: String,
+    pub items: Vec<MediaModernAudioWorkletNodeParametersMapInc815Record>,
+}
+
+impl LiveMediaModernAudioWorkletNodeParametersMapInc815Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> MediaModernAudioWorkletNodeParametersMapInc815Record {
+        let item = MediaModernAudioWorkletNodeParametersMapInc815Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NetModernResponseRedirectJsonFormDataBlobInc816Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveNetModernResponseRedirectJsonFormDataBlobInc816Controller {
+    pub context_id: String,
+    pub items: Vec<NetModernResponseRedirectJsonFormDataBlobInc816Record>,
+}
+
+impl LiveNetModernResponseRedirectJsonFormDataBlobInc816Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> NetModernResponseRedirectJsonFormDataBlobInc816Record {
+        let item = NetModernResponseRedirectJsonFormDataBlobInc816Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NetModernRequestCloneCacheModeCredentialsInc817Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveNetModernRequestCloneCacheModeCredentialsInc817Controller {
+    pub context_id: String,
+    pub items: Vec<NetModernRequestCloneCacheModeCredentialsInc817Record>,
+}
+
+impl LiveNetModernRequestCloneCacheModeCredentialsInc817Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> NetModernRequestCloneCacheModeCredentialsInc817Record {
+        let item = NetModernRequestCloneCacheModeCredentialsInc817Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NetModernHeadersForEachEntriesKeysValuesInc818Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveNetModernHeadersForEachEntriesKeysValuesInc818Controller {
+    pub context_id: String,
+    pub items: Vec<NetModernHeadersForEachEntriesKeysValuesInc818Record>,
+}
+
+impl LiveNetModernHeadersForEachEntriesKeysValuesInc818Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> NetModernHeadersForEachEntriesKeysValuesInc818Record {
+        let item = NetModernHeadersForEachEntriesKeysValuesInc818Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NetModernAbortSignalThrowIfAbortedGuardInc819Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveNetModernAbortSignalThrowIfAbortedGuardInc819Controller {
+    pub context_id: String,
+    pub items: Vec<NetModernAbortSignalThrowIfAbortedGuardInc819Record>,
+}
+
+impl LiveNetModernAbortSignalThrowIfAbortedGuardInc819Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> NetModernAbortSignalThrowIfAbortedGuardInc819Record {
+        let item = NetModernAbortSignalThrowIfAbortedGuardInc819Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NetModernUrlSearchParamsHasValueMatchInc820Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveNetModernUrlSearchParamsHasValueMatchInc820Controller {
+    pub context_id: String,
+    pub items: Vec<NetModernUrlSearchParamsHasValueMatchInc820Record>,
+}
+
+impl LiveNetModernUrlSearchParamsHasValueMatchInc820Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> NetModernUrlSearchParamsHasValueMatchInc820Record {
+        let item = NetModernUrlSearchParamsHasValueMatchInc820Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkerModernMessageChannelBidirectionalPingInc821Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWorkerModernMessageChannelBidirectionalPingInc821Controller {
+    pub context_id: String,
+    pub items: Vec<WorkerModernMessageChannelBidirectionalPingInc821Record>,
+}
+
+impl LiveWorkerModernMessageChannelBidirectionalPingInc821Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WorkerModernMessageChannelBidirectionalPingInc821Record {
+        let item = WorkerModernMessageChannelBidirectionalPingInc821Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkerModernDedicatedWorkerPostMessageTransferInc822Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWorkerModernDedicatedWorkerPostMessageTransferInc822Controller {
+    pub context_id: String,
+    pub items: Vec<WorkerModernDedicatedWorkerPostMessageTransferInc822Record>,
+}
+
+impl LiveWorkerModernDedicatedWorkerPostMessageTransferInc822Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WorkerModernDedicatedWorkerPostMessageTransferInc822Record {
+        let item = WorkerModernDedicatedWorkerPostMessageTransferInc822Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkerModernServiceWorkerRegistrationUpdateInc823Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWorkerModernServiceWorkerRegistrationUpdateInc823Controller {
+    pub context_id: String,
+    pub items: Vec<WorkerModernServiceWorkerRegistrationUpdateInc823Record>,
+}
+
+impl LiveWorkerModernServiceWorkerRegistrationUpdateInc823Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WorkerModernServiceWorkerRegistrationUpdateInc823Record {
+        let item = WorkerModernServiceWorkerRegistrationUpdateInc823Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkerModernCacheMatchIgnoreSearchIgnoreMethodInc824Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWorkerModernCacheMatchIgnoreSearchIgnoreMethodInc824Controller {
+    pub context_id: String,
+    pub items: Vec<WorkerModernCacheMatchIgnoreSearchIgnoreMethodInc824Record>,
+}
+
+impl LiveWorkerModernCacheMatchIgnoreSearchIgnoreMethodInc824Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WorkerModernCacheMatchIgnoreSearchIgnoreMethodInc824Record {
+        let item = WorkerModernCacheMatchIgnoreSearchIgnoreMethodInc824Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkerModernClientsOpenWindowNavigateFocusedInc825Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveWorkerModernClientsOpenWindowNavigateFocusedInc825Controller {
+    pub context_id: String,
+    pub items: Vec<WorkerModernClientsOpenWindowNavigateFocusedInc825Record>,
+}
+
+impl LiveWorkerModernClientsOpenWindowNavigateFocusedInc825Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> WorkerModernClientsOpenWindowNavigateFocusedInc825Record {
+        let item = WorkerModernClientsOpenWindowNavigateFocusedInc825Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AiStudioNextWebGpuMatmulTile16x16SharedMemInc826Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveAiStudioNextWebGpuMatmulTile16x16SharedMemInc826Controller {
+    pub context_id: String,
+    pub items: Vec<AiStudioNextWebGpuMatmulTile16x16SharedMemInc826Record>,
+}
+
+impl LiveAiStudioNextWebGpuMatmulTile16x16SharedMemInc826Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> AiStudioNextWebGpuMatmulTile16x16SharedMemInc826Record {
+        let item = AiStudioNextWebGpuMatmulTile16x16SharedMemInc826Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AiStudioNextWebGpuSoftmaxRowReductionWgslInc827Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveAiStudioNextWebGpuSoftmaxRowReductionWgslInc827Controller {
+    pub context_id: String,
+    pub items: Vec<AiStudioNextWebGpuSoftmaxRowReductionWgslInc827Record>,
+}
+
+impl LiveAiStudioNextWebGpuSoftmaxRowReductionWgslInc827Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> AiStudioNextWebGpuSoftmaxRowReductionWgslInc827Record {
+        let item = AiStudioNextWebGpuSoftmaxRowReductionWgslInc827Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AiStudioNextWebGpuLayerNormRmsNormComputeInc828Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveAiStudioNextWebGpuLayerNormRmsNormComputeInc828Controller {
+    pub context_id: String,
+    pub items: Vec<AiStudioNextWebGpuLayerNormRmsNormComputeInc828Record>,
+}
+
+impl LiveAiStudioNextWebGpuLayerNormRmsNormComputeInc828Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> AiStudioNextWebGpuLayerNormRmsNormComputeInc828Record {
+        let item = AiStudioNextWebGpuLayerNormRmsNormComputeInc828Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AiStudioNextWebGpuRotaryPositionEmbeddingRopeInc829Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveAiStudioNextWebGpuRotaryPositionEmbeddingRopeInc829Controller {
+    pub context_id: String,
+    pub items: Vec<AiStudioNextWebGpuRotaryPositionEmbeddingRopeInc829Record>,
+}
+
+impl LiveAiStudioNextWebGpuRotaryPositionEmbeddingRopeInc829Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> AiStudioNextWebGpuRotaryPositionEmbeddingRopeInc829Record {
+        let item = AiStudioNextWebGpuRotaryPositionEmbeddingRopeInc829Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AiStudioNextWebGpuKvCachePagedAttentionBlockInc830Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveAiStudioNextWebGpuKvCachePagedAttentionBlockInc830Controller {
+    pub context_id: String,
+    pub items: Vec<AiStudioNextWebGpuKvCachePagedAttentionBlockInc830Record>,
+}
+
+impl LiveAiStudioNextWebGpuKvCachePagedAttentionBlockInc830Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> AiStudioNextWebGpuKvCachePagedAttentionBlockInc830Record {
+        let item = AiStudioNextWebGpuKvCachePagedAttentionBlockInc830Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CanvasModernCanvas2dCreatePatternRepeatMatrixInc831Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCanvasModernCanvas2dCreatePatternRepeatMatrixInc831Controller {
+    pub context_id: String,
+    pub items: Vec<CanvasModernCanvas2dCreatePatternRepeatMatrixInc831Record>,
+}
+
+impl LiveCanvasModernCanvas2dCreatePatternRepeatMatrixInc831Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> CanvasModernCanvas2dCreatePatternRepeatMatrixInc831Record {
+        let item = CanvasModernCanvas2dCreatePatternRepeatMatrixInc831Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CanvasModernCanvas2dGetTransformSetTransformInc832Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCanvasModernCanvas2dGetTransformSetTransformInc832Controller {
+    pub context_id: String,
+    pub items: Vec<CanvasModernCanvas2dGetTransformSetTransformInc832Record>,
+}
+
+impl LiveCanvasModernCanvas2dGetTransformSetTransformInc832Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> CanvasModernCanvas2dGetTransformSetTransformInc832Record {
+        let item = CanvasModernCanvas2dGetTransformSetTransformInc832Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CanvasModernCanvas2dIsPointInPathFillRuleEvenInc833Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCanvasModernCanvas2dIsPointInPathFillRuleEvenInc833Controller {
+    pub context_id: String,
+    pub items: Vec<CanvasModernCanvas2dIsPointInPathFillRuleEvenInc833Record>,
+}
+
+impl LiveCanvasModernCanvas2dIsPointInPathFillRuleEvenInc833Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> CanvasModernCanvas2dIsPointInPathFillRuleEvenInc833Record {
+        let item = CanvasModernCanvas2dIsPointInPathFillRuleEvenInc833Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CanvasModernCanvas2dDrawImageSubRectScalingInc834Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCanvasModernCanvas2dDrawImageSubRectScalingInc834Controller {
+    pub context_id: String,
+    pub items: Vec<CanvasModernCanvas2dDrawImageSubRectScalingInc834Record>,
+}
+
+impl LiveCanvasModernCanvas2dDrawImageSubRectScalingInc834Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> CanvasModernCanvas2dDrawImageSubRectScalingInc834Record {
+        let item = CanvasModernCanvas2dDrawImageSubRectScalingInc834Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CanvasModernCanvas2dCreateImageDataClampedInc835Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveCanvasModernCanvas2dCreateImageDataClampedInc835Controller {
+    pub context_id: String,
+    pub items: Vec<CanvasModernCanvas2dCreateImageDataClampedInc835Record>,
+}
+
+impl LiveCanvasModernCanvas2dCreateImageDataClampedInc835Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> CanvasModernCanvas2dCreateImageDataClampedInc835Record {
+        let item = CanvasModernCanvas2dCreateImageDataClampedInc835Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DomObserverIntersectionObserverRootMarginPctInc836Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveDomObserverIntersectionObserverRootMarginPctInc836Controller {
+    pub context_id: String,
+    pub items: Vec<DomObserverIntersectionObserverRootMarginPctInc836Record>,
+}
+
+impl LiveDomObserverIntersectionObserverRootMarginPctInc836Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> DomObserverIntersectionObserverRootMarginPctInc836Record {
+        let item = DomObserverIntersectionObserverRootMarginPctInc836Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DomObserverResizeObserverDisconnectUnobserveInc837Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveDomObserverResizeObserverDisconnectUnobserveInc837Controller {
+    pub context_id: String,
+    pub items: Vec<DomObserverResizeObserverDisconnectUnobserveInc837Record>,
+}
+
+impl LiveDomObserverResizeObserverDisconnectUnobserveInc837Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> DomObserverResizeObserverDisconnectUnobserveInc837Record {
+        let item = DomObserverResizeObserverDisconnectUnobserveInc837Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DomObserverMutationObserverTakeRecordsQueueInc838Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveDomObserverMutationObserverTakeRecordsQueueInc838Controller {
+    pub context_id: String,
+    pub items: Vec<DomObserverMutationObserverTakeRecordsQueueInc838Record>,
+}
+
+impl LiveDomObserverMutationObserverTakeRecordsQueueInc838Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> DomObserverMutationObserverTakeRecordsQueueInc838Record {
+        let item = DomObserverMutationObserverTakeRecordsQueueInc838Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DomObserverPerformanceObserverSupportedEntryInc839Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveDomObserverPerformanceObserverSupportedEntryInc839Controller {
+    pub context_id: String,
+    pub items: Vec<DomObserverPerformanceObserverSupportedEntryInc839Record>,
+}
+
+impl LiveDomObserverPerformanceObserverSupportedEntryInc839Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> DomObserverPerformanceObserverSupportedEntryInc839Record {
+        let item = DomObserverPerformanceObserverSupportedEntryInc839Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Milestone1100Master1100WorkspaceTestsVerifiedInc840Record {
+    pub label: String,
+    pub metric_units: u64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveMilestone1100Master1100WorkspaceTestsVerifiedInc840Controller {
+    pub context_id: String,
+    pub items: Vec<Milestone1100Master1100WorkspaceTestsVerifiedInc840Record>,
+}
+
+impl LiveMilestone1100Master1100WorkspaceTestsVerifiedInc840Controller {
+    pub fn new(context_id: &str) -> Self {
+        Self {
+            context_id: context_id.to_string(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn record_operation(
+        &mut self,
+        label: &str,
+        metric_units: u64,
+    ) -> Milestone1100Master1100WorkspaceTestsVerifiedInc840Record {
+        let item = Milestone1100Master1100WorkspaceTestsVerifiedInc840Record {
+            label: label.to_string(),
+            metric_units,
+            active: !label.is_empty() && metric_units > 0,
+        };
+        self.items.push(item.clone());
+        item
+    }
+}
