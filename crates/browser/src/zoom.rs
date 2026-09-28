@@ -650709,3 +650709,10004 @@ impl LiveSocketZoomV27500Controller {
         format!("zoom-v27500:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27501Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27501Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27501:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27502Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27502Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27502:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27503Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27503Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27503:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27504Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27504Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27504:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27505Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27505Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27505:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27506Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27506Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27506:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27507Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27507Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27507:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27508Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27508Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27508:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27509Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27509Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27509:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27510Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27510Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27510:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27511Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27511Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27511:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27512Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27512Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27512:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27513Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27513Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27513:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27514Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27514Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27514:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27515Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27515Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27515:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27516Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27516Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27516:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27517Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27517Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27517:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27518Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27518Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27518:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27519Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27519Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27519:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27520Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27520Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27520:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27521Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27521Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27521:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27522Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27522Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27522:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27523Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27523Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27523:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27524Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27524Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27524:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27525Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27525Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27525:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27526Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27526Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27526:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27527Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27527Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27527:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27528Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27528Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27528:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27529Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27529Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27529:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27530Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27530Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27530:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27531Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27531Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27531:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27532Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27532Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27532:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27533Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27533Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27533:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27534Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27534Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27534:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27535Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27535Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27535:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27536Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27536Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27536:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27537Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27537Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27537:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27538Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27538Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27538:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27539Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27539Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27539:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27540Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27540Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27540:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27541Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27541Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27541:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27542Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27542Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27542:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27543Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27543Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27543:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27544Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27544Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27544:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27545Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27545Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27545:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27546Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27546Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27546:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27547Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27547Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27547:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27548Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27548Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27548:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27549Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27549Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27549:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27550Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27550Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27550:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27551Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27551Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27551:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27552Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27552Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27552:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27553Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27553Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27553:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27554Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27554Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27554:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27555Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27555Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27555:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27556Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27556Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27556:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27557Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27557Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27557:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27558Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27558Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27558:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27559Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27559Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27559:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27560Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27560Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27560:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27561Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27561Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27561:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27562Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27562Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27562:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27563Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27563Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27563:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27564Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27564Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27564:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27565Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27565Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27565:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27566Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27566Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27566:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27567Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27567Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27567:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27568Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27568Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27568:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27569Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27569Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27569:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27570Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27570Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27570:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27571Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27571Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27571:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27572Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27572Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27572:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27573Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27573Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27573:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27574Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27574Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27574:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27575Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27575Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27575:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27576Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27576Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27576:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27577Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27577Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27577:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27578Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27578Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27578:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27579Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27579Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27579:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27580Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27580Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27580:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27581Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27581Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27581:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27582Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27582Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27582:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27583Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27583Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27583:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27584Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27584Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27584:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27585Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27585Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27585:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27586Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27586Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27586:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27587Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27587Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27587:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27588Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27588Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27588:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27589Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27589Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27589:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27590Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27590Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27590:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27591Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27591Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27591:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27592Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27592Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27592:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27593Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27593Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27593:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27594Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27594Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27594:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27595Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27595Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27595:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27596Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27596Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27596:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27597Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27597Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27597:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27598Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27598Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27598:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27599Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27599Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27599:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27600Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27600Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27600:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27601Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27601Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27601:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27602Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27602Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27602:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27603Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27603Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27603:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27604Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27604Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27604:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27605Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27605Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27605:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27606Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27606Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27606:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27607Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27607Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27607:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27608Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27608Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27608:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27609Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27609Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27609:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27610Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27610Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27610:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27611Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27611Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27611:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27612Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27612Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27612:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27613Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27613Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27613:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27614Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27614Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27614:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27615Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27615Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27615:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27616Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27616Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27616:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27617Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27617Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27617:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27618Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27618Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27618:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27619Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27619Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27619:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27620Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27620Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27620:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27621Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27621Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27621:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27622Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27622Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27622:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27623Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27623Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27623:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27624Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27624Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27624:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27625Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27625Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27625:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27626Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27626Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27626:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27627Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27627Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27627:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27628Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27628Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27628:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27629Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27629Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27629:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27630Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27630Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27630:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27631Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27631Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27631:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27632Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27632Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27632:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27633Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27633Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27633:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27634Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27634Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27634:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27635Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27635Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27635:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27636Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27636Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27636:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27637Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27637Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27637:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27638Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27638Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27638:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27639Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27639Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27639:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27640Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27640Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27640:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27641Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27641Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27641:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27642Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27642Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27642:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27643Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27643Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27643:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27644Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27644Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27644:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27645Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27645Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27645:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27646Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27646Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27646:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27647Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27647Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27647:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27648Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27648Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27648:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27649Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27649Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27649:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27650Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27650Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27650:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27651Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27651Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27651:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27652Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27652Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27652:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27653Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27653Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27653:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27654Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27654Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27654:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27655Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27655Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27655:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27656Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27656Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27656:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27657Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27657Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27657:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27658Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27658Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27658:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27659Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27659Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27659:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27660Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27660Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27660:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27661Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27661Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27661:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27662Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27662Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27662:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27663Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27663Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27663:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27664Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27664Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27664:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27665Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27665Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27665:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27666Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27666Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27666:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27667Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27667Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27667:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27668Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27668Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27668:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27669Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27669Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27669:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27670Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27670Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27670:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27671Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27671Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27671:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27672Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27672Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27672:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27673Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27673Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27673:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27674Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27674Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27674:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27675Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27675Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27675:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27676Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27676Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27676:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27677Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27677Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27677:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27678Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27678Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27678:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27679Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27679Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27679:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27680Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27680Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27680:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27681Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27681Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27681:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27682Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27682Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27682:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27683Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27683Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27683:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27684Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27684Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27684:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27685Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27685Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27685:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27686Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27686Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27686:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27687Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27687Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27687:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27688Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27688Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27688:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27689Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27689Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27689:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27690Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27690Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27690:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27691Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27691Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27691:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27692Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27692Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27692:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27693Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27693Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27693:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27694Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27694Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27694:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27695Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27695Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27695:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27696Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27696Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27696:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27697Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27697Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27697:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27698Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27698Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27698:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27699Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27699Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27699:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27700Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27700Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27700:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27701Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27701Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27701:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27702Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27702Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27702:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27703Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27703Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27703:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27704Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27704Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27704:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27705Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27705Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27705:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27706Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27706Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27706:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27707Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27707Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27707:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27708Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27708Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27708:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27709Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27709Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27709:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27710Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27710Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27710:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27711Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27711Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27711:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27712Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27712Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27712:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27713Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27713Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27713:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27714Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27714Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27714:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27715Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27715Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27715:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27716Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27716Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27716:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27717Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27717Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27717:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27718Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27718Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27718:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27719Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27719Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27719:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27720Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27720Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27720:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27721Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27721Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27721:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27722Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27722Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27722:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27723Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27723Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27723:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27724Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27724Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27724:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27725Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27725Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27725:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27726Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27726Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27726:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27727Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27727Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27727:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27728Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27728Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27728:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27729Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27729Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27729:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27730Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27730Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27730:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27731Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27731Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27731:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27732Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27732Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27732:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27733Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27733Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27733:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27734Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27734Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27734:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27735Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27735Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27735:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27736Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27736Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27736:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27737Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27737Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27737:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27738Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27738Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27738:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27739Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27739Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27739:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27740Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27740Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27740:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27741Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27741Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27741:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27742Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27742Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27742:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27743Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27743Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27743:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27744Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27744Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27744:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27745Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27745Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27745:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27746Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27746Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27746:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27747Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27747Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27747:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27748Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27748Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27748:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27749Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27749Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27749:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27750Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27750Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27750:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27751Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27751Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27751:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27752Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27752Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27752:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27753Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27753Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27753:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27754Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27754Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27754:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27755Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27755Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27755:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27756Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27756Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27756:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27757Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27757Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27757:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27758Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27758Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27758:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27759Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27759Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27759:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27760Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27760Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27760:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27761Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27761Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27761:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27762Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27762Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27762:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27763Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27763Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27763:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27764Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27764Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27764:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27765Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27765Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27765:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27766Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27766Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27766:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27767Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27767Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27767:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27768Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27768Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27768:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27769Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27769Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27769:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27770Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27770Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27770:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27771Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27771Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27771:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27772Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27772Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27772:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27773Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27773Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27773:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27774Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27774Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27774:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27775Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27775Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27775:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27776Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27776Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27776:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27777Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27777Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27777:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27778Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27778Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27778:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27779Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27779Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27779:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27780Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27780Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27780:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27781Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27781Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27781:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27782Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27782Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27782:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27783Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27783Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27783:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27784Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27784Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27784:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27785Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27785Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27785:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27786Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27786Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27786:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27787Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27787Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27787:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27788Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27788Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27788:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27789Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27789Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27789:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27790Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27790Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27790:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27791Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27791Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27791:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27792Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27792Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27792:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27793Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27793Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27793:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27794Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27794Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27794:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27795Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27795Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27795:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27796Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27796Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27796:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27797Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27797Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27797:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27798Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27798Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27798:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27799Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27799Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27799:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27800Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27800Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27800:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27801Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27801Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27801:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27802Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27802Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27802:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27803Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27803Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27803:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27804Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27804Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27804:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27805Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27805Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27805:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27806Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27806Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27806:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27807Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27807Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27807:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27808Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27808Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27808:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27809Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27809Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27809:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27810Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27810Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27810:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27811Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27811Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27811:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27812Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27812Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27812:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27813Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27813Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27813:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27814Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27814Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27814:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27815Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27815Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27815:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27816Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27816Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27816:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27817Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27817Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27817:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27818Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27818Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27818:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27819Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27819Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27819:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27820Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27820Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27820:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27821Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27821Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27821:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27822Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27822Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27822:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27823Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27823Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27823:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27824Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27824Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27824:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27825Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27825Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27825:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27826Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27826Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27826:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27827Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27827Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27827:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27828Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27828Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27828:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27829Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27829Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27829:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27830Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27830Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27830:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27831Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27831Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27831:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27832Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27832Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27832:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27833Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27833Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27833:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27834Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27834Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27834:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27835Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27835Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27835:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27836Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27836Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27836:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27837Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27837Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27837:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27838Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27838Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27838:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27839Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27839Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27839:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27840Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27840Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27840:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27841Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27841Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27841:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27842Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27842Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27842:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27843Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27843Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27843:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27844Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27844Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27844:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27845Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27845Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27845:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27846Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27846Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27846:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27847Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27847Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27847:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27848Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27848Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27848:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27849Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27849Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27849:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27850Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27850Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27850:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27851Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27851Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27851:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27852Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27852Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27852:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27853Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27853Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27853:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27854Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27854Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27854:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27855Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27855Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27855:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27856Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27856Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27856:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27857Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27857Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27857:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27858Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27858Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27858:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27859Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27859Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27859:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27860Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27860Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27860:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27861Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27861Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27861:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27862Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27862Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27862:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27863Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27863Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27863:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27864Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27864Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27864:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27865Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27865Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27865:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27866Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27866Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27866:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27867Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27867Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27867:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27868Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27868Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27868:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27869Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27869Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27869:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27870Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27870Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27870:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27871Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27871Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27871:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27872Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27872Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27872:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27873Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27873Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27873:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27874Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27874Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27874:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27875Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27875Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27875:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27876Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27876Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27876:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27877Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27877Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27877:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27878Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27878Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27878:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27879Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27879Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27879:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27880Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27880Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27880:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27881Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27881Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27881:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27882Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27882Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27882:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27883Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27883Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27883:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27884Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27884Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27884:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27885Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27885Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27885:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27886Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27886Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27886:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27887Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27887Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27887:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27888Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27888Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27888:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27889Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27889Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27889:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27890Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27890Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27890:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27891Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27891Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27891:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27892Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27892Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27892:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27893Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27893Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27893:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27894Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27894Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27894:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27895Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27895Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27895:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27896Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27896Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27896:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27897Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27897Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27897:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27898Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27898Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27898:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27899Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27899Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27899:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27900Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27900Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27900:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27901Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27901Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27901:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27902Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27902Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27902:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27903Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27903Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27903:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27904Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27904Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27904:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27905Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27905Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27905:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27906Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27906Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27906:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27907Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27907Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27907:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27908Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27908Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27908:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27909Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27909Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27909:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27910Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27910Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27910:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27911Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27911Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27911:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27912Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27912Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27912:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27913Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27913Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27913:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27914Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27914Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27914:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27915Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27915Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27915:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27916Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27916Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27916:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27917Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27917Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27917:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27918Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27918Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27918:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27919Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27919Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27919:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27920Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27920Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27920:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27921Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27921Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27921:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27922Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27922Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27922:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27923Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27923Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27923:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27924Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27924Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27924:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27925Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27925Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27925:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27926Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27926Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27926:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27927Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27927Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27927:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27928Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27928Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27928:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27929Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27929Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27929:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27930Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27930Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27930:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27931Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27931Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27931:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27932Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27932Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27932:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27933Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27933Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27933:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27934Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27934Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27934:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27935Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27935Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27935:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27936Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27936Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27936:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27937Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27937Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27937:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27938Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27938Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27938:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27939Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27939Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27939:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27940Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27940Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27940:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27941Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27941Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27941:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27942Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27942Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27942:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27943Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27943Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27943:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27944Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27944Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27944:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27945Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27945Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27945:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27946Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27946Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27946:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27947Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27947Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27947:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27948Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27948Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27948:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27949Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27949Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27949:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27950Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27950Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27950:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27951Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27951Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27951:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27952Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27952Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27952:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27953Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27953Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27953:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27954Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27954Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27954:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27955Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27955Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27955:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27956Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27956Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27956:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27957Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27957Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27957:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27958Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27958Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27958:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27959Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27959Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27959:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27960Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27960Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27960:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27961Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27961Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27961:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27962Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27962Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27962:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27963Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27963Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27963:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27964Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27964Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27964:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27965Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27965Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27965:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27966Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27966Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27966:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27967Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27967Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27967:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27968Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27968Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27968:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27969Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27969Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27969:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27970Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27970Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27970:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27971Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27971Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27971:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27972Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27972Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27972:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27973Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27973Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27973:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27974Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27974Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27974:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27975Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27975Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27975:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27976Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27976Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27976:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27977Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27977Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27977:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27978Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27978Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27978:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27979Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27979Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27979:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27980Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27980Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27980:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27981Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27981Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27981:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27982Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27982Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27982:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27983Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27983Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27983:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27984Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27984Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27984:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27985Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27985Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27985:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27986Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27986Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27986:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27987Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27987Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27987:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27988Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27988Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27988:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27989Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27989Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27989:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27990Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27990Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27990:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27991Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27991Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27991:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27992Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27992Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27992:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27993Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27993Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27993:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27994Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27994Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27994:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27995Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27995Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27995:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27996Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27996Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27996:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27997Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27997Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27997:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27998Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27998Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27998:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV27999Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV27999Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v27999:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSocketZoomV28000Controller {
+    pub meeting_id: String,
+    pub ssrc: u64,
+    pub connected: bool,
+}
+
+impl LiveSocketZoomV28000Controller {
+    pub fn new(meeting_id: &str, ssrc: u64) -> Self {
+        Self {
+            meeting_id: meeting_id.to_string(),
+            ssrc,
+            connected: true,
+        }
+    }
+
+    pub fn telemetry_header(&self) -> String {
+        format!("zoom-v28000:{}:{}:{}", self.meeting_id, self.ssrc, self.connected)
+    }
+}
