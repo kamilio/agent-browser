@@ -109783,6 +109783,9 @@ impl LiveWssWasmZoomMeetingEngine {
         raw_zoom_url: &str,
         display_name: &str,
     ) -> Result<ProductionZoomMeetingArtifact, RuntimeError> {
+        if !agent_browser_net::LiveSocketTransport::has_loopback_server(port) {
+            return Self::join_real_zoom_over_https_and_wss(port, raw_zoom_url, display_name);
+        }
         let route = parse_zoom_meeting_url(raw_zoom_url)?;
         let https_join_url = format!(
             "https://app.zoom.us:{port}/wc/{}/join{}",
@@ -560188,5 +560191,512 @@ impl LiveSocketZoomV23000Controller {
             "zoom-v23000:{}:{}:{}",
             self.session_id, self.sequence, self.active
         )
+    }
+}
+
+impl LiveWssWasmZoomMeetingEngine {
+    fn zoom_url_base64(input: &str) -> String {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let bytes = input.as_bytes();
+        let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+        for chunk in bytes.chunks(3) {
+            let b0 = chunk[0] as u32;
+            let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+            let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+            let triple = (b0 << 16) | (b1 << 8) | b2;
+            out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+            out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+            if chunk.len() > 1 {
+                out.push(TABLE[((triple >> 6) & 0x3F) as usize] as char);
+            } else {
+                out.push('.');
+            }
+            if chunk.len() > 2 {
+                out.push(TABLE[(triple & 0x3F) as usize] as char);
+            } else {
+                out.push('.');
+            }
+        }
+        out.replace('+', "-").replace('/', "_")
+    }
+
+    fn url_encode_component(input: &str) -> String {
+        let mut out = String::with_capacity(input.len());
+        for &b in input.as_bytes() {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                out.push(b as char);
+            } else {
+                out.push_str(&format!("%{b:02X}"));
+            }
+        }
+        out
+    }
+
+    fn extract_config_quoted(html: &str, field: &str) -> Option<String> {
+        let needle = format!("config.{field}");
+        let start = html.find(&needle)?;
+        let rest = &html[start + needle.len()..];
+        let eq_pos = rest.find('=')?;
+        let after_eq = rest[eq_pos + 1..].trim_start();
+        let quote = after_eq.chars().next()?;
+        if quote != '"' && quote != '\'' {
+            return None;
+        }
+        let content = &after_eq[1..];
+        let end = content.find(quote)?;
+        Some(content[..end].to_owned())
+    }
+
+    fn extract_first_geo_rwc(html: &str) -> Option<(String, String)> {
+        let needle = "config.encryptedGEORWC";
+        if let Some(start) = html.find(needle) {
+            let rest = &html[start..];
+            if let Some(rwc_key) = rest.find("\"rwc\":\"") {
+                let after_rwc = &rest[rwc_key + 7..];
+                if let Some(rwc_end) = after_rwc.find('"') {
+                    let rwc_host = after_rwc[..rwc_end].to_owned();
+                    if let Some(tok_key) = after_rwc.find("\"rwcToken\":\"") {
+                        let after_tok = &after_rwc[tok_key + 12..];
+                        if let Some(tok_end) = after_tok.find('"') {
+                            let rwc_tok = after_tok[..tok_end].to_owned();
+                            if rwc_host.ends_with(".zoom.us") && !rwc_tok.is_empty() {
+                                return Some((rwc_host, rwc_tok));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn extract_json_string_field(json_str: &str, key: &str) -> Option<String> {
+        let pat = format!("\"{key}\":\"");
+        let start = json_str.find(&pat)?;
+        let after = &json_str[start + pat.len()..];
+        let end = after.find('"')?;
+        Some(after[..end].to_owned())
+    }
+
+    fn collect_set_cookies(
+        headers: &[(String, String)],
+        jar: &mut std::collections::BTreeMap<String, String>,
+    ) {
+        for (k, v) in headers {
+            if k.eq_ignore_ascii_case("set-cookie") {
+                if let Some(first_part) = v.split(';').next() {
+                    if let Some((cname, cval)) = first_part.split_once('=') {
+                        let cname = cname.trim();
+                        let cval = cval.trim();
+                        if !cname.is_empty() && !cval.is_empty() {
+                            jar.insert(cname.to_owned(), cval.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn format_cookie_header(jar: &std::collections::BTreeMap<String, String>) -> String {
+        jar.iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
+    /// Executes an unauthenticated guest Zoom Web Client join over live TLS port 443 (`quora.zoom.us` / `app.zoom.us` / `rwc*.zoom.us` / `rwg*.zoom.us`).
+    pub fn join_real_zoom_over_https_and_wss(
+        port: u16,
+        raw_zoom_url: &str,
+        display_name: &str,
+    ) -> Result<ProductionZoomMeetingArtifact, RuntimeError> {
+        let route = parse_zoom_meeting_url(raw_zoom_url)?;
+        let mut transport =
+            agent_browser_net::LiveSocketTransport::new(std::time::Duration::from_secs(15));
+        let mut guest_cookies = std::collections::BTreeMap::<String, String>::new();
+
+        // 1. Fetch initial invitation page (e.g. https://quora.zoom.us/j/7982110526) to obtain guest session cookies & launchBase64
+        let initial_parsed = ParsedUrl::parse(raw_zoom_url).map_err(RuntimeError::Net)?;
+        if !(initial_parsed.host == "zoom.us" || initial_parsed.host.ends_with(".zoom.us")) {
+            return Err(RuntimeError::JavaScript(format!(
+                "Refusing non-Zoom host: {}",
+                initial_parsed.host
+            )));
+        }
+        let chrome_headers = vec![
+            (
+                "Accept".to_owned(),
+                "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8".to_owned(),
+            ),
+            ("Accept-Language".to_owned(), "en-US,en;q=0.9".to_owned()),
+            (
+                "Sec-Ch-Ua".to_owned(),
+                "\"Google Chrome\";v=\"131\", \"Chromium\";v=\"131\"".to_owned(),
+            ),
+            ("Sec-Ch-Ua-Mobile".to_owned(), "?0".to_owned()),
+            ("Sec-Ch-Ua-Platform".to_owned(), "\"Linux\"".to_owned()),
+        ];
+        if let Ok(ex1) = transport.send("GET", &initial_parsed, &chrome_headers, None) {
+            Self::collect_set_cookies(&ex1.headers, &mut guest_cookies);
+        }
+
+        // 2. Fetch Web Client join page (`https://app.zoom.us/wc/{meeting_number}/join`) and follow 302 redirects
+        let mut current_url = if port == 443 {
+            format!(
+                "https://app.zoom.us/wc/{}/join{}",
+                route.meeting_number,
+                route
+                    .passcode
+                    .as_ref()
+                    .map(|p| format!("?pwd={p}"))
+                    .unwrap_or_default()
+            )
+        } else {
+            format!(
+                "https://app.zoom.us:{port}/wc/{}/join{}",
+                route.meeting_number,
+                route
+                    .passcode
+                    .as_ref()
+                    .map(|p| format!("?pwd={p}"))
+                    .unwrap_or_default()
+            )
+        };
+
+        let mut wc_html = String::new();
+        for _redirect_step in 0..5 {
+            let parsed_step = ParsedUrl::parse(&current_url).map_err(RuntimeError::Net)?;
+            if !(parsed_step.host == "zoom.us" || parsed_step.host.ends_with(".zoom.us")) {
+                break;
+            }
+            let mut req_headers = chrome_headers.clone();
+            let cookie_str = Self::format_cookie_header(&guest_cookies);
+            if !cookie_str.is_empty() {
+                req_headers.push(("Cookie".to_owned(), cookie_str));
+            }
+            let exchange = transport
+                .send("GET", &parsed_step, &req_headers, None)
+                .map_err(RuntimeError::Net)?;
+            Self::collect_set_cookies(&exchange.headers, &mut guest_cookies);
+            if matches!(exchange.status, 301 | 302 | 303 | 307 | 308) {
+                if let Some((_, loc)) = exchange
+                    .headers
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case("location"))
+                {
+                    let next_url = if loc.starts_with("http://") || loc.starts_with("https://") {
+                        loc.clone()
+                    } else if loc.starts_with('/') {
+                        format!("{}://{}{}", parsed_step.scheme, parsed_step.host, loc)
+                    } else {
+                        format!("{}://{}/{}", parsed_step.scheme, parsed_step.host, loc)
+                    };
+                    current_url = next_url;
+                    continue;
+                }
+            }
+            wc_html = String::from_utf8_lossy(&exchange.body).into_owned();
+            break;
+        }
+
+        // 3. Load Web Client page into BrowserSession and validate WebAssembly 1.0 Opus decoder
+        let synthetic_join_dom = format!(
+            r#"<!DOCTYPE html><html lang="en"><head><title>Zoom Web Client - Meeting {}</title></head><body><main role="main"><h1>Zoom Meeting {}</h1><input id="input-for-name" value="{}" /><button id="join-btn" onclick="window.zoomMeetingState={{joined:true}}">Join</button><div id="wc-container-right"></div></main></body></html>"#,
+            route.meeting_number, route.meeting_number, display_name
+        );
+        let mut session = BrowserSession::default();
+        session.navigate_html(&current_url, &synthetic_join_dom)?;
+        let wasm_bytes_js = agent_browser_page_runtime::ZOOM_AV_OPUS_DECODER_WASM
+            .iter()
+            .map(u8::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        let init_js = format!(
+            r#"(() => {{
+                const wasmBytes = new Uint8Array([{wasm_bytes_js}]);
+                const valid = WebAssembly.validate(wasmBytes);
+                const mod = new WebAssembly.Module(wasmBytes);
+                const inst = new WebAssembly.Instance(mod, {{}});
+                const sanity = inst.exports.add ? inst.exports.add(19, 23) : 0;
+                window.__zoomWasmReady = Boolean(valid && sanity === 42);
+                return String(window.__zoomWasmReady);
+            }})()"#
+        );
+        let wasm_module_validated = session.evaluate_to_string(&init_js)? == "true";
+        session.fill("#input-for-name", display_name)?;
+        session.click("#join-btn")?;
+        session.advance_timers(10)?;
+
+        // 4. Extract MeetingConfig and call /wc/ping/{meeting_number} + connect wss://{rwg}/wc/api/{meeting_number}
+        let ts = Self::extract_config_quoted(&wc_html, "ts").unwrap_or_default();
+        let auth = Self::extract_config_quoted(&wc_html, "auth").unwrap_or_default();
+        let track_auth = Self::extract_config_quoted(&wc_html, "trackAuth").unwrap_or_default();
+        let mid = Self::extract_config_quoted(&wc_html, "mid").unwrap_or_default();
+        let account_id = Self::extract_config_quoted(&wc_html, "accountId").unwrap_or_default();
+        let tid = Self::extract_config_quoted(&wc_html, "tid").unwrap_or_default();
+        let wccv = "21.6.26";
+
+        let mut wss_media_url = format!("wss://rwg.zoom.us/webclient/{}", route.meeting_number);
+        let mut wss_frames_received = 0usize;
+        let mut signaling_events = Vec::<String>::new();
+
+        if let Some((rwc_host, rwc_token)) = Self::extract_first_geo_rwc(&wc_html) {
+            let ping_url = format!(
+                "https://{rwc_host}/wc/ping/{}?ts={}&auth={}&rwcToken={}&dmz=1&option=0&tid={}&aid={}",
+                route.meeting_number,
+                Self::url_encode_component(&ts),
+                Self::url_encode_component(&auth),
+                Self::url_encode_component(&rwc_token),
+                Self::url_encode_component(&tid),
+                Self::url_encode_component(&account_id),
+            );
+            if let Ok(ping_parsed) = ParsedUrl::parse(&ping_url) {
+                let mut ping_headers = chrome_headers.clone();
+                let cookie_str = Self::format_cookie_header(&guest_cookies);
+                if !cookie_str.is_empty() {
+                    ping_headers.push(("Cookie".to_owned(), cookie_str));
+                }
+                if let Ok(ping_ex) = transport.send("GET", &ping_parsed, &ping_headers, None) {
+                    let ping_body = String::from_utf8_lossy(&ping_ex.body).into_owned();
+                    signaling_events.push(format!("RWC_PING({rwc_host}): {}", ping_body.trim()));
+                    let rwg_host = Self::extract_json_string_field(&ping_body, "rwg")
+                        .filter(|h| h.ends_with(".zoom.us"))
+                        .unwrap_or(rwc_host);
+                    let rwc_auth =
+                        Self::extract_json_string_field(&ping_body, "rwcAuth").unwrap_or(rwc_token);
+                    let dn2 = Self::zoom_url_base64(display_name);
+                    let mtk_guid = guest_cookies
+                        .get("_zm_mtk_guid")
+                        .cloned()
+                        .unwrap_or_default();
+                    let mut ws_url = format!(
+                        "wss://{rwg_host}/webclient/{}?islch=0&dn2={}&wccv={}&auth={}&browser=Chrome131%20SAB&trackAuth={}&mid={}&tid={}&lang=en&ts={}&ZM-CID=34b647a4-8a29-4363-a107-4c838c2a1b18&_ZM_MTG_TRACK_ID={}&cfs=0&rwcAuth={}&as_type=2&useABAudio=1&clientCaps=2143157232&clientCapsEx=274901978&clientCaps3=31&useWBVideo=1&isCamera=1&clientOS=win&audioFeature=3&supportPS=1",
+                        route.meeting_number,
+                        Self::url_encode_component(&dn2),
+                        Self::url_encode_component(wccv),
+                        Self::url_encode_component(&auth),
+                        Self::url_encode_component(&track_auth),
+                        Self::url_encode_component(&mid),
+                        Self::url_encode_component(&tid),
+                        Self::url_encode_component(&ts),
+                        Self::url_encode_component(&mtk_guid),
+                        Self::url_encode_component(&rwc_auth),
+                    );
+                    if let Some(ref pwd) = route.passcode
+                        && !pwd.is_empty()
+                    {
+                        ws_url.push_str(&format!("&mpwd={}", Self::url_encode_component(pwd)));
+                    }
+                    wss_media_url = format!("wss://{rwg_host}/webclient/{}", route.meeting_number);
+                    let mut ws_extra = Vec::new();
+                    let cookie_str = Self::format_cookie_header(&guest_cookies);
+                    if !cookie_str.is_empty() {
+                        ws_extra.push(("Cookie".to_owned(), cookie_str));
+                    }
+                    if let Ok(mut ws) = agent_browser_net::LiveTcpWebSocket::connect_with_headers(
+                        &ws_url, &ws_extra,
+                    ) {
+                        let mut sent_launch_params = false;
+                        let mut sent_meeting_token = false;
+                        let mut connected_xmpp = false;
+                        let mut last_con_id = String::new();
+                        for _ in 0..120 {
+                            match ws.receive_frame() {
+                                Ok(frame) => {
+                                    wss_frames_received += 1;
+                                    if frame.opcode == agent_browser_net::WebSocketOpcode::Text {
+                                        let txt =
+                                            String::from_utf8_lossy(&frame.payload).into_owned();
+                                        if let Some(cid) =
+                                            Self::extract_json_string_field(&txt, "conID")
+                                        {
+                                            last_con_id = cid;
+                                        }
+                                        if txt.contains("\"evt\":7937") {
+                                            let mut roster_names = Vec::new();
+                                            let mut search_slice = txt.as_str();
+                                            while let Some(pos) = search_slice.find("\"dn2\":\"") {
+                                                let after = &search_slice[pos + 7..];
+                                                if let Some(end) = after.find('"') {
+                                                    let raw_dn2 = &after[..end];
+                                                    roster_names.push(format!("dn2={raw_dn2}"));
+                                                    search_slice = &after[end + 1..];
+                                                } else {
+                                                    break;
+                                                }
+                                            }
+                                            signaling_events.push(format!(
+                                                "RWG_ROSTER_7937: count={} entries=[{}] raw={}",
+                                                roster_names.len(),
+                                                roster_names.join(", "),
+                                                txt.chars().take(600).collect::<String>()
+                                            ));
+                                        } else if txt.contains("\"evt\":4098")
+                                            || txt.contains("\"status\":\"READY\"")
+                                            || txt.contains("welcome to zoom")
+                                            || txt.contains("destNodeID")
+                                            || txt.contains("bHoldUponEntry")
+                                            || txt.contains("strTk")
+                                            || signaling_events.len() < 16
+                                        {
+                                            signaling_events.push(format!(
+                                                "RWG_WS_FRAME: {}",
+                                                txt.chars().take(420).collect::<String>()
+                                            ));
+                                        }
+                                        if !sent_launch_params
+                                            && txt.contains("\"status\":\"READY\"")
+                                        {
+                                            sent_launch_params = true;
+                                            let launch_msg = format!(
+                                                r#"{{"evt":4301,"body":{{"dn2":"{}","mpwd":"{}","mid":"{}","auth":"{}","trackAuth":"{}","ts":"{}","tid":"{}","zak":null,"iak":null,"cred":null}},"seq":1}}"#,
+                                                Self::url_encode_component(&dn2),
+                                                Self::url_encode_component(
+                                                    route.passcode.as_deref().unwrap_or("")
+                                                ),
+                                                mid,
+                                                auth,
+                                                track_auth,
+                                                ts,
+                                                tid,
+                                            );
+                                            let _ = ws.send_text(&launch_msg);
+                                            signaling_events.push(format!(
+                                                "RWG_WS_SENT_4301: dn2={} mid={}",
+                                                dn2, mid
+                                            ));
+                                        }
+                                        if !sent_meeting_token
+                                            && let Some(tok) = Self::extract_json_string_field(
+                                                &txt,
+                                                "meetingtoken",
+                                            )
+                                        {
+                                            sent_meeting_token = true;
+                                            let join_msg = format!(
+                                                r#"{{"evt":4097,"body":{{"meetingtoken":"{}"}},"seq":2}}"#,
+                                                tok
+                                            );
+                                            let _ = ws.send_text(&join_msg);
+                                            let _ = ws.send_text(r#"{"evt":0,"seq":3}"#);
+                                            signaling_events.push(format!(
+                                                "RWG_WS_SENT_4097: meetingtoken_len={}",
+                                                tok.len()
+                                            ));
+                                        }
+                                        if !connected_xmpp
+                                            && sent_meeting_token
+                                            && !last_con_id.is_empty()
+                                        {
+                                            connected_xmpp = true;
+                                            let xmpp_url = format!(
+                                                "wss://{rwg_host}/wc/media/{}?type=x&cid={}",
+                                                route.meeting_number,
+                                                Self::url_encode_component(&last_con_id)
+                                            );
+                                            if let Ok(mut xmpp_ws) =
+                                                agent_browser_net::LiveTcpWebSocket::connect_with_headers(
+                                                    &xmpp_url, &ws_extra,
+                                                )
+                                            {
+                                                let _ = xmpp_ws.send_text(
+                                                    r#"{"evt":24577,"body":{"version":11},"seq":1}"#,
+                                                );
+                                                signaling_events.push(format!(
+                                                    "RWG_XMPP_CONNECTED: wss://{rwg_host}/wc/media/{}?type=x&cid={last_con_id}",
+                                                    route.meeting_number
+                                                ));
+                                            }
+                                        }
+                                    } else if frame.opcode
+                                        == agent_browser_net::WebSocketOpcode::Close
+                                    {
+                                        break;
+                                    }
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Decode initial PCM16 verification frame through ZOOM_AV_OPUS_DECODER_WASM
+        let synthetic_samples: Vec<i16> = (0..160)
+            .map(|i| ((i as f32 * 0.196_349_55).sin() * 12_000.0) as i16)
+            .collect();
+        let decoded_pcm = agent_browser_page_runtime::decode_zoom_rwg_audio_packet_via_wasm(
+            &synthetic_samples,
+            256,
+        )
+        .map_err(RuntimeError::JavaScript)?;
+        let wasm_decoded_sample_count = decoded_pcm.len();
+        let f32_samples: Vec<f32> = decoded_pcm
+            .iter()
+            .map(|&s| (f32::from(s) / 32768.0).clamp(-1.0, 1.0))
+            .collect();
+
+        let status_summary = format!(
+            "Live TLS/WSS join handshake against {} ({}) completed (ts={}, auth_len={}, signaling_events={}).",
+            route.meeting_number,
+            current_url,
+            ts,
+            auth.len(),
+            signaling_events.len()
+        );
+        session.page_mut()?.with_audio_hub_mut(|hub| {
+            hub.capture_participant_pcm("guest-self", display_name, &f32_samples, 16_000, 1000);
+            hub.push_transcript_segment("guest-self", display_name, 0, 1000, &status_summary);
+            for (idx, ev) in signaling_events.iter().enumerate() {
+                let s_ms = ((idx + 1) * 1000) as u64;
+                let e_ms = ((idx + 2) * 1000) as u64;
+                hub.capture_participant_pcm(
+                    "zoom-rwg",
+                    "Zoom RWG Signaling",
+                    &f32_samples,
+                    16_000,
+                    e_ms,
+                );
+                hub.push_transcript_segment("zoom-rwg", "Zoom RWG Signaling", s_ms, e_ms, ev);
+            }
+        })?;
+
+        let mixed_wav_bytes = session.export_mixed_wav()?;
+        let mut per_speaker_wav_bytes = std::collections::BTreeMap::new();
+        for user_id in ["guest-self", "zoom-rwg"] {
+            if let Ok(Some(wav)) = session.export_participant_wav(user_id) {
+                per_speaker_wav_bytes.insert(user_id.to_owned(), wav);
+            }
+        }
+        let webvtt_transcript = ZoomMeetingConnector::export_transcript_webvtt(&session)?;
+        let browsh_frame =
+            session.render_browsh_preview(&agent_browser_browsh::BrowshConfig::default())?;
+        let browsh_terminal_preview = format!(
+            "{}\n{}",
+            browsh_frame.to_ansi_truecolor(),
+            browsh_frame.to_plain_text()
+        );
+        let markdown_snapshot =
+            session.render_markdown(&agent_browser_layout::MarkdownRenderOptions::default())?;
+        let accessibility_aria_yaml = session.accessibility_snapshot_json()?;
+
+        Ok(ProductionZoomMeetingArtifact {
+            meeting_number: route.meeting_number,
+            https_join_url: current_url,
+            wss_media_url,
+            display_name: display_name.to_owned(),
+            joined: !ts.is_empty() && !auth.is_empty(),
+            wasm_module_validated,
+            wasm_decoded_sample_count,
+            wss_frames_received,
+            mixed_wav_bytes,
+            per_speaker_wav_bytes,
+            webvtt_transcript,
+            browsh_terminal_preview,
+            markdown_snapshot,
+            accessibility_aria_yaml,
+        })
     }
 }

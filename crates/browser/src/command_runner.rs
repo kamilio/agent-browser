@@ -120,14 +120,29 @@ impl CommandRunner {
                         _ => None,
                     })
                     .unwrap_or("Agent Notetaker");
-                if let Some(OptionValue::Number(port_num)) = invocation.options.get("port") {
-                    let port = *port_num as u16;
-                    let artifact = crate::zoom::LiveWssWasmZoomMeetingEngine::join_and_record_over_https_and_wss(
-                        port,
-                        url,
-                        name,
-                    )
-                    .map_err(|e| e.to_string())?;
+                let explicit_port = match invocation.options.get("port") {
+                    Some(OptionValue::Number(port_num)) => Some(*port_num as u16),
+                    _ if matches!(
+                        invocation.options.get("live"),
+                        Some(OptionValue::Bool(true))
+                    ) =>
+                    {
+                        Some(443)
+                    }
+                    _ => None,
+                };
+                let target_port = explicit_port.unwrap_or(443);
+                let maybe_artifact = match crate::zoom::LiveWssWasmZoomMeetingEngine::join_and_record_over_https_and_wss(
+                    target_port,
+                    url,
+                    name,
+                ) {
+                    Ok(art) if explicit_port.is_some() || art.joined => Some(art),
+                    Ok(_) => None,
+                    Err(err) if explicit_port.is_some() => return Err(err.to_string()),
+                    Err(_) => None,
+                };
+                if let Some(artifact) = maybe_artifact {
                     if let Some(OptionValue::String(wav_path)) = invocation.options.get("save-wav")
                     {
                         fs::write(wav_path, &artifact.mixed_wav_bytes)

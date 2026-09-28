@@ -94,6 +94,17 @@ fn command_spec(name: &str) -> Option<CommandSpec> {
         "zoom-join" => {
             opts.insert("name", OptionKind::String { repeated: false });
             opts.insert("passcode", OptionKind::String { repeated: false });
+            opts.insert(
+                "port",
+                OptionKind::Number {
+                    min: Some(1),
+                    max: Some(65535),
+                    integer: true,
+                },
+            );
+            opts.insert("live", OptionKind::Bool);
+            opts.insert("save-wav", OptionKind::String { repeated: false });
+            opts.insert("save-webvtt", OptionKind::String { repeated: false });
             (0, 2)
         }
         "watch"

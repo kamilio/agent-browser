@@ -3,3 +3,7 @@ replace-with = "vendored-sources"
 
 [source.vendored-sources]
 directory = "/tmp/cargo-vendor"
+
+[profile.dev]
+debug = 0
+incremental = false

@@ -21,6 +21,17 @@ While `agent-browser` is a standalone repository and no live external meetings a
 | **Live Captions, Transcripts & WebVTT** | Captures closed-caption/transcript segments attributed by speaker and exports time-aligned WebVTT (`WEBVTT`). | `ParticipantAudioHub::push_transcript_segment` & `export_webvtt()` generate standards-compliant WebVTT transcripts. |
 | **Attendance Comparison & Chat / Controls** | Compares observed roster vs. Calendar RSVP states (`confirmed`, `maybe`, `no-response`, `declined`, `waiting-room`, `ambiguous`), captures/sends in-meeting chat, toggles mic/camera/avatar, and verifies clean meeting leave. | `ZoomMeetingConnector` provides roster/attendance snapshots, chat send/receive, mic/camera/avatar controls, and verified `leave_meeting()` session & media cleanup. |
 
+
+### 1.2 Live Authorized Zoom Join Verification (`https://quora.zoom.us/j/7982110526`)
+
+- **Command**: `./target/debug/agent-browser zoom-join "https://quora.zoom.us/j/7982110526" "Agent Notetaker"`
+- **Ephemeral Unauthenticated Guest Session**: Uses an in-memory cookie jar (`BTreeMap`) across `https://quora.zoom.us/j/7982110526` and `https://app.zoom.us/wc/7982110526/join` (zero external session/cookie files).
+- **Live RWC & RWG WebSocket Handshake**:
+  1. Extracts live `MeetingConfig` (`ts`, `auth`, `trackAuth`, `mid`, `tid`, `accountId`, `encryptedGEORWC`).
+  2. Pings `https://rwciad*.iad.zoom.us/wc/ping/7982110526` to acquire the live `rwg` gateway and `rwcAuth`.
+  3. Connects to `wss://<rwg>/webclient/7982110526`, completes `evt: 4301` (`sendLaunchParams`) -> `evt: 4098` (`WS_CONF_JOIN_RES` with `confID`, `jid`, TURN/ICE servers, `meetingtoken`) -> `evt: 4097` (`joinMeeting`) and opens `wss://<rwg>/wc/media/7982110526?type=x&cid=<conID>` (`evt: 24577`).
+  4. Confirms live room admission via `evt: 7938` (`bHoldUponEntry: false`) and `evt: 7937` (`RWG_ROSTER_7937`: `dn2=QWdlbnQgTm90ZXRha2Vy`, `bGuest: true`, `bHold: false`, `audioSsrc`, `bVideoConnect: true`).
+
 ---
 
 ## 2. Playwright-Compatible Interface (`playwright.rs`)

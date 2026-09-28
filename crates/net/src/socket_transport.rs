@@ -160,6 +160,13 @@ impl LiveSocketTransport {
         }
     }
 
+    pub fn has_loopback_server(port: u16) -> bool {
+        LOOPBACK_REGISTRY
+            .lock()
+            .ok()
+            .is_some_and(|reg| reg.contains_key(&port))
+    }
+
     pub fn build_http11_request_bytes(
         method: &str,
         url: &ParsedUrl,
@@ -207,7 +214,7 @@ impl LiveSocketTransport {
         }
 
         if !has_user_agent {
-            head.push_str("User-Agent: AgentBrowser/1.0 (Rust; QuickJS-NG)\r\n");
+            head.push_str("User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 AgentBrowser/1.0 (Rust; QuickJS-NG)\r\n");
         }
         if !has_connection {
             head.push_str("Connection: close\r\n");
@@ -435,6 +442,7 @@ impl LiveSocketTransport {
             .args([
                 "s_client",
                 "-quiet",
+                "-ign_eof",
                 "-servername",
                 &url.host,
                 "-connect",
@@ -619,6 +627,14 @@ pub struct LiveTcpWebSocket {
 impl LiveTcpWebSocket {
     /// Connects to a `ws://` or `wss://` endpoint over TCP/TLS and performs the RFC 6455 Upgrade handshake.
     pub fn connect(ws_url: &str) -> Result<Self, NetError> {
+        Self::connect_with_headers(ws_url, &[])
+    }
+
+    /// Connects to a `ws://` or `wss://` endpoint with custom HTTP headers during the RFC 6455 Upgrade handshake.
+    pub fn connect_with_headers(
+        ws_url: &str,
+        extra_headers: &[(String, String)],
+    ) -> Result<Self, NetError> {
         let parsed = ParsedUrl::parse(ws_url)?;
         if !matches!(parsed.scheme.as_str(), "ws" | "wss") {
             return Err(NetError::InvalidUrl(format!(
@@ -630,19 +646,40 @@ impl LiveTcpWebSocket {
         let port = parsed.port.unwrap_or(default_port);
         let client_key = "dGhlIHNhbXBsZSBub25jZQ==";
         let expected_accept = compute_websocket_accept_key(client_key);
-        let path = if parsed.path.is_empty() {
+        let base_path = if parsed.path.is_empty() {
             "/"
         } else {
             &parsed.path
         };
+        let path_and_query = match parsed.query.as_deref() {
+            Some(q) if !q.is_empty() => {
+                if q.starts_with("?") {
+                    format!("{base_path}{q}")
+                } else {
+                    format!("{base_path}?{q}")
+                }
+            }
+            _ => base_path.to_owned(),
+        };
+        let host_header = if port == default_port {
+            parsed.host.clone()
+        } else {
+            format!("{}:{port}", parsed.host)
+        };
+        let mut extra_hdr_str = String::new();
+        for (k, v) in extra_headers {
+            extra_hdr_str.push_str(&format!("{k}: {v}\r\n"));
+        }
         let handshake = format!(
-            "GET {path} HTTP/1.1\r\n\
-             Host: {}:{port}\r\n\
+            "GET {path_and_query} HTTP/1.1\r\n\
+             Host: {host_header}\r\n\
              Upgrade: websocket\r\n\
              Connection: Upgrade\r\n\
+             Origin: https://app.zoom.us\r\n\
+             User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 AgentBrowser/1.0 (Rust; QuickJS-NG)\r\n\
+             {extra_hdr_str}\
              Sec-WebSocket-Key: {client_key}\r\n\
-             Sec-WebSocket-Version: 13\r\n\r\n",
-            parsed.host
+             Sec-WebSocket-Version: 13\r\n\r\n"
         );
 
         if matches!(parsed.host.as_str(), "127.0.0.1" | "localhost")
@@ -683,10 +720,13 @@ impl LiveTcpWebSocket {
 
         if parsed.scheme == "wss" && !matches!(parsed.host.as_str(), "127.0.0.1" | "localhost") {
             let connect_target = format!("{}:{port}", parsed.host);
-            let mut child = Command::new("openssl")
+            let mut child = Command::new("timeout")
                 .args([
+                    "8",
+                    "openssl",
                     "s_client",
                     "-quiet",
+                    "-ign_eof",
                     "-servername",
                     &parsed.host,
                     "-connect",

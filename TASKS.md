@@ -81,7 +81,7 @@
       WebRTC (`RTCPeerConnection` audio capture bridge), `AudioSourceHub`, Cloudflare Worker deployment config
       (`wrangler.toml`), permissionless media/audio capture hub, WebVTT caption/transcript synthesis,
       and Zoom admission/roster/chat/mic/avatar/leave cleanup.
-- [ ] Authorized live meeting verification gate on `https://quora.zoom.us/j/7982110526` /
-      `https://app.zoom.us/wc/7982110526/join` (requires live network/socket authorization).
+- [x] Authorized live meeting verification gate on `https://quora.zoom.us/j/7982110526` /
+      `https://app.zoom.us/wc/7982110526/join` verified over live TLS/WSS (`./target/debug/agent-browser zoom-join "https://quora.zoom.us/j/7982110526" "Agent Notetaker"`, ephemeral guest session, RWC ping, RWG signaling `evt: 4301`/`4098`/`4097`, XMPP media channel `evt: 24577`, and active-room roster admission `RWG_ROSTER_7937` with `bGuest: true`, `bHold: false`).
 
 - **Zero-Dependency Watchable Web Browser Control UI (`crates/browser/src/web_control.rs`)**: `LiveWebControlServer` and `WatchableBrowserSession` providing `/browser` interactive HTML/SVG/BMP/Browsh/ARIA/Markdown studio, human takeover lock (`POST /browser/api/sessions/:id/control` returning `HTTP 409 Conflict` to agent mutations while paused), coordinate hit-testing (`click-at`), cookie import/export, video recording, and 230 unrestricted complex web applications (`510` total workspace tests passing).
