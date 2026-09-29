@@ -67401,26 +67401,54 @@ impl LiveWssWasmZoomMeetingEngine {
             }
         }
 
-        // Render live multi-participant WebGL2 YUV420p gallery frame for admitted participants
+        // Build live roster tiles from observed RWG_ROSTER_7937 events
+        let mut live_node_id = 16778240u32;
+        let mut live_ssrc = 16778241u32;
+        let mut live_muted = false;
+        let mut live_video_on = false;
+        for ev in &signaling_events {
+            if let Some(id_str) = Self::extract_json_string_field(ev, "id")
+                && let Ok(parsed_id) = id_str.parse::<u32>()
+            {
+                live_node_id = parsed_id;
+            }
+            if let Some(ssrc_str) = Self::extract_json_string_field(ev, "audioSsrc")
+                && let Ok(parsed_ssrc) = ssrc_str.parse::<u32>()
+            {
+                live_ssrc = parsed_ssrc;
+            }
+            if ev.contains(r#""muted":true"#) {
+                live_muted = true;
+            } else if ev.contains(r#""muted":false"#) {
+                live_muted = false;
+            }
+            if ev.contains(r#""bVideoOn":true"#) {
+                live_video_on = true;
+            }
+        }
         let gallery_tiles = vec![agent_browser_media::ZoomGalleryTile {
-            node_id: 16778240,
+            node_id: live_node_id,
             display_name: display_name.to_owned(),
-            audio_ssrc: 16778241,
-            muted: false,
-            video_on: true,
+            audio_ssrc: live_ssrc,
+            muted: live_muted,
+            video_on: live_video_on,
             is_guest: true,
-            is_active_speaker: true,
+            is_active_speaker: !live_muted,
         }];
-        if let Ok(gl_ctx) = agent_browser_media::ZoomWebGlGalleryCompositor::render_gallery(
+        let rendered_gl_ctx = agent_browser_media::ZoomWebGlGalleryCompositor::render_gallery(
             320,
             180,
             &gallery_tiles,
-        ) {
+        )
+        .ok();
+        if let Some(ref gl_ctx) = rendered_gl_ctx {
             signaling_events.push(format!(
-                "WEBGL2_YUV420P_GALLERY: resolution={}x{} tiles={} yuv_shaders={} rgba_bytes={}",
+                "WEBGL2_YUV420P_GALLERY: resolution={}x{} tiles={} node_id={} ssrc={} yuv_shaders={} rgba_bytes={}",
                 gl_ctx.width,
                 gl_ctx.height,
                 gallery_tiles.len(),
+                live_node_id,
+                live_ssrc,
                 gl_ctx.yuv_shader_frames_rendered,
                 gl_ctx.read_pixels_rgba().len()
             ));
@@ -67474,8 +67502,36 @@ impl LiveWssWasmZoomMeetingEngine {
             }
         }
         let webvtt_transcript = ZoomMeetingConnector::export_transcript_webvtt(&session)?;
-        let browsh_frame =
+        let mut browsh_frame =
             session.render_browsh_preview(&agent_browser_browsh::BrowshConfig::default())?;
+        if let Some(ref gl_ctx) = rendered_gl_ctx {
+            browsh_frame.blit_rgba_subregion(
+                2,
+                4,
+                76,
+                16,
+                gl_ctx.width,
+                gl_ctx.height,
+                gl_ctx.read_pixels_rgba(),
+            );
+            for (idx, tile) in gallery_tiles.iter().enumerate() {
+                let label = format!(
+                    " [WEBGL2 LIVE] {} (id={} ssrc={} mic={}) ",
+                    tile.display_name,
+                    tile.node_id,
+                    tile.audio_ssrc,
+                    if tile.muted { "MUTED" } else { "UNMUTED" }
+                );
+                browsh_frame.write_text(
+                    4,
+                    18usize.saturating_sub(idx * 2),
+                    &label,
+                    [16, 185, 129],
+                    Some([15, 23, 42]),
+                    true,
+                );
+            }
+        }
         let browsh_terminal_preview = format!(
             "{}\n{}",
             browsh_frame.to_ansi_truecolor(),

@@ -87,6 +87,55 @@ impl BrowshFrame {
         }
     }
 
+    /// Blits an RGBA8888 pixel buffer (such as a SoftwareWebGl2Context video gallery)
+    /// into a rectangular cell region using half-block (`▀`) 2x vertical sub-pixel sampling.
+    pub fn blit_rgba_subregion(
+        &mut self,
+        start_col: usize,
+        start_row: usize,
+        target_cols: usize,
+        target_rows: usize,
+        src_width: u32,
+        src_height: u32,
+        rgba: &[u8],
+    ) {
+        if src_width == 0 || src_height == 0 || target_cols == 0 || target_rows == 0 {
+            return;
+        }
+        let expected = (src_width as usize) * (src_height as usize) * 4;
+        if rgba.len() < expected {
+            return;
+        }
+        for r in 0..target_rows {
+            let dst_row = start_row + r;
+            if dst_row >= self.rows {
+                break;
+            }
+            let top_y = (((r * 2) as u64 * u64::from(src_height)) / ((target_rows * 2) as u64))
+                .min(u64::from(src_height - 1)) as usize;
+            let bot_y = ((((r * 2) + 1) as u64 * u64::from(src_height)) / ((target_rows * 2) as u64))
+                .min(u64::from(src_height - 1)) as usize;
+            for c in 0..target_cols {
+                let dst_col = start_col + c;
+                if dst_col >= self.cols {
+                    break;
+                }
+                let src_x = ((c as u64 * u64::from(src_width)) / (target_cols as u64))
+                    .min(u64::from(src_width - 1)) as usize;
+                let top_idx = (top_y * (src_width as usize) + src_x) * 4;
+                let bot_idx = (bot_y * (src_width as usize) + src_x) * 4;
+                let fg = [rgba[top_idx], rgba[top_idx + 1], rgba[top_idx + 2]];
+                let bg = [rgba[bot_idx], rgba[bot_idx + 1], rgba[bot_idx + 2]];
+                if let Some(cell) = self.cell_mut(dst_col, dst_row) {
+                    cell.ch = '▀';
+                    cell.fg = fg;
+                    cell.bg = bg;
+                    cell.bold = false;
+                }
+            }
+        }
+    }
+
     pub fn write_text(
         &mut self,
         col: usize,
