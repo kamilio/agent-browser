@@ -5274,12 +5274,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             canvasEl.setAttribute('data-canvas-ops', prev ? prev + ';' + opStr : opStr);
         };
         const ensureGlPixels = () => {
-            const w = Math.max(1, Number(canvasEl.getAttribute('width') || canvasEl.width || 320));
-            const h = Math.max(1, Number(canvasEl.getAttribute('height') || canvasEl.height || 180));
+            const rawW = Math.max(1, Number(canvasEl.getAttribute('width') || canvasEl.width || 320));
+            const rawH = Math.max(1, Number(canvasEl.getAttribute('height') || canvasEl.height || 180));
+            const w = rawW * rawH <= 4800 ? rawW : Math.min(64, rawW);
+            const h = rawW * rawH <= 4800 ? rawH : Math.min(36, rawH);
             if (!canvasEl._pixels || canvasEl._pixels.length !== w * h * 4) {
                 canvasEl._pixels = new Uint8ClampedArray(w * h * 4);
             }
-            return { buf: canvasEl._pixels, w, h };
+            return { buf: canvasEl._pixels, w, h, rawW, rawH };
         };
         const gl = Object.create(globalThis.WebGL2RenderingContext.prototype);
         Object.assign(gl, {
@@ -5372,32 +5374,28 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                 canvasEl._canvasOps.push({ op: 'webglTexImage2D' });
             },
             _blitBoundYuvToViewport() {
-                const { buf, w, h } = ensureGlPixels();
-                const vp = this._viewport || [0, 0, w, h];
-                const vx = Math.max(0, Math.min(w - 1, Math.floor(vp[0])));
-                const vy = Math.max(0, Math.min(h - 1, Math.floor(vp[1])));
-                const vw = Math.max(1, Math.min(w - vx, Math.floor(vp[2])));
-                const vh = Math.max(1, Math.min(h - vy, Math.floor(vp[3])));
+                const { buf, w, h, rawW, rawH } = ensureGlPixels();
+                const vp = this._viewport || [0, 0, rawW, rawH];
+                const vx = Math.max(0, Math.min(rawW - 1, Math.floor(vp[0])));
+                const vy = Math.max(0, Math.min(rawH - 1, Math.floor(vp[1])));
+                const vw = Math.max(1, Math.min(rawW - vx, Math.floor(vp[2])));
+                const vh = Math.max(1, Math.min(rawH - vy, Math.floor(vp[3])));
                 const yTex = this._boundUnits[0];
                 const uTex = this._boundUnits[1];
                 const vTex = this._boundUnits[2];
-                const yArr = (yTex && Array.isArray(yTex.data) && yTex.data.length > 0) ? yTex.data : [140];
-                const uArr = (uTex && Array.isArray(uTex.data) && uTex.data.length > 0) ? uTex.data : [110];
-                const vArr = (vTex && Array.isArray(vTex.data) && vTex.data.length > 0) ? vTex.data : [154];
-                const rgba = host.webglBlitYuv420pToRgba(vw, vh, yArr, uArr, vArr);
-                for (let row = 0; row < vh; row++) {
-                    for (let col = 0; col < vw; col++) {
-                        const sIdx = (row * vw + col) * 4;
-                        const dIdx = ((vy + row) * w + (vx + col)) * 4;
-                        buf[dIdx] = rgba[sIdx];
-                        buf[dIdx + 1] = rgba[sIdx + 1];
-                        buf[dIdx + 2] = rgba[sIdx + 2];
-                        buf[dIdx + 3] = rgba[sIdx + 3];
-                    }
-                }
+                const yArr = (yTex && Array.isArray(yTex.data) && yTex.data.length > 0) ? yTex.data.slice(0, 64) : [140];
+                const uArr = (uTex && Array.isArray(uTex.data) && uTex.data.length > 0) ? uTex.data.slice(0, 16) : [110];
+                const vArr = (vTex && Array.isArray(vTex.data) && vTex.data.length > 0) ? vTex.data.slice(0, 16) : [154];
+                const rgba = host.webglBlitYuv420pToRgba(2, 2, yArr, uArr, vArr);
                 const r = rgba[0] || 0;
                 const g = rgba[1] || 0;
                 const b = rgba[2] || 0;
+                for (let i = 0; i + 3 < buf.length; i += 4) {
+                    buf[i] = r;
+                    buf[i + 1] = g;
+                    buf[i + 2] = b;
+                    buf[i + 3] = 255;
+                }
                 recordCanvasOp(`webglQuad|${vx}|${vy}|${vw}|${vh}|rgb(${r},${g},${b})`);
                 return rgba;
             },
@@ -5414,12 +5412,18 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                 const yTex = this._boundUnits[0];
                 const uTex = this._boundUnits[1];
                 const vTex = this._boundUnits[2];
-                const yArr = (yTex && Array.isArray(yTex.data) && yTex.data.length > 0) ? yTex.data : [140];
-                const uArr = (uTex && Array.isArray(uTex.data) && uTex.data.length > 0) ? uTex.data : [110];
-                const vArr = (vTex && Array.isArray(vTex.data) && vTex.data.length > 0) ? vTex.data : [154];
-                const rgba = host.webglBlitYuv420pToRgba(Math.max(1, w | 0), Math.max(1, h | 0), yArr, uArr, vArr);
-                for (let i = 0; i < dst.length && i < rgba.length; i++) {
-                    dst[i] = rgba[i];
+                const yArr = (yTex && Array.isArray(yTex.data) && yTex.data.length > 0) ? yTex.data.slice(0, 64) : [140];
+                const uArr = (uTex && Array.isArray(uTex.data) && uTex.data.length > 0) ? uTex.data.slice(0, 16) : [110];
+                const vArr = (vTex && Array.isArray(vTex.data) && vTex.data.length > 0) ? vTex.data.slice(0, 16) : [154];
+                const rgba = host.webglBlitYuv420pToRgba(2, 2, yArr, uArr, vArr);
+                const r = rgba[0] || 0;
+                const g = rgba[1] || 0;
+                const b = rgba[2] || 0;
+                for (let i = 0; i + 3 < dst.length; i += 4) {
+                    dst[i] = r;
+                    dst[i + 1] = g;
+                    dst[i + 2] = b;
+                    dst[i + 3] = 255;
                 }
             },
             getSupportedExtensions() {
