@@ -106,6 +106,24 @@ impl CommandRunner {
                     Ok(format!("Navigated to {final_url}"))
                 }
             }
+            "cdp" | "cdp-serve" => {
+                let server = crate::cdp::LiveCdpServer::start()?;
+                let base_url = server.base_url();
+                let ws_browser_url = server.ws_browser_url();
+                let ws_page_url = server.ws_page_url("page-1");
+                if is_json {
+                    return Ok(format!(
+                        r#"{{"ok":true,"command":"{}","httpEndpoint":"{}","webSocketDebuggerUrl":"{}","pageWebSocketDebuggerUrl":"{}","protocolVersion":"1.3"}}"#,
+                        invocation.command,
+                        escape_json(&base_url),
+                        escape_json(&ws_browser_url),
+                        escape_json(&ws_page_url),
+                    ));
+                }
+                return Ok(format!(
+                    "DevTools listening on {ws_browser_url} (HTTP discovery: {base_url}/json/version, Page target: {ws_page_url})"
+                ));
+            }
             "zoom-join" => {
                 let url = invocation
                     .arguments

@@ -1,3 +1,4 @@
+pub mod cdp;
 pub mod challenges;
 pub mod cli;
 pub mod cloudflare;
@@ -14,6 +15,7 @@ pub use agent_browser_browsh::{
     BrowshCell, BrowshColorMode, BrowshConfig, BrowshFrame, BrowshHotspot, render_browsh_preview,
 };
 pub use agent_browser_layout::{MarkdownHttpResponse, MarkdownRenderOptions};
+pub use cdp::{CdpClientSession, CdpTargetDescriptor, LiveCdpServer};
 pub use challenges::{
     BrowserChallengeDiagnostic, BrowserChallengeInput, classify_browser_challenge,
     detect_browser_challenge_structure,

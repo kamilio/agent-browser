@@ -109,6 +109,8 @@ fn command_spec(name: &str) -> Option<CommandSpec> {
         }
         "watch"
         | "web-control"
+        | "cdp"
+        | "cdp-serve"
         | "sessions"
         | "accessibility-snapshot"
         | "click-at"

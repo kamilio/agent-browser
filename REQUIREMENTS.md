@@ -147,3 +147,17 @@ Modeled after `/home/kjopek/automations/packages/browser` (`web.ts`, `service.ts
   - Launches `LiveWebControlServer`, opens an isolated ephemeral session, and outputs `{ id, ephemeral: true, watchUrl }`.
 
 - **QuickJS-NG Native Host Intrinsics & `<canvas>` WebGL2 Rasterization (`crates/page-runtime`, `crates/layout`, `crates/media`, `crates/browser`)**: Added Rust host intrinsics (`decompressGzipBytes`, `decompressDeflateBytes`, `compressGzipBytes`, `webglBlitYuv420pToRgba`), `DecompressionStream` / `CompressionStream` (`gzip`/`deflate`), `AudioWorkletNode` + `AudioContext.prototype.audioWorklet`, `<canvas>` `webglQuad` rasterization in `crates/layout/src/raster.rs`, `ZoomWebGlGalleryCompositor::render_gallery_with_screenshare` (75%/25% split-screen + VU meters), `ZoomAdaptiveJitterBuffer` (RFC 3550 jitter estimator & PLC concealment), and multi-participant `RWG_ROSTER_7937` base64 `dn2` decoding (`parse_rwg_roster_participants`).
+
+---
+
+## 9. Zero-Dependency Chrome DevTools Protocol (CDP 1.3) HTTP + WebSocket Server (`crates/browser/src/cdp.rs`)
+
+- **HTTP Discovery Endpoints**:
+  - `GET /json/version`: Exposes `Protocol-Version: "1.3"`, `V8-Version: "QuickJS-NG-Rust"`, and `webSocketDebuggerUrl`.
+  - `GET /json` & `GET /json/list`: Lists debuggable page targets (`id`, `title`, `url`, `webSocketDebuggerUrl`).
+  - `GET /json/new?<url>` / `PUT /json/new?<url>`, `GET /json/activate/<id>`, `GET /json/close/<id>`, and `GET /json/protocol`.
+- **WebSocket JSON-RPC 2.0 Protocol Dispatcher (`/devtools/page/<id>` & `/devtools/browser/<id>`)**:
+  - Implements `Browser.getVersion`, `Target.getTargets`, `Target.createTarget`, `Target.attachToTarget`, `Target.closeTarget`, `Page.navigate`, `Page.setDocumentContent`, `Page.captureScreenshot` (base64 BMP/PNG including WebGL2 `<canvas>`), `Runtime.evaluate` (QuickJS-NG evaluation + `scriptMetrics`), `DOM.getDocument`, `DOM.querySelector`, `DOM.getOuterHTML`, `Accessibility.getFullAXTree`, `Input.dispatchMouseEvent`, `Input.dispatchKeyEvent`, `Performance.getMetrics` (including `ProcessRssBytes` and `WebGlFramesRendered`), `Browser.getMarkdown`, `Browser.getBrowshPreview`, and first-class Zoom CDP commands (`Zoom.getRoster`, `Zoom.renderWebGlGallery`, `Zoom.getTranscriptWebVtt`).
+- **Playwright `connectOverCDP` & CLI**:
+  - `PlaywrightBrowserType::chromium().connect_over_cdp(endpoint_url)` discovers targets over `/json/list` and opens a live `CdpClientSession`.
+  - CLI command `agent-browser cdp-serve` (`--json`) launches `LiveCdpServer` and prints the HTTP and WebSocket debugger URLs.

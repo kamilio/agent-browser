@@ -11583,6 +11583,24 @@ pub struct PlaywrightBrowserType {
 }
 
 impl PlaywrightBrowserType {
+    pub fn chromium() -> Self {
+        Self {
+            engine_name: "chromium",
+        }
+    }
+
+    pub fn firefox() -> Self {
+        Self {
+            engine_name: "firefox",
+        }
+    }
+
+    pub fn webkit() -> Self {
+        Self {
+            engine_name: "webkit",
+        }
+    }
+
     pub fn name(&self) -> &'static str {
         self.engine_name
     }
@@ -11593,6 +11611,13 @@ impl PlaywrightBrowserType {
 
     pub fn launch(&self) -> PlaywrightBrowser {
         PlaywrightBrowser::launch()
+    }
+
+    pub fn connect_over_cdp(
+        &self,
+        endpoint_url: &str,
+    ) -> Result<crate::cdp::CdpClientSession, String> {
+        crate::cdp::CdpClientSession::connect(endpoint_url)
     }
 
     pub fn launch_persistent_context(

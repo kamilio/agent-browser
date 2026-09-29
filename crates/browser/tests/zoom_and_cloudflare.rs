@@ -64441,3 +64441,138 @@ fn parses_multi_participant_rwg_roster_7937_events_and_renders_webgl2_gallery() 
     assert!(!tiles[1].is_guest);
     assert!(tiles[1].is_active_speaker);
 }
+
+#[test]
+fn live_cdp_http_and_websocket_protocol_server_and_zoom_domains() {
+    use agent_browser::{CommandRunner, LiveCdpServer, MultiTabBrowser, PlaywrightBrowserType, parse_invocation};
+    use agent_browser_net::{CookieJar, HttpClient, LiveSocketTransport};
+
+    let cdp_server = LiveCdpServer::start().expect("start LiveCdpServer");
+    let base_url = cdp_server.base_url();
+
+    // 1. Verify /json/version HTTP discovery endpoint
+    let http_client = HttpClient::new_local_dev();
+    let mut cookies = CookieJar::default();
+    let mut transport = LiveSocketTransport::default();
+    let ver_resp = http_client
+        .fetch(
+            &mut transport,
+            &mut cookies,
+            "GET",
+            &format!("{base_url}/json/version"),
+            Vec::new(),
+            None,
+            0,
+        )
+        .expect("GET /json/version");
+    assert_eq!(ver_resp.status, 200);
+    let ver_text = ver_resp.body_text();
+    assert!(ver_text.contains("\"Protocol-Version\":\"1.3\""), "ver_text={ver_text}");
+    assert!(ver_text.contains("QuickJS-NG-Rust"), "ver_text={ver_text}");
+    assert!(ver_text.contains("/devtools/browser/agent-browser-root"), "ver_text={ver_text}");
+
+    // 2. Verify /json/list HTTP discovery endpoint
+    let list_resp = http_client
+        .fetch(
+            &mut transport,
+            &mut cookies,
+            "GET",
+            &format!("{base_url}/json/list"),
+            Vec::new(),
+            None,
+            0,
+        )
+        .expect("GET /json/list");
+    assert_eq!(list_resp.status, 200);
+    let list_text = list_resp.body_text();
+    assert!(list_text.contains("\"id\":\"page-1\""), "list_text={list_text}");
+    assert!(list_text.contains("/devtools/page/page-1"), "list_text={list_text}");
+
+    // 3. Connect via PlaywrightBrowserType::chromium().connect_over_cdp(&base_url)
+    let chromium = PlaywrightBrowserType::chromium();
+    let mut client = chromium
+        .connect_over_cdp(&base_url)
+        .expect("connect_over_cdp via /json/list discovery");
+    assert!(client.websocket_debugger_url().contains("/devtools/page/page-1"));
+
+    // 4. Test Browser.getVersion, Page.navigate, and Runtime.evaluate over WebSocket JSON-RPC
+    let bver = client
+        .send("Browser.getVersion", None)
+        .expect("Browser.getVersion");
+    assert!(bver.contains("\"protocolVersion\":\"1.3\""), "bver={bver}");
+
+    let nav_res = client
+        .send(
+            "Page.navigate",
+            Some(r#"{"url":"https://quora.zoom.us/wc/7982110526/join","html":"<!doctype html><html><head><title>Zoom Web Client · 7982110526</title></head><body><h1 id=\"mtg-title\">Meeting 7982110526</h1><canvas id=\"zoom-webgl-gallery\" width=\"1280\" height=\"720\"></canvas><button id=\"mute-btn\" aria-label=\"Mute My Audio\">Mute</button></body></html>"}"#),
+        )
+        .expect("Page.navigate");
+    assert!(nav_res.contains("\"frameId\":\"page-1\""), "nav_res={nav_res}");
+
+    let eval_res = client
+        .send(
+            "Runtime.evaluate",
+            Some(r#"{"expression":"document.title + ' | ' + document.getElementById('mtg-title').textContent"}"#),
+        )
+        .expect("Runtime.evaluate");
+    assert!(
+        eval_res.contains("Zoom Web Client · 7982110526 | Meeting 7982110526"),
+        "eval_res={eval_res}"
+    );
+    assert!(eval_res.contains("\"scriptMetrics\""), "eval_res={eval_res}");
+
+    // 5. Test DOM.getDocument, Accessibility.getFullAXTree, Browser.getMarkdown, Browser.getBrowshPreview
+    let dom_res = client.send("DOM.getDocument", None).expect("DOM.getDocument");
+    assert!(dom_res.contains("Zoom Web Client · 7982110526"), "dom_res={dom_res}");
+
+    let ax_res = client
+        .send("Accessibility.getFullAXTree", None)
+        .expect("Accessibility.getFullAXTree");
+    assert!(ax_res.contains("Mute My Audio"), "ax_res={ax_res}");
+
+    let md_res = client
+        .send("Browser.getMarkdown", None)
+        .expect("Browser.getMarkdown");
+    assert!(md_res.contains("Meeting 7982110526"), "md_res={md_res}");
+
+    let browsh_res = client
+        .send("Browser.getBrowshPreview", None)
+        .expect("Browser.getBrowshPreview");
+    assert!(browsh_res.contains("plainText"), "browsh_res={browsh_res}");
+
+    // 6. Test Zoom.getRoster (with RWG_ROSTER_7937 payload), Zoom.renderWebGlGallery, Page.captureScreenshot, Performance.getMetrics
+    let roster_res = client
+        .send(
+            "Zoom.getRoster",
+            Some(r#"{"rwgPayload":"{\"evt\":7937,\"body\":{\"add\":[{\"id\":16778240,\"dn2\":\"QWdlbnQgTm90ZXRha2Vy\",\"audioSsrc\":16778241,\"bMuted\":false,\"bHold\":false},{\"id\":16779264,\"dn2\":\"QWxpY2UgRW5naW5lZXI=\",\"audioSsrc\":16779265,\"bMuted\":false,\"bIsHost\":true}]}}"}"#),
+        )
+        .expect("Zoom.getRoster");
+    assert!(roster_res.contains("\"participantCount\":2"), "roster_res={roster_res}");
+    assert!(roster_res.contains("Agent Notetaker"), "roster_res={roster_res}");
+    assert!(roster_res.contains("Alice Engineer"), "roster_res={roster_res}");
+
+    let webgl_res = client
+        .send("Zoom.renderWebGlGallery", None)
+        .expect("Zoom.renderWebGlGallery");
+    assert!(webgl_res.contains("\"framesRendered\":1"), "webgl_res={webgl_res}");
+    assert!(webgl_res.contains("\"tileCount\":2"), "webgl_res={webgl_res}");
+
+    let shot_res = client
+        .send("Page.captureScreenshot", Some(r#"{"format":"bmp"}"#))
+        .expect("Page.captureScreenshot");
+    assert!(shot_res.contains("\"format\":\"bmp\""), "shot_res={shot_res}");
+    assert!(shot_res.contains("\"data\":\"Qk"), "BMP base64 header 'BM' ('Qk') expected: {shot_res}");
+
+    let perf_res = client
+        .send("Performance.getMetrics", None)
+        .expect("Performance.getMetrics");
+    assert!(perf_res.contains("WebGlFramesRendered"), "perf_res={perf_res}");
+    assert!(perf_res.contains("ProcessRssBytes"), "perf_res={perf_res}");
+
+    // 7. Verify CLI command `cdp-serve --json`
+    let inv = parse_invocation(&["cdp-serve", "--json"], None, None).expect("parse cdp-serve");
+    let mut cli_browser = MultiTabBrowser::default();
+    let cli_out = CommandRunner::execute(&mut cli_browser, &inv).expect("execute cdp-serve");
+    assert!(cli_out.contains("\"protocolVersion\":\"1.3\""), "cli_out={cli_out}");
+    assert!(cli_out.contains("/devtools/page/page-1"), "cli_out={cli_out}");
+}
