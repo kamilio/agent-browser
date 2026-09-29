@@ -5243,12 +5243,101 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                 viewport(x, y, w, h) { canvasEl._canvasOps.push({ op: 'webglViewport', x, y, w, h }); },
                 clearColor() {},
                 clear() {},
+                TEXTURE0: 0x84C0,
+                TEXTURE1: 0x84C1,
+                TEXTURE2: 0x84C2,
+                TEXTURE_2D: 0x0DE1,
+                LUMINANCE: 0x1909,
+                LUMINANCE_ALPHA: 0x190A,
+                R8: 0x8229,
+                RG8: 0x822B,
+                RGBA: 0x1908,
+                UNSIGNED_BYTE: 0x1401,
+                UNPACK_ALIGNMENT: 0x0CF5,
+                _activeUnit: 0,
+                _boundUnits: [null, null, null, null, null, null, null, null],
+                activeTexture(unit) { this._activeUnit = Math.max(0, Math.min(7, (unit | 0) - 0x84C0)); },
+                bindTexture(_target, tex) { this._boundUnits[this._activeUnit] = tex || null; },
+                pixelStorei() {},
+                getUniformLocation(_prog, name) { return { name: String(name) }; },
+                getAttribLocation(_prog, name) { return String(name).length % 4; },
+                enableVertexAttribArray() {},
+                vertexAttribPointer() {},
+                uniform1i() {},
+                uniform1f() {},
+                uniformMatrix4fv() {},
+                createVertexArray() { return { vao: true }; },
+                bindVertexArray() {},
+                texSubImage2D(_target, _level, _xoff, _yoff, width, height, format, _type, pixels) {
+                    const tex = this._boundUnits[this._activeUnit];
+                    if (tex) { tex.width = width; tex.height = height; tex.format = format; tex.data = pixels; }
+                    canvasEl._canvasOps.push({ op: 'webglTexSubImage2D', width, height });
+                },
+                texImage2D(_target, _level, _internalFormat, width, height, _border, format, _type, pixels) {
+                    const tex = this._boundUnits[this._activeUnit];
+                    if (tex && typeof width === 'number') { tex.width = width; tex.height = height; tex.format = format; tex.data = pixels; }
+                    canvasEl._canvasOps.push({ op: 'webglTexImage2D' });
+                },
+                readPixels(x, y, w, h, _format, _type, dst) {
+                    if (!dst || typeof dst.length !== 'number') return;
+                    const yTex = this._boundUnits[0];
+                    const uTex = this._boundUnits[1];
+                    const vTex = this._boundUnits[2];
+                    const yVal = (yTex && yTex.data && yTex.data.length > 0) ? yTex.data[0] : 140;
+                    const uVal = ((uTex && uTex.data && uTex.data.length > 0) ? uTex.data[0] : 110) - 128;
+                    const vVal = ((vTex && vTex.data && vTex.data.length > 0) ? vTex.data[0] : 154) - 128;
+                    const c = Math.max(0, yVal - 16) * 298;
+                    const r = Math.max(0, Math.min(255, (c + 459 * vVal + 128) >> 8));
+                    const g = Math.max(0, Math.min(255, (c - 55 * uVal - 136 * vVal + 128) >> 8));
+                    const b = Math.max(0, Math.min(255, (c + 541 * uVal + 128) >> 8));
+                    for (let i = 0; i + 3 < dst.length; i += 4) {
+                        dst[i] = r; dst[i + 1] = g; dst[i + 2] = b; dst[i + 3] = 255;
+                    }
+                },
+                getSupportedExtensions() {
+                    return ['WEBGL_lose_context', 'OES_texture_float', 'OES_texture_half_float', 'WEBGL_debug_renderer_info'];
+                },
                 drawArrays(mode, first, count) { canvasEl._canvasOps.push({ op: 'webglDrawArrays', mode, first, count }); },
-                getExtension(name) { return { name }; },
+                getExtension(name) { return { name, loseContext() {}, restoreContext() {} }; },
                 getParameter() { return 'AgentBrowser WebGL2 Zoom Video Renderer'; },
             };
         }
         return null;
+    };
+    globalThis.WebGLRenderingContext = function WebGLRenderingContext() {};
+    globalThis.WebGL2RenderingContext = function WebGL2RenderingContext() {};
+    globalThis.VideoFrame = class VideoFrame {
+        constructor(data, init = {}) {
+            this.format = init.format || 'I420';
+            this.codedWidth = init.codedWidth || 640;
+            this.codedHeight = init.codedHeight || 360;
+            this.timestamp = init.timestamp || 0;
+            this._data = data;
+        }
+        allocationSize() { return (this.codedWidth * this.codedHeight * 3) >> 1; }
+        copyTo(dest) {
+            if (this._data && dest && dest.set) {
+                dest.set(this._data.subarray ? this._data.subarray(0, dest.length) : []);
+            }
+            return Promise.resolve([{ offset: 0, stride: this.codedWidth }]);
+        }
+        close() {}
+    };
+    globalThis.VideoDecoder = class VideoDecoder {
+        constructor(init = {}) { this._output = init.output; this._error = init.error; this.state = 'unconfigured'; }
+        static isConfigSupported(config) { return Promise.resolve({ supported: true, config }); }
+        configure(config) { this.state = 'configured'; this._config = config; }
+        decode(chunk) {
+            if (this._output) {
+                const w = (this._config && this._config.codedWidth) || 64;
+                const h = (this._config && this._config.codedHeight) || 36;
+                const buf = new Uint8Array((w * h * 3) >> 1);
+                buf.fill(128);
+                this._output(new globalThis.VideoFrame(buf, { codedWidth: w, codedHeight: h, timestamp: (chunk && chunk.timestamp) || 0 }));
+            }
+        }
+        flush() { return Promise.resolve(); }
+        close() { this.state = 'closed'; }
     };
     globalThis.Element.prototype.toDataURL = function(type = 'image/png') {
         return `data:${type};base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==`;

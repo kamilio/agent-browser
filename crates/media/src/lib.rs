@@ -1,3 +1,4 @@
+pub mod webgl_and_codecs;
 pub mod audio_graph;
 pub mod audio_hub;
 pub mod wasm_and_worker;
@@ -284,3 +285,5 @@ pub fn validate_audio_recording_options(
     }
     Ok(options)
 }
+
+pub use webgl_and_codecs::{SoftwareWebGl2Context, WebGlTexture2D, WebGlTextureFormat, ZoomGalleryTile, ZoomWebGlGalleryCompositor, decompress_deflate, decompress_gzip};
