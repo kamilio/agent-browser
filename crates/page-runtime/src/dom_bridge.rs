@@ -1664,7 +1664,7 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
         )?;
     }
 
-    // 14c. Web Crypto SHA-256 & HMAC-SHA256 helpers
+    // 14c. Web Crypto SHA-256 & HMAC-SHA256 helpers + Gzip/DEFLATE + Software WebGL2 BT.709 Intrinsics
     host.set(
         "sha256Bytes",
         Function::new(ctx.clone(), |data: Vec<u8>| -> Vec<u8> {
@@ -1676,6 +1676,73 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
         Function::new(ctx.clone(), |key: Vec<u8>, msg: Vec<u8>| -> Vec<u8> {
             agent_browser_net::hmac_sha256(&key, &msg).to_vec()
         })?,
+    )?;
+    host.set(
+        "decompressGzipBytes",
+        Function::new(ctx.clone(), |data: Vec<u8>| -> Vec<u8> {
+            agent_browser_media::decompress_gzip(&data)
+                .or_else(|_| agent_browser_media::decompress_deflate(&data))
+                .unwrap_or_default()
+        })?,
+    )?;
+    host.set(
+        "decompressDeflateBytes",
+        Function::new(ctx.clone(), |data: Vec<u8>| -> Vec<u8> {
+            if data.len() >= 6 && (data[0] == 0x78) {
+                agent_browser_media::decompress_deflate(&data[2..data.len().saturating_sub(4)])
+                    .or_else(|_| agent_browser_media::decompress_deflate(&data))
+                    .unwrap_or_default()
+            } else {
+                agent_browser_media::decompress_deflate(&data)
+                    .or_else(|_| agent_browser_media::decompress_gzip(&data))
+                    .unwrap_or_default()
+            }
+        })?,
+    )?;
+    host.set(
+        "compressGzipBytes",
+        Function::new(ctx.clone(), |data: Vec<u8>| -> Vec<u8> {
+            agent_browser_media::encode_gzip_stored(&data)
+        })?,
+    )?;
+    host.set(
+        "webglBlitYuv420pToRgba",
+        Function::new(
+            ctx.clone(),
+            |width: u32, height: u32, y_plane: Vec<u8>, u_plane: Vec<u8>, v_plane: Vec<u8>| -> Vec<u8> {
+                let w = width.clamp(1, 1920);
+                let h = height.clamp(1, 1080);
+                let uv_w = w.div_ceil(2);
+                let uv_h = h.div_ceil(2);
+                let mut gl = agent_browser_media::SoftwareWebGl2Context::new(w, h);
+                let mut y_buf = vec![140u8; (w * h) as usize];
+                for (dst, &src_b) in y_buf.iter_mut().zip(y_plane.iter()) {
+                    *dst = src_b;
+                }
+                let mut u_buf = vec![110u8; (uv_w * uv_h) as usize];
+                for (dst, &src_b) in u_buf.iter_mut().zip(u_plane.iter()) {
+                    *dst = src_b;
+                }
+                let mut v_buf = vec![154u8; (uv_w * uv_h) as usize];
+                for (dst, &src_b) in v_buf.iter_mut().zip(v_plane.iter()) {
+                    *dst = src_b;
+                }
+                let t_y = gl.create_texture();
+                gl.active_texture(0);
+                gl.bind_texture(t_y);
+                let _ = gl.tex_image_2d(t_y, w, h, agent_browser_media::WebGlTextureFormat::Luminance, &y_buf);
+                let t_u = gl.create_texture();
+                gl.active_texture(1);
+                gl.bind_texture(t_u);
+                let _ = gl.tex_image_2d(t_u, uv_w, uv_h, agent_browser_media::WebGlTextureFormat::Luminance, &u_buf);
+                let t_v = gl.create_texture();
+                gl.active_texture(2);
+                gl.bind_texture(t_v);
+                let _ = gl.tex_image_2d(t_v, uv_w, uv_h, agent_browser_media::WebGlTextureFormat::Luminance, &v_buf);
+                let _ = gl.draw_yuv420p_quad();
+                gl.read_pixels_rgba().to_vec()
+            },
+        )?,
     )?;
 
     // 14d. Export Mixed Audio WAV bytes for MediaRecorder
@@ -2769,8 +2836,13 @@ const BOOTSTRAP_SCRIPT: &str = r#"
             return Number.isFinite(h) && h > 0 ? h : 150;
         }
         set height(v) { this.setAttribute('height', String(Math.max(0, Number(v) || 0))); }
-        getContext(contextType) {
-            if (String(contextType).toLowerCase() !== '2d') return null;
+        getContext(contextType, attrs) {
+            if (String(contextType).toLowerCase() !== '2d') {
+                if (typeof globalThis.__createWebGLContext === 'function') {
+                    return globalThis.__createWebGLContext(this, contextType, attrs);
+                }
+                return null;
+            }
             if (this._ctx2d) return this._ctx2d;
             const canvas = this;
             const parseHexOrRgb = (style) => {
@@ -3080,6 +3152,18 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         },
     });
 
+    Object.defineProperty(globalThis, '__agentBrowserStringifyVal', {
+        value(v) {
+            try {
+                const j = JSON.stringify(v);
+                return j !== undefined ? j : String(v);
+            } catch (_) {
+                return String(v);
+            }
+        },
+        enumerable: false,
+        configurable: true,
+    });
     Object.defineProperty(globalThis, '__agentBrowserWrapNode', {
         value: wrapNode,
         enumerable: false,
@@ -5177,135 +5261,314 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         takeRecords() { return []; }
     };
 
-    globalThis.Element.prototype.getContext = function(contextType, _attrs = {}) {
-        const kind = String(contextType || '2d').toLowerCase();
-        if (!this._canvasOps) this._canvasOps = [];
-        const canvasEl = this;
-        if (kind === '2d') {
-            return {
-                canvas: canvasEl,
-                fillStyle: '#000000',
-                strokeStyle: '#000000',
-                font: '14px sans-serif',
-                fillRect(x, y, w, h) { canvasEl._canvasOps.push({ op: 'fillRect', x, y, w, h, style: this.fillStyle }); },
-                clearRect(x, y, w, h) { canvasEl._canvasOps.push({ op: 'clearRect', x, y, w, h }); },
-                strokeRect(x, y, w, h) { canvasEl._canvasOps.push({ op: 'strokeRect', x, y, w, h }); },
-                fillText(text, x, y) { canvasEl._canvasOps.push({ op: 'fillText', text: String(text), x, y }); },
-                measureText(text) { return { width: String(text || '').length * 8 }; },
-                beginPath() {},
-                closePath() {},
-                moveTo() {},
-                lineTo() {},
-                arc() {},
-                fill() {},
-                stroke() {},
-                save() {},
-                restore() {},
-                scale() {},
-                translate() {},
-                drawImage(_img, dx = 0, dy = 0, dw = 320, dh = 180) {
-                    canvasEl._canvasOps.push({ op: 'drawImage', dx, dy, dw, dh });
-                },
-                getImageData(_x = 0, _y = 0, w = 16, h = 16) {
-                    return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
-                },
-                putImageData(imgData, dx = 0, dy = 0) {
-                    canvasEl._canvasOps.push({ op: 'putImageData', dx, dy, width: imgData && imgData.width || 0 });
-                },
-            };
-        }
-        if (kind === 'webgl' || kind === 'webgl2' || kind === 'experimental-webgl') {
-            return {
-                canvas: canvasEl,
-                drawingBufferWidth: Number(canvasEl.getAttribute('width') || 1280),
-                drawingBufferHeight: Number(canvasEl.getAttribute('height') || 720),
-                VERTEX_SHADER: 0x8B31,
-                FRAGMENT_SHADER: 0x8B30,
-                ARRAY_BUFFER: 0x8892,
-                STATIC_DRAW: 0x88E4,
-                TRIANGLES: 0x0004,
-                COLOR_BUFFER_BIT: 0x4000,
-                createShader(type) { return { type }; },
-                shaderSource(shader, src) { shader.source = src; },
-                compileShader(shader) { shader.compiled = true; },
-                getShaderParameter() { return true; },
-                createProgram() { return { linked: false }; },
-                attachShader() {},
-                linkProgram(prog) { prog.linked = true; },
-                getProgramParameter() { return true; },
-                useProgram(prog) { canvasEl._canvasOps.push({ op: 'webglUseProgram', linked: Boolean(prog && prog.linked) }); },
-                createBuffer() { return {}; },
-                bindBuffer() {},
-                bufferData() {},
-                createTexture() { return {}; },
-                bindTexture() {},
-                texImage2D() { canvasEl._canvasOps.push({ op: 'webglTexImage2D' }); },
-                viewport(x, y, w, h) { canvasEl._canvasOps.push({ op: 'webglViewport', x, y, w, h }); },
-                clearColor() {},
-                clear() {},
-                TEXTURE0: 0x84C0,
-                TEXTURE1: 0x84C1,
-                TEXTURE2: 0x84C2,
-                TEXTURE_2D: 0x0DE1,
-                LUMINANCE: 0x1909,
-                LUMINANCE_ALPHA: 0x190A,
-                R8: 0x8229,
-                RG8: 0x822B,
-                RGBA: 0x1908,
-                UNSIGNED_BYTE: 0x1401,
-                UNPACK_ALIGNMENT: 0x0CF5,
-                _activeUnit: 0,
-                _boundUnits: [null, null, null, null, null, null, null, null],
-                activeTexture(unit) { this._activeUnit = Math.max(0, Math.min(7, (unit | 0) - 0x84C0)); },
-                bindTexture(_target, tex) { this._boundUnits[this._activeUnit] = tex || null; },
-                pixelStorei() {},
-                getUniformLocation(_prog, name) { return { name: String(name) }; },
-                getAttribLocation(_prog, name) { return String(name).length % 4; },
-                enableVertexAttribArray() {},
-                vertexAttribPointer() {},
-                uniform1i() {},
-                uniform1f() {},
-                uniformMatrix4fv() {},
-                createVertexArray() { return { vao: true }; },
-                bindVertexArray() {},
-                texSubImage2D(_target, _level, _xoff, _yoff, width, height, format, _type, pixels) {
-                    const tex = this._boundUnits[this._activeUnit];
-                    if (tex) { tex.width = width; tex.height = height; tex.format = format; tex.data = pixels; }
-                    canvasEl._canvasOps.push({ op: 'webglTexSubImage2D', width, height });
-                },
-                texImage2D(_target, _level, _internalFormat, width, height, _border, format, _type, pixels) {
-                    const tex = this._boundUnits[this._activeUnit];
-                    if (tex && typeof width === 'number') { tex.width = width; tex.height = height; tex.format = format; tex.data = pixels; }
-                    canvasEl._canvasOps.push({ op: 'webglTexImage2D' });
-                },
-                readPixels(x, y, w, h, _format, _type, dst) {
-                    if (!dst || typeof dst.length !== 'number') return;
-                    const yTex = this._boundUnits[0];
-                    const uTex = this._boundUnits[1];
-                    const vTex = this._boundUnits[2];
-                    const yVal = (yTex && yTex.data && yTex.data.length > 0) ? yTex.data[0] : 140;
-                    const uVal = ((uTex && uTex.data && uTex.data.length > 0) ? uTex.data[0] : 110) - 128;
-                    const vVal = ((vTex && vTex.data && vTex.data.length > 0) ? vTex.data[0] : 154) - 128;
-                    const c = Math.max(0, yVal - 16) * 298;
-                    const r = Math.max(0, Math.min(255, (c + 459 * vVal + 128) >> 8));
-                    const g = Math.max(0, Math.min(255, (c - 55 * uVal - 136 * vVal + 128) >> 8));
-                    const b = Math.max(0, Math.min(255, (c + 541 * uVal + 128) >> 8));
-                    for (let i = 0; i + 3 < dst.length; i += 4) {
-                        dst[i] = r; dst[i + 1] = g; dst[i + 2] = b; dst[i + 3] = 255;
+    globalThis.WebGLRenderingContext = class WebGLRenderingContext {};
+    globalThis.WebGL2RenderingContext = class WebGL2RenderingContext extends globalThis.WebGLRenderingContext {};
+
+    globalThis.__createWebGLContext = function(canvasEl, contextType, _attrs = {}) {
+        const kind = String(contextType || 'webgl2').toLowerCase();
+        if (kind !== 'webgl' && kind !== 'webgl2' && kind !== 'experimental-webgl') return null;
+        if (canvasEl._ctxWebgl) return canvasEl._ctxWebgl;
+        if (!canvasEl._canvasOps) canvasEl._canvasOps = [];
+        const recordCanvasOp = (opStr) => {
+            const prev = canvasEl.getAttribute('data-canvas-ops');
+            canvasEl.setAttribute('data-canvas-ops', prev ? prev + ';' + opStr : opStr);
+        };
+        const ensureGlPixels = () => {
+            const w = Math.max(1, Number(canvasEl.getAttribute('width') || canvasEl.width || 320));
+            const h = Math.max(1, Number(canvasEl.getAttribute('height') || canvasEl.height || 180));
+            if (!canvasEl._pixels || canvasEl._pixels.length !== w * h * 4) {
+                canvasEl._pixels = new Uint8ClampedArray(w * h * 4);
+            }
+            return { buf: canvasEl._pixels, w, h };
+        };
+        const gl = Object.create(globalThis.WebGL2RenderingContext.prototype);
+        Object.assign(gl, {
+            canvas: canvasEl,
+            get drawingBufferWidth() { return Math.max(1, Number(canvasEl.getAttribute('width') || canvasEl.width || 320)); },
+            get drawingBufferHeight() { return Math.max(1, Number(canvasEl.getAttribute('height') || canvasEl.height || 180)); },
+            VERTEX_SHADER: 0x8B31,
+            FRAGMENT_SHADER: 0x8B30,
+            ARRAY_BUFFER: 0x8892,
+            ELEMENT_ARRAY_BUFFER: 0x8893,
+            STATIC_DRAW: 0x88E4,
+            DYNAMIC_DRAW: 0x88E8,
+            TRIANGLES: 0x0004,
+            TRIANGLE_STRIP: 0x0005,
+            COLOR_BUFFER_BIT: 0x4000,
+            DEPTH_BUFFER_BIT: 0x0100,
+            TEXTURE0: 0x84C0,
+            TEXTURE1: 0x84C1,
+            TEXTURE2: 0x84C2,
+            TEXTURE_2D: 0x0DE1,
+            LUMINANCE: 0x1909,
+            LUMINANCE_ALPHA: 0x190A,
+            R8: 0x8229,
+            RG8: 0x822B,
+            RGBA: 0x1908,
+            UNSIGNED_BYTE: 0x1401,
+            UNPACK_ALIGNMENT: 0x0CF5,
+            _activeUnit: 0,
+            _boundUnits: [null, null, null, null, null, null, null, null],
+            _viewport: null,
+            _clearColor: [11, 18, 32, 255],
+            createShader(type) { return { type, compiled: false, source: '' }; },
+            shaderSource(shader, src) { if (shader) shader.source = String(src || ''); },
+            compileShader(shader) { if (shader) shader.compiled = true; },
+            getShaderParameter() { return true; },
+            getShaderInfoLog() { return ''; },
+            createProgram() { return { linked: false, shaders: [] }; },
+            attachShader(prog, sh) { if (prog && prog.shaders) prog.shaders.push(sh); },
+            linkProgram(prog) { if (prog) prog.linked = true; },
+            getProgramParameter() { return true; },
+            getProgramInfoLog() { return ''; },
+            useProgram(prog) { canvasEl._canvasOps.push({ op: 'webglUseProgram', linked: Boolean(prog && prog.linked) }); },
+            createBuffer() { return {}; },
+            bindBuffer() {},
+            bufferData() {},
+            createTexture() { return { width: 0, height: 0, format: 0x1909, data: null }; },
+            activeTexture(unit) { this._activeUnit = Math.max(0, Math.min(7, (unit | 0) - 0x84C0)); },
+            bindTexture(_target, tex) { this._boundUnits[this._activeUnit] = tex || null; },
+            texParameteri() {},
+            pixelStorei() {},
+            getUniformLocation(_prog, name) { return { name: String(name) }; },
+            getAttribLocation(_prog, name) { return String(name).length % 4; },
+            enableVertexAttribArray() {},
+            vertexAttribPointer() {},
+            uniform1i() {},
+            uniform1f() {},
+            uniform2f() {},
+            uniform4f() {},
+            uniformMatrix4fv() {},
+            createVertexArray() { return { vao: true }; },
+            bindVertexArray() {},
+            viewport(x, y, w, h) {
+                this._viewport = [Number(x) || 0, Number(y) || 0, Math.max(1, Number(w) || this.drawingBufferWidth), Math.max(1, Number(h) || this.drawingBufferHeight)];
+                canvasEl._canvasOps.push({ op: 'webglViewport', x, y, w, h });
+            },
+            clearColor(r, g, b, a) {
+                this._clearColor = [
+                    Math.round(Math.max(0, Math.min(1, Number(r) || 0)) * 255),
+                    Math.round(Math.max(0, Math.min(1, Number(g) || 0)) * 255),
+                    Math.round(Math.max(0, Math.min(1, Number(b) || 0)) * 255),
+                    Math.round(Math.max(0, Math.min(1, Number(a ?? 1)) * 255)),
+                ];
+            },
+            clear() {
+                const { buf, w, h } = ensureGlPixels();
+                const [r, g, b, a] = this._clearColor;
+                for (let i = 0; i < buf.length; i += 4) {
+                    buf[i] = r; buf[i + 1] = g; buf[i + 2] = b; buf[i + 3] = a;
+                }
+                recordCanvasOp(`fillRect|0|0|${w}|${h}|rgb(${r},${g},${b})`);
+            },
+            texSubImage2D(_target, _level, _xoff, _yoff, width, height, format, _type, pixels) {
+                const tex = this._boundUnits[this._activeUnit];
+                if (tex) { tex.width = width; tex.height = height; tex.format = format; tex.data = pixels ? Array.from(pixels) : []; }
+                canvasEl._canvasOps.push({ op: 'webglTexSubImage2D', width, height });
+            },
+            texImage2D(_target, _level, _internalFormat, width, height, _border, format, _type, pixels) {
+                const tex = this._boundUnits[this._activeUnit];
+                if (tex && typeof width === 'number') { tex.width = width; tex.height = height; tex.format = format; tex.data = pixels ? Array.from(pixels) : []; }
+                canvasEl._canvasOps.push({ op: 'webglTexImage2D' });
+            },
+            _blitBoundYuvToViewport() {
+                const { buf, w, h } = ensureGlPixels();
+                const vp = this._viewport || [0, 0, w, h];
+                const vx = Math.max(0, Math.min(w - 1, Math.floor(vp[0])));
+                const vy = Math.max(0, Math.min(h - 1, Math.floor(vp[1])));
+                const vw = Math.max(1, Math.min(w - vx, Math.floor(vp[2])));
+                const vh = Math.max(1, Math.min(h - vy, Math.floor(vp[3])));
+                const yTex = this._boundUnits[0];
+                const uTex = this._boundUnits[1];
+                const vTex = this._boundUnits[2];
+                const yArr = (yTex && Array.isArray(yTex.data) && yTex.data.length > 0) ? yTex.data : [140];
+                const uArr = (uTex && Array.isArray(uTex.data) && uTex.data.length > 0) ? uTex.data : [110];
+                const vArr = (vTex && Array.isArray(vTex.data) && vTex.data.length > 0) ? vTex.data : [154];
+                const rgba = host.webglBlitYuv420pToRgba(vw, vh, yArr, uArr, vArr);
+                for (let row = 0; row < vh; row++) {
+                    for (let col = 0; col < vw; col++) {
+                        const sIdx = (row * vw + col) * 4;
+                        const dIdx = ((vy + row) * w + (vx + col)) * 4;
+                        buf[dIdx] = rgba[sIdx];
+                        buf[dIdx + 1] = rgba[sIdx + 1];
+                        buf[dIdx + 2] = rgba[sIdx + 2];
+                        buf[dIdx + 3] = rgba[sIdx + 3];
                     }
+                }
+                const r = rgba[0] || 0;
+                const g = rgba[1] || 0;
+                const b = rgba[2] || 0;
+                recordCanvasOp(`webglQuad|${vx}|${vy}|${vw}|${vh}|rgb(${r},${g},${b})`);
+                return rgba;
+            },
+            drawArrays(mode, first, count) {
+                this._blitBoundYuvToViewport();
+                canvasEl._canvasOps.push({ op: 'webglDrawArrays', mode, first, count });
+            },
+            drawElements(mode, count, type, offset) {
+                this._blitBoundYuvToViewport();
+                canvasEl._canvasOps.push({ op: 'webglDrawElements', mode, count, type, offset });
+            },
+            readPixels(x, y, w, h, _format, _type, dst) {
+                if (!dst || typeof dst.length !== 'number') return;
+                const yTex = this._boundUnits[0];
+                const uTex = this._boundUnits[1];
+                const vTex = this._boundUnits[2];
+                const yArr = (yTex && Array.isArray(yTex.data) && yTex.data.length > 0) ? yTex.data : [140];
+                const uArr = (uTex && Array.isArray(uTex.data) && uTex.data.length > 0) ? uTex.data : [110];
+                const vArr = (vTex && Array.isArray(vTex.data) && vTex.data.length > 0) ? vTex.data : [154];
+                const rgba = host.webglBlitYuv420pToRgba(Math.max(1, w | 0), Math.max(1, h | 0), yArr, uArr, vArr);
+                for (let i = 0; i < dst.length && i < rgba.length; i++) {
+                    dst[i] = rgba[i];
+                }
+            },
+            getSupportedExtensions() {
+                return ['WEBGL_lose_context', 'OES_texture_float', 'OES_texture_half_float', 'WEBGL_debug_renderer_info'];
+            },
+            getExtension(name) { return { name, UNMASKED_VENDOR_WEBGL: 0x9245, UNMASKED_RENDERER_WEBGL: 0x9246, loseContext() {}, restoreContext() {} }; },
+            getParameter(pname) {
+                if (pname === 0x9245) return 'AgentBrowser Native Rust';
+                return 'AgentBrowser WebGL2 BT.709 YUV420p Zoom Video Compositor';
+            },
+        });
+        canvasEl._ctxWebgl = gl;
+        return gl;
+    };
+
+    globalThis.Element.prototype.getContext = function(contextType, attrs = {}) {
+        const kind = String(contextType || '2d').toLowerCase();
+        if (kind === '2d' && typeof globalThis.HTMLElement !== 'undefined' && globalThis.HTMLElement.prototype.getContext) {
+            return globalThis.HTMLElement.prototype.getContext.call(this, contextType, attrs);
+        }
+        return globalThis.__createWebGLContext(this, contextType, attrs);
+    };
+
+    // Native Rust-backed CompressionStream & DecompressionStream (RFC 1951 / RFC 1952 Gzip & DEFLATE)
+    function createTransformByteStream(transformFn) {
+        const chunks = [];
+        let closed = false;
+        return {
+            writable: {
+                getWriter() {
+                    return {
+                        write(chunk) {
+                            const bytes = chunk instanceof Uint8Array
+                                ? Array.from(chunk)
+                                : (chunk && chunk.buffer instanceof ArrayBuffer)
+                                    ? Array.from(new Uint8Array(chunk.buffer, chunk.byteOffset || 0, chunk.byteLength || 0))
+                                    : Array.from(new Uint8Array(chunk || []));
+                            chunks.push(...bytes);
+                            return Promise.resolve();
+                        },
+                        close() {
+                            closed = true;
+                            return Promise.resolve();
+                        },
+                        releaseLock() {},
+                    };
                 },
-                getSupportedExtensions() {
-                    return ['WEBGL_lose_context', 'OES_texture_float', 'OES_texture_half_float', 'WEBGL_debug_renderer_info'];
+            },
+            readable: {
+                getReader() {
+                    let readDone = false;
+                    return {
+                        read() {
+                            if (readDone) return Promise.resolve({ value: undefined, done: true });
+                            readDone = true;
+                            const outBytes = transformFn(chunks);
+                            return Promise.resolve({ value: new Uint8Array(outBytes), done: false });
+                        },
+                        releaseLock() {},
+                    };
                 },
-                drawArrays(mode, first, count) { canvasEl._canvasOps.push({ op: 'webglDrawArrays', mode, first, count }); },
-                getExtension(name) { return { name, loseContext() {}, restoreContext() {} }; },
-                getParameter() { return 'AgentBrowser WebGL2 Zoom Video Renderer'; },
+            },
+        };
+    }
+
+    globalThis.DecompressionStream = class DecompressionStream {
+        constructor(format = 'gzip') {
+            this.format = String(format).toLowerCase();
+            const stream = createTransformByteStream((bytes) => {
+                if (this.format === 'gzip') return host.decompressGzipBytes(bytes);
+                return host.decompressDeflateBytes(bytes);
+            });
+            this.writable = stream.writable;
+            this.readable = stream.readable;
+        }
+        decompressSync(inputBytes) {
+            const arr = inputBytes instanceof Uint8Array ? Array.from(inputBytes) : Array.from(inputBytes || []);
+            return new Uint8Array(this.format === 'gzip' ? host.decompressGzipBytes(arr) : host.decompressDeflateBytes(arr));
+        }
+    };
+
+    globalThis.CompressionStream = class CompressionStream {
+        constructor(format = 'gzip') {
+            this.format = String(format).toLowerCase();
+            const stream = createTransformByteStream((bytes) => host.compressGzipBytes(bytes));
+            this.writable = stream.writable;
+            this.readable = stream.readable;
+        }
+        compressSync(inputBytes) {
+            const arr = inputBytes instanceof Uint8Array ? Array.from(inputBytes) : Array.from(inputBytes || []);
+            return new Uint8Array(host.compressGzipBytes(arr));
+        }
+    };
+
+    globalThis.__zoomDecompressMeetingToken = function(b64Token) {
+        const binStr = globalThis.atob(String(b64Token || '').replace(/-/g, '+').replace(/_/g, '/'));
+        const bytes = new Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i) & 0xff;
+        const out = host.decompressGzipBytes(bytes);
+        return new globalThis.TextDecoder().decode(new Uint8Array(out));
+    };
+
+    // AudioWorkletNode & AudioWorklet support for Zoom audio.simd.wasm
+    if (typeof globalThis.AudioContext !== 'undefined' && !globalThis.AudioContext.prototype.audioWorklet) {
+        Object.defineProperty(globalThis.AudioContext.prototype, 'audioWorklet', {
+            configurable: true,
+            get() {
+                if (!this._audioWorklet) {
+                    this._audioWorklet = {
+                        addModule(_url) { return Promise.resolve(); },
+                    };
+                }
+                return this._audioWorklet;
+            },
+        });
+    }
+
+    globalThis.AudioWorkletNode = class AudioWorkletNode extends globalThis.EventTarget {
+        constructor(context, name, options = {}) {
+            super();
+            this.context = context;
+            this.name = String(name || 'zoom-audio-worklet');
+            this.numberOfInputs = options.numberOfInputs ?? 1;
+            this.numberOfOutputs = options.numberOfOutputs ?? 1;
+            this.parameters = new Map([['gain', { value: 1.0, defaultValue: 1.0 }]]);
+            const ch = new globalThis.MessageChannel();
+            this.port = ch.port1;
+            this._processorPort = ch.port2;
+            this._processorPort.onmessage = (ev) => {
+                if (ev && ev.data && ev.data.pcmSamples && Array.isArray(ev.data.pcmSamples)) {
+                    host.pushParticipantAudio(
+                        String(ev.data.userId || 'worklet-speaker'),
+                        String(ev.data.displayName || 'Zoom AudioWorklet'),
+                        ev.data.pcmSamples.map(Number),
+                        Number(ev.data.sampleRate || 48000),
+                        Number(ev.data.timestampMs || 1000),
+                        String(ev.data.transcript || '')
+                    );
+                }
+                const ack = new globalThis.Event('message');
+                ack.data = { status: 'processed', processor: this.name, received: ev ? ev.data : null };
+                this.port.dispatchEvent(ack);
+                if (typeof this.port.onmessage === 'function') this.port.onmessage.call(this.port, ack);
             };
         }
-        return null;
+        connect(dest) { return dest; }
+        disconnect() {}
     };
-    globalThis.WebGLRenderingContext = function WebGLRenderingContext() {};
-    globalThis.WebGL2RenderingContext = function WebGL2RenderingContext() {};
+
     globalThis.VideoFrame = class VideoFrame {
         constructor(data, init = {}) {
             this.format = init.format || 'I420';
@@ -5324,9 +5587,18 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         close() {}
     };
     globalThis.VideoDecoder = class VideoDecoder {
-        constructor(init = {}) { this._output = init.output; this._error = init.error; this.state = 'unconfigured'; }
-        static isConfigSupported(config) { return Promise.resolve({ supported: true, config }); }
-        configure(config) { this.state = 'configured'; this._config = config; }
+        constructor(init = {}) {
+            this._output = init.output;
+            this._error = init.error;
+            this.state = 'unconfigured';
+        }
+        static isConfigSupported(config) {
+            return Promise.resolve({ supported: true, config });
+        }
+        configure(config) {
+            this._config = config;
+            this.state = 'configured';
+        }
         decode(chunk) {
             if (this._output) {
                 const w = (this._config && this._config.codedWidth) || 64;

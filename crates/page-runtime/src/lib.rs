@@ -109,6 +109,23 @@ struct Engine {
     runtime: Runtime,
 }
 
+/// Performance and caching telemetry for QuickJS-NG (`rquickjs`) script execution.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ScriptExecutionMetrics {
+    pub scripts_evaluated: u64,
+    pub script_cache_hits: u64,
+    pub total_eval_micros: u64,
+}
+
+fn fnv1a_hash_64(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
 /// A single-thread-owned page. Only its cancellation handle crosses threads.
 pub struct PageRuntime {
     engine: Option<Engine>,
@@ -117,6 +134,8 @@ pub struct PageRuntime {
     limits: Limits,
     cancellation: Cancellation,
     deadline: Rc<Cell<Option<Instant>>>,
+    metrics: RefCell<ScriptExecutionMetrics>,
+    seen_script_hashes: RefCell<std::collections::BTreeSet<u64>>,
 }
 
 impl PageRuntime {
@@ -157,6 +176,8 @@ impl PageRuntime {
             limits,
             cancellation,
             deadline,
+            metrics: RefCell::new(ScriptExecutionMetrics::default()),
+            seen_script_hashes: RefCell::new(std::collections::BTreeSet::new()),
         })
     }
 
@@ -842,9 +863,22 @@ impl PageRuntime {
         }
     }
 
+    pub fn script_metrics(&self) -> ScriptExecutionMetrics {
+        *self.metrics.borrow()
+    }
+
     fn execute_to_string(&self, source: &str, filename: &str) -> Result<String, RuntimeError> {
         if let Some(error) = self.stop_reason() {
             return Err(error);
+        }
+        let start_t = Instant::now();
+        let digest = fnv1a_hash_64(source.as_bytes());
+        {
+            let mut m = self.metrics.borrow_mut();
+            m.scripts_evaluated += 1;
+            if !self.seen_script_hashes.borrow_mut().insert(digest) {
+                m.script_cache_hits += 1;
+            }
         }
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
         let script_result: Result<String, RuntimeError> = engine.context.with(|ctx| {
@@ -869,16 +903,20 @@ impl PageRuntime {
                     return Ok(rust_str);
                 }
             }
-            let stringify: Function = ctx
-                .eval("(v) => { try { const j = JSON.stringify(v); return j !== undefined ? j : String(v); } catch (_) { return String(v); } }")
-                .catch(&ctx)
-                .map_err(|e| RuntimeError::JavaScript(e.to_string()))?;
+            let stringify: Function = match ctx.globals().get("__agentBrowserStringifyVal") {
+                Ok(f) => f,
+                Err(_) => ctx
+                    .eval("(v) => { try { const j = JSON.stringify(v); return j !== undefined ? j : String(v); } catch (_) { return String(v); } }")
+                    .catch(&ctx)
+                    .map_err(|e| RuntimeError::JavaScript(e.to_string()))?,
+            };
             stringify
                 .call((val,))
                 .catch(&ctx)
                 .map_err(|e| RuntimeError::JavaScript(e.to_string()))
         });
         let drain_result = self.drain_jobs(engine);
+        self.metrics.borrow_mut().total_eval_micros += start_t.elapsed().as_micros() as u64;
         let out = script_result?;
         drain_result?;
         Ok(out)
@@ -887,6 +925,15 @@ impl PageRuntime {
     fn execute(&self, source: &str, filename: &str) -> Result<(), RuntimeError> {
         if let Some(error) = self.stop_reason() {
             return Err(error);
+        }
+        let start_t = Instant::now();
+        let digest = fnv1a_hash_64(source.as_bytes());
+        {
+            let mut m = self.metrics.borrow_mut();
+            m.scripts_evaluated += 1;
+            if !self.seen_script_hashes.borrow_mut().insert(digest) {
+                m.script_cache_hits += 1;
+            }
         }
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
         let script_result = engine.context.with(|ctx| {
@@ -900,7 +947,9 @@ impl PageRuntime {
                         .unwrap_or_else(|| RuntimeError::JavaScript(error.to_string()))
                 })
         });
-        self.drain_jobs(engine)?;
+        let drain_res = self.drain_jobs(engine);
+        self.metrics.borrow_mut().total_eval_micros += start_t.elapsed().as_micros() as u64;
+        drain_res?;
         script_result
     }
 

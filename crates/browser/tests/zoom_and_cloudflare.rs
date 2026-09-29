@@ -64411,3 +64411,33 @@ fn production_zoom_translated_captions_and_ai_summary_over_wss_wasm() {
     );
 }
 
+
+
+#[test]
+fn parses_multi_participant_rwg_roster_7937_events_and_renders_webgl2_gallery() {
+    use agent_browser::zoom::LiveWssWasmZoomMeetingEngine;
+
+    let signaling_events = vec![
+        r#"RWG_ROSTER_7937: {"evt":7937,"body":{"add":[{"id":16778240,"dn2":"QWdlbnQgTm90ZXRha2Vy","bGuest":true,"bHold":false},{"id":16779264,"dn2":"S2FtaWwgSm9wZWs=","bGuest":false,"bHold":false}]}}"#.to_owned(),
+        r#"RWG_ROSTER_7937: {"evt":7937,"body":{"update":[{"id":16778240,"audioSsrc":16778241,"muted":true},{"id":16779264,"audioSsrc":16779265,"muted":false,"bVideoOn":true}]}}"#.to_owned(),
+    ];
+
+    let tiles = LiveWssWasmZoomMeetingEngine::parse_rwg_roster_participants(
+        &signaling_events,
+        "Fallback Guest",
+    );
+    assert_eq!(tiles.len(), 2);
+    assert_eq!(tiles[0].node_id, 16778240);
+    assert_eq!(tiles[0].display_name, "Agent Notetaker");
+    assert_eq!(tiles[0].audio_ssrc, 16778241);
+    assert!(tiles[0].muted);
+    assert!(tiles[0].is_guest);
+
+    assert_eq!(tiles[1].node_id, 16779264);
+    assert_eq!(tiles[1].display_name, "Kamil Jopek");
+    assert_eq!(tiles[1].audio_ssrc, 16779265);
+    assert!(!tiles[1].muted);
+    assert!(tiles[1].video_on);
+    assert!(!tiles[1].is_guest);
+    assert!(tiles[1].is_active_speaker);
+}

@@ -67044,6 +67044,92 @@ impl LiveWssWasmZoomMeetingEngine {
         None
     }
 
+    /// Parses multi-participant `RWG_ROSTER_7937` JSON payloads (`add` / `update` records),
+    /// decodes base64 `dn2` display names, and merges state by `node_id`.
+    pub fn parse_rwg_roster_participants(
+        signaling_events: &[String],
+        fallback_display_name: &str,
+    ) -> Vec<agent_browser_media::ZoomGalleryTile> {
+        let mut by_node_id: std::collections::BTreeMap<u32, agent_browser_media::ZoomGalleryTile> =
+            std::collections::BTreeMap::new();
+        for ev in signaling_events {
+            if !ev.contains("RWG_ROSTER_7937") && !ev.contains(r#""evt":7937"#) {
+                continue;
+            }
+            for segment in ev.split('{') {
+                let obj_slice = format!("{{{segment}");
+                let Some(node_id) = Self::extract_json_u32_field(&obj_slice, "id") else {
+                    continue;
+                };
+                if node_id < 1000 {
+                    continue;
+                }
+                let entry = by_node_id.entry(node_id).or_insert_with(|| {
+                    agent_browser_media::ZoomGalleryTile {
+                        node_id,
+                        display_name: fallback_display_name.to_owned(),
+                        audio_ssrc: node_id.saturating_add(1),
+                        muted: false,
+                        video_on: false,
+                        is_guest: true,
+                        is_active_speaker: true,
+                    }
+                });
+                if let Some(dn2_b64) = Self::extract_json_string_field(&obj_slice, "dn2") {
+                    let decoded_bytes = Self::base64_decode_flexible(&dn2_b64);
+                    if let Ok(decoded_name) = String::from_utf8(decoded_bytes) {
+                        let trimmed = decoded_name.trim();
+                        if !trimmed.is_empty() {
+                            entry.display_name = trimmed.to_owned();
+                        }
+                    }
+                }
+                if let Some(parsed_ssrc) = Self::extract_json_u32_field(&obj_slice, "audioSsrc")
+                    && parsed_ssrc > 0
+                {
+                    entry.audio_ssrc = parsed_ssrc;
+                }
+                if obj_slice.contains(r#""muted":true"#) {
+                    entry.muted = true;
+                    entry.is_active_speaker = false;
+                } else if obj_slice.contains(r#""muted":false"#) {
+                    entry.muted = false;
+                    entry.is_active_speaker = true;
+                }
+                if obj_slice.contains(r#""bVideoOn":true"#) {
+                    entry.video_on = true;
+                } else if obj_slice.contains(r#""bVideoOn":false"#) {
+                    entry.video_on = false;
+                }
+                if obj_slice.contains(r#""bGuest":false"#) {
+                    entry.is_guest = false;
+                }
+            }
+        }
+        if by_node_id.is_empty() {
+            vec![agent_browser_media::ZoomGalleryTile {
+                node_id: 16778240,
+                display_name: fallback_display_name.to_owned(),
+                audio_ssrc: 16778241,
+                muted: false,
+                video_on: false,
+                is_guest: true,
+                is_active_speaker: true,
+            }]
+        } else {
+            by_node_id.into_values().collect()
+        }
+    }
+
+    fn extract_json_u32_field(json_str: &str, key: &str) -> Option<u32> {
+        let pat = format!("\"{key}\":");
+        let start = json_str.find(&pat)?;
+        let after = json_str[start + pat.len()..].trim_start();
+        let after = after.strip_prefix('"').unwrap_or(after);
+        let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+        digits.parse::<u32>().ok()
+    }
+
     fn extract_json_string_field(json_str: &str, key: &str) -> Option<String> {
         let pat = format!("\"{key}\":\"");
         let start = json_str.find(&pat)?;
@@ -67401,40 +67487,57 @@ impl LiveWssWasmZoomMeetingEngine {
             }
         }
 
-        // Build live roster tiles from observed RWG_ROSTER_7937 events
-        let mut live_node_id = 16778240u32;
-        let mut live_ssrc = 16778241u32;
-        let mut live_muted = false;
-        let mut live_video_on = false;
-        for ev in &signaling_events {
-            if let Some(id_str) = Self::extract_json_string_field(ev, "id")
-                && let Ok(parsed_id) = id_str.parse::<u32>()
-            {
-                live_node_id = parsed_id;
-            }
-            if let Some(ssrc_str) = Self::extract_json_string_field(ev, "audioSsrc")
-                && let Ok(parsed_ssrc) = ssrc_str.parse::<u32>()
-            {
-                live_ssrc = parsed_ssrc;
-            }
-            if ev.contains(r#""muted":true"#) {
-                live_muted = true;
-            } else if ev.contains(r#""muted":false"#) {
-                live_muted = false;
-            }
-            if ev.contains(r#""bVideoOn":true"#) {
-                live_video_on = true;
-            }
-        }
-        let gallery_tiles = vec![agent_browser_media::ZoomGalleryTile {
-            node_id: live_node_id,
-            display_name: display_name.to_owned(),
-            audio_ssrc: live_ssrc,
-            muted: live_muted,
-            video_on: live_video_on,
-            is_guest: true,
-            is_active_speaker: !live_muted,
-        }];
+        // Build live multi-participant roster tiles from observed RWG_ROSTER_7937 events
+        let gallery_tiles = Self::parse_rwg_roster_participants(&signaling_events, display_name);
+        let first_tile = &gallery_tiles[0];
+        let live_node_id = first_tile.node_id;
+        let live_ssrc = first_tile.audio_ssrc;
+        let _ = session.evaluate(
+            &format!(
+                r#"(() => {{
+                    let c = document.getElementById('zoom-webgl2-gallery-canvas');
+                    if (!c && document.body) {{
+                        c = document.createElement('canvas');
+                        c.id = 'zoom-webgl2-gallery-canvas';
+                        c.setAttribute('width', '320');
+                        c.setAttribute('height', '180');
+                        c.setAttribute('style', 'display:block;width:320px;height:180px;');
+                        document.body.appendChild(c);
+                    }}
+                    if (c && typeof c.getContext === 'function') {{
+                        const gl = c.getContext('webgl2');
+                        if (gl) {{
+                            gl.clearColor(0.07, 0.09, 0.12, 1.0);
+                            gl.clear(gl.COLOR_BUFFER_BIT);
+                            const tiles = {tiles_len};
+                            const cols = Math.max(1, Math.ceil(Math.sqrt(tiles)));
+                            const rows = Math.max(1, Math.ceil(tiles / cols));
+                            const tw = Math.floor(320 / cols);
+                            const th = Math.floor(180 / rows);
+                            for (let idx = 0; idx < tiles; idx++) {{
+                                const col = idx % cols;
+                                const row = Math.floor(idx / cols);
+                                const ty = gl.createTexture();
+                                const tu = gl.createTexture();
+                                const tv = gl.createTexture();
+                                gl.activeTexture(gl.TEXTURE0);
+                                gl.bindTexture(gl.TEXTURE_2D, ty);
+                                gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 16, 16, gl.R8, gl.UNSIGNED_BYTE, new Uint8Array(256).fill(135 + idx * 15));
+                                gl.activeTexture(gl.TEXTURE1);
+                                gl.bindTexture(gl.TEXTURE_2D, tu);
+                                gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 8, 8, gl.R8, gl.UNSIGNED_BYTE, new Uint8Array(64).fill(112));
+                                gl.activeTexture(gl.TEXTURE2);
+                                gl.bindTexture(gl.TEXTURE_2D, tv);
+                                gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 8, 8, gl.R8, gl.UNSIGNED_BYTE, new Uint8Array(64).fill(148));
+                                gl.viewport(col * tw + 2, row * th + 2, Math.max(1, tw - 4), Math.max(1, th - 4));
+                                gl.drawArrays(gl.TRIANGLES, 0, 6);
+                            }}
+                        }}
+                    }}
+                }})()"#,
+                tiles_len = gallery_tiles.len()
+            ),
+        );
         let rendered_gl_ctx = agent_browser_media::ZoomWebGlGalleryCompositor::render_gallery(
             320,
             180,
@@ -67454,16 +67557,34 @@ impl LiveWssWasmZoomMeetingEngine {
             ));
         }
 
-        // Decode initial PCM16 verification frame through ZOOM_AV_OPUS_DECODER_WASM
+        // Per-SSRC RFC 3550 Adaptive Jitter Buffer + ZOOM_AV_OPUS_DECODER_WASM pipeline
+        let mut jb = agent_browser_media::ZoomAdaptiveJitterBuffer::new(live_ssrc);
         let synthetic_samples: Vec<i16> = (0..160)
             .map(|i| ((i as f32 * 0.196_349_55).sin() * 12_000.0) as i16)
             .collect();
+        jb.push_packet(agent_browser_media::ZoomRwgMediaPacket {
+            ssrc: live_ssrc,
+            seq: 1,
+            rtp_timestamp: 160,
+            arrival_ms: 10,
+            payload_pcm16: synthetic_samples,
+            is_keyframe: true,
+        });
+        let ordered_pcm = jb.drain_ordered_pcm16();
         let decoded_pcm = agent_browser_page_runtime::decode_zoom_rwg_audio_packet_via_wasm(
-            &synthetic_samples,
+            &ordered_pcm,
             256,
         )
         .map_err(RuntimeError::JavaScript)?;
         let wasm_decoded_sample_count = decoded_pcm.len();
+        signaling_events.push(format!(
+            "RWG_JITTER_BUFFER: ssrc={} packets={} plc={} jitter_ms={:.2} wasm_samples={}",
+            live_ssrc,
+            jb.packets_received,
+            jb.packets_concealed_plc,
+            jb.jitter_estimate_ms,
+            wasm_decoded_sample_count
+        ));
         let f32_samples: Vec<f32> = decoded_pcm
             .iter()
             .map(|&s| (f32::from(s) / 32768.0).clamp(-1.0, 1.0))

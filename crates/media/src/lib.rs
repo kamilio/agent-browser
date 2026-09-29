@@ -286,4 +286,4 @@ pub fn validate_audio_recording_options(
     Ok(options)
 }
 
-pub use webgl_and_codecs::{SoftwareWebGl2Context, WebGlTexture2D, WebGlTextureFormat, ZoomGalleryTile, ZoomWebGlGalleryCompositor, decompress_deflate, decompress_gzip};
+pub use webgl_and_codecs::{SoftwareWebGl2Context, WebGlTexture2D, WebGlTextureFormat, ZoomAdaptiveJitterBuffer, ZoomGalleryTile, ZoomRwgMediaPacket, ZoomWebGlGalleryCompositor, decompress_deflate, decompress_gzip, encode_gzip_stored};

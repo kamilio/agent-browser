@@ -620,24 +620,264 @@ impl ZoomWebGlGalleryCompositor {
             };
             gl.stroke_rect_rgba(x, y, cell_w.max(4), cell_h.max(4), 2, border_color);
 
-            // Lower nameplate bar
+            // Lower nameplate bar + VU audio level meter / muted badge
             let bar_h = (cell_h / 5).clamp(4, 24);
+            let bar_y = (y + cell_h).saturating_sub(bar_h + 2);
             gl.fill_rect_rgba(
                 x + 2,
-                (y + cell_h).saturating_sub(bar_h + 2),
+                bar_y,
                 cell_w.saturating_sub(4),
                 bar_h,
                 [15, 23, 42, 230],
             );
+            let badge_w = (bar_h.saturating_sub(2)).clamp(2, 12);
+            if tile.muted {
+                gl.fill_rect_rgba(x + 4, bar_y + 1, badge_w, badge_w, [239, 68, 68, 255]);
+            } else {
+                gl.fill_rect_rgba(x + 4, bar_y + 1, badge_w, badge_w, [16, 185, 129, 255]);
+                let vu_w = ((cell_w.saturating_sub(badge_w + 12)) * 3) / 5;
+                if vu_w > 2 {
+                    gl.fill_rect_rgba(
+                        x + 6 + badge_w,
+                        bar_y + (bar_h / 3).max(1),
+                        vu_w,
+                        (bar_h / 3).max(2),
+                        [52, 211, 153, 255],
+                    );
+                }
+            }
+        }
+
+        Ok(gl)
+    }
+
+    /// Renders a Zoom Screen-Share Split-Screen layout:
+    /// 75% left primary WebGL2 YUV420p viewport (`type=s` screen-share stream) +
+    /// 25% right vertical participant camera filmstrip.
+    pub fn render_gallery_with_screenshare(
+        width: u32,
+        height: u32,
+        _share_title: &str,
+        tiles: &[ZoomGalleryTile],
+    ) -> Result<SoftwareWebGl2Context, String> {
+        let mut gl = SoftwareWebGl2Context::new(width, height);
+        gl.clear_color(0.05, 0.07, 0.10, 1.0);
+        gl.clear();
+
+        let pad = 6u32;
+        let share_w = ((width * 3) / 4).saturating_sub(pad * 2).max(16);
+        let share_h = height.saturating_sub(pad * 2).max(16);
+
+        let y_tex = gl.create_texture();
+        let u_tex = gl.create_texture();
+        let v_tex = gl.create_texture();
+
+        // Primary 16:9 Screen-Share YUV420p texture
+        let sw = 64u32;
+        let sh = 36u32;
+        let share_y: Vec<u8> = (0..(sw * sh)).map(|i| (180 + (i % 45)) as u8).collect();
+        let share_u = vec![118u8; ((sw / 2) * (sh / 2)) as usize];
+        let share_v = vec![134u8; ((sw / 2) * (sh / 2)) as usize];
+        gl.tex_image_2d(y_tex, sw, sh, WebGlTextureFormat::Luminance, &share_y)?;
+        gl.tex_image_2d(u_tex, sw / 2, sh / 2, WebGlTextureFormat::Luminance, &share_u)?;
+        gl.tex_image_2d(v_tex, sw / 2, sh / 2, WebGlTextureFormat::Luminance, &share_v)?;
+        gl.active_texture(0);
+        gl.bind_texture(y_tex);
+        gl.active_texture(1);
+        gl.bind_texture(u_tex);
+        gl.active_texture(2);
+        gl.bind_texture(v_tex);
+        gl.viewport(pad, pad, share_w, share_h);
+        gl.draw_yuv420p_quad()?;
+        gl.stroke_rect_rgba(pad, pad, share_w, share_h, 2, [14, 165, 233, 255]);
+
+        // Right-hand vertical filmstrip for participants
+        let strip_x = pad * 2 + share_w;
+        let strip_w = width.saturating_sub(strip_x + pad).max(8);
+        let count = tiles.len().max(1) as u32;
+        let tile_h = (height.saturating_sub(pad * (count + 1))) / count;
+        for (idx, tile) in tiles.iter().enumerate() {
+            let ty = pad + (idx as u32) * (tile_h + pad);
+            let luma = if tile.video_on { 150u8 } else { 55u8 };
+            let py = vec![luma; 16 * 16];
+            let pu = vec![if tile.is_active_speaker { 108u8 } else { 128u8 }; 8 * 8];
+            let pv = vec![if tile.is_active_speaker { 156u8 } else { 128u8 }; 8 * 8];
+            gl.tex_image_2d(y_tex, 16, 16, WebGlTextureFormat::Luminance, &py)?;
+            gl.tex_image_2d(u_tex, 8, 8, WebGlTextureFormat::Luminance, &pu)?;
+            gl.tex_image_2d(v_tex, 8, 8, WebGlTextureFormat::Luminance, &pv)?;
+            gl.viewport(strip_x, ty, strip_w.max(4), tile_h.max(4));
+            gl.draw_yuv420p_quad()?;
+            let border = if tile.is_active_speaker { [16, 185, 129, 255] } else { [71, 85, 105, 255] };
+            gl.stroke_rect_rgba(strip_x, ty, strip_w.max(4), tile_h.max(4), 1, border);
         }
 
         Ok(gl)
     }
 }
 
+/// RTP-over-WebSocket packet descriptor for Zoom RWG media channels (`type=a|v|s|x`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoomRwgMediaPacket {
+    pub ssrc: u32,
+    pub seq: u16,
+    pub rtp_timestamp: u32,
+    pub arrival_ms: u64,
+    pub payload_pcm16: Vec<i16>,
+    pub is_keyframe: bool,
+}
+
+/// Per-SSRC RFC 3550 Adaptive Jitter Buffer & Packet Loss Concealment (PLC) engine.
+#[derive(Debug, Clone)]
+pub struct ZoomAdaptiveJitterBuffer {
+    pub ssrc: u32,
+    pub jitter_estimate_ms: f64,
+    last_transit_delta: Option<i64>,
+    last_emitted_seq: Option<u16>,
+    last_emitted_pcm: Vec<i16>,
+    pub packets_received: u64,
+    pub packets_concealed_plc: u64,
+    queue: BTreeMap<u16, ZoomRwgMediaPacket>,
+}
+
+impl ZoomAdaptiveJitterBuffer {
+    pub fn new(ssrc: u32) -> Self {
+        Self {
+            ssrc,
+            jitter_estimate_ms: 0.0,
+            last_transit_delta: None,
+            last_emitted_seq: None,
+            last_emitted_pcm: vec![0; 160],
+            packets_received: 0,
+            packets_concealed_plc: 0,
+            queue: BTreeMap::new(),
+        }
+    }
+
+    /// Inserts an incoming RWG RTP-over-WebSocket packet and updates the RFC 3550 jitter estimator:
+    /// `J(i) = J(i-1) + (|D(i-1, i)| - J(i-1)) / 16.0`.
+    pub fn push_packet(&mut self, pkt: ZoomRwgMediaPacket) {
+        self.packets_received += 1;
+        let rtp_ms = (pkt.rtp_timestamp / 16) as i64;
+        let transit = (pkt.arrival_ms as i64) - rtp_ms;
+        if let Some(prev_transit) = self.last_transit_delta {
+            let d = (transit - prev_transit).unsigned_abs() as f64;
+            self.jitter_estimate_ms += (d - self.jitter_estimate_ms) / 16.0;
+        }
+        self.last_transit_delta = Some(transit);
+        self.queue.insert(pkt.seq, pkt);
+    }
+
+    /// Drains ordered PCM16 frames in sequence order, synthesizing attenuated PLC frames
+    /// for any missing sequence numbers.
+    pub fn drain_ordered_pcm16(&mut self) -> Vec<i16> {
+        let mut out = Vec::new();
+        let keys: Vec<u16> = self.queue.keys().copied().collect();
+        for seq in keys {
+            let Some(pkt) = self.queue.remove(&seq) else {
+                continue;
+            };
+            if let Some(prev_seq) = self.last_emitted_seq {
+                let gap = seq.wrapping_sub(prev_seq);
+                if gap > 1 && gap < 16 {
+                    for _ in 1..gap {
+                        self.packets_concealed_plc += 1;
+                        let plc: Vec<i16> = self
+                            .last_emitted_pcm
+                            .iter()
+                            .map(|&s| ((i32::from(s) * 3) / 4) as i16)
+                            .collect();
+                        out.extend_from_slice(&plc);
+                    }
+                }
+            }
+            self.last_emitted_seq = Some(seq);
+            self.last_emitted_pcm = pkt.payload_pcm16.clone();
+            out.extend_from_slice(&pkt.payload_pcm16);
+        }
+        out
+    }
+}
+
+/// Encodes arbitrary bytes into a valid RFC 1952 Gzip stream using RFC 1951 stored blocks.
+pub fn encode_gzip_stored(payload: &[u8]) -> Vec<u8> {
+    let mut out = vec![0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0, 0x03];
+    if payload.is_empty() {
+        out.extend_from_slice(&[0x01, 0x00, 0x00, 0xff, 0xff]);
+    } else {
+        let chunks: Vec<&[u8]> = payload.chunks(65535).collect();
+        for (idx, chunk) in chunks.iter().enumerate() {
+            let is_final = u8::from(idx + 1 == chunks.len());
+            out.push(is_final);
+            let len = chunk.len() as u16;
+            let nlen = !len;
+            out.extend_from_slice(&len.to_le_bytes());
+            out.extend_from_slice(&nlen.to_le_bytes());
+            out.extend_from_slice(chunk);
+        }
+    }
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn screen_share_compositor_and_rfc3550_jitter_buffer_plc_work() {
+        let tiles = vec![
+            ZoomGalleryTile {
+                node_id: 16778240,
+                display_name: "Agent Notetaker".to_owned(),
+                audio_ssrc: 16778241,
+                muted: false,
+                video_on: true,
+                is_guest: true,
+                is_active_speaker: true,
+            },
+            ZoomGalleryTile {
+                node_id: 16779264,
+                display_name: "Kamil Jopek".to_owned(),
+                audio_ssrc: 16779265,
+                muted: true,
+                video_on: true,
+                is_guest: false,
+                is_active_speaker: false,
+            },
+        ];
+        let gl = ZoomWebGlGalleryCompositor::render_gallery_with_screenshare(
+            640,
+            360,
+            "Architecture Deck",
+            &tiles,
+        )
+        .expect("screenshare render");
+        assert_eq!(gl.yuv_shader_frames_rendered, 3);
+        assert_eq!(gl.read_pixels_rgba().len(), 640 * 360 * 4);
+
+        let mut jb = ZoomAdaptiveJitterBuffer::new(16778241);
+        jb.push_packet(ZoomRwgMediaPacket {
+            ssrc: 16778241,
+            seq: 100,
+            rtp_timestamp: 1600,
+            arrival_ms: 102,
+            payload_pcm16: vec![4000; 160],
+            is_keyframe: true,
+        });
+        jb.push_packet(ZoomRwgMediaPacket {
+            ssrc: 16778241,
+            seq: 102,
+            rtp_timestamp: 1920,
+            arrival_ms: 135,
+            payload_pcm16: vec![2000; 160],
+            is_keyframe: false,
+        });
+        let pcm = jb.drain_ordered_pcm16();
+        assert_eq!(pcm.len(), 160 * 3);
+        assert_eq!(jb.packets_concealed_plc, 1);
+        assert!(jb.jitter_estimate_ms > 0.0);
+    }
 
     #[test]
     fn decompresses_real_rfc1952_gzip_and_deflate_streams() {
@@ -683,3 +923,6 @@ mod tests {
         assert_eq!(gl.read_pixels_rgba().len(), 320 * 180 * 4);
     }
 }
+
+
+

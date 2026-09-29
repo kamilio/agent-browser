@@ -469,23 +469,40 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
             if node.tag_name == "canvas"
                 && let Some(ops_raw) = node.get_attribute("data-canvas-ops")
             {
+                let attr_w = node
+                    .get_attribute("width")
+                    .and_then(|v| v.parse::<f32>().ok())
+                    .filter(|&v| v > 0.0)
+                    .unwrap_or(rect.width.max(1.0));
+                let attr_h = node
+                    .get_attribute("height")
+                    .and_then(|v| v.parse::<f32>().ok())
+                    .filter(|&v| v > 0.0)
+                    .unwrap_or(rect.height.max(1.0));
+                let scale_x = if rect.width > 0.0 { rect.width / attr_w } else { 1.0 };
+                let scale_y = if rect.height > 0.0 { rect.height / attr_h } else { 1.0 };
                 for entry in ops_raw.split(';') {
                     let parts: Vec<&str> = entry.split('|').collect();
-                    if parts.len() == 6 && parts[0] == "fillRect" {
-                        let cx = parts[1].parse::<f32>().unwrap_or(0.0);
-                        let cy = parts[2].parse::<f32>().unwrap_or(0.0);
-                        let cw = parts[3].parse::<f32>().unwrap_or(0.0);
-                        let ch = parts[4].parse::<f32>().unwrap_or(0.0);
+                    if parts.len() == 6 && (parts[0] == "fillRect" || parts[0] == "webglQuad" || parts[0] == "strokeRect") {
+                        let cx = parts[1].parse::<f32>().unwrap_or(0.0) * scale_x;
+                        let cy = parts[2].parse::<f32>().unwrap_or(0.0) * scale_y;
+                        let cw = parts[3].parse::<f32>().unwrap_or(0.0) * scale_x;
+                        let ch = parts[4].parse::<f32>().unwrap_or(0.0) * scale_y;
                         let rgba = parse_rgba(&crate::style::normalize_css_color(parts[5]));
-                        fb.fill_rect(
-                            Rect {
-                                x: rect.x + cx,
-                                y: rect.y + cy,
-                                width: cw,
-                                height: ch,
-                            },
-                            rgba,
-                        );
+                        let target_rect = Rect {
+                            x: rect.x + cx,
+                            y: rect.y + cy,
+                            width: cw,
+                            height: ch,
+                        };
+                        if parts[0] == "strokeRect" {
+                            fb.stroke_rect(target_rect, rgba);
+                        } else {
+                            fb.fill_rect(target_rect, rgba);
+                            if parts[0] == "webglQuad" {
+                                fb.stroke_rect(target_rect, [14, 114, 237, 255]);
+                            }
+                        }
                     } else if parts.len() == 6 && parts[0] == "drawImage" {
                         let dx = parts[1].parse::<f32>().unwrap_or(0.0);
                         let dy = parts[2].parse::<f32>().unwrap_or(0.0);

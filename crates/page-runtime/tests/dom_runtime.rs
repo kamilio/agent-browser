@@ -1229,3 +1229,112 @@ fn shadow_dom_custom_elements_and_media_recorder_wav_export_work() {
         r#"{"connected":true,"speakerAttr":"speaker=Alice","hasShadow":true,"slottedText":"Lead Architect","supported":true,"wavHeader":"RIFF","wavValid":true}"#
     );
 }
+
+
+#[test]
+fn supports_webgl2_yuv420p_rasterization_gzip_streams_and_audio_worklet_node() {
+    use agent_browser_layout::render_page_to_framebuffer;
+
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r#"<!doctype html>
+        <html>
+            <head>
+                <style>
+                    body { margin: 0; padding: 0; }
+                    #gl-stage { display: block; width: 64px; height: 36px; }
+                    #copy-2d { display: block; width: 64px; height: 36px; }
+                </style>
+            </head>
+            <body>
+                <canvas id="gl-stage" width="64" height="36"></canvas>
+                <canvas id="copy-2d" width="64" height="36"></canvas>
+            </body>
+        </html>"#,
+        "https://app.zoom.us/wc/7982110526/join",
+        None,
+        Duration::from_secs(2),
+    )
+    .expect("load html");
+
+    let out = page
+        .evaluate_to_string(
+            r#"(() => {
+                // 1. WebGL2 YUV420p shader pipeline -> native Rust BT.709 RGBA + 2D drawImage
+                const glCanvas = document.getElementById('gl-stage');
+                const gl = glCanvas.getContext('webgl2');
+                if (!(gl instanceof WebGL2RenderingContext)) {
+                    throw new Error('Expected WebGL2RenderingContext instance');
+                }
+                const texY = gl.createTexture();
+                const texU = gl.createTexture();
+                const texV = gl.createTexture();
+                gl.activeTexture(gl.TEXTURE0);
+                gl.bindTexture(gl.TEXTURE_2D, texY);
+                gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 64, 36, gl.R8, gl.UNSIGNED_BYTE, new Uint8Array(64 * 36).fill(180));
+                gl.activeTexture(gl.TEXTURE1);
+                gl.bindTexture(gl.TEXTURE_2D, texU);
+                gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 32, 18, gl.R8, gl.UNSIGNED_BYTE, new Uint8Array(32 * 18).fill(90));
+                gl.activeTexture(gl.TEXTURE2);
+                gl.bindTexture(gl.TEXTURE_2D, texV);
+                gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 32, 18, gl.R8, gl.UNSIGNED_BYTE, new Uint8Array(32 * 18).fill(170));
+                gl.viewport(0, 0, 64, 36);
+                gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+                const readBuf = new Uint8Array(4);
+                gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, readBuf);
+
+                // Copy WebGL2 canvas onto 2D canvas
+                const c2d = document.getElementById('copy-2d');
+                const ctx2d = c2d.getContext('2d');
+                ctx2d.drawImage(glCanvas, 0, 0, 64, 36);
+                const px2d = ctx2d.getImageData(10, 10, 1, 1).data;
+
+                // 2. Native Rust CompressionStream & DecompressionStream (gzip)
+                const plainBytes = new TextEncoder().encode(JSON.stringify({ evt: 4098, mid: "7982110526", role: "guest" }));
+                const cs = new CompressionStream('gzip');
+                const gzBytes = cs.compressSync(plainBytes);
+                const ds = new DecompressionStream('gzip');
+                const restoredText = new TextDecoder().decode(ds.decompressSync(gzBytes));
+
+                // 3. AudioWorkletNode -> ParticipantAudioHub
+                const audioCtx = new AudioContext();
+                audioCtx.audioWorklet.addModule('zoom-audio-processor.js');
+                const worklet = new AudioWorkletNode(audioCtx, 'zoom-audio-processor');
+                worklet.port.postMessage({
+                    userId: 'rwg-speaker-1',
+                    displayName: 'Agent Notetaker',
+                    pcmSamples: [0.25, -0.25, 0.4, -0.4, 0.1, -0.1, 0.3, -0.3],
+                    sampleRate: 48000,
+                    timestampMs: 1200,
+                    transcript: 'WebGL2 + AudioWorklet verified'
+                });
+
+                return JSON.stringify({
+                    glR: readBuf[0],
+                    glG: readBuf[1],
+                    glB: readBuf[2],
+                    copyMatch: px2d[0] === readBuf[0] && px2d[1] === readBuf[1] && px2d[2] === readBuf[2],
+                    restored: JSON.parse(restoredText).mid,
+                    opsAttr: glCanvas.getAttribute('data-canvas-ops'),
+                });
+            })()"#,
+            "webgl2_gzip_worklet.js",
+            Duration::from_secs(2),
+        )
+        .expect("eval webgl2_gzip_worklet");
+
+    assert!(out.contains(r#""copyMatch":true"#), "out={out}");
+    assert!(out.contains(r#""restored":"7982110526""#), "out={out}");
+    assert!(out.contains("webglQuad|0|0|64|36|rgb("), "out={out}");
+
+    // Verify the WebGL2 <canvas> is rasterized directly into the Rust Framebuffer
+    let layout = page.layout_tree().expect("layout tree");
+    let fb = page
+        .with_tree(|tree| render_page_to_framebuffer(tree, &layout))
+        .expect("framebuffer");
+    let center_px = fb.get_pixel(20, 18).expect("pixel at (20, 18)");
+    assert_ne!(center_px, [255, 255, 255, 255], "WebGL2 quad should paint non-white BT.709 video pixel");
+    let border_px = fb.get_pixel(0, 0).expect("border pixel at (0, 0)");
+    assert_eq!(border_px, [14, 114, 237, 255], "WebGL2 quad should stroke active Zoom blue border");
+}
