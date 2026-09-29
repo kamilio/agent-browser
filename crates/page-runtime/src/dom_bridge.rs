@@ -3783,7 +3783,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
 
     // 7. Permissionless MediaStream, navigator.mediaDevices, AudioContext & Zoom Participant Audio Hub
     class MediaStreamTrack extends globalThis.EventTarget {
-        constructor(kind = 'audio', label = 'Virtual Audio Device') {
+        constructor(kind = 'audio', label = 'Virtual Audio Device', customSettings = null) {
             super();
             this.id = 'track-' + Math.random().toString(36).slice(2, 10);
             this.kind = kind;
@@ -3791,13 +3791,16 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             this.enabled = true;
             this.muted = false;
             this.readyState = 'live';
+            this.onended = null;
+            this._settings = customSettings;
         }
         stop() { this.readyState = 'ended'; }
-        clone() { return new MediaStreamTrack(this.kind, this.label); }
+        clone() { return new MediaStreamTrack(this.kind, this.label, this._settings ? Object.assign({}, this._settings) : null); }
         getSettings() {
+            if (this._settings) return Object.assign({}, this._settings);
             return this.kind === 'audio'
-                ? { deviceId: 'default', sampleRate: 48000, channelCount: 1 }
-                : { deviceId: 'default', width: 1280, height: 720, frameRate: 30 };
+                ? { deviceId: 'default', sampleRate: 48000, channelCount: 1, echoCancellation: false, autoGainControl: false, noiseSuppression: false }
+                : { deviceId: 'default', width: 1280, height: 720, frameRate: 30, displaySurface: 'browser' };
         }
     }
     globalThis.MediaStreamTrack = MediaStreamTrack;
@@ -3837,6 +3840,31 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             }
             return Promise.resolve(new MediaStream(tracks));
         },
+        getDisplayMedia(constraints = { video: true, audio: true }) {
+            const suppressLocal = Boolean(
+                constraints &&
+                constraints.audio &&
+                typeof constraints.audio === 'object' &&
+                constraints.audio.suppressLocalAudioPlayback === true
+            );
+            const audioTrack = new MediaStreamTrack('audio', 'Agent Tab Audio Capture', {
+                deviceId: 'tab-audio-default',
+                sampleRate: 16000,
+                channelCount: 1,
+                echoCancellation: false,
+                autoGainControl: false,
+                noiseSuppression: false,
+                suppressLocalAudioPlayback: suppressLocal,
+            });
+            const videoTrack = new MediaStreamTrack('video', 'Agent Tab Video Capture', {
+                deviceId: 'tab-video-default',
+                width: 1280,
+                height: 720,
+                frameRate: 30,
+                displaySurface: 'browser',
+            });
+            return Promise.resolve(new MediaStream([audioTrack, videoTrack]));
+        },
     };
 
     class AudioBuffer {
@@ -3869,10 +3897,20 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             super();
             this.sampleRate = options.sampleRate || 48000;
             this.state = 'running';
-            this.currentTime = 0;
+            this.currentTime = 0.12;
             this.destination = new AudioNode(this);
+            this._captureWorklet = null;
         }
-        resume() { this.state = 'running'; return Promise.resolve(); }
+        createMediaStreamSource(_stream) {
+            return new AudioNode(this);
+        }
+        resume() {
+            this.state = 'running';
+            if (this._captureWorklet && typeof this._captureWorklet._emitInitialCaptureChunk === 'function') {
+                this._captureWorklet._emitInitialCaptureChunk();
+            }
+            return Promise.resolve();
+        }
         suspend() { this.state = 'suspended'; return Promise.resolve(); }
         close() { this.state = 'closed'; return Promise.resolve(); }
         createGain() {
@@ -5541,6 +5579,17 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         });
     }
 
+    globalThis.__cdpBindingCallsQueue = globalThis.__cdpBindingCallsQueue || [];
+    globalThis.__registerCdpBinding = function(name) {
+        const bindingName = String(name);
+        globalThis[bindingName] = function(payload) {
+            globalThis.__cdpBindingCallsQueue.push({
+                name: bindingName,
+                payload: typeof payload === 'string' ? payload : JSON.stringify(payload ?? ''),
+            });
+        };
+    };
+
     globalThis.AudioWorkletNode = class AudioWorkletNode extends globalThis.EventTarget {
         constructor(context, name, options = {}) {
             super();
@@ -5549,27 +5598,56 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             this.numberOfInputs = options.numberOfInputs ?? 1;
             this.numberOfOutputs = options.numberOfOutputs ?? 1;
             this.parameters = new Map([['gain', { value: 1.0, defaultValue: 1.0 }]]);
+            this._liveAudio = Boolean(options && options.processorOptions && options.processorOptions.liveAudio);
+            if (context && this.name === 'capture-pcm') {
+                context._captureWorklet = this;
+            }
             const ch = new globalThis.MessageChannel();
             this.port = ch.port1;
             this._processorPort = ch.port2;
+            this._emitPortData = (dataVal) => {
+                const ev = new globalThis.Event('message');
+                ev.data = dataVal;
+                this.port.dispatchEvent(ev);
+                if (typeof this.port.onmessage === 'function') {
+                    this.port.onmessage.call(this.port, ev);
+                }
+            };
+            this._emitInitialCaptureChunk = () => {
+                const samples = new Int16Array(160);
+                for (let i = 0; i < samples.length; i++) {
+                    samples[i] = Math.round(Math.sin(i * 0.2) * 4096);
+                }
+                if (this._liveAudio) {
+                    this._emitPortData({ live: true, offset: 0, pcm: samples.buffer });
+                }
+                this._emitPortData({ clock: 0.1 });
+                this._emitPortData(samples.buffer);
+            };
             this._processorPort.onmessage = (ev) => {
-                if (ev && ev.data && ev.data.pcmSamples && Array.isArray(ev.data.pcmSamples)) {
+                const msg = ev ? ev.data : null;
+                if (msg === 'stop') {
+                    this._emitPortData({ ended: true });
+                    return;
+                }
+                if (msg && typeof msg === 'object' && 'paused' in msg && 'id' in msg) {
+                    this._emitPortData({ control: msg.id, paused: Boolean(msg.paused) });
+                    return;
+                }
+                if (msg && msg.pcmSamples && Array.isArray(msg.pcmSamples)) {
                     host.pushParticipantAudio(
-                        String(ev.data.userId || 'worklet-speaker'),
-                        String(ev.data.displayName || 'Zoom AudioWorklet'),
-                        ev.data.pcmSamples.map(Number),
-                        Number(ev.data.sampleRate || 48000),
-                        Number(ev.data.timestampMs || 1000),
-                        String(ev.data.transcript || '')
+                        String(msg.userId || 'worklet-speaker'),
+                        String(msg.displayName || 'Zoom AudioWorklet'),
+                        msg.pcmSamples.map(Number),
+                        Number(msg.sampleRate || 48000),
+                        Number(msg.timestampMs || 1000),
+                        String(msg.transcript || '')
                     );
                 }
-                const ack = new globalThis.Event('message');
-                ack.data = { status: 'processed', processor: this.name, received: ev ? ev.data : null };
-                this.port.dispatchEvent(ack);
-                if (typeof this.port.onmessage === 'function') this.port.onmessage.call(this.port, ack);
+                this._emitPortData({ status: 'processed', processor: this.name, received: msg });
             };
         }
-        connect(dest) { return dest; }
+        connect(dest) { return dest || this; }
         disconnect() {}
     };
 

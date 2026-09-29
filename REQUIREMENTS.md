@@ -161,3 +161,8 @@ Modeled after `/home/kjopek/automations/packages/browser` (`web.ts`, `service.ts
 - **Playwright `connectOverCDP` & CLI**:
   - `PlaywrightBrowserType::chromium().connect_over_cdp(endpoint_url)` discovers targets over `/json/list` and opens a live `CdpClientSession`.
   - CLI command `agent-browser cdp-serve` (`--json`) launches `LiveCdpServer` and prints the HTTP and WebSocket debugger URLs.
+
+### Plug-and-Play Drop-In Mode for `~/automations` Zoom Notetaker (`BROWSER_EXECUTABLE`)
+- **Zero Changes Needed in `~/automations`**:
+  - Point `BROWSER_EXECUTABLE=/home/kjopek/project/agent-browser/target/debug/agent-browser` (or `executable` in `BrowserMeetingOptions`).
+  - `agent-browser` natively detects `--remote-debugging-pipe`, binds `chrome-pipe.sh` file descriptors `fd 3` (input) and `fd 4` (output) using `\0`-terminated JSON-RPC 2.0 packets, satisfies `Cdp.launch`'s `Chrome/134.0.6998.88` (`>= 120`) check, executes `Page.addScriptToEvaluateOnNewDocument` (`meeting-page.js`, `google-meet-media-page.js`), bridges `Runtime.addBinding` / `Runtime.bindingCalled` (`__zoomPcm`, `__notetakerTrackAudio`, `__notetakerSpeaker`), and provides `navigator.mediaDevices.getDisplayMedia` (`displaySurface: "browser"`, `echoCancellation: false`) + `AudioContext({ sampleRate: 16000 })` + `AudioWorkletNode("capture-pcm")`.

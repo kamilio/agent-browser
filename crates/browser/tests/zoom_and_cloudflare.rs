@@ -64576,3 +64576,64 @@ fn live_cdp_http_and_websocket_protocol_server_and_zoom_domains() {
     assert!(cli_out.contains("\"protocolVersion\":\"1.3\""), "cli_out={cli_out}");
     assert!(cli_out.contains("/devtools/page/page-1"), "cli_out={cli_out}");
 }
+
+#[test]
+fn automations_notetaker_plug_and_play_remote_debugging_pipe_and_tab_capture() {
+    use agent_browser::LiveCdpServer;
+
+    // Simulate the exact \0-delimited JSON-RPC command sequence sent by ~/automations Cdp.launch,
+    // BrowserMeetingDriver.open(), and startTabCapture() over --remote-debugging-pipe:
+    let commands = vec![
+        r#"{"id":1,"method":"Browser.getVersion","params":{}}"#,
+        r#"{"id":2,"method":"Browser.setDownloadBehavior","params":{"behavior":"deny"}}"#,
+        r#"{"id":3,"method":"Browser.grantPermissions","params":{"origin":"https://app.zoom.us","permissions":["audioCapture","videoCapture"]}}"#,
+        r#"{"id":4,"method":"Target.createBrowserContext","params":{"disposeOnDetach":true}}"#,
+        r#"{"id":5,"method":"Target.createTarget","params":{"url":"about:blank","browserContextId":"browser-context-1"}}"#,
+        r#"{"id":6,"method":"Target.attachToTarget","params":{"targetId":"page-2","flatten":true}}"#,
+        r#"{"id":7,"method":"Page.addScriptToEvaluateOnNewDocument","params":{"source":"globalThis.__notetakerInitRan = true;"},"sessionId":"cdp-session-page-2"}"#,
+        r#"{"id":8,"method":"Runtime.addBinding","params":{"name":"__zoomPcm"},"sessionId":"cdp-session-page-2"}"#,
+        r#"{"id":9,"method":"Page.navigate","params":{"url":"https://app.zoom.us/wc/7982110526/join"},"sessionId":"cdp-session-page-2"}"#,
+        r#"{"id":10,"method":"Runtime.evaluate","params":{"expression":"(async () => { const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { suppressLocalAudioPlayback: true, echoCancellation: false, autoGainControl: false, noiseSuppression: false } }); const vSet = s.getVideoTracks()[0].getSettings(); const aSet = s.getAudioTracks()[0].getSettings(); const ctx = new AudioContext({ sampleRate: 16000 }); await ctx.audioWorklet.addModule('/worklet.js'); const w = new AudioWorkletNode(ctx, 'capture-pcm', { numberOfInputs: 2, processorOptions: { liveAudio: true } }); w.port.onmessage = (ev) => { if (ev.data && ev.data.clock) { __zoomPcm(JSON.stringify({ startupStage: 'PCM', clock: ev.data.clock })); } }; await ctx.resume(); return { initRan: Boolean(globalThis.__notetakerInitRan), sampleRate: ctx.sampleRate, displaySurface: vSet.displaySurface, echoCancellation: aSet.echoCancellation, suppressLocal: aSet.suppressLocalAudioPlayback }; })()","returnByValue":true,"awaitPromise":true},"sessionId":"cdp-session-page-2"}"#,
+        r#"{"id":11,"method":"Browser.close","params":{}}"#,
+    ];
+
+    let mut wire_in = Vec::new();
+    for cmd in &commands {
+        wire_in.extend_from_slice(cmd.as_bytes());
+        wire_in.push(0u8);
+    }
+
+    let mut wire_out = Vec::new();
+    LiveCdpServer::process_pipe_stream(&wire_in[..], &mut wire_out)
+        .expect("process_pipe_stream must succeed");
+
+    let packets: Vec<String> = wire_out
+        .split(|&b| b == 0)
+        .filter(|s| !s.is_empty())
+        .map(|s| String::from_utf8_lossy(s).into_owned())
+        .collect();
+
+    let joined_packets = packets.join("\n");
+    // 1. Verify Browser.getVersion product matches /^[^\s/]+\/([1-9]\d*)(?:\.\d+)*$/ with major >= 120
+    assert!(
+        joined_packets.contains(r#""product":"Chrome/134.0.6998.88""#),
+        "Browser.getVersion must satisfy Cdp.launch Chrome 120+ check: {joined_packets}"
+    );
+    // 2. Verify Target.attachToTarget emitted Target.attachedToTarget + sessionId
+    assert!(
+        joined_packets.contains(r#""method":"Target.attachedToTarget""#),
+        "Target.attachedToTarget event expected: {joined_packets}"
+    );
+    // 3. Verify Runtime.evaluate returned structured JSON object with sampleRate: 16000 and displaySurface: "browser"
+    assert!(
+        joined_packets.contains(r#""type":"object","value":{"initRan":true,"sampleRate":16000,"displaySurface":"browser","echoCancellation":false,"suppressLocal":true}"#),
+        "Structured object result expected from Runtime.evaluate: {joined_packets}"
+    );
+    // 4. Verify __zoomPcm triggered Runtime.bindingCalled event on the CDP stream
+    assert!(
+        joined_packets.contains(r#""method":"Runtime.bindingCalled""#)
+            && joined_packets.contains(r#""name":"__zoomPcm""#)
+            && joined_packets.contains(r#"startupStage"#),
+        "Runtime.bindingCalled event for __zoomPcm expected: {joined_packets}"
+    );
+}

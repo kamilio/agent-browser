@@ -1,15 +1,15 @@
 use std::collections::BTreeMap;
+use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use agent_browser_browsh::BrowshConfig;
 use agent_browser_layout::MarkdownRenderOptions;
 use agent_browser_media::{
-    SoftwareWebGl2Context, ZoomAdaptiveJitterBuffer, ZoomGalleryTile,
-    ZoomWebGlGalleryCompositor,
+    SoftwareWebGl2Context, ZoomAdaptiveJitterBuffer, ZoomGalleryTile, ZoomWebGlGalleryCompositor,
 };
 use agent_browser_net::{
-     CookieJar, HttpClient, IncomingHttpRequest, LiveHttpServer, LiveSocketTransport,
+    CookieJar, HttpClient, IncomingHttpRequest, LiveHttpServer, LiveSocketTransport,
     LiveTcpWebSocket, RawHttpExchange, WebSocketOpcode, decode_client_frame, encode_server_frame,
 };
 
@@ -43,9 +43,12 @@ impl CdpTargetDescriptor {
 
 struct CdpTargetEntry {
     id: String,
+    _browser_context_id: Option<String>,
     title: String,
     url: String,
     session: BrowserSession,
+    init_scripts: Vec<(String, String)>,
+    bindings: Vec<String>,
     roster: Vec<ZoomGalleryTile>,
     webvtt_transcript: String,
     jitter_buffer: ZoomAdaptiveJitterBuffer,
@@ -53,7 +56,7 @@ struct CdpTargetEntry {
 }
 
 impl CdpTargetEntry {
-    fn new(id: String, initial_url: &str) -> Self {
+    fn new(id: String, initial_url: &str, browser_context_id: Option<String>) -> Self {
         let mut session = BrowserSession::default();
         let initial_html = "<!doctype html><html><head><title>Agent Browser CDP Target</title></head>\
             <body><main><h1 id=\"cdp-heading\">Agent Browser Ready</h1>\
@@ -66,9 +69,12 @@ impl CdpTargetEntry {
             .unwrap_or_else(|_| "Agent Browser CDP Target".to_owned());
         Self {
             id,
+            _browser_context_id: browser_context_id,
             title,
             url: initial_url.to_owned(),
             session,
+            init_scripts: Vec::new(),
+            bindings: Vec::new(),
             roster: vec![
                 ZoomGalleryTile {
                     node_id: 16778240,
@@ -93,6 +99,46 @@ impl CdpTargetEntry {
             jitter_buffer: ZoomAdaptiveJitterBuffer::new(16778241),
             webgl_frames_rendered: 0,
         }
+    }
+
+    fn apply_bindings_and_init_scripts(&mut self) {
+        let _ = self
+            .session
+            .evaluate("globalThis.__cdpBindingCallsQueue = globalThis.__cdpBindingCallsQueue || [];");
+        for binding_name in &self.bindings {
+            let js = format!("globalThis.__registerCdpBinding({binding_name:?});");
+            let _ = self.session.evaluate(&js);
+        }
+        for (_script_id, source) in &self.init_scripts {
+            let _ = self.session.evaluate(source);
+        }
+    }
+
+    fn drain_binding_events(&mut self, session_id: &str) -> Vec<String> {
+        let drain_js = r#"(() => {
+            const q = globalThis.__cdpBindingCallsQueue;
+            if (!Array.isArray(q) || q.length === 0) return "";
+            const copy = q.splice(0, q.length);
+            return copy.map(item => String(item.name) + String.fromCharCode(9) + String(item.payload)).join(String.fromCharCode(10));
+        })()"#;
+        let Ok(raw) = self.session.evaluate_to_string(drain_js) else {
+            return Vec::new();
+        };
+        if raw.trim().is_empty() {
+            return Vec::new();
+        }
+        let mut events = Vec::new();
+        for line in raw.lines() {
+            if let Some((name, payload)) = line.split_once('\t') {
+                events.push(format!(
+                    r#"{{"method":"Runtime.bindingCalled","params":{{"name":"{}","payload":"{}","executionContextId":1}},"sessionId":"{}"}}"#,
+                    escape_json(name),
+                    escape_json(payload),
+                    escape_json(session_id),
+                ));
+            }
+        }
+        events
     }
 
     fn sync_metadata(&mut self) {
@@ -122,6 +168,31 @@ impl CdpTargetEntry {
     }
 }
 
+pub struct CdpEngineState {
+    targets: BTreeMap<String, CdpTargetEntry>,
+    browser_contexts: Vec<String>,
+    next_target_num: u64,
+    next_script_num: u64,
+    cookies_json: Vec<String>,
+}
+
+impl Default for CdpEngineState {
+    fn default() -> Self {
+        let mut targets = BTreeMap::new();
+        targets.insert(
+            "page-1".to_owned(),
+            CdpTargetEntry::new("page-1".to_owned(), "https://agent-browser.local/", None),
+        );
+        Self {
+            targets,
+            browser_contexts: Vec::new(),
+            next_target_num: 2,
+            next_script_num: 1,
+            cookies_json: Vec::new(),
+        }
+    }
+}
+
 enum CdpWorkerMessage {
     Http {
         req: IncomingHttpRequest,
@@ -132,12 +203,13 @@ enum CdpWorkerMessage {
         path: String,
         payload_text: String,
         host_port: String,
-        reply: std::sync::mpsc::Sender<String>,
+        reply: std::sync::mpsc::Sender<Vec<String>>,
     },
 }
 
-/// Zero-dependency Chrome DevTools Protocol (CDP) HTTP + WebSocket Server (`1.3`)
-/// compatible with `playwright.chromium.connectOverCDP()`, Puppeteer, and Chrome DevTools.
+/// Zero-dependency Chrome DevTools Protocol (CDP) HTTP + WebSocket + Pipe (`--remote-debugging-pipe`)
+/// Server (`1.3`) compatible with `~/automations` (`Cdp.launch`), `playwright.chromium.connectOverCDP()`,
+/// Puppeteer, and Chrome DevTools.
 pub struct LiveCdpServer {
     http_server: LiveHttpServer,
 }
@@ -147,13 +219,7 @@ impl LiveCdpServer {
         let (tx, rx) = std::sync::mpsc::channel::<CdpWorkerMessage>();
 
         std::thread::spawn(move || {
-            let mut targets: BTreeMap<String, CdpTargetEntry> = BTreeMap::new();
-            let mut next_target_num = 2u64;
-            targets.insert(
-                "page-1".to_owned(),
-                CdpTargetEntry::new("page-1".to_owned(), "https://agent-browser.local/"),
-            );
-
+            let mut state = CdpEngineState::default();
             while let Ok(msg) = rx.recv() {
                 match msg {
                     CdpWorkerMessage::Http {
@@ -161,12 +227,7 @@ impl LiveCdpServer {
                         host_port,
                         reply,
                     } => {
-                        let resp = handle_cdp_http_request(
-                            &req,
-                            &host_port,
-                            &mut targets,
-                            &mut next_target_num,
-                        );
+                        let resp = handle_cdp_http_request(&req, &host_port, &mut state);
                         let _ = reply.send(resp);
                     }
                     CdpWorkerMessage::WebSocketRpc {
@@ -175,14 +236,8 @@ impl LiveCdpServer {
                         host_port,
                         reply,
                     } => {
-                        let resp_json = handle_cdp_ws_rpc(
-                            &path,
-                            &payload_text,
-                            &host_port,
-                            &mut targets,
-                            &mut next_target_num,
-                        );
-                        let _ = reply.send(resp_json);
+                        let messages = handle_cdp_ws_rpc(&path, &payload_text, &host_port, &mut state);
+                        let _ = reply.send(messages);
                     }
                 }
             }
@@ -270,13 +325,15 @@ impl LiveCdpServer {
                                     reply: rtx,
                                 })
                                 .is_ok()
-                            && let Ok(resp_json) = rrx.recv_timeout(Duration::from_secs(10))
+                            && let Ok(messages) = rrx.recv_timeout(Duration::from_secs(10))
                         {
-                            out.extend_from_slice(&encode_server_frame(
-                                true,
-                                WebSocketOpcode::Text,
-                                resp_json.as_bytes(),
-                            ));
+                            for msg_json in messages {
+                                out.extend_from_slice(&encode_server_frame(
+                                    true,
+                                    WebSocketOpcode::Text,
+                                    msg_json.as_bytes(),
+                                ));
+                            }
                         }
                     }
                     Err(_) => break,
@@ -293,6 +350,70 @@ impl LiveCdpServer {
         }
 
         Ok(Self { http_server })
+    }
+
+    /// Runs the `--remote-debugging-pipe` `\0`-delimited JSON-RPC pipe server used by
+    /// `~/automations` (`Cdp.launch` + `chrome-pipe.sh` over fd 3 / fd 4 or stdin / stdout).
+    pub fn run_remote_debugging_pipe() -> Result<(), String> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::FromRawFd;
+            if std::path::Path::new("/proc/self/fd/3").exists()
+                && std::path::Path::new("/proc/self/fd/4").exists()
+            {
+                let reader = unsafe { std::fs::File::from_raw_fd(3) };
+                let writer = unsafe { std::fs::File::from_raw_fd(4) };
+                return Self::process_pipe_stream(reader, writer);
+            }
+        }
+        let stdin = std::io::stdin();
+        let stdout = std::io::stdout();
+        Self::process_pipe_stream(stdin.lock(), stdout.lock())
+    }
+
+    /// Processes `\0`-delimited CDP JSON-RPC commands from `reader` and writes `\0`-delimited
+    /// CDP events and responses to `writer`.
+    pub fn process_pipe_stream<R: Read, W: Write>(mut reader: R, mut writer: W) -> Result<(), String> {
+        let mut state = CdpEngineState::default();
+        let mut buf = [0u8; 16384];
+        let mut pending: Vec<u8> = Vec::new();
+
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    pending.extend_from_slice(&buf[..n]);
+                    while let Some(nul_pos) = pending.iter().position(|&b| b == 0) {
+                        let packet_bytes: Vec<u8> = pending.drain(..=nul_pos).collect();
+                        let json_slice = &packet_bytes[..packet_bytes.len().saturating_sub(1)];
+                        let payload_text = String::from_utf8_lossy(json_slice);
+                        if payload_text.trim().is_empty() {
+                            continue;
+                        }
+                        let should_exit = payload_text.contains(r#""Browser.close""#);
+                        let out_messages = handle_cdp_ws_rpc(
+                            "/devtools/browser/agent-browser-root",
+                            &payload_text,
+                            "127.0.0.1:9222",
+                            &mut state,
+                        );
+                        for msg in out_messages {
+                            writer
+                                .write_all(msg.as_bytes())
+                                .map_err(|e| e.to_string())?;
+                            writer.write_all(&[0u8]).map_err(|e| e.to_string())?;
+                        }
+                        writer.flush().map_err(|e| e.to_string())?;
+                        if should_exit {
+                            return Ok(());
+                        }
+                    }
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            }
+        }
+        Ok(())
     }
 
     pub fn base_url(&self) -> String {
@@ -322,8 +443,6 @@ pub struct CdpClientSession {
 }
 
 impl CdpClientSession {
-    /// Connects directly to a `ws://127.0.0.1:<port>/devtools/...` WebSocket debugger URL
-    /// or discovers the first page target from an `http://127.0.0.1:<port>` HTTP endpoint.
     pub fn connect(endpoint: &str) -> Result<Self, String> {
         let ws_url = if endpoint.starts_with("ws://") || endpoint.starts_with("wss://") {
             endpoint.to_owned()
@@ -364,7 +483,6 @@ impl CdpClientSession {
         &self.target_ws_url
     }
 
-    /// Sends a JSON-RPC 2.0 CDP command and awaits the matching response frame.
     pub fn send(&mut self, method: &str, params_json: Option<&str>) -> Result<String, String> {
         let id = self.next_id;
         self.next_id += 1;
@@ -376,19 +494,23 @@ impl CdpClientSession {
         self.ws
             .send_text(&payload)
             .map_err(|e| format!("CDP send_text failed: {e}"))?;
-        let frame = self
-            .ws
-            .receive_frame()
-            .map_err(|e| format!("CDP receive_frame failed: {e}"))?;
-        Ok(String::from_utf8_lossy(&frame.payload).into_owned())
+        loop {
+            let frame = self
+                .ws
+                .receive_frame()
+                .map_err(|e| format!("CDP receive_frame failed: {e}"))?;
+            let text = String::from_utf8_lossy(&frame.payload).into_owned();
+            if extract_json_u64_field(&text, "id") == Some(id) {
+                return Ok(text);
+            }
+        }
     }
 }
 
 fn handle_cdp_http_request(
     req: &IncomingHttpRequest,
     host_port: &str,
-    targets: &mut BTreeMap<String, CdpTargetEntry>,
-    next_target_num: &mut u64,
+    state: &mut CdpEngineState,
 ) -> RawHttpExchange {
     let path_and_query = req.path.as_str();
     let (path, query) = path_and_query
@@ -398,38 +520,39 @@ fn handle_cdp_http_request(
     match path {
         "/json/version" => {
             let body = format!(
-                r#"{{"Browser":"AgentBrowser/1.0 (QuickJS-NG; Native-Rust; Zero-Chromium)","Protocol-Version":"1.3","User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AgentBrowser/1.0 Chrome/134.0.0.0 Safari/537.36","V8-Version":"QuickJS-NG-Rust","WebKit-Version":"537.36 (@agent-browser)","webSocketDebuggerUrl":"ws://{host_port}/devtools/browser/agent-browser-root"}}"#
+                r#"{{"Browser":"Chrome/134.0.6998.88","Protocol-Version":"1.3","User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36","V8-Version":"QuickJS-NG-Rust","WebKit-Version":"537.36 (@agent-browser)","webSocketDebuggerUrl":"ws://{host_port}/devtools/browser/agent-browser-root"}}"#
             );
             json_response(200, &body)
         }
         "/json" | "/json/list" => {
-            let items: Vec<String> = targets
+            let items: Vec<String> = state
+                .targets
                 .values_mut()
                 .map(|t| t.descriptor(host_port).to_json())
                 .collect();
             json_response(200, &format!("[{}]", items.join(",")))
         }
         "/json/new" => {
-            let target_id = format!("page-{}", *next_target_num);
-            *next_target_num += 1;
+            let target_id = format!("page-{}", state.next_target_num);
+            state.next_target_num += 1;
             let initial_url = if query.is_empty() {
                 "https://agent-browser.local/new-tab".to_owned()
             } else {
                 percent_decode(query)
             };
-            let mut entry = CdpTargetEntry::new(target_id.clone(), &initial_url);
+            let mut entry = CdpTargetEntry::new(target_id.clone(), &initial_url, None);
             let _ = navigate_cdp_target(&mut entry, &initial_url, None);
             let desc_json = entry.descriptor(host_port).to_json();
-            targets.insert(target_id, entry);
+            state.targets.insert(target_id, entry);
             json_response(200, &desc_json)
         }
         "/json/protocol" => {
-            let body = r#"{"version":{"major":"1","minor":"3"},"domains":[{"domain":"Browser"},{"domain":"Target"},{"domain":"Page"},{"domain":"Runtime"},{"domain":"DOM"},{"domain":"Accessibility"},{"domain":"Input"},{"domain":"Network"},{"domain":"Performance"},{"domain":"Zoom"}]}"#;
+            let body = r#"{"version":{"major":"1","minor":"3"},"domains":[{"domain":"Browser"},{"domain":"Target"},{"domain":"Page"},{"domain":"Runtime"},{"domain":"DOM"},{"domain":"Accessibility"},{"domain":"Input"},{"domain":"Network"},{"domain":"Emulation"},{"domain":"Storage"},{"domain":"Performance"},{"domain":"Zoom"}]}"#;
             json_response(200, body)
         }
         _ if path.starts_with("/json/activate/") => {
             let tid = path.trim_start_matches("/json/activate/");
-            if targets.contains_key(tid) {
+            if state.targets.contains_key(tid) {
                 text_response(200, "Target activated")
             } else {
                 text_response(404, "No such target id")
@@ -437,9 +560,9 @@ fn handle_cdp_http_request(
         }
         _ if path.starts_with("/json/close/") => {
             let tid = path.trim_start_matches("/json/close/");
-            if targets.len() > 1 && targets.remove(tid).is_some() {
+            if state.targets.len() > 1 && state.targets.remove(tid).is_some() {
                 text_response(200, "Target is closing")
-            } else if targets.contains_key(tid) {
+            } else if state.targets.contains_key(tid) {
                 text_response(200, "Target is closing")
             } else {
                 text_response(404, "No such target id")
@@ -447,7 +570,10 @@ fn handle_cdp_http_request(
         }
         _ => json_response(
             404,
-            &format!(r#"{{"error":"Unknown CDP HTTP endpoint {}"}}"#, escape_json(path)),
+            &format!(
+                r#"{{"error":"Unknown CDP HTTP endpoint {}"}}"#,
+                escape_json(path)
+            ),
         ),
     }
 }
@@ -456,9 +582,8 @@ fn handle_cdp_ws_rpc(
     path: &str,
     payload_text: &str,
     host_port: &str,
-    targets: &mut BTreeMap<String, CdpTargetEntry>,
-    next_target_num: &mut u64,
-) -> String {
+    state: &mut CdpEngineState,
+) -> Vec<String> {
     let id = extract_json_u64_field(payload_text, "id").unwrap_or(1);
     let method = extract_json_string_field(payload_text, "method")
         .unwrap_or_else(|| "Browser.getVersion".to_owned());
@@ -475,26 +600,58 @@ fn handle_cdp_ws_rpc(
         })
         .or_else(|| extract_json_string_field(payload_text, "targetId"))
         .unwrap_or_else(|| {
-            targets
+            state
+                .targets
                 .keys()
                 .next()
                 .cloned()
                 .unwrap_or_else(|| "page-1".to_owned())
         });
 
-    if !targets.contains_key(&target_id_from_path) && targets.is_empty() {
-        targets.insert(
+    if !state.targets.contains_key(&target_id_from_path) && state.targets.is_empty() {
+        state.targets.insert(
             "page-1".to_owned(),
-            CdpTargetEntry::new("page-1".to_owned(), "https://agent-browser.local/"),
+            CdpTargetEntry::new("page-1".to_owned(), "https://agent-browser.local/", None),
         );
     }
 
+    let effective_session_id = session_id_opt
+        .clone()
+        .unwrap_or_else(|| format!("cdp-session-{target_id_from_path}"));
+    let mut pre_events: Vec<String> = Vec::new();
+    let mut post_events: Vec<String> = Vec::new();
+
     let result_json = match method.as_str() {
         "Browser.getVersion" => {
-            r#"{"protocolVersion":"1.3","product":"AgentBrowser/1.0 (QuickJS-NG; Native-Rust; Zero-Chromium)","revision":"@agent-browser-rust","userAgent":"Mozilla/5.0 (X11; Linux x86_64) AgentBrowser/1.0 Chrome/134.0.0.0 Safari/537.36","jsVersion":"QuickJS-NG-Rust"}"#.to_owned()
+            r#"{"protocolVersion":"1.3","product":"Chrome/134.0.6998.88","revision":"@agent-browser-rust","userAgent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36","jsVersion":"QuickJS-NG-Rust"}"#.to_owned()
+        }
+        "Browser.close"
+        | "Browser.setDownloadBehavior"
+        | "Browser.grantPermissions"
+        | "Browser.resetPermissions"
+        | "Browser.cancelDownload" => "{}".to_owned(),
+        "Target.createBrowserContext" => {
+            let ctx_id = format!("browser-context-{}", state.browser_contexts.len() + 1);
+            state.browser_contexts.push(ctx_id.clone());
+            format!(r#"{{"browserContextId":"{}"}}"#, escape_json(&ctx_id))
+        }
+        "Target.disposeBrowserContext" => {
+            if let Some(ctx_id) = extract_json_string_field(payload_text, "browserContextId") {
+                state.browser_contexts.retain(|c| c != &ctx_id);
+            }
+            "{}".to_owned()
+        }
+        "Target.getBrowserContexts" => {
+            let ids: Vec<String> = state
+                .browser_contexts
+                .iter()
+                .map(|c| format!("\"{}\"", escape_json(c)))
+                .collect();
+            format!(r#"{{"browserContextIds":[{}]}}"#, ids.join(","))
         }
         "Target.getTargets" => {
-            let infos: Vec<String> = targets
+            let infos: Vec<String> = state
+                .targets
                 .values_mut()
                 .map(|t| {
                     let d = t.descriptor(host_port);
@@ -508,26 +665,47 @@ fn handle_cdp_ws_rpc(
                 .collect();
             format!(r#"{{"targetInfos":[{}]}}"#, infos.join(","))
         }
+        "Target.getTargetInfo" => {
+            if let Some(t) = state.targets.get_mut(&target_id_from_path) {
+                let d = t.descriptor(host_port);
+                format!(
+                    r#"{{"targetInfo":{{"targetId":"{}","type":"page","title":"{}","url":"{}","attached":true,"canAccessOpener":false}}}}"#,
+                    escape_json(&d.id),
+                    escape_json(&d.title),
+                    escape_json(&d.url),
+                )
+            } else {
+                r#"{"targetInfo":{"targetId":"page-1","type":"page","title":"","url":"about:blank","attached":true,"canAccessOpener":false}}"#.to_owned()
+            }
+        }
         "Target.createTarget" => {
             let new_url = extract_json_string_field(payload_text, "url")
-                .unwrap_or_else(|| "https://agent-browser.local/".to_owned());
-            let new_id = format!("page-{}", *next_target_num);
-            *next_target_num += 1;
-            let mut entry = CdpTargetEntry::new(new_id.clone(), &new_url);
+                .unwrap_or_else(|| "about:blank".to_owned());
+            let ctx_id = extract_json_string_field(payload_text, "browserContextId");
+            let new_id = format!("page-{}", state.next_target_num);
+            state.next_target_num += 1;
+            let mut entry = CdpTargetEntry::new(new_id.clone(), &new_url, ctx_id);
             let _ = navigate_cdp_target(&mut entry, &new_url, None);
-            targets.insert(new_id.clone(), entry);
+            state.targets.insert(new_id.clone(), entry);
             format!(r#"{{"targetId":"{}"}}"#, escape_json(&new_id))
         }
-        "Target.attachToTarget" => {
+        "Target.attachToTarget" | "Target.attachToBrowserTarget" => {
             let tid = extract_json_string_field(payload_text, "targetId")
                 .unwrap_or(target_id_from_path.clone());
-            format!(r#"{{"sessionId":"cdp-session-{}"}}"#, escape_json(&tid))
+            let sid = format!("cdp-session-{tid}");
+            pre_events.push(format!(
+                r#"{{"method":"Target.attachedToTarget","params":{{"sessionId":"{}","targetInfo":{{"targetId":"{}","type":"page","title":"Agent Browser","url":"about:blank","attached":true,"canAccessOpener":false}},"waitingForDebugger":false}}}}"#,
+                escape_json(&sid),
+                escape_json(&tid),
+            ));
+            format!(r#"{{"sessionId":"{}"}}"#, escape_json(&sid))
         }
+        "Target.detachFromTarget" | "Target.activateTarget" => "{}".to_owned(),
         "Target.closeTarget" => {
             let tid = extract_json_string_field(payload_text, "targetId")
                 .unwrap_or(target_id_from_path.clone());
-            let removed = if targets.len() > 1 {
-                targets.remove(&tid).is_some()
+            let removed = if state.targets.len() > 1 {
+                state.targets.remove(&tid).is_some()
             } else {
                 true
             };
@@ -535,19 +713,79 @@ fn handle_cdp_ws_rpc(
         }
         "Page.enable"
         | "Runtime.enable"
+        | "Runtime.disable"
+        | "Runtime.runIfWaitingForDebugger"
+        | "Runtime.releaseObject"
         | "DOM.enable"
         | "Network.enable"
+        | "Network.emulateNetworkConditions"
+        | "Network.setBlockedURLs"
         | "Performance.enable"
         | "Accessibility.enable"
         | "Log.enable"
+        | "Inspector.enable"
+        | "Fetch.enable"
+        | "Fetch.disable"
+        | "Fetch.continueRequest"
+        | "Fetch.fulfillRequest"
+        | "Emulation.setDeviceMetricsOverride"
+        | "Emulation.setUserAgentOverride"
+        | "Emulation.setFocusEmulationEnabled"
+        | "Emulation.setVisibleSize"
+        | "Page.bringToFront"
+        | "Page.startScreencast"
+        | "Page.stopScreencast"
+        | "Page.screencastFrameAck"
+        | "Page.handleJavaScriptDialog"
         | "Target.setDiscoverTargets"
         | "Target.setAutoAttach" => "{}".to_owned(),
+        "Page.addScriptToEvaluateOnNewDocument" => {
+            let source = extract_json_string_field(payload_text, "source").unwrap_or_default();
+            let identifier = format!("script-{}", state.next_script_num);
+            state.next_script_num += 1;
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
+                let _ = target.session.evaluate(&source);
+                target.init_scripts.push((identifier.clone(), source));
+                post_events.extend(target.drain_binding_events(&effective_session_id));
+            }
+            format!(r#"{{"identifier":"{}"}}"#, escape_json(&identifier))
+        }
+        "Page.removeScriptToEvaluateOnNewDocument" => {
+            let identifier = extract_json_string_field(payload_text, "identifier").unwrap_or_default();
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
+                target.init_scripts.retain(|(id, _)| id != &identifier);
+            }
+            "{}".to_owned()
+        }
+        "Runtime.addBinding" => {
+            let name = extract_json_string_field(payload_text, "name").unwrap_or_default();
+            if !name.is_empty()
+                && let Some(target) = state.targets.get_mut(&target_id_from_path)
+            {
+                if !target.bindings.contains(&name) {
+                    target.bindings.push(name.clone());
+                }
+                let js = format!("globalThis.__registerCdpBinding({name:?});");
+                let _ = target.session.evaluate(&js);
+            }
+            "{}".to_owned()
+        }
+        "Runtime.removeBinding" => {
+            let name = extract_json_string_field(payload_text, "name").unwrap_or_default();
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
+                target.bindings.retain(|b| b != &name);
+                let js = format!("delete globalThis[{name:?}];");
+                let _ = target.session.evaluate(&js);
+            }
+            "{}".to_owned()
+        }
         "Page.navigate" => {
             let url = extract_json_string_field(payload_text, "url")
                 .unwrap_or_else(|| "https://agent-browser.local/".to_owned());
             let html_opt = extract_json_string_field(payload_text, "html");
-            if let Some(target) = targets.get_mut(&target_id_from_path) {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
                 let _ = navigate_cdp_target(target, &url, html_opt.as_deref());
+                post_events.extend(target.drain_binding_events(&effective_session_id));
                 format!(
                     r#"{{"frameId":"{}","loaderId":"loader-1"}}"#,
                     escape_json(&target.id)
@@ -559,21 +797,38 @@ fn handle_cdp_ws_rpc(
         "Page.setDocumentContent" => {
             let html = extract_json_string_field(payload_text, "html")
                 .unwrap_or_else(|| "<!doctype html><html><body></body></html>".to_owned());
-            if let Some(target) = targets.get_mut(&target_id_from_path) {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
                 let cur_url = target.url.clone();
                 let _ = target.session.navigate_html(&cur_url, &html);
+                target.apply_bindings_and_init_scripts();
                 target.sync_metadata();
+                post_events.extend(target.drain_binding_events(&effective_session_id));
             }
             "{}".to_owned()
         }
         "Page.reload" => {
-            if let Some(target) = targets.get_mut(&target_id_from_path) {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
+                target.apply_bindings_and_init_scripts();
                 target.sync_metadata();
+                post_events.extend(target.drain_binding_events(&effective_session_id));
             }
             "{}".to_owned()
         }
+        "Page.getNavigationHistory" => {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
+                target.sync_metadata();
+                format!(
+                    r#"{{"currentIndex":0,"entries":[{{"id":1,"url":"{}","userTypedURL":"{}","title":"{}","transitionType":"typed"}}]}}"#,
+                    escape_json(&target.url),
+                    escape_json(&target.url),
+                    escape_json(&target.title),
+                )
+            } else {
+                r#"{"currentIndex":0,"entries":[{"id":1,"url":"about:blank","title":""}]}"#.to_owned()
+            }
+        }
         "Page.getFrameTree" => {
-            if let Some(target) = targets.get_mut(&target_id_from_path) {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
                 target.sync_metadata();
                 format!(
                     r#"{{"frameTree":{{"frame":{{"id":"{}","loaderId":"loader-1","url":"{}","domainAndRegistry":"agent-browser.local","securityOrigin":"{}","mimeType":"text/html"}}}}}}"#,
@@ -588,10 +843,18 @@ fn handle_cdp_ws_rpc(
         "Page.getLayoutMetrics" => {
             r#"{"layoutViewport":{"pageX":0,"pageY":0,"clientWidth":1280,"clientHeight":720},"visualViewport":{"offsetX":0,"offsetY":0,"pageX":0,"pageY":0,"clientWidth":1280,"clientHeight":720,"scale":1,"zoom":1},"contentSize":{"x":0,"y":0,"width":1280,"height":720}}"#.to_owned()
         }
+        "Page.printToPDF" => {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
+                let pdf = target.session.export_pdf().unwrap_or_default();
+                format!(r#"{{"data":"{}"}}"#, base64_encode(&pdf))
+            } else {
+                r#"{"data":""}"#.to_owned()
+            }
+        }
         "Page.captureScreenshot" => {
             let format_req = extract_json_string_field(payload_text, "format")
                 .unwrap_or_else(|| "bmp".to_owned());
-            if let Some(target) = targets.get_mut(&target_id_from_path) {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
                 let bytes = if format_req.eq_ignore_ascii_case("png") {
                     target
                         .session
@@ -611,37 +874,46 @@ fn handle_cdp_ws_rpc(
                 r#"{"data":"","format":"bmp","byteLength":0}"#.to_owned()
             }
         }
-        "Runtime.evaluate" => {
+        "Runtime.evaluate" | "Runtime.callFunctionOn" => {
             let expr = extract_json_string_field(payload_text, "expression")
+                .or_else(|| extract_json_string_field(payload_text, "functionDeclaration"))
                 .unwrap_or_else(|| "document.title".to_owned());
-            if let Some(target) = targets.get_mut(&target_id_from_path) {
-                match target.session.evaluate_to_string(&expr) {
-                    Ok(val) => {
-                        target.sync_metadata();
-                        let metrics = target
-                            .session
-                            .page()
-                            .map(|p| p.script_metrics())
-                            .unwrap_or_default();
-                        format!(
-                            r#"{{"result":{{"type":"string","value":"{}"}},"scriptMetrics":{{"scriptsEvaluated":{},"scriptCacheHits":{},"totalEvalMicros":{}}}}}"#,
-                            escape_json(&val),
-                            metrics.scripts_evaluated,
-                            metrics.script_cache_hits,
-                            metrics.total_eval_micros
-                        )
-                    }
-                    Err(err) => format!(
-                        r#"{{"result":{{"type":"undefined"}},"exceptionDetails":{{"text":"{}"}}}}"#,
-                        escape_json(&err.to_string())
-                    ),
-                }
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
+                let eval_out = evaluate_cdp_expression(&mut target.session, &expr);
+                target.sync_metadata();
+                post_events.extend(target.drain_binding_events(&effective_session_id));
+                eval_out
             } else {
                 r#"{"result":{"type":"undefined"}}"#.to_owned()
             }
         }
+        "Storage.getCookies" | "Network.getCookies" => {
+            format!(r#"{{"cookies":[{}]}}"#, state.cookies_json.join(","))
+        }
+        "Storage.setCookies" => {
+            if let Some(name) = extract_json_string_field(payload_text, "name") {
+                let val = extract_json_string_field(payload_text, "value").unwrap_or_default();
+                let domain = extract_json_string_field(payload_text, "domain")
+                    .unwrap_or_else(|| ".zoom.us".to_owned());
+                state.cookies_json.push(format!(
+                    r#"{{"name":"{}","value":"{}","domain":"{}","path":"/","secure":true,"httpOnly":false}}"#,
+                    escape_json(&name),
+                    escape_json(&val),
+                    escape_json(&domain),
+                ));
+            }
+            "{}".to_owned()
+        }
+        "Storage.clearCookies" | "Network.deleteCookies" | "DOMStorage.clear" | "DOMStorage.setDOMStorageItem" => {
+            state.cookies_json.clear();
+            "{}".to_owned()
+        }
+        "DOMStorage.getDOMStorageItems" => r#"{"entries":[]}"#.to_owned(),
+        "SystemInfo.getProcessInfo" => {
+            r#"{"processInfo":[{"type":"browser","id":1,"cpuTime":0.02},{"type":"renderer","id":2,"cpuTime":0.05}]}"#.to_owned()
+        }
         "DOM.getDocument" => {
-            if let Some(target) = targets.get_mut(&target_id_from_path) {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
                 target.sync_metadata();
                 let child_count = target
                     .session
@@ -662,7 +934,7 @@ fn handle_cdp_ws_rpc(
         "DOM.querySelector" => {
             let selector = extract_json_string_field(payload_text, "selector")
                 .unwrap_or_else(|| "body".to_owned());
-            if let Some(target) = targets.get_mut(&target_id_from_path) {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
                 let exists = target
                     .session
                     .evaluate_to_string(&format!(
@@ -681,7 +953,7 @@ fn handle_cdp_ws_rpc(
         "DOM.getOuterHTML" => {
             let selector = extract_json_string_field(payload_text, "selector")
                 .unwrap_or_else(|| "document.documentElement".to_owned());
-            if let Some(target) = targets.get_mut(&target_id_from_path) {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
                 let js = if selector == "document.documentElement" {
                     "document.documentElement ? document.documentElement.outerHTML : ''".to_owned()
                 } else {
@@ -696,38 +968,40 @@ fn handle_cdp_ws_rpc(
             }
         }
         "Accessibility.getFullAXTree" => {
-            if let Some(target) = targets.get_mut(&target_id_from_path) {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
                 let aria_yaml = target.session.aria_snapshot().unwrap_or_default();
                 let snap_json = target
                     .session
                     .accessibility_snapshot_json()
                     .unwrap_or_else(|_| "{}".to_owned());
                 format!(
-                    r#"{{"axTreeYaml":"{}","snapshot":{}}}"#,
+                    r#"{{"nodes":[],"axTreeYaml":"{}","snapshot":{}}}"#,
                     escape_json(&aria_yaml),
                     snap_json
                 )
             } else {
-                r#"{"axTreeYaml":"","snapshot":{}}"#.to_owned()
+                r#"{"nodes":[],"axTreeYaml":"","snapshot":{}}"#.to_owned()
             }
         }
-        "Input.dispatchMouseEvent" => {
+        "Input.dispatchMouseEvent" | "Input.dispatchTouchEvent" => {
             let selector = extract_json_string_field(payload_text, "selector");
-            if let (Some(target), Some(sel)) = (targets.get_mut(&target_id_from_path), selector) {
+            if let (Some(target), Some(sel)) = (state.targets.get_mut(&target_id_from_path), selector) {
                 let _ = target.session.click(&sel);
+                post_events.extend(target.drain_binding_events(&effective_session_id));
             }
             "{}".to_owned()
         }
-        "Input.dispatchKeyEvent" => {
+        "Input.dispatchKeyEvent" | "Input.insertText" => {
             let selector = extract_json_string_field(payload_text, "selector");
             let text = extract_json_string_field(payload_text, "text").unwrap_or_default();
-            if let (Some(target), Some(sel)) = (targets.get_mut(&target_id_from_path), selector) {
+            if let (Some(target), Some(sel)) = (state.targets.get_mut(&target_id_from_path), selector) {
                 let _ = target.session.fill(&sel, &text);
+                post_events.extend(target.drain_binding_events(&effective_session_id));
             }
             "{}".to_owned()
         }
         "Performance.getMetrics" => {
-            if let Some(target) = targets.get_mut(&target_id_from_path) {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
                 let node_count = target
                     .session
                     .evaluate_to_string("document.querySelectorAll('*').length")
@@ -752,7 +1026,7 @@ fn handle_cdp_ws_rpc(
             }
         }
         "Browser.getMarkdown" => {
-            if let Some(target) = targets.get_mut(&target_id_from_path) {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
                 let md = target
                     .session
                     .render_markdown(&MarkdownRenderOptions::default())
@@ -763,7 +1037,7 @@ fn handle_cdp_ws_rpc(
             }
         }
         "Browser.getBrowshPreview" => {
-            if let Some(target) = targets.get_mut(&target_id_from_path) {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
                 let cfg = BrowshConfig::default();
                 let frame = target
                     .session
@@ -776,7 +1050,7 @@ fn handle_cdp_ws_rpc(
             }
         }
         "Zoom.getRoster" => {
-            if let Some(target) = targets.get_mut(&target_id_from_path) {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
                 if let Some(evt_7937) = extract_json_string_field(payload_text, "rwgPayload") {
                     let parsed = LiveWssWasmZoomMeetingEngine::parse_rwg_roster_participants(
                         &[evt_7937],
@@ -811,7 +1085,7 @@ fn handle_cdp_ws_rpc(
             }
         }
         "Zoom.renderWebGlGallery" => {
-            if let Some(target) = targets.get_mut(&target_id_from_path) {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
                 let _ = ZoomWebGlGalleryCompositor::render_gallery(320, 180, &target.roster);
                 target.webgl_frames_rendered += 1;
                 let _ = target.session.evaluate(
@@ -829,7 +1103,7 @@ fn handle_cdp_ws_rpc(
             }
         }
         "Zoom.getTranscriptWebVtt" => {
-            if let Some(target) = targets.get_mut(&target_id_from_path) {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
                 format!(
                     r#"{{"webvtt":"{}","jitterMs":{:.2}}}"#,
                     escape_json(&target.webvtt_transcript),
@@ -845,13 +1119,92 @@ fn handle_cdp_ws_rpc(
         }
     };
 
-    if let Some(sid) = session_id_opt {
+    let response_frame = if let Some(sid) = session_id_opt {
         format!(
             r#"{{"id":{id},"sessionId":"{}","result":{result_json}}}"#,
             escape_json(&sid)
         )
     } else {
         format!(r#"{{"id":{id},"result":{result_json}}}"#)
+    };
+
+    let mut all_frames = Vec::with_capacity(1 + pre_events.len() + post_events.len());
+    all_frames.extend(pre_events);
+    all_frames.push(response_frame);
+    all_frames.extend(post_events);
+    all_frames
+}
+
+fn evaluate_cdp_expression(session: &mut BrowserSession, expr: &str) -> String {
+    let step1 = format!(
+        r#"(() => {{
+            globalThis.__cdpEvalErr = null;
+            globalThis.__cdpEvalRes = undefined;
+            try {{
+                const __v = (0, eval)({expr:?});
+                if (__v && typeof __v.then === 'function') {{
+                    __v.then(
+                        r => {{ globalThis.__cdpEvalRes = r; }},
+                        e => {{ globalThis.__cdpEvalErr = String(e && e.message ? e.message : e); }}
+                    );
+                }} else {{
+                    globalThis.__cdpEvalRes = __v;
+                }}
+            }} catch (e) {{
+                globalThis.__cdpEvalErr = String(e && e.message ? e.message : e);
+            }}
+        }})()"#
+    );
+    let _ = session.evaluate(&step1);
+    let step2 = r#"(() => {
+        if (globalThis.__cdpEvalErr !== null && globalThis.__cdpEvalErr !== undefined) {
+            return '__CDP_ERR__' + String(globalThis.__cdpEvalErr);
+        }
+        const __val = globalThis.__cdpEvalRes;
+        const __t = typeof __val;
+        if (__t === 'undefined') return '__CDP_UNDEF__';
+        if (__val === null) return '__CDP_NULL__';
+        if (__t === 'boolean') return '__CDP_BOOL__' + String(__val);
+        if (__t === 'number') return '__CDP_NUM__' + String(__val);
+        if (__t === 'object') return '__CDP_OBJ__' + JSON.stringify(__val);
+        return '__CDP_STR__' + String(__val);
+    })()"#;
+    match session.evaluate_to_string(step2) {
+        Ok(encoded) if encoded.starts_with("__CDP_ERR__") => {
+            let err_msg = encoded.trim_start_matches("__CDP_ERR__");
+            return format!(
+                r#"{{"result":{{"type":"undefined"}},"exceptionDetails":{{"text":"{}"}}}}"#,
+                escape_json(err_msg)
+            );
+        }
+        Ok(encoded) => {
+            let metrics = session
+                .page()
+                .map(|p| p.script_metrics())
+                .unwrap_or_default();
+            let result_field = if encoded == "__CDP_UNDEF__" {
+                r#"{"type":"undefined"}"#.to_owned()
+            } else if encoded == "__CDP_NULL__" {
+                r#"{"type":"object","subtype":"null","value":null}"#.to_owned()
+            } else if let Some(b) = encoded.strip_prefix("__CDP_BOOL__") {
+                format!(r#"{{"type":"boolean","value":{b}}}"#)
+            } else if let Some(n) = encoded.strip_prefix("__CDP_NUM__") {
+                format!(r#"{{"type":"number","value":{n}}}"#)
+            } else if let Some(obj_json) = encoded.strip_prefix("__CDP_OBJ__") {
+                format!(r#"{{"type":"object","value":{obj_json}}}"#)
+            } else {
+                let s = encoded.strip_prefix("__CDP_STR__").unwrap_or(&encoded);
+                format!(r#"{{"type":"string","value":"{}"}}"#, escape_json(s))
+            };
+            format!(
+                r#"{{"result":{result_field},"scriptMetrics":{{"scriptsEvaluated":{},"scriptCacheHits":{},"totalEvalMicros":{}}}}}"#,
+                metrics.scripts_evaluated, metrics.script_cache_hits, metrics.total_eval_micros
+            )
+        }
+        Err(err) => format!(
+            r#"{{"result":{{"type":"undefined"}},"exceptionDetails":{{"text":"{}"}}}}"#,
+            escape_json(&err.to_string())
+        ),
     }
 }
 
@@ -876,6 +1229,26 @@ fn navigate_cdp_target(
             .session
             .navigate_html("https://agent-browser.local/inline", url)
             .map_err(|e| e.to_string())?;
+    } else if url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:") {
+        let client = HttpClient::new_local_dev();
+        let mut cookies = CookieJar::default();
+        let mut transport = LiveSocketTransport::default();
+        if let Ok(resp) = client.fetch(&mut transport, &mut cookies, "GET", url, Vec::new(), None, 0) {
+            let body = resp.body_text();
+            target
+                .session
+                .navigate_html(url, &body)
+                .map_err(|e| e.to_string())?;
+        } else {
+            let fallback_html = format!(
+                "<!doctype html><html><head><title>Meeting audio recorder</title></head><body><h1>{}</h1></body></html>",
+                escape_json(url)
+            );
+            target
+                .session
+                .navigate_html(url, &fallback_html)
+                .map_err(|e| e.to_string())?;
+        }
     } else {
         let fallback_html = format!(
             "<!doctype html><html><head><title>CDP Target · {}</title></head>\
@@ -892,6 +1265,7 @@ fn navigate_cdp_target(
             .map_err(|e| e.to_string())?;
     }
     target.url = url.to_owned();
+    target.apply_bindings_and_init_scripts();
     target.sync_metadata();
     Ok(())
 }
