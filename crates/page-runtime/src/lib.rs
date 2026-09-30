@@ -761,9 +761,36 @@ impl PageRuntime {
             return Ok(false);
         }
         let mut toggled_details: Option<NodeId> = None;
+        let mut enclosing_form: Option<NodeId> = None;
         self.with_tree_mut(|tree| -> Result<(), DomError> {
             let _ = tree.set_active_element(Some(element));
             let node = tree.get(element)?;
+            let tag_lower = node.tag_name.to_ascii_lowercase();
+            let is_submit_control = (tag_lower == "button"
+                && node
+                    .get_attribute("type")
+                    .is_none_or(|t| t.eq_ignore_ascii_case("submit")))
+                || (tag_lower == "input"
+                    && node
+                        .get_attribute("type")
+                        .is_some_and(|t| t.eq_ignore_ascii_case("submit")))
+                || node
+                    .get_attribute("role")
+                    .is_some_and(|r| r.eq_ignore_ascii_case("button"));
+            if is_submit_control {
+                let mut cur = node.parent;
+                while let Some(pid) = cur {
+                    if let Ok(pnode) = tree.get(pid) {
+                        if pnode.is_html_element() && pnode.tag_name.eq_ignore_ascii_case("form") {
+                            enclosing_form = Some(pid);
+                            break;
+                        }
+                        cur = pnode.parent;
+                    } else {
+                        break;
+                    }
+                }
+            }
             if node.is_html_element() && node.tag_name == "input" {
                 let input_type = node
                     .get_attribute("type")
@@ -793,6 +820,14 @@ impl PageRuntime {
         })??;
         let res =
             self.dispatch_event(EventTargetId::Node(element), "click", true, true, timeout)?;
+        let mut final_res = res;
+        if res
+            && let Some(form_id) = enclosing_form
+            && let Ok(submit_res) =
+                self.dispatch_event(EventTargetId::Node(form_id), "submit", true, true, timeout)
+        {
+            final_res = submit_res;
+        }
         if let Some(details_id) = toggled_details {
             let _ = self.dispatch_event(
                 EventTargetId::Node(details_id),
@@ -802,7 +837,7 @@ impl PageRuntime {
                 timeout,
             );
         }
-        Ok(res)
+        Ok(final_res)
     }
 
     pub fn set_input_value(
@@ -824,6 +859,28 @@ impl PageRuntime {
                 tree.set_text_content(element, value)?;
             } else {
                 tree.set_control_value(element, value)?;
+                let _ = tree.set_attribute(element, "value", value);
+            }
+            // Enable SSR-disabled submit buttons inside the same <form> when user enters input
+            let mut cur = tree.get(element).ok().and_then(|n| n.parent);
+            while let Some(pid) = cur {
+                if let Ok(pnode) = tree.get(pid) {
+                    if pnode.tag_name.eq_ignore_ascii_case("form") {
+                        if let Ok(btns) = DocumentQueries::query_selector_all(
+                            tree,
+                            pid,
+                            "button[disabled], input[type=\"submit\"][disabled]",
+                        ) {
+                            for btn_id in btns {
+                                let _ = tree.remove_attribute(btn_id, "disabled");
+                            }
+                        }
+                        break;
+                    }
+                    cur = pnode.parent;
+                } else {
+                    break;
+                }
             }
             Ok(())
         })??;

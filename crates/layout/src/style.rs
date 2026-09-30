@@ -290,13 +290,100 @@ struct CssRule {
     selector: String,
     declarations: Vec<(String, String, bool)>,
     order: usize,
+    specificity: agent_browser_dom::Specificity,
+}
+
+#[derive(Default)]
+struct StylesheetIndex {
+    rules: Vec<CssRule>,
+    by_id: BTreeMap<String, Vec<usize>>,
+    by_class: BTreeMap<String, Vec<usize>>,
+    by_tag: BTreeMap<String, Vec<usize>>,
+    universal: Vec<usize>,
+}
+
+fn extract_rightmost_key(selector: &str) -> (Option<String>, Option<String>, Option<String>) {
+    let trimmed = selector.trim();
+    if trimmed.is_empty() {
+        return (None, None, None);
+    }
+    let mut last_split = 0usize;
+    let mut bracket_depth = 0usize;
+    let mut paren_depth = 0usize;
+    for (idx, ch) in trimmed.char_indices() {
+        match ch {
+            '[' => bracket_depth += 1,
+            ']' => bracket_depth = bracket_depth.saturating_sub(1),
+            '(' => paren_depth += 1,
+            ')' => paren_depth = paren_depth.saturating_sub(1),
+            ' ' | '\t' | '\n' | '>' | '+' | '~' if bracket_depth == 0 && paren_depth == 0 => {
+                last_split = idx + ch.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    let right = trimmed[last_split..].trim();
+    if right.is_empty() || right.contains('(') {
+        return (None, None, None);
+    }
+    if let Some(hash_pos) = right.find('#') {
+        let after = &right[hash_pos + 1..];
+        let id_str: String = after
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .collect();
+        if !id_str.is_empty() {
+            return (Some(id_str), None, None);
+        }
+    }
+    if let Some(dot_pos) = right.find('.') {
+        let after = &right[dot_pos + 1..];
+        let cls_str: String = after
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .collect();
+        if !cls_str.is_empty() {
+            return (None, Some(cls_str), None);
+        }
+    }
+    let tag_str: String = right
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    if !tag_str.is_empty() {
+        return (None, None, Some(tag_str.to_ascii_lowercase()));
+    }
+    (None, None, None)
+}
+
+impl StylesheetIndex {
+    fn build(rules: Vec<CssRule>) -> Self {
+        let mut index = Self {
+            rules,
+            ..Self::default()
+        };
+        for (idx, rule) in index.rules.iter().enumerate() {
+            let (id_opt, cls_opt, tag_opt) = extract_rightmost_key(&rule.selector);
+            if let Some(id) = id_opt {
+                index.by_id.entry(id).or_default().push(idx);
+            } else if let Some(cls) = cls_opt {
+                index.by_class.entry(cls).or_default().push(idx);
+            } else if let Some(tag) = tag_opt {
+                index.by_tag.entry(tag).or_default().push(idx);
+            } else {
+                index.universal.push(idx);
+            }
+        }
+        index
+    }
 }
 
 pub fn compute_styles(tree: &DocumentTree) -> BTreeMap<NodeId, ComputedStyle> {
     let rules = collect_stylesheet_rules(tree);
+    let index = StylesheetIndex::build(rules);
     let mut styles = BTreeMap::new();
     let root = tree.root();
-    compute_node_style_recursive(tree, root, None, &rules, &mut styles);
+    compute_node_style_recursive(tree, root, None, &index, &mut styles);
     styles
 }
 
@@ -306,6 +393,22 @@ fn collect_stylesheet_rules(tree: &DocumentTree) -> Vec<CssRule> {
     let style_ids =
         DocumentQueries::get_elements_by_tag_name(tree, tree.root(), "style").unwrap_or_default();
     for id in style_ids {
+        let mut inside_noscript = false;
+        let mut p = tree.get(id).ok().and_then(|n| n.parent);
+        while let Some(pid) = p {
+            if let Ok(pn) = tree.get(pid) {
+                if pn.tag_name.eq_ignore_ascii_case("noscript") {
+                    inside_noscript = true;
+                    break;
+                }
+                p = pn.parent;
+            } else {
+                break;
+            }
+        }
+        if inside_noscript {
+            continue;
+        }
         if let Ok(css_text) = tree.text_content(id) {
             parse_stylesheet(&css_text, &mut order, &mut rules);
         }
@@ -397,10 +500,12 @@ fn parse_stylesheet(css: &str, order: &mut usize, out: &mut Vec<CssRule>) {
         for single_selector in header.split(',') {
             let trimmed = single_selector.trim();
             if !trimmed.is_empty() {
+                let specificity = selector_specificity(trimmed).unwrap_or_default();
                 out.push(CssRule {
                     selector: trimmed.to_owned(),
                     declarations: declarations.clone(),
                     order: *order,
+                    specificity,
                 });
                 *order += 1;
             }
@@ -457,7 +562,7 @@ fn compute_node_style_recursive(
     tree: &DocumentTree,
     node_id: NodeId,
     parent_style: Option<&ComputedStyle>,
-    rules: &[CssRule],
+    index: &StylesheetIndex,
     out: &mut BTreeMap<NodeId, ComputedStyle>,
 ) {
     let Ok(node) = tree.get(node_id) else {
@@ -466,6 +571,18 @@ fn compute_node_style_recursive(
 
     if node.kind == NodeKind::Element {
         let tag = node.tag_name.to_ascii_lowercase();
+        if matches!(
+            tag.as_str(),
+            "head" | "meta" | "link" | "script" | "style" | "title" | "noscript" | "template"
+        ) {
+            let mut hidden_style = default_style_for_tag(&tag, parent_style);
+            hidden_style.display = Display::None;
+            hidden_style
+                .properties
+                .insert("display".to_owned(), "none".to_owned());
+            out.insert(node_id, hidden_style);
+            return;
+        }
 
         let mut style = default_style_for_tag(&tag, parent_style);
 
@@ -492,13 +609,34 @@ fn compute_node_style_recursive(
             }
         }
 
+        let mut candidate_indices: Vec<usize> = Vec::with_capacity(32);
+        candidate_indices.extend_from_slice(&index.universal);
+        if let Some(tag_rules) = index.by_tag.get(&tag) {
+            candidate_indices.extend_from_slice(tag_rules);
+        }
+        if let Some(id_attr) = node.get_attribute("id") {
+            let id_trimmed = id_attr.trim();
+            if let Some(id_rules) = index.by_id.get(id_trimmed) {
+                candidate_indices.extend_from_slice(id_rules);
+            }
+        }
+        if let Some(class_attr) = node.get_attribute("class") {
+            for cls in class_attr.split_whitespace() {
+                if let Some(cls_rules) = index.by_class.get(cls) {
+                    candidate_indices.extend_from_slice(cls_rules);
+                }
+            }
+        }
+        candidate_indices.sort_unstable();
+        candidate_indices.dedup();
+
         // Match stylesheet rules sorted by (important, specificity, order)
         let mut matched = Vec::new();
-        for rule in rules {
+        for rule_idx in candidate_indices {
+            let rule = &index.rules[rule_idx];
             if DocumentQueries::matches(tree, node_id, &rule.selector).unwrap_or(false) {
-                let spec = selector_specificity(&rule.selector).unwrap_or_default();
                 for decl in &rule.declarations {
-                    matched.push((spec, rule.order, decl));
+                    matched.push((rule.specificity, rule.order, decl));
                 }
             }
         }
@@ -552,13 +690,13 @@ fn compute_node_style_recursive(
 
         let children = node.children.clone();
         for child in children {
-            compute_node_style_recursive(tree, child, Some(&style_clone), rules, out);
+            compute_node_style_recursive(tree, child, Some(&style_clone), index, out);
         }
     } else {
         let inherited = parent_style.cloned().unwrap_or_default();
         let children = node.children.clone();
         for child in children {
-            compute_node_style_recursive(tree, child, Some(&inherited), rules, out);
+            compute_node_style_recursive(tree, child, Some(&inherited), index, out);
         }
     }
 }

@@ -84,15 +84,30 @@ fn extract_interactive_items(browser: &mut MultiTabBrowser) -> Vec<InteractiveIt
         return Vec::new();
     };
     let js = r#"(() => {
-        const els = document.querySelectorAll('a[href], button, input, textarea, select, [role="button"], [role="link"]');
+        const els = document.querySelectorAll('a[href], button, input:not([type="hidden"]), textarea, select, [role="button"], [role="link"]');
         const out = [];
         for (let i = 0; i < els.length; i++) {
             const el = els[i];
-            if (el.style && (el.style.display === 'none' || el.style.visibility === 'hidden')) continue;
+            if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true' || el.getAttribute('tabindex') === '-1') continue;
+            let hiddenAncestor = false;
+            let p = el;
+            while (p) {
+                if (p.hasAttribute && (p.hasAttribute('hidden') || p.getAttribute('aria-hidden') === 'true')) {
+                    hiddenAncestor = true;
+                    break;
+                }
+                if (p.style && (p.style.display === 'none' || p.style.visibility === 'hidden')) {
+                    hiddenAncestor = true;
+                    break;
+                }
+                p = p.parentNode;
+            }
+            if (hiddenAncestor) continue;
             const tag = (el.tagName || '').toLowerCase();
             let kind = tag;
             if (tag === 'a') kind = 'link';
             else if (tag === 'input') kind = 'input:' + (el.getAttribute('type') || 'text');
+            else if (el.getAttribute('role') === 'button') kind = 'button';
             const label = (
                 el.getAttribute('aria-label') ||
                 el.textContent ||
@@ -102,15 +117,20 @@ fn extract_interactive_items(browser: &mut MultiTabBrowser) -> Vec<InteractiveIt
                 tag
             ).replace(/\s+/g, ' ').trim();
             if (!label && tag === 'a') continue;
+            if (tag === 'input' && (el.getAttribute('name') === 'ca' || label.toLowerCase().includes('hear or see'))) continue;
+            if (tag === 'button' && label.toLowerCase().includes('numbers you hear')) continue;
             const href = el.getAttribute('href') || '';
+            const itemIdx = out.length + 1;
+            el.setAttribute('data-ab-idx', String(itemIdx));
             const id = el.getAttribute('id');
-            const name = el.getAttribute('name');
-            let selector = tag;
-            if (id) selector = '#' + id;
-            else if (name) selector = tag + '[name="' + name + '"]';
-            else if (href) selector = 'a[href="' + href + '"]';
-            const value = el.value || '';
-            out.push([kind, label.slice(0, 80), href, selector, String(value).slice(0, 60)].join('\t'));
+            let selector = '[data-ab-idx="' + itemIdx + '"]';
+            if (id && /^[A-Za-z][A-Za-z0-9_-]*$/.test(id) && document.querySelectorAll('#' + id).length === 1) {
+                selector = '#' + id;
+            }
+            const rawValue = String(el.value || el.getAttribute('value') || '');
+            const isPassword = (el.getAttribute('type') || '').toLowerCase() === 'password';
+            const value = isPassword ? '*'.repeat(rawValue.length) : rawValue;
+            out.push([kind, label.slice(0, 80), href, selector, value.slice(0, 60)].join('\t'));
         }
         return out.join('\n');
     })()"#;
@@ -425,6 +445,10 @@ impl Drop for RawTermGuard {
     }
 }
 
+fn truncate_chars(s: &str, max_chars: usize) -> String {
+    s.chars().take(max_chars).collect()
+}
+
 fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), String> {
     let mut current_url = initial_url.to_owned();
     let (mut load_ms, mut final_url, mut title) = navigate_session_live(browser, &current_url)?;
@@ -440,17 +464,19 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
     let guard = RawTermGuard::enter();
     let mut stdin = io::stdin();
 
-    loop {
-        let items = extract_interactive_items(browser);
-        if !items.is_empty() && selected_idx >= items.len() {
-            selected_idx = items.len() - 1;
-        }
-        let rss_mb = current_rss_mb();
+    let mut page_dirty = true;
+    let mut last_view_mode: u8 = 0;
+    let mut items: Vec<InteractiveItem> = Vec::new();
+    let mut browsh_ansi = String::new();
+    let mut markdown = String::new();
+    let mut ax_tree = String::new();
 
-        let (browsh_ansi, markdown, ax_tree) = {
+    loop {
+        if page_dirty || last_view_mode != view_mode {
+            items = extract_interactive_items(browser);
             let session = browser.active_session_mut().map_err(|e| e.to_string())?;
             let b_cols = if view_mode == 1 { 44 } else { 80 };
-            let browsh = session
+            browsh_ansi = session
                 .render_browsh_preview(&BrowshConfig {
                     cols: b_cols,
                     rows: 18,
@@ -458,25 +484,33 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                 })
                 .map(|f| f.to_ansi_truecolor())
                 .unwrap_or_default();
-            let md = session
+            markdown = session
                 .render_markdown(&MarkdownRenderOptions::default())
                 .unwrap_or_default();
-            let ax = session
+            ax_tree = session
                 .snapshot()
                 .map(|s| s.format_tree())
                 .unwrap_or_default();
-            (browsh, md, ax)
-        };
+            page_dirty = false;
+            last_view_mode = view_mode;
+        }
+        if !items.is_empty() && selected_idx >= items.len() {
+            selected_idx = items.len() - 1;
+        }
+        let visible_rows = 10usize;
+        if selected_idx < scroll_offset {
+            scroll_offset = selected_idx;
+        } else if selected_idx >= scroll_offset + visible_rows {
+            scroll_offset = selected_idx + 1 - visible_rows;
+        }
+        let rss_mb = current_rss_mb();
 
         // Clear screen and draw TUI frame
         print!("\x1b[2J\x1b[H");
+        let clipped_url = truncate_chars(&final_url, 52);
         println!(
             "\x1b[1;37;44m AGENT-BROWSER TUI \x1b[0m\x1b[30;47m {:<52} \x1b[0m\x1b[1;32;40m {:>6.1}ms | {:>4.1}MB \x1b[0m",
-            if final_url.len() > 52 {
-                &final_url[..52]
-            } else {
-                &final_url
-            },
+            clipped_url,
             load_ms,
             rss_mb
         );
@@ -486,13 +520,10 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
             (3, "3:Visual (Browsh)"),
             (4, "4:AX Tree"),
         ];
+        let clipped_title = truncate_chars(&title, 34);
         print!(
             "\x1b[48;5;236m Title: {:<34} ",
-            if title.len() > 34 {
-                &title[..34]
-            } else {
-                &title
-            }
+            clipped_title
         );
         for (m, label) in tabs {
             if view_mode == m {
@@ -680,6 +711,7 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                         title = t;
                         selected_idx = 0;
                         scroll_offset = 0;
+                        page_dirty = true;
                         status_msg = format!("Navigated to {final_url}");
                     }
                     Err(err) => {
@@ -695,6 +727,7 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                 current_url = final_url.clone();
                 title = t;
                 selected_idx = 0;
+                page_dirty = true;
                 status_msg =
                     "Joined Zoom Meeting 7982110526 with active Notetaker & 48kHz PCM capture"
                         .to_owned();
@@ -704,6 +737,7 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                 load_ms = ms;
                 final_url = f_url;
                 title = t;
+                page_dirty = true;
                 status_msg = format!("Reloaded {final_url}");
             }
         } else if buf[0] == b'b' {
@@ -715,50 +749,104 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                     .evaluate_to_string("document.title")
                     .unwrap_or_default();
                 selected_idx = 0;
+                page_dirty = true;
                 status_msg = format!("Back to {final_url}");
             }
         } else if buf[0] == b'\r' || buf[0] == b'\n' {
             if let Some(sel) = items.get(selected_idx).cloned() {
                 if sel.kind.starts_with("input") || sel.kind == "textarea" {
-                    guard.pause_for_prompt();
-                    print!("\n\x1b[1;32mEnter value for {}: \x1b[0m", sel.label);
-                    let _ = io::stdout().flush();
-                    let mut val = String::new();
-                    let _ = stdin.lock().read_line(&mut val);
-                    guard.resume_after_prompt();
-                    let clean_val = val.trim_end_matches(&['\r', '\n'][..]);
+                    let is_password = sel.kind.eq_ignore_ascii_case("input:password")
+                        || sel.label.to_ascii_lowercase().contains("password");
+                    let clean_val = if is_password && guard.active {
+                        let _ = Command::new("stty")
+                            .args(["-echo", "-icanon", "min", "1", "time", "0"])
+                            .status();
+                        print!(
+                            "\n\x1b[1;32mEnter value for {} (obscured): \x1b[0m\x1b[?25h",
+                            sel.label
+                        );
+                        let _ = io::stdout().flush();
+                        let mut chars = Vec::<char>::new();
+                        let mut byte_buf = [0u8; 4];
+                        loop {
+                            let Ok(read_n) = stdin.read(&mut byte_buf) else {
+                                break;
+                            };
+                            if read_n == 0 {
+                                break;
+                            }
+                            let b = byte_buf[0];
+                            if b == b'\r' || b == b'\n' {
+                                println!();
+                                break;
+                            } else if b == 127 || b == 8 {
+                                if chars.pop().is_some() {
+                                    print!("\x08 \x08");
+                                    let _ = io::stdout().flush();
+                                }
+                            } else if b == 3 || b == 27 {
+                                println!();
+                                break;
+                            } else if let Ok(s) = std::str::from_utf8(&byte_buf[..read_n]) {
+                                for ch in s.chars() {
+                                    if !ch.is_control() {
+                                        chars.push(ch);
+                                        print!("*");
+                                    }
+                                }
+                                let _ = io::stdout().flush();
+                            }
+                        }
+                        print!("\x1b[?25l");
+                        let _ = io::stdout().flush();
+                        chars.into_iter().collect::<String>()
+                    } else {
+                        guard.pause_for_prompt();
+                        print!("\n\x1b[1;32mEnter value for {}: \x1b[0m", sel.label);
+                        let _ = io::stdout().flush();
+                        let mut val = String::new();
+                        let _ = stdin.lock().read_line(&mut val);
+                        guard.resume_after_prompt();
+                        val.trim_end_matches(&['\r', '\n'][..]).to_owned()
+                    };
                     if let Ok(session) = browser.active_session_mut() {
-                        let _ = session.fill(&sel.selector, clean_val);
-                        status_msg = format!("Filled `{}` = \"{}\"", sel.label, clean_val);
-                    }
-                } else if !sel.href.is_empty() {
-                    let next_url =
-                        if sel.href.starts_with("http://") || sel.href.starts_with("https://") {
-                            sel.href.clone()
-                        } else if let Ok(base) = agent_browser_net::ParsedUrl::parse(&final_url)
-                            && let Ok(resolved) = base.resolve(&sel.href)
-                        {
-                            resolved.href()
+                        let _ = session.fill(&sel.selector, &clean_val);
+                        let display_val = if is_password {
+                            "*".repeat(clean_val.chars().count())
                         } else {
-                            sel.href.clone()
+                            clean_val
                         };
-                    match navigate_session_live(browser, &next_url) {
-                        Ok((ms, f_url, t)) => {
-                            load_ms = ms;
-                            final_url = f_url;
-                            current_url = final_url.clone();
-                            title = t;
-                            selected_idx = 0;
-                            scroll_offset = 0;
-                            status_msg = format!("Followed link to {final_url}");
+                        page_dirty = true;
+                        if selected_idx + 1 < items.len() {
+                            selected_idx += 1;
                         }
-                        Err(err) => {
-                            status_msg = format!("Failed to follow {}: {err}", next_url);
-                        }
+                        status_msg = format!("Filled `{}` = \"{}\"", sel.label, display_val);
                     }
                 } else if let Ok(session) = browser.active_session_mut() {
-                    let _ = session.click(&sel.selector);
-                    status_msg = format!("Clicked button `{}` ({})", sel.label, sel.selector);
+                    let t_act = Instant::now();
+                    match session.activate_control(&sel.selector) {
+                        Ok(msg) => {
+                            load_ms = t_act.elapsed().as_secs_f64() * 1000.0;
+                            if let Some(u) = session.current_url() {
+                                if u != final_url {
+                                    selected_idx = 0;
+                                    scroll_offset = 0;
+                                }
+                                final_url = u.to_owned();
+                                current_url = final_url.clone();
+                            }
+                            if let Ok(t) = session.evaluate_to_string("document.title")
+                                && !t.is_empty()
+                            {
+                                title = t;
+                            }
+                            page_dirty = true;
+                            status_msg = msg;
+                        }
+                        Err(err) => {
+                            status_msg = format!("Action failed on `{}`: {err}", sel.label);
+                        }
+                    }
                 }
             }
         }
@@ -768,6 +856,11 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
 }
 
 fn run_repl(browser: &mut MultiTabBrowser) {
+    if let Ok(session) = browser.active_session_mut()
+        && session.page().is_err()
+    {
+        let _ = session.navigate_html("https://example.com/", "<!doctype html><html><body></body></html>");
+    }
     println!(
         "Entering interactive Agent Browser shell. Type 'help' for commands or 'quit' to exit."
     );
@@ -851,6 +944,48 @@ fn run_repl(browser: &mut MultiTabBrowser) {
                 eprintln!("Error: {err}");
             }
             continue;
+        }
+        if trimmed == "items" {
+            for item in extract_interactive_items(browser) {
+                println!(
+                    "  [{:>2}] ({:<12}) {:<32} selector=`{}` value=\"{}\"",
+                    item.index, item.kind, item.label, item.selector, item.value
+                );
+            }
+            continue;
+        }
+        if let Some(js) = trimmed.strip_prefix("eval ") {
+            if let Ok(session) = browser.active_session_mut() {
+                match session.evaluate_to_string(js.trim()) {
+                    Ok(val) => println!("{val}"),
+                    Err(err) => eprintln!("Error: {err}"),
+                }
+            }
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("fill ") {
+            let rest_trimmed = rest.trim();
+            if let Some((sel, val)) = rest_trimmed.split_once(char::is_whitespace)
+                && let Ok(session) = browser.active_session_mut()
+            {
+                match session.fill(sel.trim(), val.trim()) {
+                    Ok(()) => println!("Filled `{}`", sel.trim()),
+                    Err(err) => eprintln!("Error: {err}"),
+                }
+                continue;
+            }
+        }
+        if let Some(sel) = trimmed.strip_prefix("click ") {
+            let sel_trimmed = sel.trim();
+            if !sel_trimmed.contains(',')
+                && let Ok(session) = browser.active_session_mut()
+            {
+                match session.activate_control(sel_trimmed) {
+                    Ok(msg) => println!("{msg}"),
+                    Err(err) => eprintln!("Error: {err}"),
+                }
+                continue;
+            }
         }
 
         let parts: Vec<&str> = trimmed.split_whitespace().collect();

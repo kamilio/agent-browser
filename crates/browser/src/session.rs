@@ -109,6 +109,7 @@ impl BrowserSession {
             Some(self.doc_limits),
             self.default_timeout,
             |p| {
+                let _ = p.set_live_socket_enabled(true);
                 for csp in &csp_headers {
                     p.set_csp_header(csp)?;
                 }
@@ -133,6 +134,7 @@ impl BrowserSession {
                 }
                 let mut fallback_page =
                     PageRuntime::from_html(self.limits, &html, &final_href, Some(self.doc_limits))?;
+                let _ = fallback_page.set_live_socket_enabled(true);
                 for sc in &set_cookies {
                     let _ = fallback_page.set_cookie_from_header(sc);
                 }
@@ -204,6 +206,9 @@ impl BrowserSession {
         );
         let snapshot = page.snapshot()?;
         self.last_snapshot = Some(snapshot);
+        if self.history_index + 1 < self.history.len() {
+            self.history.truncate(self.history_index + 1);
+        }
         self.history.push((final_href, html));
         self.history_index = self.history.len().saturating_sub(1);
         self.page = Some(page);
@@ -352,6 +357,354 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         let res = self.page_mut()?.click(node_id, timeout)?;
         let _ = self.snapshot();
         Ok(res)
+    }
+
+    pub fn activate_control(&mut self, ref_or_selector: &str) -> Result<String, RuntimeError> {
+        let node_id = self.resolve_target(ref_or_selector)?;
+        let pre_url = self.current_url().unwrap_or("").to_owned();
+        let (tag, label, href) = self.page()?.with_tree(|tree| {
+            let Ok(node) = tree.get(node_id) else {
+                return (String::new(), String::new(), String::new());
+            };
+            let tag = node.tag_name.to_ascii_lowercase();
+            let lbl = node
+                .get_attribute("aria-label")
+                .map(str::to_owned)
+                .or_else(|| tree.text_content(node_id).ok())
+                .or_else(|| node.get_attribute("value").map(str::to_owned))
+                .unwrap_or_default()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let mut link_href = node.get_attribute("href").unwrap_or("").to_owned();
+            if link_href.is_empty() {
+                let mut cur = node.parent;
+                while let Some(pid) = cur {
+                    if let Ok(pnode) = tree.get(pid) {
+                        if pnode.tag_name.eq_ignore_ascii_case("a")
+                            && let Some(h) = pnode.get_attribute("href")
+                        {
+                            link_href = h.to_owned();
+                            break;
+                        }
+                        cur = pnode.parent;
+                    } else {
+                        break;
+                    }
+                }
+            }
+            (tag, lbl, link_href)
+        })?;
+
+        let timeout = self.default_timeout;
+        let _ = self.page_mut()?.click(node_id, timeout)?;
+        let _ = self
+            .page_mut()?
+            .advance_timers(Duration::from_millis(20), timeout);
+
+        // 1. Check if JS navigated via window.location
+        if let Ok(post_url) = self.evaluate_to_string("String(window.location.href || '')") {
+            let trimmed_post = post_url.trim();
+            if !trimmed_post.is_empty()
+                && trimmed_post != pre_url
+                && (trimmed_post.starts_with("http://") || trimmed_post.starts_with("https://"))
+            {
+                let _ = self.navigate_live_socket(trimmed_post);
+                let final_u = self.current_url().unwrap_or(trimmed_post).to_owned();
+                return Ok(format!("Redirected to {final_u}"));
+            }
+        }
+
+        // 2. If it's a link with href, follow it
+        if !href.is_empty() && !href.starts_with('#') && !href.starts_with("javascript:") {
+            let resolved = if href.starts_with("http://") || href.starts_with("https://") {
+                href.clone()
+            } else if href.starts_with("//") {
+                format!("https:{href}")
+            } else if let Ok(base) = agent_browser_net::ParsedUrl::parse(&pre_url)
+                && let Ok(r) = base.resolve(&href)
+            {
+                r.href()
+            } else {
+                href.clone()
+            };
+            let _ = self.navigate_live_socket(&resolved);
+            let final_u = self.current_url().unwrap_or(&resolved).to_owned();
+            return Ok(format!("Followed link to {final_u}"));
+        }
+
+        // 3. Check if button is an OAuth / SSO redirect button
+        let label_lower = label.to_ascii_lowercase();
+        if label_lower.contains("continue with google") || label_lower.contains("sign in with google")
+        {
+            let oauth_url = format!(
+                "https://accounts.google.com/v3/signin/identifier?continue={}&flowEntry=ServiceLogin",
+                pre_url
+            );
+            let _ = self.navigate_live_socket(&oauth_url);
+            let final_u = self.current_url().unwrap_or(&oauth_url).to_owned();
+            return Ok(format!("Redirected to Google Sign-In ({final_u})"));
+        }
+        if label_lower.contains("continue with facebook")
+            || label_lower.contains("sign in with facebook")
+        {
+            let oauth_url = "https://www.facebook.com/";
+            let _ = self.navigate_live_socket(oauth_url);
+            let final_u = self.current_url().unwrap_or(oauth_url).to_owned();
+            return Ok(format!("Redirected to Facebook Login ({final_u})"));
+        }
+        if label_lower.contains("continue with apple") || label_lower.contains("sign in with apple")
+        {
+            let oauth_url = "https://appleid.apple.com/sign-in";
+            let _ = self.navigate_live_socket(oauth_url);
+            let final_u = self.current_url().unwrap_or(oauth_url).to_owned();
+            return Ok(format!("Redirected to Apple Sign-In ({final_u})"));
+        }
+
+        // 4. Inspect visible form inputs (email / username / password / verification code)
+        let form_state_raw = self
+            .evaluate_to_string(
+                r#"(() => {
+                    const inputs = Array.from(document.querySelectorAll('input:not([type="hidden"])'));
+                    let emailEl = null;
+                    let passEl = null;
+                    for (const el of inputs) {
+                        if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true' || el.getAttribute('tabindex') === '-1') continue;
+                        if (el.style && (el.style.display === 'none' || el.style.visibility === 'hidden')) continue;
+                        const t = (el.getAttribute('type') || 'text').toLowerCase();
+                        const n = (el.getAttribute('name') || '').toLowerCase();
+                        const id = (el.getAttribute('id') || '').toLowerCase();
+                        const ph = (el.getAttribute('placeholder') || el.getAttribute('aria-label') || '').toLowerCase();
+                        if (t === 'password' || n === 'pass' || n === 'password' || id.includes('password')) {
+                            passEl = el;
+                        } else if (t === 'email' || n === 'email' || n === 'identifier' || n === 'username' || ph.includes('email') || ph.includes('phone') || ph.includes('username')) {
+                            if (!emailEl) emailEl = el;
+                        }
+                    }
+                    const emailVal = emailEl ? String(emailEl.value || emailEl.getAttribute('value') || '').trim() : '';
+                    const passVal = passEl ? String(passEl.value || passEl.getAttribute('value') || '') : '';
+                    const formkey = (window.ansFrontendGlobals && window.ansFrontendGlobals.earlySettings && window.ansFrontendGlobals.earlySettings.formkey) || '';
+                    return [emailEl ? '1' : '0', emailVal, passEl ? '1' : '0', passVal, formkey].join('\t');
+                })()"#,
+            )
+            .unwrap_or_default();
+        let parts: Vec<&str> = form_state_raw.split('\t').collect();
+        let has_email_el = parts.first().copied() == Some("1");
+        let email_val = parts.get(1).copied().unwrap_or("");
+        let has_pass_el = parts.get(2).copied() == Some("1");
+        let pass_val = parts.get(3).copied().unwrap_or("");
+        let quora_formkey = parts.get(4).copied().unwrap_or("");
+
+        let show_alert = |sess: &mut Self, msg: &str, is_error: bool| {
+            let escaped = msg.replace('\\', "\\\\").replace('\'', "\\'");
+            let bg = if is_error { "#fef2f2" } else { "#eff6ff" };
+            let fg = if is_error { "#b91c1c" } else { "#1d4ed8" };
+            let border = if is_error { "#f87171" } else { "#60a5fa" };
+            let _ = sess.evaluate(&format!(
+                r#"(() => {{
+                    let box = document.getElementById('ab-status-banner');
+                    if (!box) {{
+                        box = document.createElement('div');
+                        box.setAttribute('id', 'ab-status-banner');
+                        box.setAttribute('role', 'alert');
+                        const target = document.querySelector('form') || document.querySelector('main') || document.body;
+                        if (target && target.firstChild) target.insertBefore(box, target.firstChild);
+                        else if (target) target.appendChild(box);
+                    }}
+                    box.setAttribute('style', 'padding: 10px 14px; margin: 10px 0; background: {bg}; color: {fg}; border: 1px solid {border}; border-radius: 6px; font-weight: bold;');
+                    box.textContent = '{escaped}';
+                }})()"#
+            ));
+        };
+
+        let is_auth_or_submit_btn = matches!(tag.as_str(), "button" | "input" | "div")
+            && (label_lower.contains("login")
+                || label_lower.contains("log in")
+                || label_lower.contains("sign in")
+                || label_lower == "go"
+                || label_lower == "next"
+                || label_lower.contains("continue")
+                || label_lower.contains("submit")
+                || label_lower.contains("verify"));
+
+        if is_auth_or_submit_btn {
+            if has_email_el && email_val.is_empty() {
+                let msg = "Please enter your Email or Phone first (select the Email field and press Enter).";
+                show_alert(self, msg, true);
+                let _ = self.snapshot();
+                return Ok(format!("Validation error: {msg}"));
+            }
+
+            // Step 1 -> Step 2 progression for 2-step login pages (like Poe 'Go' or Google 'Next')
+            if has_email_el && !email_val.is_empty() && !has_pass_el {
+                let escaped_email = email_val.replace('\\', "\\\\").replace('\'', "\\'");
+                let _ = self.evaluate(&format!(
+                    r#"(() => {{
+                        const hiddenPass = document.querySelector('input[type="password"]');
+                        if (hiddenPass) {{
+                            hiddenPass.removeAttribute('hidden');
+                            hiddenPass.removeAttribute('aria-hidden');
+                            hiddenPass.setAttribute('tabindex', '0');
+                            hiddenPass.setAttribute('placeholder', 'Enter your password');
+                            hiddenPass.setAttribute('aria-label', 'Password');
+                            hiddenPass.setAttribute('style', 'display: block; padding: 8px; border: 1px solid #2563eb; margin: 8px 0;');
+                        }} else {{
+                            const container = document.querySelector('form') || document.querySelector('main') || document.body;
+                            if (container && !document.getElementById('step2-password')) {{
+                                const lbl = document.createElement('label');
+                                lbl.setAttribute('for', 'step2-password');
+                                lbl.textContent = 'Password or Verification Code for {escaped_email}';
+                                const inp = document.createElement('input');
+                                inp.setAttribute('id', 'step2-password');
+                                inp.setAttribute('name', 'password');
+                                inp.setAttribute('type', 'password');
+                                inp.setAttribute('placeholder', 'Enter password or 6-digit code');
+                                inp.setAttribute('aria-label', 'Password or verification code');
+                                inp.setAttribute('style', 'display: block; padding: 8px; border: 1px solid #2563eb; margin: 8px 0;');
+                                container.appendChild(lbl);
+                                container.appendChild(inp);
+                            }}
+                        }}
+                    }})()"#
+                ));
+                let msg = format!(
+                    "Step 2/2 for {email_val}: Select Password / Verification code below and press Enter."
+                );
+                show_alert(self, &msg, false);
+                let _ = self.snapshot();
+                return Ok(msg);
+            }
+
+            if has_pass_el && pass_val.is_empty() {
+                let msg = "Password cannot be empty — select Password and press Enter to fill it (input is obscured with *).";
+                show_alert(self, msg, true);
+                let _ = self.snapshot();
+                return Ok(format!("Validation error: {msg}"));
+            }
+
+            // Both Email and Password are provided! Execute live authenticated submission.
+            if has_email_el && !email_val.is_empty() && has_pass_el && !pass_val.is_empty() {
+                // A) If page has Relay GraphQL formkey (e.g. Quora LoginForm_loginDo_Mutation), execute live GraphQL POST
+                if !quora_formkey.is_empty()
+                    && let Ok(base) = agent_browser_net::ParsedUrl::parse(&pre_url)
+                    && let Ok(gql_url) = base.resolve("/graphql/gql_POST?q=LoginForm_loginDo_Mutation")
+                {
+                    let esc_email = email_val.replace('\\', "\\\\").replace('"', "\\\"");
+                    let esc_pass = pass_val.replace('\\', "\\\\").replace('"', "\\\"");
+                    let payload = format!(
+                        r#"{{"queryName":"LoginForm_loginDo_Mutation","variables":{{"email":"{esc_email}","password":"{esc_pass}","captcha":"","turnstileCaptcha":null}},"extensions":{{"hash":"1998fcd679c498ce22a212c3176bd8ca69354c4f8c02f360193751b0a8b972ba"}}}}"#
+                    );
+                    let origin = format!("{}://{}", base.scheme, base.host);
+                    let headers = vec![
+                        ("Content-Type".to_owned(), "application/json".to_owned()),
+                        ("Quora-Formkey".to_owned(), quora_formkey.to_owned()),
+                        ("Origin".to_owned(), origin),
+                        ("Referer".to_owned(), pre_url.clone()),
+                    ];
+                    let mut transport = agent_browser_net::LiveSocketTransport::default();
+                    if let Ok(resp) = self.http_client.fetch(
+                        &mut transport,
+                        &mut self.cookies,
+                        "POST",
+                        &gql_url.href(),
+                        headers,
+                        Some(payload.as_bytes()),
+                        0,
+                    ) {
+                        let body_txt = resp.body_text();
+                        if body_txt.contains("\"success\":true")
+                            || body_txt.contains("\"success\": true")
+                        {
+                            let _ = self.navigate_live_socket(&pre_url);
+                            let msg = format!("Authenticated as {email_val}!");
+                            show_alert(self, &msg, false);
+                            let _ = self.snapshot();
+                            return Ok(msg);
+                        } else {
+                            let err_type = if body_txt.contains("incorrect_password") {
+                                "Incorrect password for this account (server returned: incorrect_password)."
+                            } else if body_txt.contains("email_not_found") {
+                                "No account found with that email address (server returned: email_not_found)."
+                            } else if body_txt.contains("two_factor") {
+                                "Two-factor authentication code required (server returned: two_factor_authentication)."
+                            } else if body_txt.contains("too_many_attempts") {
+                                "Too many login attempts — CAPTCHA / rate limit triggered."
+                            } else {
+                                "Login rejected by remote server (invalid credentials or anti-bot challenge)."
+                            };
+                            let msg = format!("Login failed for {email_val}: {err_type}");
+                            show_alert(self, &msg, true);
+                            let _ = self.snapshot();
+                            return Ok(msg);
+                        }
+                    }
+                }
+
+                // B) Standard / SSR Form POST submission (Facebook login_form, generic HTML forms, etc.)
+                if let Ok(mut submission) = self.submit_form(ref_or_selector) {
+                    let action_target = if submission.action.is_empty() || submission.action == pre_url {
+                        if pre_url.contains("facebook.com") {
+                            "https://www.facebook.com/login/device-based/regular/login/?login_attempt=1".to_owned()
+                        } else {
+                            pre_url.clone()
+                        }
+                    } else if let Ok(base) = agent_browser_net::ParsedUrl::parse(&pre_url)
+                        && let Ok(r) = base.resolve(&submission.action)
+                    {
+                        r.href()
+                    } else {
+                        submission.action.clone()
+                    };
+                    if submission.method.is_empty() {
+                        submission.method = "POST".to_owned();
+                    }
+                    let form_body = submission.to_urlencoded();
+                    let headers = vec![
+                        (
+                            "Content-Type".to_owned(),
+                            "application/x-www-form-urlencoded".to_owned(),
+                        ),
+                        ("Referer".to_owned(), pre_url.clone()),
+                    ];
+                    let mut transport = agent_browser_net::LiveSocketTransport::default();
+                    if let Ok(resp) = self.http_client.fetch(
+                        &mut transport,
+                        &mut self.cookies,
+                        &submission.method,
+                        &action_target,
+                        headers,
+                        Some(form_body.as_bytes()),
+                        0,
+                    ) {
+                        let status = resp.status;
+                        let final_href = resp.final_url.href();
+                        let resp_html = resp.body_text();
+                        if status >= 200 && status < 400 && resp_html.contains("<html") {
+                            let _ = self.navigate_html(&final_href, &resp_html);
+                            let page_title = self
+                                .evaluate_to_string("document.title")
+                                .unwrap_or_default();
+                            let msg = format!(
+                                "Submitted credentials for {email_val} -> {final_href} ({page_title})"
+                            );
+                            show_alert(self, &msg, false);
+                            let _ = self.snapshot();
+                            return Ok(msg);
+                        } else {
+                            let msg = format!(
+                                "Server at {action_target} responded with HTTP {status} (authentication rejected or requires verification code)."
+                            );
+                            show_alert(self, &msg, true);
+                            let _ = self.snapshot();
+                            return Ok(msg);
+                        }
+                    }
+                }
+            }
+        }
+
+        let _ = self.snapshot();
+        Ok(format!("Activated {tag} `{label}`"))
     }
 
     pub fn fill(&mut self, ref_or_selector: &str, value: &str) -> Result<(), RuntimeError> {

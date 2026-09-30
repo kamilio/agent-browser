@@ -479,11 +479,23 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                     .and_then(|v| v.parse::<f32>().ok())
                     .filter(|&v| v > 0.0)
                     .unwrap_or(rect.height.max(1.0));
-                let scale_x = if rect.width > 0.0 { rect.width / attr_w } else { 1.0 };
-                let scale_y = if rect.height > 0.0 { rect.height / attr_h } else { 1.0 };
+                let scale_x = if rect.width > 0.0 {
+                    rect.width / attr_w
+                } else {
+                    1.0
+                };
+                let scale_y = if rect.height > 0.0 {
+                    rect.height / attr_h
+                } else {
+                    1.0
+                };
                 for entry in ops_raw.split(';') {
                     let parts: Vec<&str> = entry.split('|').collect();
-                    if parts.len() == 6 && (parts[0] == "fillRect" || parts[0] == "webglQuad" || parts[0] == "strokeRect") {
+                    if parts.len() == 6
+                        && (parts[0] == "fillRect"
+                            || parts[0] == "webglQuad"
+                            || parts[0] == "strokeRect")
+                    {
                         let cx = parts[1].parse::<f32>().unwrap_or(0.0) * scale_x;
                         let cy = parts[2].parse::<f32>().unwrap_or(0.0) * scale_y;
                         let cw = parts[3].parse::<f32>().unwrap_or(0.0) * scale_x;
@@ -558,8 +570,16 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                         accent_rgba,
                     );
                 }
-                let val = tree.control_value(node_id).unwrap_or_default();
-                if !val.is_empty() {
+                let raw_val = tree.control_value(node_id).unwrap_or_default();
+                if !raw_val.is_empty() {
+                    let is_password = node
+                        .get_attribute("type")
+                        .is_some_and(|t| t.eq_ignore_ascii_case("password"));
+                    let val = if is_password {
+                        "*".repeat(raw_val.chars().count())
+                    } else {
+                        raw_val
+                    };
                     let fg = parse_rgba(&style.color);
                     fb.draw_text_weighted(
                         (rect.x.max(0.0) as u32) + 4,

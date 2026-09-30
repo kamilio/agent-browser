@@ -214,7 +214,7 @@ impl LiveSocketTransport {
         }
 
         if !has_user_agent {
-            head.push_str("User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 AgentBrowser/1.0 (Rust; QuickJS-NG)\r\n");
+            head.push_str("User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36\r\n");
         }
         if !has_connection {
             head.push_str("Connection: close\r\n");
@@ -473,23 +473,158 @@ impl LiveSocketTransport {
                 return Self::parse_raw_http_response(&wire_response);
             }
         }
-        if let Ok(curl_out) = Command::new("curl")
-            .args([
-                "-sS",
-                "-i",
-                "--http1.1",
-                "--compressed",
-                "--max-time",
-                "12",
-                "-A",
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
-                &url.href(),
-            ])
-            .output()
-            && !curl_out.stdout.is_empty()
-            && let Ok(parsed) = Self::parse_raw_http_response_with_mode(&curl_out.stdout, true)
-        {
-            return Ok(parsed);
+        let parsed_req = {
+            let mut cursor = std::io::Cursor::new(request_bytes);
+            read_incoming_http_request(&mut cursor)
+        };
+        let method = parsed_req
+            .as_ref()
+            .map(|r| r.method.as_str())
+            .unwrap_or("GET");
+        let req_body: &[u8] = parsed_req
+            .as_ref()
+            .map(|r| r.body.as_slice())
+            .unwrap_or(&[]);
+
+        let mut curl_cmd = Command::new("curl");
+        curl_cmd.args([
+            "-sS",
+            "-i",
+            "--http1.1",
+            "--compressed",
+            "--max-time",
+            "12",
+            "-X",
+            method,
+        ]);
+
+        let stealth_ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
+        let mut has_accept = false;
+        let mut has_accept_lang = false;
+        let mut has_sec_fetch_dest = false;
+        let mut has_sec_fetch_mode = false;
+        let mut has_sec_fetch_site = false;
+        let mut is_api_request = method != "GET";
+
+        if let Some(ref req) = parsed_req {
+            for (k, v) in &req.headers {
+                let kl = k.to_ascii_lowercase();
+                if matches!(
+                    kl.as_str(),
+                    "host" | "connection" | "content-length" | "accept-encoding"
+                ) {
+                    continue;
+                }
+                if kl == "user-agent" {
+                    if v.contains("AgentBrowser") {
+                        curl_cmd.args(["-H", &format!("User-Agent: {stealth_ua}")]);
+                    } else {
+                        curl_cmd.args(["-H", &format!("{k}: {v}")]);
+                    }
+                    continue;
+                }
+                if kl == "accept" {
+                    has_accept = true;
+                } else if kl == "accept-language" {
+                    has_accept_lang = true;
+                } else if kl == "sec-fetch-dest" {
+                    has_sec_fetch_dest = true;
+                } else if kl == "sec-fetch-mode" {
+                    has_sec_fetch_mode = true;
+                } else if kl == "sec-fetch-site" {
+                    has_sec_fetch_site = true;
+                } else if kl == "content-type" && v.contains("json") {
+                    is_api_request = true;
+                }
+                curl_cmd.args(["-H", &format!("{k}: {v}")]);
+            }
+        } else {
+            curl_cmd.args(["-A", stealth_ua]);
+        }
+
+        curl_cmd.args([
+            "-H",
+            "Sec-Ch-Ua: \"Chromium\";v=\"134\", \"Not:A-Brand\";v=\"24\", \"Google Chrome\";v=\"134\"",
+            "-H",
+            "Sec-Ch-Ua-Mobile: ?0",
+            "-H",
+            "Sec-Ch-Ua-Platform: \"Linux\"",
+        ]);
+        if !has_accept {
+            let accept_val = if is_api_request {
+                "Accept: application/json, text/plain, */*"
+            } else {
+                "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8"
+            };
+            curl_cmd.args(["-H", accept_val]);
+        }
+        if !has_accept_lang {
+            curl_cmd.args(["-H", "Accept-Language: en-US,en;q=0.9"]);
+        }
+        if !has_sec_fetch_dest {
+            curl_cmd.args([
+                "-H",
+                if is_api_request {
+                    "Sec-Fetch-Dest: empty"
+                } else {
+                    "Sec-Fetch-Dest: document"
+                },
+            ]);
+        }
+        if !has_sec_fetch_mode {
+            curl_cmd.args([
+                "-H",
+                if is_api_request {
+                    "Sec-Fetch-Mode: cors"
+                } else {
+                    "Sec-Fetch-Mode: navigate"
+                },
+            ]);
+        }
+        if !has_sec_fetch_site {
+            curl_cmd.args([
+                "-H",
+                if is_api_request {
+                    "Sec-Fetch-Site: same-origin"
+                } else {
+                    "Sec-Fetch-Site: none"
+                },
+            ]);
+        }
+        if !is_api_request {
+            curl_cmd.args([
+                "-H",
+                "Sec-Fetch-User: ?1",
+                "-H",
+                "Upgrade-Insecure-Requests: 1",
+            ]);
+        }
+
+        let has_body = !req_body.is_empty() || matches!(method, "POST" | "PUT" | "PATCH");
+        if has_body {
+            curl_cmd.args(["--data-binary", "@-"]);
+        }
+        curl_cmd.arg(&url.href());
+        curl_cmd.stdin(if has_body {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        });
+        curl_cmd.stdout(Stdio::piped());
+        curl_cmd.stderr(Stdio::null());
+
+        if let Ok(mut child) = curl_cmd.spawn() {
+            if has_body && let Some(mut child_stdin) = child.stdin.take() {
+                let _ = child_stdin.write_all(req_body);
+                let _ = child_stdin.flush();
+            }
+            if let Ok(curl_out) = child.wait_with_output()
+                && !curl_out.stdout.is_empty()
+                && let Ok(parsed) =
+                    Self::parse_raw_http_response_with_mode(&curl_out.stdout, true)
+            {
+                return Ok(parsed);
+            }
         }
 
         let connect_target = format!("{}:{port}", url.host);

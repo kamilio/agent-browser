@@ -113,7 +113,8 @@ impl BrowshFrame {
             }
             let top_y = (((r * 2) as u64 * u64::from(src_height)) / ((target_rows * 2) as u64))
                 .min(u64::from(src_height - 1)) as usize;
-            let bot_y = ((((r * 2) + 1) as u64 * u64::from(src_height)) / ((target_rows * 2) as u64))
+            let bot_y = ((((r * 2) + 1) as u64 * u64::from(src_height))
+                / ((target_rows * 2) as u64))
                 .min(u64::from(src_height - 1)) as usize;
             for c in 0..target_cols {
                 let dst_col = start_col + c;
@@ -521,10 +522,22 @@ fn overlay_interactive_controls(
                     frame.write_text(col, term_row, &rendered, [255, 255, 255], Some(bg), true);
                 }
                 "textbox" | "searchbox" | "combobox" => {
+                    let is_password = tree
+                        .get(ax.node_id)
+                        .ok()
+                        .and_then(|n| n.get_attribute("type"))
+                        .is_some_and(|t| t.eq_ignore_ascii_case("password"));
                     let val = tree
                         .control_value(ax.node_id)
                         .ok()
                         .filter(|v| !v.is_empty())
+                        .map(|v| {
+                            if is_password {
+                                "*".repeat(v.chars().count())
+                            } else {
+                                v
+                            }
+                        })
                         .unwrap_or_else(|| ax.name.clone());
                     let rendered = format!("[{val}_{badge}]");
                     frame.write_text(

@@ -175,10 +175,10 @@ pub struct DocumentLimits {
 impl Default for DocumentLimits {
     fn default() -> Self {
         Self {
-            max_nodes: 50_000,
+            max_nodes: 100_000,
             max_depth: 256,
-            max_text_code_units: 2_000_000,
-            max_changes: 1_024,
+            max_text_code_units: 8_000_000,
+            max_changes: 100_000,
         }
     }
 }

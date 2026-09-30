@@ -373,7 +373,18 @@ fn build_ax_node(
 
     let name = compute_accessible_name(tree, layout, node_id, &tag);
     let value = if matches!(role.as_str(), "textbox" | "searchbox" | "combobox") {
-        tree.control_value(node_id).ok()
+        let is_password = tree
+            .get(node_id)
+            .ok()
+            .and_then(|n| n.get_attribute("type"))
+            .is_some_and(|t| t.eq_ignore_ascii_case("password"));
+        tree.control_value(node_id).ok().map(|v| {
+            if is_password {
+                "*".repeat(v.chars().count())
+            } else {
+                v
+            }
+        })
     } else {
         None
     };
@@ -1231,11 +1242,34 @@ fn collect_form_controls(
         let tag = node.tag_name.to_ascii_lowercase();
         let disabled = tree.is_disabled(node_id);
         if !disabled {
-            if let Some(name) = node
+            let fallback_name = node
                 .get_attribute("name")
                 .map(str::trim)
                 .filter(|n| !n.is_empty())
-            {
+                .or_else(|| {
+                    let has_val = tree
+                        .control_value(node_id)
+                        .ok()
+                        .is_some_and(|v| !v.is_empty());
+                    if has_val && matches!(tag.as_str(), "input" | "textarea" | "select") {
+                        node.get_attribute("id")
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| {
+                                node.get_attribute("autocomplete")
+                                    .map(str::trim)
+                                    .filter(|s| !s.is_empty())
+                            })
+                            .or_else(|| {
+                                node.get_attribute("type")
+                                    .map(str::trim)
+                                    .filter(|s| !s.is_empty())
+                            })
+                    } else {
+                        None
+                    }
+                });
+            if let Some(name) = fallback_name {
                 match tag.as_str() {
                     "input" => {
                         let input_type = node
