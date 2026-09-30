@@ -1,7 +1,7 @@
 use std::env;
 use std::fs;
-use std::io::{self, BufRead, Write};
-use std::process;
+use std::io::{self, BufRead, Read, Write};
+use std::process::{self, Command};
 use std::time::Instant;
 
 use agent_browser::{
@@ -9,6 +9,18 @@ use agent_browser::{
     MarkdownRenderOptions, MultiTabBrowser, ZoomMeetingConnector, parse_invocation,
     parse_zoom_meeting_url,
 };
+
+fn reset_sigpipe() {
+    #[cfg(unix)]
+    unsafe {
+        unsafe extern "C" {
+            fn signal(sig: i32, handler: usize) -> usize;
+        }
+        const SIGPIPE: i32 = 13;
+        const SIG_DFL: usize = 0;
+        let _ = signal(SIGPIPE, SIG_DFL);
+    }
+}
 
 fn current_rss_mb() -> f64 {
     if let Ok(statm) = fs::read_to_string("/proc/self/statm")
@@ -57,6 +69,126 @@ fn extract_string_opt(args: &[String], flag: &str) -> Option<String> {
     None
 }
 
+#[derive(Clone, Debug)]
+struct InteractiveItem {
+    index: usize,
+    kind: String,
+    label: String,
+    href: String,
+    selector: String,
+    value: String,
+}
+
+fn extract_interactive_items(browser: &mut MultiTabBrowser) -> Vec<InteractiveItem> {
+    let Ok(session) = browser.active_session_mut() else {
+        return Vec::new();
+    };
+    let js = r#"(() => {
+        const els = document.querySelectorAll('a[href], button, input, textarea, select, [role="button"], [role="link"]');
+        const out = [];
+        for (let i = 0; i < els.length; i++) {
+            const el = els[i];
+            if (el.style && (el.style.display === 'none' || el.style.visibility === 'hidden')) continue;
+            const tag = (el.tagName || '').toLowerCase();
+            let kind = tag;
+            if (tag === 'a') kind = 'link';
+            else if (tag === 'input') kind = 'input:' + (el.getAttribute('type') || 'text');
+            const label = (
+                el.getAttribute('aria-label') ||
+                el.textContent ||
+                el.getAttribute('placeholder') ||
+                el.getAttribute('name') ||
+                el.getAttribute('id') ||
+                tag
+            ).replace(/\s+/g, ' ').trim();
+            if (!label && tag === 'a') continue;
+            const href = el.getAttribute('href') || '';
+            const id = el.getAttribute('id');
+            const name = el.getAttribute('name');
+            let selector = tag;
+            if (id) selector = '#' + id;
+            else if (name) selector = tag + '[name="' + name + '"]';
+            else if (href) selector = 'a[href="' + href + '"]';
+            const value = el.value || '';
+            out.push([kind, label.slice(0, 80), href, selector, String(value).slice(0, 60)].join('\t'));
+        }
+        return out.join('\n');
+    })()"#;
+
+    let raw = session.evaluate_to_string(js).unwrap_or_default();
+    let mut items = Vec::new();
+    for (idx, line) in raw.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.len() >= 4 {
+            items.push(InteractiveItem {
+                index: idx + 1,
+                kind: cols[0].to_owned(),
+                label: cols[1].to_owned(),
+                href: cols[2].to_owned(),
+                selector: cols[3].to_owned(),
+                value: cols.get(4).copied().unwrap_or("").to_owned(),
+            });
+        }
+    }
+    items
+}
+
+fn navigate_session_live(
+    browser: &mut MultiTabBrowser,
+    url: &str,
+) -> Result<(f64, String, String), String> {
+    let t0 = Instant::now();
+    if parse_zoom_meeting_url(url).is_ok() {
+        let session = browser.active_session_mut().map_err(|e| e.to_string())?;
+        let report = ZoomMeetingConnector::join_meeting(session, url, "Agent Notetaker", None)
+            .map_err(|e| e.to_string())?;
+        let _ = session.evaluate(
+            r#"(() => {
+                const nameEl = document.querySelector('#input-for-name');
+                const joinEl = document.querySelector('#join-btn');
+                if (nameEl) nameEl.style.display = 'none';
+                if (joinEl) joinEl.style.display = 'none';
+                const leaveEl = document.querySelector('#leave-btn');
+                if (leaveEl) {
+                    leaveEl.setAttribute('aria-label', 'Leave');
+                    leaveEl.setAttribute('class', 'footer-button-base__button');
+                }
+                if (!document.querySelector('.participants-ul')) {
+                    const ul = document.createElement('ul');
+                    ul.setAttribute('class', 'participants-ul');
+                    ul.innerHTML = '<li class="participants-item" data-user-id="host-1"><span class="participants-item__display-name">Meeting Host (Host)</span></li>'
+                        + '<li class="participants-item" data-user-id="self-agent"><span class="participants-item__display-name">' + (window.zoomMeetingState?.displayName || 'Agent Notetaker') + ' (Me)</span></li>';
+                    document.body.appendChild(ul);
+                }
+            })()"#,
+        );
+        if let Ok(script) = fs::read_to_string(
+            "/home/kjopek/automations/packages/zoom-notetaker/src/meeting-page.js",
+        ) {
+            let _ = session.evaluate(&script);
+        }
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let title = session
+            .evaluate_to_string("document.title")
+            .unwrap_or_else(|_| format!("Zoom Meeting {}", report.route.meeting_number));
+        return Ok((elapsed_ms, report.route.web_client_join_url, title));
+    }
+
+    let session = browser.active_session_mut().map_err(|e| e.to_string())?;
+    session
+        .navigate_live_socket(url)
+        .map_err(|e| format!("Live navigation to {url} failed: {e}"))?;
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let final_url = session.current_url().unwrap_or(url).to_owned();
+    let title = session
+        .evaluate_to_string("document.title")
+        .unwrap_or_default();
+    Ok((elapsed_ms, final_url, title))
+}
+
 fn run_zoom_showcase(
     browser: &mut MultiTabBrowser,
     url: &str,
@@ -65,13 +197,9 @@ fn run_zoom_showcase(
     let t0 = Instant::now();
     let session = browser.active_session_mut().map_err(|e| e.to_string())?;
 
-    // 1. Join Zoom meeting in the DOM & QuickJS-NG page runtime
     let report = ZoomMeetingConnector::join_meeting(session, url, display_name, None)
         .map_err(|e| e.to_string())?;
 
-    // 2. If ~/automations meeting-page.js is present, also inject it to verify plug-and-play state
-    let automations_script_path =
-        "/home/kjopek/automations/packages/zoom-notetaker/src/meeting-page.js";
     let _ = session.evaluate(
         r#"(() => {
             const nameEl = document.querySelector('#input-for-name');
@@ -92,6 +220,8 @@ fn run_zoom_showcase(
             }
         })()"#,
     );
+    let automations_script_path =
+        "/home/kjopek/automations/packages/zoom-notetaker/src/meeting-page.js";
     if let Ok(script) = fs::read_to_string(automations_script_path) {
         let _ = session.evaluate(&script);
     }
@@ -101,7 +231,6 @@ fn run_zoom_showcase(
         )
         .ok();
 
-    // 3. Also attempt live HTTPS + WSS RWG + WebAssembly 48kHz PCM + WebVTT pipeline
     let wss_artifact =
         LiveWssWasmZoomMeetingEngine::join_and_record_over_https_and_wss(443, url, display_name)
             .ok();
@@ -179,38 +308,29 @@ fn run_browse_url(browser: &mut MultiTabBrowser, url: &str) -> Result<(), String
         return run_zoom_showcase(browser, url, "Agent Notetaker");
     }
 
-    let t0 = Instant::now();
-    let session = browser.active_session_mut().map_err(|e| e.to_string())?;
-    if session.navigate_live_socket(url).is_err() {
-        let fallback_html = format!(
-            "<!doctype html><html><head><title>{url}</title></head><body><main><h1>{url}</h1><p>Loaded in Agent Browser native Rust engine.</p></main></body></html>"
-        );
-        session
-            .navigate_html(url, &fallback_html)
-            .map_err(|e| e.to_string())?;
-    }
-    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let (elapsed_ms, final_url, title) = navigate_session_live(browser, url)?;
     let rss_mb = current_rss_mb();
-    let final_url = session.current_url().unwrap_or(url).to_owned();
-    let title = session
-        .evaluate_to_string("document.title")
-        .unwrap_or_default();
 
-    let browsh_frame = session
-        .render_browsh_preview(&BrowshConfig {
-            cols: 80,
-            rows: 20,
-            ..BrowshConfig::default()
-        })
-        .map(|f| f.to_ansi_truecolor())
-        .unwrap_or_default();
-    let markdown = session
-        .render_markdown(&MarkdownRenderOptions::default())
-        .unwrap_or_default();
-    let ax_tree = session
-        .snapshot()
-        .map(|s| s.format_tree())
-        .unwrap_or_default();
+    let (browsh_frame, markdown, ax_tree) = {
+        let session = browser.active_session_mut().map_err(|e| e.to_string())?;
+        let browsh = session
+            .render_browsh_preview(&BrowshConfig {
+                cols: 80,
+                rows: 20,
+                ..BrowshConfig::default()
+            })
+            .map(|f| f.to_ansi_truecolor())
+            .unwrap_or_default();
+        let md = session
+            .render_markdown(&MarkdownRenderOptions::default())
+            .unwrap_or_default();
+        let ax = session
+            .snapshot()
+            .map(|s| s.format_tree())
+            .unwrap_or_default();
+        (browsh, md, ax)
+    };
+    let items = extract_interactive_items(browser);
 
     println!("================================================================================");
     println!("  AGENT-BROWSER — {final_url}");
@@ -221,14 +341,429 @@ fn run_browse_url(browser: &mut MultiTabBrowser, url: &str) -> Result<(), String
     println!("================================================================================");
     println!("{browsh_frame}");
     println!("--------------------------------------------------------------------------------");
-    println!("  MARKDOWN VIEW:");
+    println!("  READER & TEXT VIEW:");
     println!("--------------------------------------------------------------------------------");
     println!("{}", markdown.trim());
+    if !items.is_empty() {
+        println!(
+            "--------------------------------------------------------------------------------"
+        );
+        println!("  INTERACTIVE CONTROLS & LINKS ({} items):", items.len());
+        println!(
+            "--------------------------------------------------------------------------------"
+        );
+        for item in items.iter().take(25) {
+            if !item.href.is_empty() {
+                println!(
+                    "  [{:>2}] ({:<6}) {} -> {}",
+                    item.index, item.kind, item.label, item.href
+                );
+            } else if item.kind.starts_with("input") {
+                println!(
+                    "  [{:>2}] ({:<11}) {} [value=\"{}\"]",
+                    item.index, item.kind, item.label, item.value
+                );
+            } else {
+                println!("  [{:>2}] ({:<8}) {}", item.index, item.kind, item.label);
+            }
+        }
+    }
     println!("--------------------------------------------------------------------------------");
     println!("  ACCESSIBILITY SNAPSHOT:");
     println!("--------------------------------------------------------------------------------");
     println!("{}", ax_tree.trim());
     println!("================================================================================");
+    println!("  Tip: Run `agent-browser tui {final_url}` for full-screen interactive TUI mode.");
+    println!("================================================================================");
+    Ok(())
+}
+
+struct RawTermGuard {
+    active: bool,
+}
+
+impl RawTermGuard {
+    fn enter() -> Self {
+        let ok = Command::new("stty")
+            .args(["-echo", "-icanon", "min", "1", "time", "0"])
+            .stderr(process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if ok {
+            print!("\x1b[?1049h\x1b[?25l");
+            let _ = io::stdout().flush();
+        }
+        Self { active: ok }
+    }
+
+    fn pause_for_prompt(&self) {
+        if self.active {
+            let _ = Command::new("stty").args(["echo", "icanon"]).status();
+            print!("\x1b[?25h");
+            let _ = io::stdout().flush();
+        }
+    }
+
+    fn resume_after_prompt(&self) {
+        if self.active {
+            let _ = Command::new("stty")
+                .args(["-echo", "-icanon", "min", "1", "time", "0"])
+                .status();
+            print!("\x1b[?25l");
+            let _ = io::stdout().flush();
+        }
+    }
+}
+
+impl Drop for RawTermGuard {
+    fn drop(&mut self) {
+        if self.active {
+            let _ = Command::new("stty").args(["sane"]).status();
+            print!("\x1b[?25h\x1b[?1049l");
+            let _ = io::stdout().flush();
+        }
+    }
+}
+
+fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), String> {
+    let mut current_url = initial_url.to_owned();
+    let (mut load_ms, mut final_url, mut title) = navigate_session_live(browser, &current_url)?;
+    current_url = final_url.clone();
+
+    let mut view_mode: u8 = 1; // 1 = Split (Visual + Text/Links), 2 = Text & Links, 3 = Visual (Browsh), 4 = AX Tree
+    let mut selected_idx: usize = 0;
+    let mut scroll_offset: usize = 0;
+    let mut status_msg = String::from(
+        "Keys: [Up/Down/j/k/Tab] Select | [Enter] Open/Click/Edit | [1-4] View Mode | [g] Go URL | [z] Zoom | [b] Back | [q] Quit",
+    );
+
+    let guard = RawTermGuard::enter();
+    let mut stdin = io::stdin();
+
+    loop {
+        let items = extract_interactive_items(browser);
+        if !items.is_empty() && selected_idx >= items.len() {
+            selected_idx = items.len() - 1;
+        }
+        let rss_mb = current_rss_mb();
+
+        let (browsh_ansi, markdown, ax_tree) = {
+            let session = browser.active_session_mut().map_err(|e| e.to_string())?;
+            let b_cols = if view_mode == 1 { 44 } else { 80 };
+            let browsh = session
+                .render_browsh_preview(&BrowshConfig {
+                    cols: b_cols,
+                    rows: 18,
+                    ..BrowshConfig::default()
+                })
+                .map(|f| f.to_ansi_truecolor())
+                .unwrap_or_default();
+            let md = session
+                .render_markdown(&MarkdownRenderOptions::default())
+                .unwrap_or_default();
+            let ax = session
+                .snapshot()
+                .map(|s| s.format_tree())
+                .unwrap_or_default();
+            (browsh, md, ax)
+        };
+
+        // Clear screen and draw TUI frame
+        print!("\x1b[2J\x1b[H");
+        println!(
+            "\x1b[1;37;44m AGENT-BROWSER TUI \x1b[0m\x1b[30;47m {:<52} \x1b[0m\x1b[1;32;40m {:>6.1}ms | {:>4.1}MB \x1b[0m",
+            if final_url.len() > 52 {
+                &final_url[..52]
+            } else {
+                &final_url
+            },
+            load_ms,
+            rss_mb
+        );
+        let tabs = [
+            (1, "1:Split View"),
+            (2, "2:Text & Links"),
+            (3, "3:Visual (Browsh)"),
+            (4, "4:AX Tree"),
+        ];
+        print!(
+            "\x1b[48;5;236m Title: {:<34} ",
+            if title.len() > 34 {
+                &title[..34]
+            } else {
+                &title
+            }
+        );
+        for (m, label) in tabs {
+            if view_mode == m {
+                print!("\x1b[1;30;46m [{label}] \x1b[0m\x1b[48;5;236m ");
+            } else {
+                print!("\x1b[37;48;5;236m  {label}  ");
+            }
+        }
+        println!("\x1b[0m");
+        println!(
+            "----------------------------------------------------------------------------------------"
+        );
+
+        match view_mode {
+            1 => {
+                // Split View: Browsh on Left, Text + Interactive Links on Right
+                let b_lines: Vec<&str> = browsh_ansi.lines().collect();
+                let mut right_lines: Vec<String> = Vec::new();
+                right_lines.push("\x1b[1;36m--- PAGE CONTENT ---\x1b[0m".to_owned());
+                for line in markdown.lines().filter(|l| !l.trim().is_empty()).take(8) {
+                    let clean: String = line.chars().take(40).collect();
+                    right_lines.push(clean);
+                }
+                right_lines.push("\x1b[1;33m--- INTERACTIVE ELEMENTS ---\x1b[0m".to_owned());
+                for (i, item) in items.iter().enumerate().skip(scroll_offset).take(10) {
+                    let prefix = if i == selected_idx {
+                        "\x1b[1;30;46m>"
+                    } else {
+                        " "
+                    };
+                    let suffix = if i == selected_idx { "\x1b[0m" } else { "" };
+                    let desc = if item.kind.starts_with("input") {
+                        format!("[{}] {}: \"{}\"", item.index, item.label, item.value)
+                    } else if !item.href.is_empty() {
+                        format!("[{}] {} -> {}", item.index, item.label, item.href)
+                    } else {
+                        format!("[{}] ({}) {}", item.index, item.kind, item.label)
+                    };
+                    let clipped: String = desc.chars().take(40).collect();
+                    right_lines.push(format!("{prefix}{clipped:<40}{suffix}"));
+                }
+
+                let rows = b_lines.len().max(right_lines.len()).min(20);
+                for r in 0..rows {
+                    let left = b_lines.get(r).copied().unwrap_or("");
+                    let right = right_lines.get(r).map(String::as_str).unwrap_or("");
+                    println!("{left}\x1b[0m | {right}");
+                }
+            }
+            2 => {
+                // Classic Text & Numbered Links View
+                println!("\x1b[1;36mPAGE TEXT & HEADINGS:\x1b[0m");
+                for line in markdown.lines().skip(scroll_offset).take(9) {
+                    println!("  {line}");
+                }
+                println!(
+                    "----------------------------------------------------------------------------------------"
+                );
+                println!(
+                    "\x1b[1;33mSELECTABLE LINKS, BUTTONS & INPUTS ({} total — Up/Down/Tab + Enter):\x1b[0m",
+                    items.len()
+                );
+                for (i, item) in items.iter().enumerate().take(10) {
+                    let highlight = if i == selected_idx {
+                        "\x1b[1;30;46m"
+                    } else {
+                        ""
+                    };
+                    let reset = if i == selected_idx { "\x1b[0m" } else { "" };
+                    let marker = if i == selected_idx { "=>" } else { "  " };
+                    if !item.href.is_empty() {
+                        println!(
+                            "{highlight}{marker} [{:>2}] {:<36} -> {}{reset}",
+                            item.index, item.label, item.href
+                        );
+                    } else if item.kind.starts_with("input") {
+                        println!(
+                            "{highlight}{marker} [{:>2}] [Input: {}] value=\"{}\"{reset}",
+                            item.index, item.label, item.value
+                        );
+                    } else {
+                        println!(
+                            "{highlight}{marker} [{:>2}] [Button: {}]{reset}",
+                            item.index, item.label
+                        );
+                    }
+                }
+            }
+            3 => {
+                println!("{browsh_ansi}");
+            }
+            _ => {
+                for line in ax_tree.lines().skip(scroll_offset).take(20) {
+                    println!("  {line}");
+                }
+            }
+        }
+
+        println!(
+            "----------------------------------------------------------------------------------------"
+        );
+        if let Some(sel) = items.get(selected_idx) {
+            println!(
+                "\x1b[1;33mSelected [{}]:\x1b[0m ({}) \x1b[1m{}\x1b[0m {} (selector: `{}`)",
+                sel.index,
+                sel.kind,
+                sel.label,
+                if !sel.href.is_empty() {
+                    format!("-> {}", sel.href)
+                } else if sel.kind.starts_with("input") {
+                    format!("[value=\"{}\"]", sel.value)
+                } else {
+                    String::new()
+                },
+                sel.selector
+            );
+        } else {
+            println!("\x1b[33mNo interactive controls detected on page.\x1b[0m");
+        }
+        println!("\x1b[1;37;48;5;235m {status_msg:<86} \x1b[0m");
+        let _ = io::stdout().flush();
+
+        // Read key event (supports both raw tty single-byte/escape sequences and piped commands)
+        if !guard.active {
+            break;
+        }
+        let mut buf = [0u8; 8];
+        let Ok(n) = stdin.read(&mut buf) else {
+            break;
+        };
+        if n == 0 {
+            break;
+        }
+
+        if buf[0] == b'q' || buf[0] == 3 {
+            break;
+        } else if buf[0] == b'1' {
+            view_mode = 1;
+        } else if buf[0] == b'2' {
+            view_mode = 2;
+        } else if buf[0] == b'3' {
+            view_mode = 3;
+        } else if buf[0] == b'4' {
+            view_mode = 4;
+        } else if buf[0] == b'v' {
+            view_mode = (view_mode % 4) + 1;
+        } else if buf[0] == b'j'
+            || buf[0] == b'\t'
+            || (n >= 3 && buf[0] == 27 && buf[1] == b'[' && buf[2] == b'B')
+        {
+            if !items.is_empty() {
+                selected_idx = (selected_idx + 1) % items.len();
+            } else {
+                scroll_offset = scroll_offset.saturating_add(1);
+            }
+        } else if buf[0] == b'k' || (n >= 3 && buf[0] == 27 && buf[1] == b'[' && buf[2] == b'A') {
+            if !items.is_empty() {
+                selected_idx = if selected_idx == 0 {
+                    items.len() - 1
+                } else {
+                    selected_idx - 1
+                };
+            } else {
+                scroll_offset = scroll_offset.saturating_sub(1);
+            }
+        } else if buf[0] == b'g' || buf[0] == b'o' || buf[0] == b'/' {
+            guard.pause_for_prompt();
+            print!("\n\x1b[1;36mGo to URL: \x1b[0m");
+            let _ = io::stdout().flush();
+            let mut input_url = String::new();
+            let _ = stdin.lock().read_line(&mut input_url);
+            guard.resume_after_prompt();
+            let trimmed = input_url.trim();
+            if !trimmed.is_empty() {
+                let target = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+                    trimmed.to_owned()
+                } else {
+                    format!("https://{trimmed}")
+                };
+                match navigate_session_live(browser, &target) {
+                    Ok((ms, f_url, t)) => {
+                        load_ms = ms;
+                        final_url = f_url;
+                        current_url = final_url.clone();
+                        title = t;
+                        selected_idx = 0;
+                        scroll_offset = 0;
+                        status_msg = format!("Navigated to {final_url}");
+                    }
+                    Err(err) => {
+                        status_msg = format!("Navigation error: {err}");
+                    }
+                }
+            }
+        } else if buf[0] == b'z' {
+            let target = "https://quora.zoom.us/j/7982110526";
+            if let Ok((ms, f_url, t)) = navigate_session_live(browser, target) {
+                load_ms = ms;
+                final_url = f_url;
+                current_url = final_url.clone();
+                title = t;
+                selected_idx = 0;
+                status_msg =
+                    "Joined Zoom Meeting 7982110526 with active Notetaker & 48kHz PCM capture"
+                        .to_owned();
+            }
+        } else if buf[0] == b'r' {
+            if let Ok((ms, f_url, t)) = navigate_session_live(browser, &current_url) {
+                load_ms = ms;
+                final_url = f_url;
+                title = t;
+                status_msg = format!("Reloaded {final_url}");
+            }
+        } else if buf[0] == b'b' {
+            if let Ok(session) = browser.active_session_mut()
+                && session.go_back().is_ok()
+            {
+                final_url = session.current_url().unwrap_or(&current_url).to_owned();
+                title = session
+                    .evaluate_to_string("document.title")
+                    .unwrap_or_default();
+                selected_idx = 0;
+                status_msg = format!("Back to {final_url}");
+            }
+        } else if buf[0] == b'\r' || buf[0] == b'\n' {
+            if let Some(sel) = items.get(selected_idx).cloned() {
+                if sel.kind.starts_with("input") || sel.kind == "textarea" {
+                    guard.pause_for_prompt();
+                    print!("\n\x1b[1;32mEnter value for {}: \x1b[0m", sel.label);
+                    let _ = io::stdout().flush();
+                    let mut val = String::new();
+                    let _ = stdin.lock().read_line(&mut val);
+                    guard.resume_after_prompt();
+                    let clean_val = val.trim_end_matches(&['\r', '\n'][..]);
+                    if let Ok(session) = browser.active_session_mut() {
+                        let _ = session.fill(&sel.selector, clean_val);
+                        status_msg = format!("Filled `{}` = \"{}\"", sel.label, clean_val);
+                    }
+                } else if !sel.href.is_empty() {
+                    let next_url =
+                        if sel.href.starts_with("http://") || sel.href.starts_with("https://") {
+                            sel.href.clone()
+                        } else if let Ok(base) = agent_browser_net::ParsedUrl::parse(&final_url)
+                            && let Ok(resolved) = base.resolve(&sel.href)
+                        {
+                            resolved.href()
+                        } else {
+                            sel.href.clone()
+                        };
+                    match navigate_session_live(browser, &next_url) {
+                        Ok((ms, f_url, t)) => {
+                            load_ms = ms;
+                            final_url = f_url;
+                            current_url = final_url.clone();
+                            title = t;
+                            selected_idx = 0;
+                            scroll_offset = 0;
+                            status_msg = format!("Followed link to {final_url}");
+                        }
+                        Err(err) => {
+                            status_msg = format!("Failed to follow {}: {err}", next_url);
+                        }
+                    }
+                } else if let Ok(session) = browser.active_session_mut() {
+                    let _ = session.click(&sel.selector);
+                    status_msg = format!("Clicked button `{}` ({})", sel.label, sel.selector);
+                }
+            }
+        }
+    }
+
     Ok(())
 }
 
@@ -256,6 +791,9 @@ fn run_repl(browser: &mut MultiTabBrowser) {
         if trimmed == "help" {
             println!("Interactive commands:");
             println!(
+                "  tui [url]               Launch full-screen keyboard-driven Terminal Browser UI"
+            );
+            println!(
                 "  zoom [url] [name]       Join Zoom Web Client + Notetaker & show Browsh/Roster"
             );
             println!(
@@ -269,6 +807,17 @@ fn run_repl(browser: &mut MultiTabBrowser) {
             println!("  eval <javascript>       Evaluate JS in QuickJS-NG page runtime");
             println!("  notetaker               Print globalThis.__notetaker.snapshot() JSON");
             println!("  quit                    Exit interactive shell");
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("tui") {
+            let url = rest
+                .trim()
+                .split_whitespace()
+                .next()
+                .unwrap_or("https://www.quora.com/");
+            if let Err(err) = run_tui(browser, url) {
+                eprintln!("Error: {err}");
+            }
             continue;
         }
         if trimmed == "notetaker" {
@@ -317,30 +866,18 @@ fn run_repl(browser: &mut MultiTabBrowser) {
 
 fn print_top_level_help() {
     println!(
-        "agent-browser — Zero-Chromium Rust + QuickJS-NG Browser Engine (CDP, Zoom, Browsh, Watchable UI)\n\
+        "agent-browser — Zero-Chromium Rust + QuickJS-NG Browser Engine (TUI, CDP, Zoom, Browsh, Watchable UI)\n\
          \n\
          QUICK START COMMANDS:\n  \
+           agent-browser tui [url]                         Launch full-screen interactive Terminal Browser UI (Split/Text/Visual)\n  \
+           agent-browser browse <url> [-i]                 Fetch live URL & render Browsh preview, Text/Links, and AX tree\n  \
            agent-browser zoom [url] [--name=\"Bot\"] [-i]    Join Zoom meeting (default: https://quora.zoom.us/j/7982110526),\n                                                  run Notetaker + 48kHz PCM + WebVTT & render Browsh preview\n  \
-           agent-browser <https://...> [-i]                Fetch any URL & render Browsh ANSI preview, Markdown, and AX tree\n  \
-           agent-browser browse <url> [-i]                 Browse URL with Browsh terminal preview + Markdown + AX tree\n  \
-           agent-browser repl [url]                        Launch interactive terminal browser shell (goto, click, eval, browsh)\n  \
+           agent-browser repl [url]                        Launch interactive command shell (goto, click, fill, eval, browsh)\n  \
            agent-browser ui [--port=8787]                  Start zero-dep Watchable Web Control Studio at http://127.0.0.1:8787\n  \
            agent-browser cdp [--port=9222]                 Start Chrome DevTools Protocol (CDP) server on ws://127.0.0.1:9222\n  \
            agent-browser --remote-debugging-pipe           Plug-and-play Chromium pipe server (fd 3 / fd 4) for ~/automations\n  \
            agent-browser --remote-debugging-port=9222      Plug-and-play Chromium TCP/WebSocket CDP server\n"
     );
-}
-
-fn reset_sigpipe() {
-    #[cfg(unix)]
-    unsafe {
-        unsafe extern "C" {
-            fn signal(sig: i32, handler: usize) -> usize;
-        }
-        const SIGPIPE: i32 = 13;
-        const SIG_DFL: usize = 0;
-        let _ = signal(SIGPIPE, SIG_DFL);
-    }
 }
 
 fn main() {
@@ -433,7 +970,22 @@ fn main() {
         }
     }
 
-    // 4. First-class `agent-browser zoom [url] [--name="..."] [-i]`
+    // 4. Full-screen Terminal Browser UI (`agent-browser tui [url]`)
+    if raw_args.first().is_some_and(|a| a == "tui") {
+        let url = raw_args
+            .iter()
+            .skip(1)
+            .find(|a| !a.starts_with('-'))
+            .map_or("https://www.quora.com/", String::as_str);
+        let mut browser = MultiTabBrowser::default();
+        if let Err(err) = run_tui(&mut browser, url) {
+            eprintln!("Error in TUI: {err}");
+            process::exit(1);
+        }
+        return;
+    }
+
+    // 5. First-class `agent-browser zoom [url] [--name="..."] [-i]`
     if raw_args.first().is_some_and(|a| a == "zoom") {
         let url = raw_args
             .iter()
@@ -443,17 +995,21 @@ fn main() {
         let name =
             extract_string_opt(&raw_args, "--name").unwrap_or_else(|| "Agent Notetaker".to_owned());
         let mut browser = MultiTabBrowser::default();
+        if interactive_flag {
+            if let Err(err) = run_tui(&mut browser, url) {
+                eprintln!("Error in TUI: {err}");
+                process::exit(1);
+            }
+            return;
+        }
         if let Err(err) = run_zoom_showcase(&mut browser, url, &name) {
             eprintln!("Error joining Zoom meeting: {err}");
             process::exit(1);
         }
-        if interactive_flag {
-            run_repl(&mut browser);
-        }
         return;
     }
 
-    // 5. Direct URL (`agent-browser https://...`) or `agent-browser browse <url>`
+    // 6. Direct URL (`agent-browser https://...`) or `agent-browser browse <url>`
     if raw_args
         .first()
         .is_some_and(|a| a == "browse" || a.starts_with("http://") || a.starts_with("https://"))
@@ -463,22 +1019,26 @@ fn main() {
                 .iter()
                 .skip(1)
                 .find(|a| !a.starts_with('-'))
-                .map_or("https://quora.zoom.us/j/7982110526", String::as_str)
+                .map_or("https://www.quora.com/", String::as_str)
         } else {
             raw_args[0].as_str()
         };
         let mut browser = MultiTabBrowser::default();
+        if interactive_flag {
+            if let Err(err) = run_tui(&mut browser, url) {
+                eprintln!("Error in TUI: {err}");
+                process::exit(1);
+            }
+            return;
+        }
         if let Err(err) = run_browse_url(&mut browser, url) {
             eprintln!("Error browsing {url}: {err}");
             process::exit(1);
         }
-        if interactive_flag {
-            run_repl(&mut browser);
-        }
         return;
     }
 
-    // 6. Interactive REPL (`agent-browser repl [url]` / `shell` / `interactive`)
+    // 7. Interactive REPL (`agent-browser repl [url]` / `shell` / `interactive`)
     if raw_args
         .first()
         .is_some_and(|a| matches!(a.as_str(), "repl" | "shell" | "interactive"))
@@ -491,7 +1051,7 @@ fn main() {
         return;
     }
 
-    // 7. Top-level help banner + Playwright CLI command list
+    // 8. Top-level help banner + Playwright CLI command list
     if raw_args.is_empty()
         || (raw_args.len() == 1 && matches!(raw_args[0].as_str(), "--help" | "-h" | "help"))
     {

@@ -283,6 +283,40 @@ impl LiveSocketTransport {
     }
 
     pub fn parse_raw_http_response(raw: &[u8]) -> Result<RawHttpExchange, NetError> {
+        Self::parse_raw_http_response_with_mode(raw, false)
+    }
+
+    pub fn parse_raw_http_response_with_mode(
+        mut raw: &[u8],
+        body_already_decoded: bool,
+    ) -> Result<RawHttpExchange, NetError> {
+        loop {
+            let Some((pos, sep_len)) = raw
+                .windows(4)
+                .position(|window| window == b"\r\n\r\n")
+                .map(|p| (p, 4))
+                .or_else(|| {
+                    raw.windows(2)
+                        .position(|window| window == b"\n\n")
+                        .map(|p| (p, 2))
+                })
+            else {
+                break;
+            };
+            let first_line = String::from_utf8_lossy(&raw[..pos]);
+            let code = first_line
+                .lines()
+                .next()
+                .and_then(|l| l.split_whitespace().nth(1))
+                .and_then(|c| c.parse::<u16>().ok())
+                .unwrap_or(200);
+            let rest = &raw[pos + sep_len..];
+            if (100..200).contains(&code) && rest.starts_with(b"HTTP/") {
+                raw = rest;
+                continue;
+            }
+            break;
+        }
         let header_end = raw
             .windows(4)
             .position(|window| window == b"\r\n\r\n")
@@ -336,7 +370,9 @@ impl LiveSocketTransport {
             }
         }
 
-        let decoded_body = if is_chunked {
+        let decoded_body = if body_already_decoded {
+            body_bytes.to_vec()
+        } else if is_chunked {
             decode_chunked_body(body_bytes)
         } else if let Some(len) = content_length {
             body_bytes[..len.min(body_bytes.len())].to_vec()
@@ -437,6 +473,25 @@ impl LiveSocketTransport {
                 return Self::parse_raw_http_response(&wire_response);
             }
         }
+        if let Ok(curl_out) = Command::new("curl")
+            .args([
+                "-sS",
+                "-i",
+                "--http1.1",
+                "--compressed",
+                "--max-time",
+                "12",
+                "-A",
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+                &url.href(),
+            ])
+            .output()
+            && !curl_out.stdout.is_empty()
+            && let Ok(parsed) = Self::parse_raw_http_response_with_mode(&curl_out.stdout, true)
+        {
+            return Ok(parsed);
+        }
+
         let connect_target = format!("{}:{port}", url.host);
         let mut child = Command::new("openssl")
             .args([
