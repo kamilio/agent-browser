@@ -475,6 +475,10 @@ pub struct LiveWebControlServer {
 
 impl LiveWebControlServer {
     pub fn start() -> Result<Self, String> {
+        Self::start_on_port(0)
+    }
+
+    pub fn start_on_port(preferred_port: u16) -> Result<Self, String> {
         let apps_server = Arc::new(LiveUnrestrictedAppsServer::start().map_err(|e| e.to_string())?);
         let cookie_exports: Arc<Mutex<BTreeMap<String, CookieExportEntry>>> =
             Arc::new(Mutex::new(BTreeMap::new()));
@@ -597,8 +601,13 @@ impl LiveWebControlServer {
                 out
             },
         );
-        let http_server = LiveHttpServer::start_with_wire_ws(handler, None, Some(ws_wire))
-            .map_err(|e| e.to_string())?;
+        let http_server = LiveHttpServer::start_on_port_with_wire_ws(
+            preferred_port,
+            handler,
+            None,
+            Some(ws_wire),
+        )
+        .map_err(|e| e.to_string())?;
 
         Ok(Self {
             http_server,

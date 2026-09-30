@@ -216,6 +216,10 @@ pub struct LiveCdpServer {
 
 impl LiveCdpServer {
     pub fn start() -> Result<Self, String> {
+        Self::start_on_port(0)
+    }
+
+    pub fn start_on_port(preferred_port: u16) -> Result<Self, String> {
         let (tx, rx) = std::sync::mpsc::channel::<CdpWorkerMessage>();
 
         std::thread::spawn(move || {
@@ -345,8 +349,13 @@ impl LiveCdpServer {
             },
         );
 
-        let http_server = LiveHttpServer::start_with_wire_ws(http_handler, None, Some(ws_wire))
-            .map_err(|e| e.to_string())?;
+        let http_server = LiveHttpServer::start_on_port_with_wire_ws(
+            preferred_port,
+            http_handler,
+            None,
+            Some(ws_wire),
+        )
+        .map_err(|e| e.to_string())?;
         if let Ok(mut guard) = host_port_slot.lock() {
             *guard = format!("127.0.0.1:{}", http_server.port());
         }

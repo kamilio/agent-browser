@@ -1060,10 +1060,26 @@ impl LiveHttpServer {
         ws_handler: Option<WebSocketSessionHandler>,
         ws_wire_handler: Option<WebSocketWireHandler>,
     ) -> Result<Self, NetError> {
+        Self::start_on_port_with_wire_ws(0, http_handler, ws_handler, ws_wire_handler)
+    }
+
+    pub fn start_on_port_with_wire_ws(
+        preferred_port: u16,
+        http_handler: HttpRequestHandler,
+        ws_handler: Option<WebSocketSessionHandler>,
+        ws_wire_handler: Option<WebSocketWireHandler>,
+    ) -> Result<Self, NetError> {
         let request_count = Arc::new(Mutex::new(0usize));
         let shutdown = Arc::new(AtomicBool::new(false));
 
-        match TcpListener::bind("127.0.0.1:0") {
+        let bind_result = if preferred_port != 0 {
+            TcpListener::bind(format!("127.0.0.1:{preferred_port}"))
+                .or_else(|_| TcpListener::bind("127.0.0.1:0"))
+        } else {
+            TcpListener::bind("127.0.0.1:0")
+        };
+
+        match bind_result {
             Ok(listener) => {
                 let local_addr = listener.local_addr().map_err(|err| {
                     NetError::InvalidUrl(format!("TcpListener local_addr failed: {err}"))
@@ -1167,7 +1183,11 @@ impl LiveHttpServer {
                 })
             }
             Err(_) => {
-                let port = NEXT_LOOPBACK_PORT.fetch_add(1, Ordering::Relaxed);
+                let port = if preferred_port != 0 {
+                    preferred_port
+                } else {
+                    NEXT_LOOPBACK_PORT.fetch_add(1, Ordering::Relaxed)
+                };
                 let local_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
                 if let Ok(mut reg) = LOOPBACK_REGISTRY.lock() {
                     reg.insert(
