@@ -1709,7 +1709,12 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
         "webglBlitYuv420pToRgba",
         Function::new(
             ctx.clone(),
-            |width: u32, height: u32, y_plane: Vec<u8>, u_plane: Vec<u8>, v_plane: Vec<u8>| -> Vec<u8> {
+            |width: u32,
+             height: u32,
+             y_plane: Vec<u8>,
+             u_plane: Vec<u8>,
+             v_plane: Vec<u8>|
+             -> Vec<u8> {
                 let w = width.clamp(1, 1920);
                 let h = height.clamp(1, 1080);
                 let uv_w = w.div_ceil(2);
@@ -1730,15 +1735,33 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                 let t_y = gl.create_texture();
                 gl.active_texture(0);
                 gl.bind_texture(t_y);
-                let _ = gl.tex_image_2d(t_y, w, h, agent_browser_media::WebGlTextureFormat::Luminance, &y_buf);
+                let _ = gl.tex_image_2d(
+                    t_y,
+                    w,
+                    h,
+                    agent_browser_media::WebGlTextureFormat::Luminance,
+                    &y_buf,
+                );
                 let t_u = gl.create_texture();
                 gl.active_texture(1);
                 gl.bind_texture(t_u);
-                let _ = gl.tex_image_2d(t_u, uv_w, uv_h, agent_browser_media::WebGlTextureFormat::Luminance, &u_buf);
+                let _ = gl.tex_image_2d(
+                    t_u,
+                    uv_w,
+                    uv_h,
+                    agent_browser_media::WebGlTextureFormat::Luminance,
+                    &u_buf,
+                );
                 let t_v = gl.create_texture();
                 gl.active_texture(2);
                 gl.bind_texture(t_v);
-                let _ = gl.tex_image_2d(t_v, uv_w, uv_h, agent_browser_media::WebGlTextureFormat::Luminance, &v_buf);
+                let _ = gl.tex_image_2d(
+                    t_v,
+                    uv_w,
+                    uv_h,
+                    agent_browser_media::WebGlTextureFormat::Luminance,
+                    &v_buf,
+                );
                 let _ = gl.draw_yuv420p_quad();
                 gl.read_pixels_rgba().to_vec()
             },
@@ -3071,7 +3094,67 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         createDocumentFragment() { return wrapNode(host.createNode('fragment', '', '')); }
         createEvent(_interfaceName) { return new Event(''); }
         elementFromPoint(x, y) { return wrapNode(host.elementFromPoint(Number(x), Number(y))); }
+        createTreeWalker(root, whatToShow = 0xFFFFFFFF, filter = null) {
+            const nodes = [];
+            const acceptNode = (node) => {
+                const nt = node.nodeType;
+                if (whatToShow !== 0xFFFFFFFF) {
+                    const mask = nt === 1 ? 1 : nt === 3 ? 4 : nt === 8 ? 128 : nt === 9 ? 256 : nt === 11 ? 1024 : 0;
+                    if ((whatToShow & mask) === 0) return false;
+                }
+                if (typeof filter === "function") return filter(node) === 1;
+                if (filter && typeof filter.acceptNode === "function") return filter.acceptNode(node) === 1;
+                return true;
+            };
+            const walk = (n) => {
+                if (!n) return;
+                if (n !== root && acceptNode(n)) nodes.push(n);
+                const children = n.childNodes || [];
+                for (let i = 0; i < children.length; i++) walk(children[i]);
+            };
+            walk(root);
+            let idx = -1;
+            return {
+                root,
+                whatToShow,
+                filter,
+                get currentNode() { return idx >= 0 && idx < nodes.length ? nodes[idx] : root; },
+                set currentNode(v) {
+                    const found = nodes.indexOf(v);
+                    if (found >= 0) idx = found;
+                },
+                nextNode() {
+                    if (idx + 1 < nodes.length) {
+                        idx += 1;
+                        return nodes[idx];
+                    }
+                    return null;
+                },
+                previousNode() {
+                    if (idx > 0) {
+                        idx -= 1;
+                        return nodes[idx];
+                    }
+                    return null;
+                },
+            };
+        }
     }
+
+    class HTMLInputElement extends HTMLElement {}
+    class HTMLTextAreaElement extends HTMLElement {
+        get maxLength() {
+            const v = this.getAttribute("maxlength");
+            return v !== null ? Number(v) : -1;
+        }
+        set maxLength(v) {
+            this.setAttribute("maxlength", String(v));
+        }
+    }
+    class HTMLButtonElement extends HTMLElement {}
+    class HTMLSelectElement extends HTMLElement {}
+    class HTMLFormElement extends HTMLElement {}
+    class HTMLIFrameElement extends HTMLElement {}
 
     for (const proto of [EventTarget.prototype, Node.prototype, HTMLElement.prototype, Document.prototype]) {
         for (const evName of ['click', 'input', 'change', 'submit', 'load', 'error', 'focus', 'blur', 'keydown', 'keyup']) {
@@ -3108,7 +3191,18 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         else if (kindCode === 3) proto = Text.prototype;
         else if (kindCode === 8) proto = Comment.prototype;
         else if (kindCode === 1) {
-            proto = ns === 'http://www.w3.org/2000/svg' ? SVGElement.prototype : HTMLElement.prototype;
+            if (ns === 'http://www.w3.org/2000/svg') {
+                proto = SVGElement.prototype;
+            } else {
+                const tagUpper = String(info[1] || '').toUpperCase();
+                if (tagUpper === 'INPUT') proto = HTMLInputElement.prototype;
+                else if (tagUpper === 'TEXTAREA') proto = HTMLTextAreaElement.prototype;
+                else if (tagUpper === 'BUTTON') proto = HTMLButtonElement.prototype;
+                else if (tagUpper === 'SELECT') proto = HTMLSelectElement.prototype;
+                else if (tagUpper === 'FORM') proto = HTMLFormElement.prototype;
+                else if (tagUpper === 'IFRAME') proto = HTMLIFrameElement.prototype;
+                else proto = HTMLElement.prototype;
+            }
         }
         const obj = Object.create(proto);
         Object.defineProperty(obj, ID, { value: id, enumerable: false, writable: false, configurable: false });
@@ -3139,8 +3233,23 @@ const BOOTSTRAP_SCRIPT: &str = r#"
     globalThis.DocumentFragment = DocumentFragment;
     globalThis.Element = Element;
     globalThis.HTMLElement = HTMLElement;
+    globalThis.HTMLInputElement = HTMLInputElement;
+    globalThis.HTMLTextAreaElement = HTMLTextAreaElement;
+    globalThis.HTMLButtonElement = HTMLButtonElement;
+    globalThis.HTMLSelectElement = HTMLSelectElement;
+    globalThis.HTMLFormElement = HTMLFormElement;
+    globalThis.HTMLIFrameElement = HTMLIFrameElement;
     globalThis.SVGElement = SVGElement;
     globalThis.Document = Document;
+    globalThis.NodeFilter = {
+        SHOW_ALL: 0xFFFFFFFF,
+        SHOW_ELEMENT: 1,
+        SHOW_TEXT: 4,
+        SHOW_COMMENT: 128,
+        FILTER_ACCEPT: 1,
+        FILTER_REJECT: 2,
+        FILTER_SKIP: 3,
+    };
 
     const docObj = wrapNode(host.docNode('root'));
     Object.defineProperty(globalThis, 'document', {
@@ -3928,6 +4037,38 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         }
         createBuffer(numberOfChannels, length, sampleRate) {
             return new AudioBuffer({ numberOfChannels, length, sampleRate });
+        }
+        createOscillator() {
+            const node = new AudioNode(this);
+            node.type = "sine";
+            node.frequency = { value: 440, setValueAtTime(v) { this.value = v; } };
+            node.start = () => {};
+            node.stop = () => {};
+            return node;
+        }
+        createBufferSource() {
+            const node = new AudioNode(this);
+            node.buffer = null;
+            node.loop = false;
+            node.onended = null;
+            node.start = () => {
+                if (typeof node.onended === "function") {
+                    Promise.resolve().then(() => {
+                        if (typeof node.onended === "function") node.onended();
+                    });
+                }
+            };
+            node.stop = () => {};
+            return node;
+        }
+        decodeAudioData(arrayBuffer) {
+            const byteLen = arrayBuffer && arrayBuffer.byteLength ? Number(arrayBuffer.byteLength) : 3200;
+            const samples = Math.max(160, Math.floor(byteLen / 2));
+            return Promise.resolve(new AudioBuffer({
+                numberOfChannels: 1,
+                length: samples,
+                sampleRate: this.sampleRate || 48000,
+            }));
         }
         createMediaStreamSource(stream) {
             const node = new AudioNode(this);

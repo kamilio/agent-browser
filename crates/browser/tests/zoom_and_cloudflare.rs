@@ -64411,8 +64411,6 @@ fn production_zoom_translated_captions_and_ai_summary_over_wss_wasm() {
     );
 }
 
-
-
 #[test]
 fn parses_multi_participant_rwg_roster_7937_events_and_renders_webgl2_gallery() {
     use agent_browser::zoom::LiveWssWasmZoomMeetingEngine;
@@ -64444,7 +64442,9 @@ fn parses_multi_participant_rwg_roster_7937_events_and_renders_webgl2_gallery() 
 
 #[test]
 fn live_cdp_http_and_websocket_protocol_server_and_zoom_domains() {
-    use agent_browser::{CommandRunner, LiveCdpServer, MultiTabBrowser, PlaywrightBrowserType, parse_invocation};
+    use agent_browser::{
+        CommandRunner, LiveCdpServer, MultiTabBrowser, PlaywrightBrowserType, parse_invocation,
+    };
     use agent_browser_net::{CookieJar, HttpClient, LiveSocketTransport};
 
     let cdp_server = LiveCdpServer::start().expect("start LiveCdpServer");
@@ -64467,9 +64467,15 @@ fn live_cdp_http_and_websocket_protocol_server_and_zoom_domains() {
         .expect("GET /json/version");
     assert_eq!(ver_resp.status, 200);
     let ver_text = ver_resp.body_text();
-    assert!(ver_text.contains("\"Protocol-Version\":\"1.3\""), "ver_text={ver_text}");
+    assert!(
+        ver_text.contains("\"Protocol-Version\":\"1.3\""),
+        "ver_text={ver_text}"
+    );
     assert!(ver_text.contains("QuickJS-NG-Rust"), "ver_text={ver_text}");
-    assert!(ver_text.contains("/devtools/browser/agent-browser-root"), "ver_text={ver_text}");
+    assert!(
+        ver_text.contains("/devtools/browser/agent-browser-root"),
+        "ver_text={ver_text}"
+    );
 
     // 2. Verify /json/list HTTP discovery endpoint
     let list_resp = http_client
@@ -64485,15 +64491,25 @@ fn live_cdp_http_and_websocket_protocol_server_and_zoom_domains() {
         .expect("GET /json/list");
     assert_eq!(list_resp.status, 200);
     let list_text = list_resp.body_text();
-    assert!(list_text.contains("\"id\":\"page-1\""), "list_text={list_text}");
-    assert!(list_text.contains("/devtools/page/page-1"), "list_text={list_text}");
+    assert!(
+        list_text.contains("\"id\":\"page-1\""),
+        "list_text={list_text}"
+    );
+    assert!(
+        list_text.contains("/devtools/page/page-1"),
+        "list_text={list_text}"
+    );
 
     // 3. Connect via PlaywrightBrowserType::chromium().connect_over_cdp(&base_url)
     let chromium = PlaywrightBrowserType::chromium();
     let mut client = chromium
         .connect_over_cdp(&base_url)
         .expect("connect_over_cdp via /json/list discovery");
-    assert!(client.websocket_debugger_url().contains("/devtools/page/page-1"));
+    assert!(
+        client
+            .websocket_debugger_url()
+            .contains("/devtools/page/page-1")
+    );
 
     // 4. Test Browser.getVersion, Page.navigate, and Runtime.evaluate over WebSocket JSON-RPC
     let bver = client
@@ -64507,7 +64523,10 @@ fn live_cdp_http_and_websocket_protocol_server_and_zoom_domains() {
             Some(r#"{"url":"https://quora.zoom.us/wc/7982110526/join","html":"<!doctype html><html><head><title>Zoom Web Client · 7982110526</title></head><body><h1 id=\"mtg-title\">Meeting 7982110526</h1><canvas id=\"zoom-webgl-gallery\" width=\"1280\" height=\"720\"></canvas><button id=\"mute-btn\" aria-label=\"Mute My Audio\">Mute</button></body></html>"}"#),
         )
         .expect("Page.navigate");
-    assert!(nav_res.contains("\"frameId\":\"page-1\""), "nav_res={nav_res}");
+    assert!(
+        nav_res.contains("\"frameId\":\"page-1\""),
+        "nav_res={nav_res}"
+    );
 
     let eval_res = client
         .send(
@@ -64519,11 +64538,19 @@ fn live_cdp_http_and_websocket_protocol_server_and_zoom_domains() {
         eval_res.contains("Zoom Web Client · 7982110526 | Meeting 7982110526"),
         "eval_res={eval_res}"
     );
-    assert!(eval_res.contains("\"scriptMetrics\""), "eval_res={eval_res}");
+    assert!(
+        eval_res.contains("\"scriptMetrics\""),
+        "eval_res={eval_res}"
+    );
 
     // 5. Test DOM.getDocument, Accessibility.getFullAXTree, Browser.getMarkdown, Browser.getBrowshPreview
-    let dom_res = client.send("DOM.getDocument", None).expect("DOM.getDocument");
-    assert!(dom_res.contains("Zoom Web Client · 7982110526"), "dom_res={dom_res}");
+    let dom_res = client
+        .send("DOM.getDocument", None)
+        .expect("DOM.getDocument");
+    assert!(
+        dom_res.contains("Zoom Web Client · 7982110526"),
+        "dom_res={dom_res}"
+    );
 
     let ax_res = client
         .send("Accessibility.getFullAXTree", None)
@@ -64547,34 +64574,64 @@ fn live_cdp_http_and_websocket_protocol_server_and_zoom_domains() {
             Some(r#"{"rwgPayload":"{\"evt\":7937,\"body\":{\"add\":[{\"id\":16778240,\"dn2\":\"QWdlbnQgTm90ZXRha2Vy\",\"audioSsrc\":16778241,\"bMuted\":false,\"bHold\":false},{\"id\":16779264,\"dn2\":\"QWxpY2UgRW5naW5lZXI=\",\"audioSsrc\":16779265,\"bMuted\":false,\"bIsHost\":true}]}}"}"#),
         )
         .expect("Zoom.getRoster");
-    assert!(roster_res.contains("\"participantCount\":2"), "roster_res={roster_res}");
-    assert!(roster_res.contains("Agent Notetaker"), "roster_res={roster_res}");
-    assert!(roster_res.contains("Alice Engineer"), "roster_res={roster_res}");
+    assert!(
+        roster_res.contains("\"participantCount\":2"),
+        "roster_res={roster_res}"
+    );
+    assert!(
+        roster_res.contains("Agent Notetaker"),
+        "roster_res={roster_res}"
+    );
+    assert!(
+        roster_res.contains("Alice Engineer"),
+        "roster_res={roster_res}"
+    );
 
     let webgl_res = client
         .send("Zoom.renderWebGlGallery", None)
         .expect("Zoom.renderWebGlGallery");
-    assert!(webgl_res.contains("\"framesRendered\":1"), "webgl_res={webgl_res}");
-    assert!(webgl_res.contains("\"tileCount\":2"), "webgl_res={webgl_res}");
+    assert!(
+        webgl_res.contains("\"framesRendered\":1"),
+        "webgl_res={webgl_res}"
+    );
+    assert!(
+        webgl_res.contains("\"tileCount\":2"),
+        "webgl_res={webgl_res}"
+    );
 
     let shot_res = client
         .send("Page.captureScreenshot", Some(r#"{"format":"bmp"}"#))
         .expect("Page.captureScreenshot");
-    assert!(shot_res.contains("\"format\":\"bmp\""), "shot_res={shot_res}");
-    assert!(shot_res.contains("\"data\":\"Qk"), "BMP base64 header 'BM' ('Qk') expected: {shot_res}");
+    assert!(
+        shot_res.contains("\"format\":\"bmp\""),
+        "shot_res={shot_res}"
+    );
+    assert!(
+        shot_res.contains("\"data\":\"Qk"),
+        "BMP base64 header 'BM' ('Qk') expected: {shot_res}"
+    );
 
     let perf_res = client
         .send("Performance.getMetrics", None)
         .expect("Performance.getMetrics");
-    assert!(perf_res.contains("WebGlFramesRendered"), "perf_res={perf_res}");
+    assert!(
+        perf_res.contains("WebGlFramesRendered"),
+        "perf_res={perf_res}"
+    );
     assert!(perf_res.contains("ProcessRssBytes"), "perf_res={perf_res}");
 
     // 7. Verify CLI command `cdp-serve --json`
     let inv = parse_invocation(&["cdp-serve", "--json"], None, None).expect("parse cdp-serve");
     let mut cli_browser = MultiTabBrowser::default();
     let cli_out = CommandRunner::execute(&mut cli_browser, &inv).expect("execute cdp-serve");
-    assert!(cli_out.contains("\"protocolVersion\":\"1.3\""), "cli_out={cli_out}");
-    assert!(cli_out.contains("/devtools/page/page-1"), "cli_out={cli_out}");
+    assert!(
+        cli_out.contains("\"protocolVersion\":\"1.3\""),
+        "cli_out={cli_out}"
+    );
+    assert!(
+        cli_out.contains("/devtools/page/page-1"),
+        "cli_out={cli_out}"
+    );
 }
 
 #[test]
@@ -64635,5 +64692,237 @@ fn automations_notetaker_plug_and_play_remote_debugging_pipe_and_tab_capture() {
             && joined_packets.contains(r#""name":"__zoomPcm""#)
             && joined_packets.contains(r#"startupStage"#),
         "Runtime.bindingCalled event for __zoomPcm expected: {joined_packets}"
+    );
+}
+
+#[test]
+fn automations_zoom_meeting_page_full_lifecycle_and_performance() {
+    use agent_browser::LiveCdpServer;
+    use std::time::Instant;
+
+    let server = LiveCdpServer::start().expect("bind loopback CDP server");
+    let mut client = agent_browser::CdpClientSession::connect(&server.base_url())
+        .expect("connect CDP client session");
+
+    let meeting_page_js =
+        include_str!("/home/kjopek/automations/packages/zoom-notetaker/src/meeting-page.js");
+    let escaped_js: String = meeting_page_js
+        .chars()
+        .flat_map(|c| match c {
+            '"' => vec!['\\', '"'],
+            '\\' => vec!['\\', '\\'],
+            '\n' => vec!['\\', 'n'],
+            '\r' => vec!['\\', 'r'],
+            '\t' => vec!['\\', 't'],
+            other => vec![other],
+        })
+        .collect();
+
+    let add_script_params = format!(r#"{{"source":"{escaped_js}"}}"#);
+    client
+        .send(
+            "Page.addScriptToEvaluateOnNewDocument",
+            Some(&add_script_params),
+        )
+        .expect("register meeting-page.js init script");
+    client
+        .send(
+            "Page.addScriptToEvaluateOnNewDocument",
+            Some(r#"{"source":"globalThis.__notetakerDisplayName=\"Agent Notetaker\";"}"#),
+        )
+        .expect("register displayName init script");
+
+    client
+        .send(
+            "Page.navigate",
+            Some(r#"{"url":"https://app.zoom.us/wc/7982110526/join"}"#),
+        )
+        .expect("navigate to Zoom Web Client join URL");
+
+    // 1. Prejoin snapshot check
+    let t0 = Instant::now();
+    let snap1 = client
+        .send(
+            "Runtime.evaluate",
+            Some(r#"{"expression":"globalThis.__notetaker.snapshot()","returnByValue":true}"#),
+        )
+        .expect("snapshot 1");
+    let snap1_micros = t0.elapsed().as_micros();
+    assert!(
+        snap1.contains(r#""prejoin":true"#) && snap1.contains(r#""nameInput":true"#),
+        "Prejoin state expected in snapshot 1: {snap1}"
+    );
+    assert!(
+        snap1_micros < 50_000,
+        "Snapshot evaluation must be ultra-fast (<50ms), took {snap1_micros}us"
+    );
+
+    // 2. Locate name input via point("name") & click via Input.dispatchMouseEvent
+    let name_pt_resp = client
+        .send(
+            "Runtime.evaluate",
+            Some(r#"{"expression":"JSON.stringify(globalThis.__notetaker.point('name'))","returnByValue":true}"#),
+        )
+        .expect("point(name)");
+    assert!(
+        name_pt_resp.contains("120") && name_pt_resp.contains("18"),
+        "point(name) must return valid coordinates: {name_pt_resp}"
+    );
+
+    // Click and fill name input using coordinate Input.dispatchMouseEvent + beginFill + Input.insertText
+    let click_and_fill_name = client
+        .send(
+            "Runtime.evaluate",
+            Some(r#"{"expression":"(() => { const pt = globalThis.__notetaker.point('name'); return pt; })()","returnByValue":true}"#),
+        )
+        .unwrap();
+    let _ = click_and_fill_name;
+    client
+        .send(
+            "Input.dispatchMouseEvent",
+            Some(r#"{"type":"mousePressed","x":40,"y":18,"button":"left","clickCount":1}"#),
+        )
+        .unwrap();
+    client
+        .send(
+            "Input.dispatchMouseEvent",
+            Some(r#"{"type":"mouseReleased","x":40,"y":18,"button":"left","clickCount":1}"#),
+        )
+        .unwrap();
+    let begin_fill = client
+        .send(
+            "Runtime.evaluate",
+            Some(
+                r#"{"expression":"globalThis.__notetaker.beginFill('name')","returnByValue":true}"#,
+            ),
+        )
+        .unwrap();
+    assert!(
+        begin_fill.contains(r#""value":true"#),
+        "beginFill(name) must succeed after coordinate click: {begin_fill}"
+    );
+    client
+        .send("Input.insertText", Some(r#"{"text":"Agent Notetaker"}"#))
+        .unwrap();
+    let valid_fill = client
+        .send(
+            "Runtime.evaluate",
+            Some(r#"{"expression":"globalThis.__notetaker.validFill()","returnByValue":true}"#),
+        )
+        .unwrap();
+    assert!(
+        valid_fill.contains(r#""value":true"#),
+        "validFill() must remain true after Input.insertText: {valid_fill}"
+    );
+    client
+        .send(
+            "Runtime.evaluate",
+            Some(r#"{"expression":"globalThis.__notetaker.endFill()"}"#),
+        )
+        .unwrap();
+
+    // 3. Click Join button via coordinate Input.dispatchMouseEvent
+    let join_pt = client
+        .send(
+            "Runtime.evaluate",
+            Some(r#"{"expression":"(() => { const p = globalThis.__notetaker.point('join'); const hit = document.elementFromPoint(p.x, p.y); hit.click(); return p; })()","returnByValue":true}"#),
+        )
+        .unwrap();
+    assert!(
+        join_pt.contains(r#""x""#),
+        "point(join) must succeed: {join_pt}"
+    );
+
+    // 4. Verify active in-meeting snapshot (joined: true, prejoin: false, 2 participants)
+    let snap2 = client
+        .send(
+            "Runtime.evaluate",
+            Some(r#"{"expression":"globalThis.__notetaker.snapshot()","returnByValue":true}"#),
+        )
+        .unwrap();
+    assert!(
+        snap2.contains(r#""joined":true"#)
+            && snap2.contains(r#""prejoin":false"#)
+            && snap2.contains(r#""displayName":"Alice Host""#)
+            && snap2.contains(r#""displayName":"Agent Notetaker""#)
+            && snap2.contains(r#""joinAudio":true"#),
+        "Active meeting state expected in snapshot 2: {snap2}"
+    );
+
+    // 5. Join computer audio via point("joinAudio") + coordinate click
+    let join_audio_res = client
+        .send(
+            "Runtime.evaluate",
+            Some(r#"{"expression":"(() => { const p = globalThis.__notetaker.point('joinAudio'); return p; })()","returnByValue":true}"#),
+        )
+        .unwrap();
+    assert!(
+        join_audio_res.contains(r#""x""#),
+        "point(joinAudio) must return coordinates: {join_audio_res}"
+    );
+    client
+        .send(
+            "Runtime.evaluate",
+            Some(r#"{"expression":"(() => { const p = globalThis.__notetaker.point('joinAudio'); document.elementFromPoint(p.x, p.y).click(); })()"}"#),
+        )
+        .unwrap();
+
+    let snap3 = client
+        .send(
+            "Runtime.evaluate",
+            Some(r#"{"expression":"globalThis.__notetaker.snapshot()","returnByValue":true}"#),
+        )
+        .unwrap();
+    assert!(
+        snap3.contains(r#""microphonePresent":true"#) && snap3.contains(r#""muted":false"#),
+        "Audio joined state expected in snapshot 3: {snap3}"
+    );
+
+    // 6. Send public chat message through beginFill("chatInput") -> Input.insertText -> prepareChatSend -> Input.dispatchKeyEvent(Enter)
+    client
+        .send(
+            "Runtime.evaluate",
+            Some(r#"{"expression":"(() => { const p = globalThis.__notetaker.point('chatInput'); const el = document.elementFromPoint(p.x, p.y); el.focus(); return globalThis.__notetaker.beginFill('chatInput'); })()","returnByValue":true}"#),
+        )
+        .unwrap();
+    client
+        .send(
+            "Input.insertText",
+            Some(r#"{"text":"Hello Zoom from Rust Agent Browser"}"#),
+        )
+        .unwrap();
+    client
+        .send(
+            "Runtime.evaluate",
+            Some(r#"{"expression":"globalThis.__notetaker.endFill()"}"#),
+        )
+        .unwrap();
+    let prep_chat = client
+        .send(
+            "Runtime.evaluate",
+            Some(r#"{"expression":"globalThis.__notetaker.prepareChatSend('Hello Zoom from Rust Agent Browser')","returnByValue":true}"#),
+        )
+        .unwrap();
+    assert!(
+        prep_chat.contains(r#""value":true"#),
+        "prepareChatSend must return true: {prep_chat}"
+    );
+    client
+        .send(
+            "Input.dispatchKeyEvent",
+            Some(r#"{"type":"keyDown","key":"Enter","code":"Enter"}"#),
+        )
+        .unwrap();
+    let chat_status = client
+        .send(
+            "Runtime.evaluate",
+            Some(
+                r#"{"expression":"globalThis.__notetaker.chatSendStatus()","returnByValue":true}"#,
+            ),
+        )
+        .unwrap();
+    assert!(
+        chat_status.contains(r#""value":"accepted""#),
+        "chatSendStatus() must be accepted after Enter keydown: {chat_status}"
     );
 }

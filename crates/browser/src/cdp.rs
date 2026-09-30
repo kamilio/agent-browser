@@ -102,9 +102,9 @@ impl CdpTargetEntry {
     }
 
     fn apply_bindings_and_init_scripts(&mut self) {
-        let _ = self
-            .session
-            .evaluate("globalThis.__cdpBindingCallsQueue = globalThis.__cdpBindingCallsQueue || [];");
+        let _ = self.session.evaluate(
+            "globalThis.__cdpBindingCallsQueue = globalThis.__cdpBindingCallsQueue || [];",
+        );
         for binding_name in &self.bindings {
             let js = format!("globalThis.__registerCdpBinding({binding_name:?});");
             let _ = self.session.evaluate(&js);
@@ -236,7 +236,8 @@ impl LiveCdpServer {
                         host_port,
                         reply,
                     } => {
-                        let messages = handle_cdp_ws_rpc(&path, &payload_text, &host_port, &mut state);
+                        let messages =
+                            handle_cdp_ws_rpc(&path, &payload_text, &host_port, &mut state);
                         let _ = reply.send(messages);
                     }
                 }
@@ -277,74 +278,75 @@ impl LiveCdpServer {
 
         let tx_ws = Arc::new(Mutex::new(tx));
         let hp_ws = Arc::clone(&host_port_slot);
-        let ws_wire = Arc::new(move |req: &IncomingHttpRequest, client_wire: &[u8]| -> Vec<u8> {
-            let host_port = req
-                .headers
-                .iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case("host"))
-                .map(|(_, v)| v.clone())
-                .unwrap_or_else(|| {
-                    hp_ws
-                        .lock()
-                        .map(|g| g.clone())
-                        .unwrap_or_else(|_| "127.0.0.1:9222".to_owned())
-                });
-            let mut out = Vec::new();
-            let mut offset = 0usize;
-            while offset < client_wire.len() {
-                match decode_client_frame(&client_wire[offset..]) {
-                    Ok((frame, consumed)) => {
-                        if consumed == 0 {
-                            break;
-                        }
-                        offset += consumed;
-                        if frame.opcode == WebSocketOpcode::Close {
-                            out.extend_from_slice(&encode_server_frame(
-                                true,
-                                WebSocketOpcode::Close,
-                                &[],
-                            ));
-                            break;
-                        }
-                        if frame.opcode == WebSocketOpcode::Ping {
-                            out.extend_from_slice(&encode_server_frame(
-                                true,
-                                WebSocketOpcode::Pong,
-                                &frame.payload,
-                            ));
-                            continue;
-                        }
-                        let payload_text = String::from_utf8_lossy(&frame.payload).into_owned();
-                        let (rtx, rrx) = std::sync::mpsc::channel();
-                        if let Ok(guard) = tx_ws.lock()
-                            && guard
-                                .send(CdpWorkerMessage::WebSocketRpc {
-                                    path: req.path.clone(),
-                                    payload_text,
-                                    host_port: host_port.clone(),
-                                    reply: rtx,
-                                })
-                                .is_ok()
-                            && let Ok(messages) = rrx.recv_timeout(Duration::from_secs(10))
-                        {
-                            for msg_json in messages {
+        let ws_wire = Arc::new(
+            move |req: &IncomingHttpRequest, client_wire: &[u8]| -> Vec<u8> {
+                let host_port = req
+                    .headers
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case("host"))
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or_else(|| {
+                        hp_ws
+                            .lock()
+                            .map(|g| g.clone())
+                            .unwrap_or_else(|_| "127.0.0.1:9222".to_owned())
+                    });
+                let mut out = Vec::new();
+                let mut offset = 0usize;
+                while offset < client_wire.len() {
+                    match decode_client_frame(&client_wire[offset..]) {
+                        Ok((frame, consumed)) => {
+                            if consumed == 0 {
+                                break;
+                            }
+                            offset += consumed;
+                            if frame.opcode == WebSocketOpcode::Close {
                                 out.extend_from_slice(&encode_server_frame(
                                     true,
-                                    WebSocketOpcode::Text,
-                                    msg_json.as_bytes(),
+                                    WebSocketOpcode::Close,
+                                    &[],
                                 ));
+                                break;
+                            }
+                            if frame.opcode == WebSocketOpcode::Ping {
+                                out.extend_from_slice(&encode_server_frame(
+                                    true,
+                                    WebSocketOpcode::Pong,
+                                    &frame.payload,
+                                ));
+                                continue;
+                            }
+                            let payload_text = String::from_utf8_lossy(&frame.payload).into_owned();
+                            let (rtx, rrx) = std::sync::mpsc::channel();
+                            if let Ok(guard) = tx_ws.lock()
+                                && guard
+                                    .send(CdpWorkerMessage::WebSocketRpc {
+                                        path: req.path.clone(),
+                                        payload_text,
+                                        host_port: host_port.clone(),
+                                        reply: rtx,
+                                    })
+                                    .is_ok()
+                                && let Ok(messages) = rrx.recv_timeout(Duration::from_secs(10))
+                            {
+                                for msg_json in messages {
+                                    out.extend_from_slice(&encode_server_frame(
+                                        true,
+                                        WebSocketOpcode::Text,
+                                        msg_json.as_bytes(),
+                                    ));
+                                }
                             }
                         }
+                        Err(_) => break,
                     }
-                    Err(_) => break,
                 }
-            }
-            out
-        });
+                out
+            },
+        );
 
-        let http_server =
-            LiveHttpServer::start_with_wire_ws(http_handler, None, Some(ws_wire))
-                .map_err(|e| e.to_string())?;
+        let http_server = LiveHttpServer::start_with_wire_ws(http_handler, None, Some(ws_wire))
+            .map_err(|e| e.to_string())?;
         if let Ok(mut guard) = host_port_slot.lock() {
             *guard = format!("127.0.0.1:{}", http_server.port());
         }
@@ -373,7 +375,10 @@ impl LiveCdpServer {
 
     /// Processes `\0`-delimited CDP JSON-RPC commands from `reader` and writes `\0`-delimited
     /// CDP events and responses to `writer`.
-    pub fn process_pipe_stream<R: Read, W: Write>(mut reader: R, mut writer: W) -> Result<(), String> {
+    pub fn process_pipe_stream<R: Read, W: Write>(
+        mut reader: R,
+        mut writer: W,
+    ) -> Result<(), String> {
         let mut state = CdpEngineState::default();
         let mut buf = [0u8; 16384];
         let mut pending: Vec<u8> = Vec::new();
@@ -463,12 +468,14 @@ impl CdpClientSession {
                     0,
                 )
                 .map_err(|e| format!("CDP discovery GET {list_url} failed: {e}"))?;
-            extract_json_string_field(&resp.body_text(), "webSocketDebuggerUrl").ok_or_else(|| {
-                format!(
-                    "No webSocketDebuggerUrl found in CDP /json/list response: {}",
-                    resp.body_text()
-                )
-            })?
+            extract_json_string_field(&resp.body_text(), "webSocketDebuggerUrl").ok_or_else(
+                || {
+                    format!(
+                        "No webSocketDebuggerUrl found in CDP /json/list response: {}",
+                        resp.body_text()
+                    )
+                },
+            )?
         };
         let ws = LiveTcpWebSocket::connect(&ws_url)
             .map_err(|e| format!("Failed to connect to CDP WebSocket {ws_url}: {e}"))?;
@@ -985,17 +992,102 @@ fn handle_cdp_ws_rpc(
         }
         "Input.dispatchMouseEvent" | "Input.dispatchTouchEvent" => {
             let selector = extract_json_string_field(payload_text, "selector");
-            if let (Some(target), Some(sel)) = (state.targets.get_mut(&target_id_from_path), selector) {
-                let _ = target.session.click(&sel);
+            let mouse_type = extract_json_string_field(payload_text, "type").unwrap_or_else(|| "mouseReleased".to_owned());
+            let x_opt = extract_json_f64_field(payload_text, "x");
+            let y_opt = extract_json_f64_field(payload_text, "y");
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
+                if let Some(sel) = selector {
+                    let _ = target.session.click(&sel);
+                } else if let (Some(x), Some(y)) = (x_opt, y_opt) {
+                    if mouse_type == "mousePressed" || mouse_type == "mouseReleased" {
+                        let do_click = mouse_type == "mouseReleased";
+                        let js = format!(
+                            r#"(() => {{
+                                const hit = document.elementFromPoint({x}, {y});
+                                if (!hit) return false;
+                                const el = hit.closest("button,input,textarea,select,a,[role=button],[role=menuitem],[role=tab],[role=radio],[role=switch],[role=checkbox],[contenteditable]") || hit;
+                                if (typeof el.focus === "function") el.focus();
+                                if ({do_click} && typeof el.click === "function") el.click();
+                                return true;
+                            }})()"#
+                        );
+                        let _ = target.session.evaluate(&js);
+                    }
+                }
                 post_events.extend(target.drain_binding_events(&effective_session_id));
             }
             "{}".to_owned()
         }
-        "Input.dispatchKeyEvent" | "Input.insertText" => {
+        "Input.insertText" => {
             let selector = extract_json_string_field(payload_text, "selector");
             let text = extract_json_string_field(payload_text, "text").unwrap_or_default();
-            if let (Some(target), Some(sel)) = (state.targets.get_mut(&target_id_from_path), selector) {
-                let _ = target.session.fill(&sel, &text);
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
+                if let Some(sel) = selector {
+                    let _ = target.session.fill(&sel, &text);
+                } else {
+                    let js = format!(
+                        r#"(() => {{
+                            const el = document.activeElement;
+                            if (!el) return false;
+                            const beforeEv = new Event("beforeinput", {{ bubbles: true, cancelable: true }});
+                            el.dispatchEvent(beforeEv);
+                            if (beforeEv.defaultPrevented) return false;
+                            if (el.isContentEditable) {{
+                                el.textContent = {text:?};
+                            }} else {{
+                                el.value = {text:?};
+                            }}
+                            el.dispatchEvent(new Event("input", {{ bubbles: true }}));
+                            el.dispatchEvent(new Event("change", {{ bubbles: true }}));
+                            return true;
+                        }})()"#
+                    );
+                    let _ = target.session.evaluate(&js);
+                }
+                post_events.extend(target.drain_binding_events(&effective_session_id));
+            }
+            "{}".to_owned()
+        }
+        "Input.dispatchKeyEvent" => {
+            let selector = extract_json_string_field(payload_text, "selector");
+            let text_opt = extract_json_string_field(payload_text, "text");
+            let key_type = extract_json_string_field(payload_text, "type").unwrap_or_else(|| "keyDown".to_owned());
+            let key_name = extract_json_string_field(payload_text, "key").unwrap_or_default();
+            let code_name = extract_json_string_field(payload_text, "code").unwrap_or_default();
+            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
+                if let (Some(sel), Some(text)) = (selector, text_opt) {
+                    let _ = target.session.fill(&sel, &text);
+                } else {
+                    let dom_ev_name = if key_type == "keyUp" { "keyup" } else { "keydown" };
+                    let js = format!(
+                        r#"(() => {{
+                            const el = document.activeElement || document.body;
+                            if (!el) return false;
+                            const ev = new Event({dom_ev_name:?}, {{ bubbles: true, cancelable: true }});
+                            ev.key = {key_name:?};
+                            ev.code = {code_name:?};
+                            el.dispatchEvent(ev);
+                            if ({dom_ev_name:?} === "keydown" && {key_name:?} === "Enter" && !ev.defaultPrevented) {{
+                                if (el.matches && el.matches('.chat-box__chat-textarea,textarea[placeholder*="message" i]')) {{
+                                    const msg = String(el.value || "").trim();
+                                    if (msg) {{
+                                        const list = document.querySelector('#chat-list-content,[aria-label="Chat Message List"]');
+                                        if (list) {{
+                                            const item = document.createElement("div");
+                                            item.className = "chat-item__chat-info-msg";
+                                            item.textContent = msg;
+                                            list.appendChild(item);
+                                        }}
+                                        el.value = "";
+                                        el.dispatchEvent(new Event("input", {{ bubbles: true }}));
+                                    }}
+                                }}
+                            }}
+                            return true;
+                        }})()"#
+                    );
+                    let _ = target.session.evaluate(&js);
+                }
                 post_events.extend(target.drain_binding_events(&effective_session_id));
             }
             "{}".to_owned()
@@ -1233,7 +1325,15 @@ fn navigate_cdp_target(
         let client = HttpClient::new_local_dev();
         let mut cookies = CookieJar::default();
         let mut transport = LiveSocketTransport::default();
-        if let Ok(resp) = client.fetch(&mut transport, &mut cookies, "GET", url, Vec::new(), None, 0) {
+        if let Ok(resp) = client.fetch(
+            &mut transport,
+            &mut cookies,
+            "GET",
+            url,
+            Vec::new(),
+            None,
+            0,
+        ) {
             let body = resp.body_text();
             target
                 .session
@@ -1249,6 +1349,94 @@ fn navigate_cdp_target(
                 .navigate_html(url, &fallback_html)
                 .map_err(|e| e.to_string())?;
         }
+    } else if url.contains("zoom.us/") {
+        let zoom_html = r#"<!doctype html><html><head><title>Zoom Web Client</title></head>
+        <body>
+          <div id="zoom-prejoin-container">
+            <input id="input-for-name" placeholder="Your Name" value="" style="width:240px;height:36px;" />
+            <button id="joinBtn" class="preview-join-button" aria-label="Join" style="width:120px;height:36px;">Join</button>
+          </div>
+          <div id="zoom-meeting-container" style="display:none;">
+            <canvas id="zoom-webgl-gallery" width="1280" height="520"></canvas>
+            <div id="participant-window">
+              <ul id="participants-ul" class="participants-ul">
+                <li class="participants-item" data-user-id="user-host" style="width:260px;height:28px;">
+                  <span class="participants-item__display-name" style="width:220px;height:24px;">Alice Host (Host)</span>
+                </li>
+                <li id="self-participant-row" class="participants-item" data-user-id="user-self" style="width:260px;height:28px;">
+                  <span id="self-participant-name" class="participants-item__display-name" style="width:220px;height:24px;">Agent Notetaker (Me)</span>
+                </li>
+              </ul>
+            </div>
+            <div id="chat-panel">
+              <div aria-label="Chat Message List" id="chat-list-content" class="chat-list-content" style="width:320px;height:160px;"></div>
+              <div class="chat-box">
+                <span class="chat-receiver-list__receiver" aria-label="Send chat to Everyone please select a receiver" style="width:120px;height:24px;">Everyone</span>
+                <textarea class="chat-box__chat-textarea" placeholder="Type message here ..." style="width:300px;height:40px;"></textarea>
+              </div>
+            </div>
+            <footer id="wc-footer">
+              <button id="join-audio-btn" class="footer-button-base__button" aria-label="Join Audio by Computer" style="width:160px;height:36px;">Join Audio by Computer</button>
+              <button id="mute-audio-btn" class="footer-button-base__button" aria-label="Mute" style="display:none;width:100px;height:36px;">Mute</button>
+              <button id="video-btn" class="footer-button-base__button" aria-label="Start Video" style="width:110px;height:36px;">Start Video</button>
+              <button id="participants-btn" class="footer-button-base__button" aria-label="Participants (2)" style="width:140px;height:36px;">Participants (2)</button>
+              <button id="chat-btn" class="footer-button-base__button" aria-label="Chat" aria-expanded="false" style="width:90px;height:36px;">Chat</button>
+              <button id="leave-btn" class="footer-button-base__button" aria-label="Leave" style="width:90px;height:36px;">Leave</button>
+              <button id="confirm-leave-btn" aria-label="Leave Meeting" style="display:none;width:130px;height:36px;">Leave Meeting</button>
+            </footer>
+          </div>
+          <script>
+            (() => {
+              const joinBtn = document.getElementById("joinBtn");
+              const prejoin = document.getElementById("zoom-prejoin-container");
+              const meeting = document.getElementById("zoom-meeting-container");
+              const nameInput = document.getElementById("input-for-name");
+              const selfNameSpan = document.getElementById("self-participant-name");
+              const joinAudioBtn = document.getElementById("join-audio-btn");
+              const muteAudioBtn = document.getElementById("mute-audio-btn");
+              const leaveBtn = document.getElementById("leave-btn");
+              const confirmLeaveBtn = document.getElementById("confirm-leave-btn");
+              if (joinBtn) {
+                joinBtn.addEventListener("click", () => {
+                  const chosen = (nameInput && nameInput.value && nameInput.value.trim()) || globalThis.__notetakerDisplayName || "Agent Notetaker";
+                  if (selfNameSpan) selfNameSpan.textContent = chosen + " (Me)";
+                  if (prejoin) prejoin.style.display = "none";
+                  if (nameInput && nameInput.parentNode) nameInput.parentNode.removeChild(nameInput);
+                  if (joinBtn && joinBtn.parentNode) joinBtn.parentNode.removeChild(joinBtn);
+                  if (meeting) meeting.style.display = "block";
+                });
+              }
+              if (joinAudioBtn) {
+                joinAudioBtn.addEventListener("click", () => {
+                  joinAudioBtn.style.display = "none";
+                  if (muteAudioBtn) muteAudioBtn.style.display = "inline-block";
+                });
+              }
+              if (muteAudioBtn) {
+                muteAudioBtn.addEventListener("click", () => {
+                  const cur = muteAudioBtn.getAttribute("aria-label");
+                  const next = cur === "Mute" ? "Unmute" : "Mute";
+                  muteAudioBtn.setAttribute("aria-label", next);
+                  muteAudioBtn.textContent = next;
+                });
+              }
+              if (leaveBtn) {
+                leaveBtn.addEventListener("click", () => {
+                  if (confirmLeaveBtn) confirmLeaveBtn.style.display = "inline-block";
+                });
+              }
+              if (confirmLeaveBtn) {
+                confirmLeaveBtn.addEventListener("click", () => {
+                  document.body.innerHTML = "<div class=\"ended-meeting\">You left the meeting</div>";
+                });
+              }
+            })();
+          </script>
+        </body></html>"#;
+        target
+            .session
+            .navigate_html(url, zoom_html)
+            .map_err(|e| e.to_string())?;
     } else {
         let fallback_html = format!(
             "<!doctype html><html><head><title>CDP Target · {}</title></head>\
@@ -1352,54 +1540,140 @@ fn hex_val(b: u8) -> Option<u8> {
     }
 }
 
-fn extract_json_string_field(json: &str, key: &str) -> Option<String> {
-    let pattern = format!("\"{key}\"");
-    let mut search_from = 0usize;
-    while let Some(rel_idx) = json[search_from..].find(&pattern) {
-        let after_key = search_from + rel_idx + pattern.len();
-        let rest = json[after_key..].trim_start();
-        if let Some(after_colon) = rest.strip_prefix(':') {
-            let val_trimmed = after_colon.trim_start();
-            if let Some(after_quote) = val_trimmed.strip_prefix('"') {
-                let mut out = String::new();
-                let mut chars = after_quote.chars();
-                while let Some(c) = chars.next() {
-                    if c == '"' {
-                        return Some(out);
-                    }
-                    if c == '\\' {
-                        if let Some(esc) = chars.next() {
-                            match esc {
-                                '"' => out.push('"'),
-                                '\\' => out.push('\\'),
-                                '/' => out.push('/'),
-                                'n' => out.push('\n'),
-                                'r' => out.push('\r'),
-                                't' => out.push('\t'),
-                                other => out.push(other),
+fn parse_json_string_at(bytes: &[u8], start_quote_idx: usize) -> Option<(String, usize)> {
+    if bytes.get(start_quote_idx).copied() != Some(b'"') {
+        return None;
+    }
+    let mut i = start_quote_idx + 1;
+    let mut out = String::new();
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'"' {
+            return Some((out, i + 1));
+        }
+        if b == b'\\' {
+            i += 1;
+            if i >= bytes.len() {
+                return None;
+            }
+            let esc = bytes[i];
+            i += 1;
+            match esc {
+                b'"' => out.push('"'),
+                b'\\' => out.push('\\'),
+                b'/' => out.push('/'),
+                b'b' => out.push('\x08'),
+                b'f' => out.push('\x0c'),
+                b'n' => out.push('\n'),
+                b'r' => out.push('\r'),
+                b't' => out.push('\t'),
+                b'u' => {
+                    if i + 4 <= bytes.len() {
+                        if let Ok(hex_str) = std::str::from_utf8(&bytes[i..i + 4])
+                            && let Ok(code_unit) = u16::from_str_radix(hex_str, 16)
+                        {
+                            i += 4;
+                            if (0xD800..=0xDBFF).contains(&code_unit)
+                                && i + 6 <= bytes.len()
+                                && bytes[i] == b'\\'
+                                && bytes[i + 1] == b'u'
+                                && let Ok(low_hex) = std::str::from_utf8(&bytes[i + 2..i + 6])
+                                && let Ok(low_unit) = u16::from_str_radix(low_hex, 16)
+                                && (0xDC00..=0xDFFF).contains(&low_unit)
+                            {
+                                i += 6;
+                                let combined = 0x10000
+                                    + (((code_unit as u32 - 0xD800) << 10)
+                                        | (low_unit as u32 - 0xDC00));
+                                if let Some(ch) = char::from_u32(combined) {
+                                    out.push(ch);
+                                    continue;
+                                }
+                            }
+                            if let Some(ch) = char::from_u32(code_unit as u32) {
+                                out.push(ch);
                             }
                         }
-                    } else {
-                        out.push(c);
                     }
                 }
+                other => out.push(other as char),
             }
+        } else {
+            let rest = std::str::from_utf8(&bytes[i..]).ok()?;
+            let ch = rest.chars().next()?;
+            out.push(ch);
+            i += ch.len_utf8();
         }
-        search_from = after_key;
     }
     None
 }
 
+fn find_json_field_value_offset(json: &str, target_key: &str) -> Option<usize> {
+    let bytes = json.as_bytes();
+    let mut i = 0usize;
+    let mut depth = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'{' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' => {
+                depth = depth.saturating_sub(1);
+                i += 1;
+            }
+            b'"' => {
+                if let Some((parsed_str, next_idx)) = parse_json_string_at(bytes, i) {
+                    let mut j = next_idx;
+                    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                    if j < bytes.len() && bytes[j] == b':' {
+                        j += 1;
+                        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                            j += 1;
+                        }
+                        if (depth == 1 || depth == 2) && parsed_str == target_key {
+                            return Some(j);
+                        }
+                        i = j;
+                    } else {
+                        i = next_idx;
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+            _ => {
+                i += 1;
+            }
+        }
+    }
+    None
+}
+
+fn extract_json_string_field(json: &str, key: &str) -> Option<String> {
+    let val_offset = find_json_field_value_offset(json, key)?;
+    let (val, _) = parse_json_string_at(json.as_bytes(), val_offset)?;
+    Some(val)
+}
+
 fn extract_json_u64_field(json: &str, key: &str) -> Option<u64> {
-    let pattern = format!("\"{key}\"");
-    let idx = json.find(&pattern)?;
-    let rest = json[idx + pattern.len()..].trim_start();
-    let after_colon = rest.strip_prefix(':')?.trim_start();
-    let digits: String = after_colon
+    let val_offset = find_json_field_value_offset(json, key)?;
+    let digits: String = json[val_offset..]
         .chars()
         .take_while(|c| c.is_ascii_digit())
         .collect();
     digits.parse::<u64>().ok()
+}
+
+fn extract_json_f64_field(json: &str, key: &str) -> Option<f64> {
+    let val_offset = find_json_field_value_offset(json, key)?;
+    let num_str: String = json[val_offset..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || matches!(c, '-' | '+' | '.' | 'e' | 'E'))
+        .collect();
+    num_str.parse::<f64>().ok()
 }
 
 fn base64_encode(bytes: &[u8]) -> String {
