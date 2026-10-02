@@ -7859,10 +7859,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                         }
                     }
                 }
+                const isLiveRwg = Boolean(globalThis.__isLiveZoomRwg);
                 const delaySec = Math.max(0, (Number(when) || 0) - ctx.currentTime);
                 const durSec = (node.buffer && Number(node.buffer.duration) > 0) ? Number(node.buffer.duration) : 0.05;
-                const scaledDur = durSec > 8 ? durSec : (durSec > 4 ? 0.35 : durSec * 0.45);
-                const totalMs = Math.max(30, Math.round((delaySec * 0.45 + scaledDur) * 1000));
+                const scaledDur = isLiveRwg ? durSec : (durSec > 8 ? durSec : (durSec > 4 ? 0.35 : durSec * 0.45));
+                const totalMs = Math.max(30, Math.round((delaySec * (isLiveRwg ? 1.0 : 0.45) + scaledDur) * 1000));
                 node._endTimer = globalThis.setTimeout(() => {
                     node._endTimer = null;
                     if (!node._stopped) {

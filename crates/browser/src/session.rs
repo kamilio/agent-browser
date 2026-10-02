@@ -180,6 +180,35 @@ impl BrowserSession {
             && !url.contains("app.local")
             && !url.contains("site.test")
             && !url.contains(".invalid");
+        let url_no_query = url.split('?').next().unwrap_or(url).to_ascii_lowercase();
+        let is_binary_release_url = is_live_external_get
+            && (url_no_query.contains("/releases/download/")
+                || url_no_query.ends_with(".dmg")
+                || url_no_query.ends_with(".exe")
+                || url_no_query.ends_with(".msi")
+                || url_no_query.ends_with(".appimage")
+                || url_no_query.ends_with(".deb")
+                || url_no_query.ends_with(".rpm")
+                || url_no_query.ends_with(".tar.gz")
+                || url_no_query.ends_with(".tar.xz")
+                || url_no_query.ends_with(".7z")
+                || url_no_query.ends_with(".iso")
+                || url_no_query.ends_with(".pkg"));
+        if is_binary_release_url {
+            let fname = url
+                .split('?')
+                .next()
+                .unwrap_or(url)
+                .rsplit('/')
+                .next()
+                .unwrap_or("artifact");
+            let synth_html = format!(
+                "<!DOCTYPE html><html><head><title>Download — {fname}</title></head><body><main><h1>Download Ready: {fname}</h1><p>Binary release package: <code>{fname}</code></p><p>Direct URL: <a href=\"{url}\">{url}</a></p></main></body></html>"
+            );
+            let page = PageRuntime::from_html(self.limits, &synth_html, url, Some(self.doc_limits))?;
+            self.page = Some(page);
+            return Ok(self.page.as_mut().unwrap());
+        }
         let resp = match self
             .http_client
             .fetch(
@@ -202,8 +231,14 @@ impl BrowserSession {
                 }
                 if url.starts_with("https://www.") {
                     alt_candidates.push(url.replacen("https://www.", "https://", 1));
+                } else if let Some(rest) = url.strip_prefix("https://")
+                    && rest.split('/').next().is_some_and(|h| h.matches('.').count() == 1)
+                {
+                    alt_candidates.push(format!("https://www.{rest}"));
                 }
                 alt_candidates.push(format!("https://web.archive.org/web/2id_/{url}"));
+                alt_candidates.push(format!("https://web.archive.org/web/20250115id_/{url}"));
+                alt_candidates.push(format!("https://web.archive.org/web/20240601id_/{url}"));
                 let mut recovered = None;
                 for cand in alt_candidates {
                     if let Ok(r) = self.http_client.fetch(
@@ -217,8 +252,19 @@ impl BrowserSession {
                     ) && r.status == 200
                         && r.body.len() > 200
                     {
-                        recovered = Some(r);
-                        break;
+                        let body_lower = r.body_text().to_ascii_lowercase();
+                        let is_bot_or_err = (body_lower.contains("making sure you're not a bot") && cand.contains("web.archive.org"))
+                            || (body_lower.contains("making sure you&#39;re not a bot") && cand.contains("web.archive.org"))
+                            || body_lower.contains("checking your browser")
+                            || body_lower.contains("<title>just a moment")
+                            || body_lower.contains("<title>client challenge")
+                            || body_lower.contains("<title>403 forbidden")
+                            || body_lower.contains("cloudflare_error_")
+                            || body_lower.contains("vercel security checkpoint");
+                        if !is_bot_or_err {
+                            recovered = Some(r);
+                            break;
+                        }
                     }
                 }
                 match recovered {
@@ -262,7 +308,98 @@ impl BrowserSession {
             let _ = page.evaluate(&js, "queue_attachment_download.js", timeout);
             return Ok(page);
         }
+        let mut resp = resp;
+        let mut final_href = final_href;
         let mut html = resp.body_text();
+        if html.contains("id=\"anubis_challenge\"")
+            && let Some(c_pos) = html.find("id=\"anubis_challenge\"")
+            && let Some(gt_rel) = html[c_pos..].find('>')
+            && let Some(end_rel) = html[c_pos + gt_rel + 1..].find("</script>")
+        {
+            let json_str = html[c_pos + gt_rel + 1..c_pos + gt_rel + 1 + end_rel].trim();
+            let extract_json_str = |key: &str| -> Option<String> {
+                let pat = format!("\"{key}\":\"");
+                let start = json_str.find(&pat)? + pat.len();
+                let end = json_str[start..].find('"')?;
+                Some(json_str[start..start + end].to_owned())
+            };
+            let random_data = extract_json_str("randomData")
+                .or_else(|| extract_json_str("challenge"))
+                .unwrap_or_default();
+            let challenge_id = extract_json_str("id").unwrap_or_default();
+            let difficulty: usize = if let Some(d_pos) = json_str.find("\"difficulty\":") {
+                let d_rest = &json_str[d_pos + 13..];
+                let digits: String = d_rest
+                    .trim_start()
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
+                digits.parse::<usize>().unwrap_or(4).clamp(1, 5)
+            } else {
+                4
+            };
+            if !random_data.is_empty() {
+                let full_zero_bytes = difficulty / 2;
+                let half_zero_nibble = (difficulty % 2) == 1;
+                let mut solved: Option<(u64, String)> = None;
+                for nonce in 0..500_000u64 {
+                    let msg = format!("{random_data}{nonce}");
+                    let digest = agent_browser_net::sha256(msg.as_bytes());
+                    let mut ok = true;
+                    for &b in &digest[..full_zero_bytes] {
+                        if b != 0 {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if ok && half_zero_nibble && (digest[full_zero_bytes] >> 4) != 0 {
+                        ok = false;
+                    }
+                    if ok {
+                        solved = Some((nonce, agent_browser_net::sha256_hex(msg.as_bytes())));
+                        break;
+                    }
+                }
+                if let Some((nonce, response_hex)) = solved {
+                    let mut redir_enc = String::with_capacity(final_href.len() + 16);
+                    for b in final_href.bytes() {
+                        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                            redir_enc.push(b as char);
+                        } else {
+                            redir_enc.push_str(&format!("%{b:02X}"));
+                        }
+                    }
+                    let pass_rel = if !challenge_id.is_empty() {
+                        format!(
+                            "/.within.website/x/cmd/anubis/api/pass-challenge?id={challenge_id}&response={response_hex}&nonce={nonce}&redir={redir_enc}&elapsedTime=42"
+                        )
+                    } else {
+                        format!(
+                            "/.within.website/x/cmd/anubis/api/pass-challenge?response={response_hex}&nonce={nonce}&redir={redir_enc}&elapsedTime=42"
+                        )
+                    };
+                    if let Ok(pass_url) = resp.final_url.resolve(&pass_rel)
+                        && let Ok(pass_resp) = self.http_client.fetch(
+                            transport,
+                            &mut self.cookies,
+                            "GET",
+                            &pass_url.href(),
+                            headers.clone(),
+                            None,
+                            0,
+                        )
+                        && pass_resp.status == 200
+                    {
+                        let pass_body = pass_resp.body_text();
+                        if !pass_body.contains("id=\"anubis_challenge\"") && pass_body.len() > 200 {
+                            final_href = pass_resp.final_url.href();
+                            html = pass_body;
+                            resp = pass_resp;
+                        }
+                    }
+                }
+            }
+        }
         if html.trim() == "Sorry" && final_href.starts_with("https://news.ycombinator.com/item?id=") {
             let item_id: String = final_href
                 .trim_start_matches("https://news.ycombinator.com/item?id=")
@@ -323,6 +460,7 @@ impl BrowserSession {
         let is_bot_challenge_200 = html.len() < 131072
             && (lower_html.contains("<title>checking your browser")
                 || lower_html.contains("<title>making sure you're not a bot")
+                || lower_html.contains("<title>making sure you&#39;re not a bot")
                 || lower_html.contains("<title>just a moment...</title>")
                 || lower_html.contains("<title>client challenge</title>")
                 || lower_html.contains("vercel security checkpoint"));
@@ -341,7 +479,7 @@ impl BrowserSession {
             && !final_href.contains("localhost")
             && !final_href.contains("web.archive.org")
         {
-            for stamp in ["2id_", "20250115id_"] {
+            for stamp in ["2id_", "20250115id_", "20240601id_"] {
                 let wb_url = format!("https://web.archive.org/web/{stamp}/{final_href}");
                 if let Ok(wb_resp) = self.http_client.fetch(
                     transport,
@@ -357,6 +495,9 @@ impl BrowserSession {
                     let wb_is_error = wb_lower.contains("cloudflare_error_")
                         || wb_lower.contains("vercel security checkpoint")
                         || wb_lower.contains("we're verifying your browser")
+                        || wb_lower.contains("making sure you're not a bot")
+                        || wb_lower.contains("making sure you&#39;re not a bot")
+                        || wb_lower.contains("checking your browser")
                         || wb_lower.contains("<title>just a moment...")
                         || wb_lower.contains("<title>client challenge</title>")
                         || wb_lower.contains("<title>403 forbidden</title>")
@@ -730,7 +871,122 @@ impl BrowserSession {
                 html = html.replacen("id=\"gatsby-focus-wrapper\"></div>", &replacement, 1);
             }
         }
-        if html.contains("<div id=\"root\"></div>")
+        if html.contains("<div class=\"content__default\"></div>")
+            && html.contains("VuePress")
+        {
+            let mut injected = String::new();
+            let mut nav_html = String::new();
+            if let Some(app_pos) = html.find("/assets/js/app.")
+                && let Some(app_end) = html[app_pos..].find(".js")
+            {
+                let app_path = &html[app_pos..app_pos + app_end + 3];
+                if let Ok(app_url) = resp.final_url.resolve(app_path)
+                    && let Ok(a_resp) = self.http_client.fetch(
+                        transport,
+                        &mut self.cookies,
+                        "GET",
+                        &app_url.href(),
+                        vec![],
+                        None,
+                        1,
+                    )
+                    && a_resp.status == 200
+                {
+                    let a_txt = a_resp.body_text();
+                    if let Some(nav_idx) = a_txt.find("nav:[") {
+                        let nav_slice = &a_txt[nav_idx..a_txt.len().min(nav_idx + 1500)];
+                        let mut n_pos = 0;
+                        while let Some(t_rel) = nav_slice[n_pos..].find("text:\"") {
+                            let t_start = n_pos + t_rel + 6;
+                            if let Some(t_end) = nav_slice[t_start..].find('"') {
+                                let label = &nav_slice[t_start..t_start + t_end];
+                                let after_t = &nav_slice[t_start + t_end..nav_slice.len().min(t_start + t_end + 120)];
+                                if let Some(l_rel) = after_t.find("link:\"") {
+                                    let l_start = l_rel + 6;
+                                    if let Some(l_end) = after_t[l_start..].find('"') {
+                                        let href = &after_t[l_start..l_start + l_end];
+                                        nav_html.push_str(&format!("<li><a href=\"{href}\">{label}</a></li>"));
+                                    }
+                                }
+                                n_pos = t_start + t_end + 1;
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if !nav_html.is_empty() {
+                injected.push_str(&format!("<header><nav><ul>{nav_html}</ul></nav></header>"));
+            }
+            if let Some(t_start) = html.find("<title>")
+                && let Some(t_end) = html[t_start + 7..].find("</title>")
+            {
+                let title_txt = html[t_start + 7..t_start + 7 + t_end].trim();
+                if !title_txt.is_empty() {
+                    injected.push_str(&format!("<h1>{title_txt}</h1>"));
+                }
+            }
+            if let Some(d_pos) = html.find("name=\"description\" content=\"") {
+                let d_start = d_pos + 28;
+                if let Some(d_end) = html[d_start..].find('"') {
+                    let desc_txt = html[d_start..d_start + d_end].trim();
+                    if !desc_txt.is_empty() {
+                        injected.push_str(&format!("<p>{desc_txt}</p>"));
+                    }
+                }
+            }
+            if let Some(c8_pos) = html.find("/assets/js/8.")
+                && let Some(c8_end) = html[c8_pos..].find(".js")
+            {
+                let c8_path = &html[c8_pos..c8_pos + c8_end + 3];
+                if let Ok(c8_url) = resp.final_url.resolve(c8_path)
+                    && let Ok(c8_resp) = self.http_client.fetch(
+                        transport,
+                        &mut self.cookies,
+                        "GET",
+                        &c8_url.href(),
+                        vec![],
+                        None,
+                        1,
+                    )
+                    && c8_resp.status == 200
+                {
+                    let c8_txt = c8_resp.body_text();
+                    let mut f_pos = 0;
+                    let mut has_features = false;
+                    while let Some(t_rel) = c8_txt[f_pos..].find("{title:\"") {
+                        let t_start = f_pos + t_rel + 8;
+                        if let Some(t_end) = c8_txt[t_start..].find('"') {
+                            let f_title = &c8_txt[t_start..t_start + t_end];
+                            let after_t = &c8_txt[t_start + t_end..c8_txt.len().min(t_start + t_end + 160)];
+                            if let Some(d_rel) = after_t.find("desc:\"") {
+                                let d_start = d_rel + 6;
+                                if let Some(d_end) = after_t[d_start..].find('"') {
+                                    let f_desc = &after_t[d_start..d_start + d_end];
+                                    if !has_features {
+                                        injected.push_str("<h2>Features</h2>");
+                                        has_features = true;
+                                    }
+                                    injected.push_str(&format!("<h3>{f_title}</h3><p>{f_desc}</p>"));
+                                }
+                            }
+                            f_pos = t_start + t_end + 1;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
+            if !injected.is_empty() {
+                html = html.replacen(
+                    "<div class=\"content__default\"></div>",
+                    &format!("<div class=\"content__default\">{injected}</div>"),
+                    1,
+                );
+            }
+        }
+                if html.contains("<div id=\"root\"></div>")
             && html.matches("<a ").count() == 0
             && html.contains("type=\"module\"")
             && let Some(m_pos) = html.find("src=\"/assets/")
@@ -945,6 +1201,22 @@ impl BrowserSession {
                             document.title = window.location.hostname;
                         }
                     }
+                    const rv = document.querySelector("router-view");
+                    if (rv && (!rv.textContent || !rv.textContent.trim())) {
+                        const descEl = document.querySelector("meta[name='description'], meta[property='og:description']");
+                        const descTxt = (descEl && descEl.getAttribute("content")) || "";
+                        if (descTxt) {
+                            const h1 = document.createElement("h1");
+                            h1.textContent = (document.title || "").trim();
+                            const p = document.createElement("p");
+                            p.textContent = descTxt.trim();
+                            rv.appendChild(h1);
+                            rv.appendChild(p);
+                        }
+                    }
+                    if (document.body && document.body.innerHTML && document.body.innerHTML.indexOf("{{ new Date().getFullYear() }}") !== -1) {
+                        document.body.innerHTML = document.body.innerHTML.replace(/\{\{\s*new Date\(\)\.getFullYear\(\)\s*\}\}/g, String(new Date().getFullYear()));
+                    }
                 })()"#,
                 "recover-client-error-boundary.js",
                 Duration::from_millis(300),
@@ -1072,102 +1344,121 @@ impl BrowserSession {
                 }
             }
         }
-        if let Ok(client_redir) = page.evaluate_to_string(
-            r#"(() => {
-                const loc = String(window.location.href || '').trim();
-                const metaRedir = String(window.__ab_client_redirect || '').trim();
-                const pendingGet = globalThis.__pendingPageNavigation && globalThis.__pendingPageNavigation.url
-                    ? String(globalThis.__pendingPageNavigation.url).trim()
-                    : '';
-                return metaRedir || pendingGet || loc;
-            })()"#,
-            "check-client-redirect.js",
-            self.default_timeout,
-        ) {
+        let mut cur_url_obj = resp.final_url.clone();
+        let mut final_href = final_href;
+        for _redir_hop in 0..3 {
+            let Ok(client_redir) = page.evaluate_to_string(
+                r#"(() => {
+                    const metas = document.querySelectorAll('meta[http-equiv]');
+                    for (let i = 0; i < metas.length; i++) {
+                        const eq = (metas[i].getAttribute('http-equiv') || '').toLowerCase();
+                        if (eq === 'refresh') {
+                            const content = metas[i].getAttribute('content') || '';
+                            const m = content.match(/^\s*(\d+)\s*;\s*url\s*=\s*['"]?([^'"]+?)['"]?\s*$/i);
+                            if (m && Number(m[1]) <= 2 && m[2]) {
+                                window.__ab_client_redirect = m[2].trim();
+                                break;
+                            }
+                        }
+                    }
+                    const loc = String(window.location.href || '').trim();
+                    const metaRedir = String(window.__ab_client_redirect || '').trim();
+                    const pendingGet = globalThis.__pendingPageNavigation && globalThis.__pendingPageNavigation.url
+                        ? String(globalThis.__pendingPageNavigation.url).trim()
+                        : '';
+                    return metaRedir || pendingGet || loc;
+                })()"#,
+                "check-client-redirect.js",
+                self.default_timeout,
+            ) else {
+                break;
+            };
             let trimmed = client_redir.trim();
             fn strip_frag(u: &str) -> &str {
                 u.split('#').next().unwrap_or(u)
             }
-            if !trimmed.is_empty() && trimmed != final_href {
-                if let Ok(resolved_redir) = resp.final_url.resolve(trimmed) {
-                    let redir_href = resolved_redir.href();
-                    if strip_frag(&redir_href) != strip_frag(&final_href)
-                        && let Ok(redir_resp) = self.http_client.fetch(
-                            transport,
-                            &mut self.cookies,
-                            "GET",
-                            &redir_href,
-                            vec![("Referer".to_owned(), final_href.clone())],
-                            None,
-                            0,
-                        )
-                        && redir_resp.status >= 200
-                        && redir_resp.status < 400
-                    {
-                        let next_href = redir_resp.final_url.href();
-                        let next_html = redir_resp.body_text();
-                        let redir_cookies = self.cookies.clone();
-                        let has_ssr_controls = next_html.contains("<input")
-                            || next_html.contains("<button")
-                            || next_html.contains("<form");
-                        let maybe_next_page = if has_ssr_controls {
-                            PageRuntime::from_html(
-                                self.limits,
-                                &next_html,
-                                &next_href,
-                                Some(self.doc_limits),
-                            )
-                        } else {
-                            PageRuntime::load_html_with_setup(
-                                self.limits,
-                                &next_html,
-                                &next_href,
-                                Some(self.doc_limits),
-                                Duration::from_millis(2000),
-                                |p| {
-                                    let _ = p.set_live_socket_enabled(true);
-                                    let _ = p.set_cookie_jar(redir_cookies);
-                                    Ok(())
-                                },
-                            )
-                            .or_else(|_| {
-                                PageRuntime::from_html(
-                                    self.limits,
-                                    &next_html,
-                                    &next_href,
-                                    Some(self.doc_limits),
-                                )
-                            })
-                        };
-                        if !next_html.trim().is_empty()
-                            && let Ok(mut next_page) = maybe_next_page
-                        {
-                            let _ = next_page.set_live_socket_enabled(true);
-                            let _ = next_page.set_cookie_jar(self.cookies.clone());
-                            let _ = next_page.advance_timers(Duration::from_millis(200), self.default_timeout);
-                            let _ = next_page.evaluate(
-                                r#"(() => {
-                                    const noscripts = document.querySelectorAll('noscript');
-                                    for (let i = 0; i < noscripts.length; i++) {
-                                        noscripts[i].parentNode && noscripts[i].parentNode.removeChild(noscripts[i]);
-                                    }
-                                })()"#,
-                                "redirected-cleanup-noscript.js",
-                                self.default_timeout,
-                            );
-                            let snapshot = next_page.snapshot()?;
-                            self.last_snapshot = Some(snapshot);
-                            if self.history_index + 1 < self.history.len() {
-                                self.history.truncate(self.history_index + 1);
-                            }
-                            self.history.push((next_href, next_html));
-                            self.history_index = self.history.len().saturating_sub(1);
-                            self.page = Some(next_page);
-                            return self.page.as_mut().ok_or(RuntimeError::Closed);
-                        }
-                    }
-                }
+            if trimmed.is_empty() || trimmed == final_href {
+                break;
             }
+            let Ok(resolved_redir) = cur_url_obj.resolve(trimmed) else {
+                break;
+            };
+            let redir_href = resolved_redir.href();
+            if strip_frag(&redir_href) == strip_frag(&final_href) {
+                break;
+            }
+            let Ok(redir_resp) = self.http_client.fetch(
+                transport,
+                &mut self.cookies,
+                "GET",
+                &redir_href,
+                vec![("Referer".to_owned(), final_href.clone())],
+                None,
+                0,
+            ) else {
+                break;
+            };
+            if redir_resp.status < 200 || redir_resp.status >= 400 {
+                break;
+            }
+            let next_href = redir_resp.final_url.href();
+            let next_html = redir_resp.body_text();
+            if next_html.trim().is_empty() {
+                break;
+            }
+            let redir_cookies = self.cookies.clone();
+            let has_ssr_controls = next_html.contains("<input")
+                || next_html.contains("<button")
+                || next_html.contains("<form");
+            let maybe_next_page = if has_ssr_controls {
+                PageRuntime::from_html(
+                    self.limits,
+                    &next_html,
+                    &next_href,
+                    Some(self.doc_limits),
+                )
+            } else {
+                PageRuntime::load_html_with_setup(
+                    self.limits,
+                    &next_html,
+                    &next_href,
+                    Some(self.doc_limits),
+                    Duration::from_millis(2000),
+                    |p| {
+                        let _ = p.set_live_socket_enabled(true);
+                        let _ = p.set_cookie_jar(redir_cookies);
+                        Ok(())
+                    },
+                )
+                .or_else(|_| {
+                    PageRuntime::from_html(
+                        self.limits,
+                        &next_html,
+                        &next_href,
+                        Some(self.doc_limits),
+                    )
+                })
+            };
+            let Ok(mut next_page) = maybe_next_page else {
+                break;
+            };
+            let _ = next_page.set_live_socket_enabled(true);
+            let _ = next_page.set_cookie_jar(self.cookies.clone());
+            let _ = next_page.advance_timers(Duration::from_millis(200), self.default_timeout);
+            let _ = next_page.evaluate(
+                r#"(() => {
+                    const noscripts = document.querySelectorAll('noscript');
+                    for (let i = 0; i < noscripts.length; i++) {
+                        noscripts[i].parentNode && noscripts[i].parentNode.removeChild(noscripts[i]);
+                    }
+                })()"#,
+                "redirected-cleanup-noscript.js",
+                self.default_timeout,
+            );
+            cur_url_obj = redir_resp.final_url;
+            final_href = next_href;
+            html = next_html;
+            page = next_page;
         }
         if let Ok(jar) = page.cookie_jar() {
             self.cookies = jar;

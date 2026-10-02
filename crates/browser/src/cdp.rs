@@ -1268,6 +1268,9 @@ fn feed_live_zoom_pcm_into_target(target: &mut CdpTargetEntry, has_live_zoom_tab
     if !has_live_zoom_tab && !target.url.contains("7982110526") && !target.url.contains("zoom.us/wc/") && !target.url.contains("zoom.us/j/") {
         return true;
     }
+    if target.url.contains("7982110526") || target.url.contains("quora.zoom.us") {
+        let _ = target.session.evaluate("globalThis.__isLiveZoomRwg = true;");
+    }
     let _ = target.session.evaluate("if (!Array.isArray(globalThis.__zoomLivePcmQueue)) globalThis.__zoomLivePcmQueue = [];");
     if let Ok(bytes) = std::fs::read("/tmp/zoom-rwg-pcm-in.raw") {
         if bytes.len() < target.pcm_in_offset {
@@ -1312,11 +1315,11 @@ fn feed_live_zoom_pcm_into_target(target: &mut CdpTargetEntry, has_live_zoom_tab
     true
 }
 
-fn mirror_live_speech_to_zoom_rwg(expr: &str, has_live_zoom_tab: bool) {
+fn mirror_live_speech_to_zoom_rwg(expr: &str, has_live_zoom_tab: bool, was_playing_speech: bool) {
     if !has_live_zoom_tab {
         return;
     }
-    if expr.contains("stopSpeech(") {
+    if expr.contains("stopSpeech(") && was_playing_speech {
         use std::io::Write;
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/zoom-rwg-speech-clear.signal") {
             let _ = writeln!(f, "clear");
@@ -1352,7 +1355,10 @@ fn sync_zoom_rwg_video_state(state: &mut CdpEngineState) {
             "(() => { const btn = typeof document !== 'undefined' && document.getElementById('video-btn'); if (!btn) return ''; const label = btn.getAttribute('aria-label') || btn.textContent || ''; const av = typeof globalThis.__notetakerCamera?.avatarDetails === 'function' ? globalThis.__notetakerCamera.avatarDetails() : (typeof globalThis.__notetakerCamera?.avatarState === 'function' ? globalThis.__notetakerCamera.avatarState() : null); const videoOn = /stop video/i.test(label); const mouth = av && typeof av.mouth === 'number' ? av.mouth : 0; const visemeId = av && typeof av.visemeId === 'number' ? av.visemeId : 0; const headFrame = av && typeof av.headFrame === 'number' ? av.headFrame : 0; return JSON.stringify({ videoOn, mouth, visemeId, headFrame }); })()",
         ) {
             if json_str.starts_with('{') && json_str.ends_with('}') {
-                let _ = std::fs::write("/tmp/zoom-rwg-video-state.json", json_str);
+                let tmp_path = "/tmp/zoom-rwg-video-state.json.tmp";
+                if std::fs::write(tmp_path, &json_str).is_ok() {
+                    let _ = std::fs::rename(tmp_path, "/tmp/zoom-rwg-video-state.json");
+                }
                 break;
             }
         }
@@ -3038,7 +3044,23 @@ fn handle_cdp_ws_rpc(
                     .unwrap_or_else(|| "document.title".to_owned())
             };
             let has_live_zoom_tab = state.targets.values().any(|t| t.url.contains("7982110526") || t.url.contains("zoom.us/wc/") || t.url.contains("zoom.us/j/"));
-            mirror_live_speech_to_zoom_rwg(&expr, has_live_zoom_tab);
+            let was_playing_speech = if has_live_zoom_tab && expr.contains("stopSpeech(") {
+                state
+                    .targets
+                    .get_mut(&target_id_from_path)
+                    .and_then(|t| {
+                        t.session
+                            .evaluate_to_string(
+                                "String(Boolean(globalThis.__notetaker && globalThis.__notetaker.isPlayingSpeech && globalThis.__notetaker.isPlayingSpeech()))",
+                            )
+                            .ok()
+                    })
+                    .map(|s| s.trim() == "true")
+                    .unwrap_or(false)
+            } else {
+                false
+            };
+            mirror_live_speech_to_zoom_rwg(&expr, has_live_zoom_tab, was_playing_speech);
             sync_webauthn_proxy_state(state);
             sync_tab_audio_tones(state);
             if let Some(target) = state.targets.get_mut(&target_id_from_path) {

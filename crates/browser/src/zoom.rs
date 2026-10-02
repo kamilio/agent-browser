@@ -67490,10 +67490,20 @@ impl LiveWssWasmZoomMeetingEngine {
                             }
                             let nid_v = node_bg.load(std::sync::atomic::Ordering::Relaxed);
                             if nid_v > 0 {
-                                let desired_video_on = std::fs::read_to_string(format!("{fp_bg}-video-state.json"))
-                                    .map(|s| s.contains(r#""videoOn":true"#))
-                                    .unwrap_or(false);
-                                if last_video_on != Some(desired_video_on) {
+                                let desired_video_on_opt = std::fs::read_to_string(format!("{fp_bg}-video-state.json"))
+                                    .ok()
+                                    .and_then(|s| {
+                                        if s.contains(r#""videoOn":true"#) {
+                                            Some(true)
+                                        } else if s.contains(r#""videoOn":false"#) {
+                                            Some(false)
+                                        } else {
+                                            None
+                                        }
+                                    });
+                                if let Some(desired_video_on) = desired_video_on_opt
+                                    && last_video_on != Some(desired_video_on)
+                                {
                                     last_video_on = Some(desired_video_on);
                                     let cam_cap_on = desired_video_on;
                                     let vid_mute_on = !desired_video_on;
@@ -67711,10 +67721,13 @@ impl LiveWssWasmZoomMeetingEngine {
                                 {
                                     let ssrc_to_use = if video_ssrc > 0 { video_ssrc } else { my_node_id + 2 };
                                     let sig = format!("{my_node_id}:{my_zoom_id}");
-                                    let child_exited = video_publisher_child
+                                    let child_exit_status = video_publisher_child
                                         .as_mut()
-                                        .and_then(|c| c.try_wait().ok().flatten())
-                                        .is_some();
+                                        .and_then(|c| c.try_wait().ok().flatten());
+                                    if let Some(st) = child_exit_status {
+                                        log(&format!("zoom-video-publisher exited with status={st:?}"));
+                                    }
+                                    let child_exited = child_exit_status.is_some();
                                     if sig != last_spawned_sig || child_exited {
                                         if let Some(mut prev) = video_publisher_child.take() {
                                             let _ = prev.kill();

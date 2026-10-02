@@ -1,5 +1,4 @@
-import { compositeAvatarFrameRgbaRs, analyzePcm16VisemeRs } from "/home/kjopek/automations/packages/notetaker-avatar/src/rust-avatar-ffi.ts";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, renameSync } from "node:fs";
 import { resolve } from "node:path";
 
 const CDN_BASE = "https://st1.zoom.us/web-media/ufb8n9u";
@@ -249,21 +248,107 @@ function readSelectedAvatar() {
 	return cachedAvatarSelection;
 }
 
+const AVATAR_PACK_CACHE_DIR = "/tmp/zoom-avatar-pack-cache";
+const loadedAvatarPacks = new Set();
+
+function ensureAvatarPackLoaded(backgroundId, animalId) {
+	const packKey = `${backgroundId}:${animalId}`;
+	if (loadedAvatarPacks.has(packKey)) return;
+	loadedAvatarPacks.add(packKey);
+	try {
+		mkdirSync(AVATAR_PACK_CACHE_DIR, { recursive: true });
+		const safeBg = backgroundId.replace(/[^a-zA-Z0-9_-]/g, "_");
+		const safeAn = animalId.replace(/[^a-zA-Z0-9_-]/g, "_");
+		const packPath = `${AVATAR_PACK_CACHE_DIR}/${safeBg}__${safeAn}.rgba`;
+		const frameSize = WIDTH * HEIGHT * 4;
+		const expectedBytes = 27 * frameSize;
+		if (!existsSync(packPath) || readFileSync(packPath).byteLength !== expectedBytes) {
+			const genScript = `
+				import { compositeAvatarFrameRgbaRs } from "/home/kjopek/automations/packages/notetaker-avatar/src/rust-avatar-ffi.ts";
+				import { writeFileSync, renameSync } from "node:fs";
+				const frameSize = 640 * 360 * 4;
+				const out = new Uint8Array(27 * frameSize);
+				let idx = 0;
+				for (let h = 0; h < 3; h++) {
+					for (let v = 0; v < 9; v++) {
+						const sub = out.subarray(idx * frameSize, (idx + 1) * frameSize);
+						compositeAvatarFrameRgbaRs(${JSON.stringify(backgroundId)}, ${JSON.stringify(animalId)}, h, v, sub);
+						idx++;
+					}
+				}
+				const tmp = ${JSON.stringify(packPath + ".tmp")};
+				writeFileSync(tmp, out);
+				renameSync(tmp, ${JSON.stringify(packPath)});
+			`;
+			Bun.spawnSync(["bun", "-e", genScript]);
+		}
+		const buf = readFileSync(packPath);
+		if (buf.byteLength === expectedBytes) {
+			let idx = 0;
+			for (let h = 0; h < 3; h++) {
+				for (let v = 0; v < 9; v++) {
+					const slice = new Uint8Array(frameSize);
+					slice.set(buf.subarray(idx * frameSize, (idx + 1) * frameSize));
+					avatarFrameCache.set(`${backgroundId}:${animalId}:${h}:${v}`, slice);
+					idx++;
+				}
+			}
+			log(`[avatar] loaded 27 pre-baked RGBA frames for ${packKey}`);
+		}
+	} catch (err) {
+		log(`[avatar] pack load error: ${err?.message || err}`);
+	}
+}
+
+let visemeHoldTicks = 0;
+
 function renderAnimatedFrame(tick) {
 	try {
 		const { animalId, backgroundId } = readSelectedAvatar();
-		const pcmBytes = isSpeakingNow ? latestSpokenPcm16Bytes : emptyPcm16Bytes;
-		const tel = analyzePcm16VisemeRs(pcmBytes, 48000, prevVisemeId, prevVisemeRms, tick);
-		prevVisemeId = tel.visemeId;
-		prevVisemeRms = tel.rms;
-		const key = `${backgroundId}:${animalId}:${tel.headFrame}:${tel.visemeId}`;
-		let cached = avatarFrameCache.get(key);
-		if (!cached) {
-			compositeAvatarFrameRgbaRs(backgroundId, animalId, tel.headFrame, tel.visemeId, ffiScratchRgba);
-			cached = new Uint8Array(ffiScratchRgba);
-			avatarFrameCache.set(key, cached);
+		ensureAvatarPackLoaded(backgroundId, animalId);
+		const isBlink = (tick % 75 === 30 || tick % 75 === 31);
+		const isSubtleNod = (!isSpeakingNow && tick % 180 >= 90 && tick % 180 < 94);
+		const headFrame = isBlink ? 1 : (isSubtleNod ? 2 : 0);
+		let visemeId = 0;
+		if (isSpeakingNow && currentSpeechRms >= 0.008) {
+			const rms = prevVisemeRms * 0.35 + currentSpeechRms * 0.65;
+			prevVisemeRms = rms;
+			if (visemeHoldTicks > 0 && prevVisemeId > 0 && rms >= 0.012) {
+				visemeHoldTicks--;
+				visemeId = prevVisemeId;
+			} else {
+				let zcr = 0;
+				const pcm = latestSpokenPcm16Bytes;
+				if (pcm.byteLength >= 64) {
+					const dv = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+					const samples = Math.min(240, pcm.byteLength >> 1);
+					let crossings = 0;
+					let prev = dv.getInt16(0, true);
+					for (let i = 1; i < samples; i++) {
+						const cur = dv.getInt16(i * 2, true);
+						if ((prev < 0 && cur >= 0) || (prev >= 0 && cur < 0)) crossings++;
+						prev = cur;
+					}
+					zcr = crossings / samples;
+				}
+				if (rms < 0.014) visemeId = 0;
+				else if (rms < 0.032) visemeId = 1;
+				else if (zcr > 0.22) visemeId = (tick & 1) ? 8 : 6;
+				else if (rms > 0.11) visemeId = (tick % 3 === 0) ? 4 : 2;
+				else {
+					const vowels = [3, 4, 5, 7, 2];
+					visemeId = vowels[Math.floor(tick / 2) % vowels.length];
+				}
+				prevVisemeId = visemeId;
+				visemeHoldTicks = 1;
+			}
+		} else {
+			prevVisemeId = 0;
+			prevVisemeRms = 0;
+			visemeHoldTicks = 0;
 		}
-		return cached;
+		const key = `${backgroundId}:${animalId}:${headFrame}:${visemeId}`;
+		return avatarFrameCache.get(key) || avatarFrameCache.get(`${backgroundId}:${animalId}:0:0`) || ffiScratchRgba;
 	} catch {
 		return ffiScratchRgba;
 	}
@@ -391,7 +476,7 @@ globalThis.WebSocket = class extends __NativeWS {
 		const len = data?.byteLength ?? data?.length ?? 0;
 		const u8 = data instanceof ArrayBuffer ? new Uint8Array(data) : (ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null);
 		const head = u8 ? Array.from(u8.subarray(0, 64)).map(b => b.toString(16).padStart(2, "0")).join("") : "";
-		if (__wsSentCount <= 25 || __wsSentCount % 250 === 0) {
+		if (__wsSentCount <= 25 || __wsSentCount % 250 === 0 || (String(url).includes("type=a") && len > 92 && __wsSentCount % 20 === 0)) {
 			postMessage({ status: 35, data: "WS_SEND#" + __wsSentCount + " len=" + len + " head=" + head });
 		}
 		try {
@@ -508,14 +593,16 @@ globalThis.WebSocket = class extends __NativeWS {
 			let tick = 0;
 			let wasVideoOn = false;
 			setInterval(() => {
-				let videoOn = false;
+				let videoOn = wasVideoOn;
 				try {
 					const raw = readFileSync(`${filePrefix}-video-state.json`, "utf8");
-					videoOn = raw.includes('"videoOn":true');
+					if (raw.includes('"videoOn":true')) videoOn = true;
+					else if (raw.includes('"videoOn":false')) videoOn = false;
 				} catch {}
 				if (!videoOn) {
 					if (wasVideoOn) {
 						wasVideoOn = false;
+						log("[video] stopping video encode (videoOn=false)");
 						try {
 							videoWorker.postMessage({ command: "stopVideoEncode", ssid: ssrc });
 						} catch {}
@@ -524,7 +611,9 @@ globalThis.WebSocket = class extends __NativeWS {
 				}
 				if (!wasVideoOn) {
 					wasVideoOn = true;
+					log("[video] starting video encode (videoOn=true)");
 					sendKeysAndEncrypt();
+					try { writeFileSync(`${filePrefix}-mute.signal`, "unmute\n"); } catch {}
 					videoWorker.postMessage({
 						command: "startVideoEncode",
 						width: WIDTH,
@@ -934,11 +1023,17 @@ globalThis.WebSocket = class extends __NativeWS {
 			if (existsSync(clearPath)) {
 				const sig = readFileSync(clearPath, "utf8").trim();
 				if (sig.length > 0) {
-					speechFloat32Chunks.length = 0;
-					speechPrebufferReady = false;
-					isSpeakingNow = false;
-					currentSpeechRms = 0;
 					writeFileSync(clearPath, "");
+					const humanBargeIn = (Date.now() - lastRwgAudibleAt) < 2500;
+					if (humanBargeIn && speechFloat32Chunks.length > 0) {
+						log(`[speech-clear] barge-in cleared ${speechFloat32Chunks.length} queued frames`);
+						speechFloat32Chunks.length = 0;
+						speechPrebufferReady = false;
+						isSpeakingNow = false;
+						currentSpeechRms = 0;
+					} else if (speechFloat32Chunks.length > 0) {
+						log(`[speech-clear] preserving ${speechFloat32Chunks.length} trailing frames (no human barge-in)`);
+					}
 				}
 			}
 			const speech24kPath = `${filePrefix}-speech-24k.pcm`;
@@ -967,9 +1062,12 @@ globalThis.WebSocket = class extends __NativeWS {
 						try { appendFileSync("/tmp/zoom-rwg-pcm-in.raw", Buffer.from(pcm16k.buffer)); } catch {}
 					}
 					speech24kOffset += avail;
+					let added = 0;
 					for (let j = 0; j + 480 <= out48k.length; j += 480) {
-						speechFloat32Chunks.push(out48k.subarray(j, j + 480));
+						speechFloat32Chunks.push(out48k.slice(j, j + 480));
+						added++;
 					}
+					log(`[speech-24k] queued ${added} frames (total=${speechFloat32Chunks.length})`);
 				}
 			}
 			const speechInPath = `${filePrefix}-speech-in.pcm`;
@@ -1185,7 +1283,8 @@ globalThis.WebSocket = class extends __NativeWS {
 						}
 					}
 				}
-				writeFileSync("/tmp/zoom-rwg-dom-state.json", JSON.stringify({
+				const domTmp = "/tmp/zoom-rwg-dom-state.json.tmp";
+				writeFileSync(domTmp, JSON.stringify({
 					participants,
 					activeSpeaker,
 					breakout: {
@@ -1198,6 +1297,7 @@ globalThis.WebSocket = class extends __NativeWS {
 					},
 					notice: breakoutState.notice,
 				}));
+				renameSync(domTmp, "/tmp/zoom-rwg-dom-state.json");
 			}
 			// Fast 20ms speech feeder runs in dedicated interval below
 		} catch (err) {

@@ -737,6 +737,7 @@ fn compute_node_style_recursive(
                     | "help-container"
                     | "theme-list"
                     | "mdbook-theme-list"
+                    | "displayMode"
             )
         });
         let is_llm_or_docusaurus_fallback_banner = matches!(tag.as_str(), "blockquote" | "div" | "p")
@@ -794,6 +795,15 @@ fn compute_node_style_recursive(
                             | "fs-cc-prefs"
                             | "fs-cc-banner"
                             | "fs-cc-manager"
+                            | "os-mac"
+                            | "os-win"
+                            | "os-windows"
+                            | "os-macos"
+                            | "os-osx"
+                            | "os-ios"
+                            | "os-android"
+                            | "currentMode"
+                            | "vp-navbar-dropdown-title-mobile"
                     ) || (!has_responsive_or_open
                         && matches!(
                             token,
@@ -818,8 +828,12 @@ fn compute_node_style_recursive(
                     .iter()
                     .any(|kw| id_l.contains(kw) || cls_l.contains(kw))
             };
+        let is_unhydrated_template = (node.get_attribute("v-for").is_some()
+            || node.get_attribute("ng-repeat").is_some())
+            && tree.text_content(node_id).is_ok_and(|t| t.contains("{{"));
         if node.get_attribute("hidden").is_some()
             || node.get_attribute("aria-hidden") == Some("true")
+            || is_unhydrated_template
             || has_hidden_utility_class
             || is_css_toggle_checkbox
             || (tag == "dialog" && node.get_attribute("open").is_none())
@@ -941,8 +955,37 @@ fn compute_node_style_recursive(
             }
         }
 
-        if parent_style.is_some_and(|p| p.display == Display::None) {
+        let is_suppressed_banner_or_popup = is_hidden_wiki_menu
+            || is_llm_or_docusaurus_fallback_banner
+            || node.get_attribute("class").is_some_and(|cls| {
+                cls.split_whitespace().any(|token| {
+                    matches!(
+                        token,
+                        "cookie-banner"
+                            | "cookie-consent"
+                            | "cookie-notice"
+                            | "cookie-bar"
+                            | "cc-banner"
+                            | "cc-window"
+                            | "gdpr-banner"
+                            | "fs-cc-prefs"
+                            | "fs-cc-banner"
+                            | "fs-cc-manager"
+                            | "os-mac"
+                            | "os-win"
+                            | "os-windows"
+                            | "os-macos"
+                            | "os-osx"
+                            | "os-ios"
+                            | "os-android"
+                            | "currentMode"
+                            | "vp-navbar-dropdown-title-mobile"
+                    )
+                })
+            });
+        if is_suppressed_banner_or_popup || parent_style.is_some_and(|p| p.display == Display::None) {
             style.display = Display::None;
+            style.properties.insert("display".to_owned(), "none".to_owned());
         }
 
         let style_clone = style.clone();
