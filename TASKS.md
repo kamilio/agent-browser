@@ -4,7 +4,7 @@
   Preserve independence from Chromium, Firefox and remote browsers. Keep the
   TypeScript/SafeJS implementation and its history as the behavior reference.
 - Develop toward a possible future replacement for the working Automations Zoom
-  notetaker. Preserve Automations. **No live external meeting has been joined.**
+  notetaker. Preserve Automations; live Zoom testing is authorized for the requested meeting.
 - Acceptance includes navigation, snapshots, extraction, forms and interaction,
   then admission/presence, roster/chat, actual audio capture/transcription,
   playback, microphone/avatar, leaving and verified cleanup.
@@ -12,6 +12,12 @@
   can remain useful for checking JavaScript behavior independently.
 
 ## Current status
+
+- Live Voice transport: fixed a diagnostic-sampling `ReferenceError` that stopped
+  audio/video sends after packet 25, and shared roster-key / speech-cancellation
+  state across publisher callbacks. Regression tests cover continued media and
+  keepalive sends and logger failure. Live two-way audibility and the reported
+  delayed-video SIGILL remain acceptance gates.
 
 - Complete 8-crate Rust browser monorepo (`cargo test --workspace --locked`,
   `cargo fmt --all -- --check`, and `cargo clippy --workspace --all-targets --locked -- -D warnings`

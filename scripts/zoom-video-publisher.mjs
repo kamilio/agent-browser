@@ -1,3 +1,4 @@
+import { mediaWorkerBootstrap } from "./zoom-media-worker.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, renameSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -382,7 +383,7 @@ const breakoutState = {
 	const encryptKeyBytes = decodeBase64Flexible(args["encrypt-key"] || "");
 	const gatewayKey = args["gateway-key"] || "";
 
-	log(`starting publisher nodeId=${nodeId} ssrc=${ssrc} zoomIdLen=${zoomIdBytes.length} kkLen=${encryptKeyBytes.length} wsUrl=${wsUrl}`);
+	log(`starting publisher nodeId=${nodeId} ssrc=${ssrc} zoomIdLen=${zoomIdBytes.length} kkLen=${encryptKeyBytes.length}`);
 	if (!wsUrl || !nodeId || !ssrc) {
 		log("missing required arguments, exiting");
 		process.exit(1);
@@ -393,100 +394,7 @@ const breakoutState = {
 	const netRaw = (await ensureAsset("net_thread.min.js")).toString("utf8");
 	const videoRaw = (await ensureAsset("video_s.min.js")).toString("utf8");
 
-	const wsShim = `
-self.addEventListener("error", ev => { try { ev.preventDefault(); } catch {} });
-const __origST = globalThis.setTimeout;
-globalThis.setTimeout = (fn, ms, ...args) => __origST(() => { try { if (typeof fn === "function") fn(...args); } catch {} }, ms);
-const __origSI = globalThis.setInterval;
-globalThis.setInterval = (fn, ms, ...args) => __origSI(() => { try { if (typeof fn === "function") fn(...args); } catch {} }, ms);
-self.addEventListener("unhandledrejection", ev => { try { ev.preventDefault(); } catch {} });
-globalThis.caches = globalThis.caches || {
-	open: async () => ({
-		keys: async () => [],
-		match: async () => undefined,
-		put: async () => undefined,
-		delete: async () => false,
-	}),
-	match: async () => undefined,
-	has: async () => false,
-	delete: async () => false,
-	keys: async () => [],
-};
-const __NativeWS = globalThis.WebSocket;
-let __wsSentCount = 0;
-let __wsRecvCount = 0;
-globalThis.WebSocket = class extends __NativeWS {
-	constructor(url, protocols) {
-		super(url, {
-			headers: {
-				Origin: "https://app.zoom.us",
-				"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-			}
-		});
-		this.addEventListener("close", ev => {
-			postMessage({ status: 35, data: "WS_CLOSE code=" + ev.code + " reason=" + ev.reason });
-		});
-		this.addEventListener("error", () => {
-			postMessage({ status: 35, data: "WS_ERROR" });
-		});
-		this.addEventListener("message", ev => {
-			__wsRecvCount++;
-			const len = ev.data?.byteLength ?? ev.data?.length ?? 0;
-			const u8 = ev.data instanceof ArrayBuffer ? new Uint8Array(ev.data) : (ev.data instanceof Uint8Array ? ev.data : null);
-			const head = u8 ? Array.from(u8.subarray(0, 64)).map(b => b.toString(16).padStart(2, "0")).join("") : ("type=" + typeof ev.data + " ctor=" + (ev.data?.constructor?.name) + " str=" + (typeof ev.data === "string" ? ev.data.slice(0, 60) : ""));
-			if (__wsRecvCount <= 25 || __wsRecvCount % 50 === 0) {
-				postMessage({ status: 35, data: "WS_RECV#" + __wsRecvCount + " len=" + len + " head=" + head });
-			}
-			if (String(url).includes("type=v") && (head.startsWith("66000001") || head.startsWith("88000000") || head.startsWith("1000000001000000"))) {
-				const hexToBuf = h => {
-					const arr = new Uint8Array(h.length / 2);
-					for (let i = 0; i < arr.length; i++) arr[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16);
-					return arr.buffer;
-				};
-				const synthFrames = [
-					"1a00000001000000",
-					"1b00000000000000",
-					"0f0000000000000004000000",
-					"10000000000000000000010000000000",
-					"10000000000000000400010000000000",
-				];
-				__origST(() => {
-					for (const hex of synthFrames) {
-						try { this.dispatchEvent(new MessageEvent("message", { data: hexToBuf(hex) })); } catch {}
-					}
-					postMessage({ status: 35, data: "SYNTH_VIDEO_SUB_GRANTED" });
-				}, 60);
-				if (!this.__videoSubInjected) {
-					this.__videoSubInjected = true;
-					__origSI(() => {
-						try {
-							if (this.readyState === 1) {
-								for (const hex of synthFrames) {
-									this.dispatchEvent(new MessageEvent("message", { data: hexToBuf(hex) }));
-								}
-							}
-						} catch {}
-					}, 1500);
-				}
-			}
-		});
-	}
-	send(data) {
-		__wsSentCount++;
-		const len = data?.byteLength ?? data?.length ?? 0;
-		const u8 = data instanceof ArrayBuffer ? new Uint8Array(data) : (ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null);
-		const head = u8 ? Array.from(u8.subarray(0, 64)).map(b => b.toString(16).padStart(2, "0")).join("") : "";
-		if (__wsSentCount <= 25 || __wsSentCount % 250 === 0 || (String(url).includes("type=a") && len > 92 && __wsSentCount % 20 === 0)) {
-			postMessage({ status: 35, data: "WS_SEND#" + __wsSentCount + " len=" + len + " head=" + head });
-		}
-		try {
-			if (this.readyState === 1) return super.send(data);
-		} catch (err) {
-			postMessage({ status: 35, data: "WS_SEND_ERR " + String(err) });
-		}
-	}
-};
-`;
+	const wsShim = mediaWorkerBootstrap;
 
 	const wrapWorkerCode = (raw, url) =>
 		`${wsShim}\nvar DedicatedWorkerGlobalScope = globalThis.constructor; var wasmUrl = "${url}", wasmExURL = "", isZoomWasm32Bit = false, shouldLimitWasmMemoryWithoutSAB = false, zoomWasmMaxPages = 4096, zoomWasmInitialPages = 512, nonsabVB = false;\n` +
@@ -688,8 +596,10 @@ globalThis.WebSocket = class extends __NativeWS {
 	const greetedNames = new Set(["PoeTeamBot"]);
 
 	// Start Audio Encoder & Decoder Workers sharing the single netWorker (bs[1][0] & bs[1][1])
-	let audioDecodeWorkerRef = null;
-	let audioEncodeWorkerRef = null;
+	// Roster updates and speech cancellation run outside the audio setup block.
+	let lastRwgAudibleAt = 0;
+	let syncAudioEncodeKeysAndUnmute = () => {};
+	let syncAudioDecodeKeys = () => {};
 	const audioWasm = new Uint8Array(await ensureAsset("audio.encode.wasm"));
 	const audioRaw = (await ensureAsset("js_audio_process.min.js")).toString("utf8");
 	try {
@@ -699,8 +609,6 @@ globalThis.WebSocket = class extends __NativeWS {
 			URL.createObjectURL(new Blob([wrapWorkerCode(netRaw, "/tmp/net.wasm")], { type: "application/javascript" })),
 		);
 		let audioNetReady = false;
-		let syncAudioEncodeKeysAndUnmute = () => {};
-		let syncAudioDecodeKeys = () => {};
 		audioNetWorker.onmessage = e => {
 			if (e.data?.status === 30) {
 				audioNetWorker.postMessage({ command: "DOWNLOAD_WASM_FROM_MAIN_THREAD_OK", data: netWasm });
@@ -731,7 +639,6 @@ globalThis.WebSocket = class extends __NativeWS {
 		const encodeAudioCh = new MessageChannel();
 		const decodeAudioCh = new MessageChannel();
 
-		let lastRwgAudibleAt = 0;
 		decodeAudioCh.port1.onmessage = ev => {
 			if (ev.data?.status === 0 && ev.data.data instanceof Float32Array) {
 				const f32 = ev.data.data;
@@ -811,7 +718,6 @@ globalThis.WebSocket = class extends __NativeWS {
 				return;
 			}
 			audioEncodeStarted = true;
-			audioEncodeWorkerRef = audioWorker;
 			audioWorker.postMessage({ command: "encodeAudioPort" }, [encodeAudioCh.port2]);
 			audioWorker.postMessage({ command: "startAudioEncode", ssid: audioSsrc, audioMode: 1 });
 			syncAudioEncodeKeysAndUnmute();
@@ -893,7 +799,6 @@ globalThis.WebSocket = class extends __NativeWS {
 				return;
 			}
 			audioDecodeStarted = true;
-			audioDecodeWorkerRef = audioDecodeWorker;
 			audioDecodeWorker.postMessage({ command: "decodeAudioPort" }, [decodeAudioCh.port2]);
 			syncAudioDecodeKeys();
 			setTimeout(syncAudioDecodeKeys, 100);
@@ -912,7 +817,7 @@ globalThis.WebSocket = class extends __NativeWS {
 				const waitNet = setInterval(() => {
 					if (!audioNetReady || !encodeLoopStarted) return;
 					clearInterval(waitNet);
-					log(`starting audio encode session ssrc=${audioSsrc} wsUrl=${audioWsUrl}`);
+					log(`starting audio encode session ssrc=${audioSsrc}`);
 					audioWorker.postMessage({ command: 136, workerType: "2" });
 					audioWorker.postMessage({
 						command: 1,
@@ -949,7 +854,7 @@ globalThis.WebSocket = class extends __NativeWS {
 					if (!audioNetReady || !encodeLoopStarted) return;
 					clearInterval(waitNet);
 					const audioDecWsUrl = audioWsUrl.replace("mode=2", "mode=5");
-					log(`starting audio decode session wsUrl=${audioDecWsUrl}`);
+					log(`starting audio decode session`);
 					audioDecodeWorker.postMessage({ command: 136, workerType: "3" });
 					audioDecodeWorker.postMessage({
 						command: 1,
