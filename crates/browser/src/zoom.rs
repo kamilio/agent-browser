@@ -67204,6 +67204,11 @@ impl LiveWssWasmZoomMeetingEngine {
                 let slug: String = name_owned.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
                 format!("/tmp/zoom-rwg-sim-{slug}")
             };
+            let _ = std::fs::write(format!("{file_prefix}-video-state.json"), r#"{"videoOn":false,"mouth":0,"visemeId":0,"headFrame":0}"#);
+            let _ = std::fs::write(format!("{file_prefix}-speech-24k.pcm"), b"");
+            let _ = std::fs::write(format!("{file_prefix}-speech-in.pcm"), b"");
+            let _ = std::fs::write(format!("{file_prefix}-pcm-in.raw"), b"");
+            let _ = std::fs::write(format!("{file_prefix}-mute.signal"), "");
             let mut guest_cookies = std::collections::BTreeMap::<String, String>::new();
             Self::load_saved_zoom_cookies(&mut guest_cookies);
             log(&format!("loaded cookies={}", guest_cookies.len()));
@@ -67427,6 +67432,8 @@ impl LiveWssWasmZoomMeetingEngine {
                                 let nid = node_bg.load(std::sync::atomic::Ordering::Relaxed);
                                 if nid > 0 {
                                     let want_mute = msig.trim() == "mute";
+                                    let sq0 = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                    let _ = ws_sender.send_text(&format!(r#"{{"evt":8203,"body":{{"bOn":true,"mute":{want_mute}}},"seq":{sq0}}}"#));
                                     let sq = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                                     let _ = ws_sender.send_text(&format!(r#"{{"evt":8193,"body":{{"bMute":{want_mute},"id":{nid}}},"seq":{sq}}}"#));
                                     let _ = std::fs::write(format!("{fp_bg}-mute.signal"), "");
@@ -67502,7 +67509,7 @@ impl LiveWssWasmZoomMeetingEngine {
                                     }
                                 }
                             }
-                            std::thread::sleep(std::time::Duration::from_millis(150));
+                            std::thread::sleep(std::time::Duration::from_millis(25));
                         }
                     });
                 }

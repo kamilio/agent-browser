@@ -500,18 +500,6 @@ globalThis.WebSocket = class extends __NativeWS {
 			videoWorker.postMessage({ command: "ENCRYPT", encrypt: true });
 		};
 		sendKeysAndEncrypt();
-		videoWorker.postMessage({
-			command: "startVideoEncode",
-			width: WIDTH,
-			height: HEIGHT,
-			fps: 15,
-			ssid: ssrc,
-			mtu_size: 1070,
-			isSupportMediaStreamTrackProcessor: false,
-			isSupportVideoFrame: false,
-			isSupport2DCanvasDrawFrame: false,
-			disableOriginalRatio: false,
-		});
 		setTimeout(sendKeysAndEncrypt, 50);
 		setTimeout(sendKeysAndEncrypt, 250);
 		setTimeout(sendKeysAndEncrypt, 1000);
@@ -526,7 +514,12 @@ globalThis.WebSocket = class extends __NativeWS {
 					videoOn = raw.includes('"videoOn":true');
 				} catch {}
 				if (!videoOn) {
-					wasVideoOn = false;
+					if (wasVideoOn) {
+						wasVideoOn = false;
+						try {
+							videoWorker.postMessage({ command: "stopVideoEncode", ssid: ssrc });
+						} catch {}
+					}
 					return;
 				}
 				if (!wasVideoOn) {
@@ -902,7 +895,14 @@ globalThis.WebSocket = class extends __NativeWS {
 	
 
 
-	let speech24kOffset = 0;
+	let speech24kOffset = (() => {
+		try {
+			const p = `${filePrefix}-speech-24k.pcm`;
+			return existsSync(p) ? readFileSync(p).length & ~1 : 0;
+		} catch {
+			return 0;
+		}
+	})();
 	setInterval(() => {
 		try {
 			const clearPath = `${filePrefix}-speech-clear.signal`;
