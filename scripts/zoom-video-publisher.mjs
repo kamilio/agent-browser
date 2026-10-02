@@ -250,19 +250,20 @@ function readSelectedAvatar() {
 }
 
 const AVATAR_PACK_CACHE_DIR = "/tmp/zoom-avatar-pack-cache";
+// Neutral and blink poses keep the head steady; poses 1/2 are breathing motion.
+const AVATAR_HEAD_FRAMES = [0, 3, 4];
 const loadedAvatarPacks = new Set();
 
 function ensureAvatarPackLoaded(backgroundId, animalId) {
 	const packKey = `${backgroundId}:${animalId}`;
 	if (loadedAvatarPacks.has(packKey)) return;
-	loadedAvatarPacks.add(packKey);
 	try {
 		mkdirSync(AVATAR_PACK_CACHE_DIR, { recursive: true });
 		const safeBg = backgroundId.replace(/[^a-zA-Z0-9_-]/g, "_");
 		const safeAn = animalId.replace(/[^a-zA-Z0-9_-]/g, "_");
-		const packPath = `${AVATAR_PACK_CACHE_DIR}/${safeBg}__${safeAn}.rgba`;
+		const packPath = `${AVATAR_PACK_CACHE_DIR}/${safeBg}__${safeAn}__neutral-blink.rgba`;
 		const frameSize = WIDTH * HEIGHT * 4;
-		const expectedBytes = 27 * frameSize;
+		const expectedBytes = AVATAR_HEAD_FRAMES.length * 9 * frameSize;
 		if (!existsSync(packPath) || readFileSync(packPath).byteLength !== expectedBytes) {
 			const genScript = `
 				import { compositeAvatarFrameRgbaRs } from "/home/kjopek/automations/packages/notetaker-avatar/src/rust-avatar-ffi.ts";
@@ -270,7 +271,7 @@ function ensureAvatarPackLoaded(backgroundId, animalId) {
 				const frameSize = 640 * 360 * 4;
 				const out = new Uint8Array(27 * frameSize);
 				let idx = 0;
-				for (let h = 0; h < 3; h++) {
+				for (const h of ${JSON.stringify(AVATAR_HEAD_FRAMES)}) {
 					for (let v = 0; v < 9; v++) {
 						const sub = out.subarray(idx * frameSize, (idx + 1) * frameSize);
 						compositeAvatarFrameRgbaRs(${JSON.stringify(backgroundId)}, ${JSON.stringify(animalId)}, h, v, sub);
@@ -286,7 +287,7 @@ function ensureAvatarPackLoaded(backgroundId, animalId) {
 		const buf = readFileSync(packPath);
 		if (buf.byteLength === expectedBytes) {
 			let idx = 0;
-			for (let h = 0; h < 3; h++) {
+			for (const h of AVATAR_HEAD_FRAMES) {
 				for (let v = 0; v < 9; v++) {
 					const slice = new Uint8Array(frameSize);
 					slice.set(buf.subarray(idx * frameSize, (idx + 1) * frameSize));
@@ -294,6 +295,7 @@ function ensureAvatarPackLoaded(backgroundId, animalId) {
 					idx++;
 				}
 			}
+			loadedAvatarPacks.add(packKey);
 			log(`[avatar] loaded 27 pre-baked RGBA frames for ${packKey}`);
 		}
 	} catch (err) {
@@ -307,9 +309,9 @@ function renderAnimatedFrame(tick) {
 	try {
 		const { animalId, backgroundId } = readSelectedAvatar();
 		ensureAvatarPackLoaded(backgroundId, animalId);
-		const isBlink = (tick % 75 === 30 || tick % 75 === 31);
-		const isSubtleNod = (!isSpeakingNow && tick % 180 >= 90 && tick % 180 < 94);
-		const headFrame = isBlink ? 1 : (isSubtleNod ? 2 : 0);
+		const blinkTick = tick % 90;
+		const headFrame = blinkTick === 30 || blinkTick === 33 ? 3
+			: blinkTick === 31 || blinkTick === 32 ? 4 : 0;
 		let visemeId = 0;
 		if (isSpeakingNow && currentSpeechRms >= 0.008) {
 			const rms = prevVisemeRms * 0.35 + currentSpeechRms * 0.65;
@@ -387,6 +389,14 @@ const breakoutState = {
 	if (!wsUrl || !nodeId || !ssrc) {
 		log("missing required arguments, exiting");
 		process.exit(1);
+	}
+
+	// Load the avatar before starting real-time media workers so disk/FFI work
+	// cannot block the audio feeder when the camera is first enabled.
+	const avatar = readSelectedAvatar();
+	ensureAvatarPackLoaded(avatar.backgroundId, avatar.animalId);
+	if (!loadedAvatarPacks.has(`${avatar.backgroundId}:${avatar.animalId}`)) {
+		throw new Error("Selected avatar frames could not be loaded");
 	}
 
 	const netWasm = new Uint8Array(await ensureAsset("net.wasm"));
