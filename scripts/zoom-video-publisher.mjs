@@ -1,3 +1,4 @@
+import { MediaPortRouter, mediaPortBootstrap } from "./zoom-media-ports.mjs";
 import { mediaWorkerBootstrap } from "./zoom-media-worker.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, renameSync } from "node:fs";
 import { resolve } from "node:path";
@@ -404,18 +405,19 @@ const breakoutState = {
 	const netRaw = (await ensureAsset("net_thread.min.js")).toString("utf8");
 	const videoRaw = (await ensureAsset("video_s.min.js")).toString("utf8");
 
-	const wsShim = mediaWorkerBootstrap;
+	const ports = new MediaPortRouter();
+	const wsShim = mediaPortBootstrap + mediaWorkerBootstrap;
 
 	const wrapWorkerCode = (raw, url) =>
 		`${wsShim}\nvar DedicatedWorkerGlobalScope = globalThis.constructor; var wasmUrl = "${url}", wasmExURL = "", isZoomWasm32Bit = false, shouldLimitWasmMemoryWithoutSAB = false, zoomWasmMaxPages = 4096, zoomWasmInitialPages = 512, nonsabVB = false;\n` +
 		raw;
 
-	const netWorker = new Worker(
+	const netWorker = ports.attach(new Worker(
 		URL.createObjectURL(new Blob([wrapWorkerCode(netRaw, "/tmp/net.wasm")], { type: "application/javascript" })),
-	);
-	const videoWorker = new Worker(
+	));
+	const videoWorker = ports.attach(new Worker(
 		URL.createObjectURL(new Blob([wrapWorkerCode(videoRaw, "/tmp/video.decode.wasm")], { type: "application/javascript" })),
-	);
+	));
 
 	let netReady = false;
 	let videoReady = false;
@@ -584,11 +586,9 @@ const breakoutState = {
 			startMediaSession();
 		} else if (e.data?.cmd === 133 && e.data?.transportType === 12) {
 			log(`bridging transportId=${e.data.transportId}`);
-			const ch = new MessageChannel();
-			videoWorker.postMessage({ cmd: 136, transportId: e.data.transportId, data: ch.port2 }, [ch.port2]);
-			netWorker.postMessage(
-				{ cmd: 133, transportType: e.data.transportType, transportId: e.data.transportId, port: ch.port1 },
-				[ch.port1],
+			ports.bridge(
+				videoWorker, { cmd: 136, transportId: e.data.transportId }, "data",
+				netWorker, { cmd: 133, transportType: e.data.transportType, transportId: e.data.transportId }, "port",
 			);
 		} else if (e.data?.status === 56) {
 			log(`videoWorker SAVE_IV len=${e.data?.data?.length}`);
@@ -615,9 +615,9 @@ const breakoutState = {
 	try {
 		const audioWsUrl = wsUrl.replace("type=v", "type=a");
 		const audioSsrc = nodeId + 1;
-		const audioNetWorker = new Worker(
+		const audioNetWorker = ports.attach(new Worker(
 			URL.createObjectURL(new Blob([wrapWorkerCode(netRaw, "/tmp/net.wasm")], { type: "application/javascript" })),
-		);
+		));
 		let audioNetReady = false;
 		audioNetWorker.onmessage = e => {
 			if (e.data?.status === 30) {
@@ -633,12 +633,12 @@ const breakoutState = {
 				}
 			}
 		};
-		const audioWorker = new Worker(
+		const audioWorker = ports.attach(new Worker(
 			URL.createObjectURL(new Blob([wrapWorkerCode(audioRaw, "/tmp/audio.encode.wasm")], { type: "application/javascript" })),
-		);
-		const audioDecodeWorker = new Worker(
+		));
+		const audioDecodeWorker = ports.attach(new Worker(
 			URL.createObjectURL(new Blob([wrapWorkerCode(audioRaw, "/tmp/audio.encode.wasm")], { type: "application/javascript" })),
-		);
+		));
 		audioWorker.onerror = ignoreWorkerErr("audioWorker");
 		audioDecodeWorker.onerror = ignoreWorkerErr("audioDecodeWorker");
 
@@ -646,10 +646,10 @@ const breakoutState = {
 		let audioDecReady = false;
 		let audioEncodeStarted = false;
 		let audioDecodeStarted = false;
-		const encodeAudioCh = new MessageChannel();
-		const decodeAudioCh = new MessageChannel();
+		let encodeAudioPort;
+		let decodeAudioPort;
 
-		decodeAudioCh.port1.onmessage = ev => {
+		const receiveDecodedAudio = ev => {
 			if (ev.data?.status === 0 && ev.data.data instanceof Float32Array) {
 				const f32 = ev.data.data;
 				const outLen = Math.floor(f32.length / 3);
@@ -712,7 +712,9 @@ const breakoutState = {
 					gcmKey.set(encryptKeyBytes, 12);
 					audioWorker.postMessage({ command: 156, data: { KK: encryptKeyBytes } });
 					audioWorker.postMessage({ command: 1147, data: new Uint8Array([0x92, 0, 0, 0, 0x2f, 0, 0, 0]) });
-					audioWorker.postMessage({ command: 1147, data: gcmKey });
+					// Use the worker's key event so its readiness state is updated too.
+					// Raw command 1147 leaves a delayed key reset armed, stopping audio at 10s.
+					audioWorker.postMessage({ command: 133, data: { content_type: "PDU", master: false, cmd: Buffer.from(gcmKey).toString("base64") } });
 				}
 				if (userNodeList.length > 0) {
 					audioWorker.postMessage({ command: 129, data: { userNodeList } });
@@ -728,7 +730,7 @@ const breakoutState = {
 				return;
 			}
 			audioEncodeStarted = true;
-			audioWorker.postMessage({ command: "encodeAudioPort" }, [encodeAudioCh.port2]);
+			encodeAudioPort = ports.open(audioWorker, { command: "encodeAudioPort" });
 			audioWorker.postMessage({ command: "startAudioEncode", ssid: audioSsrc, audioMode: 1 });
 			syncAudioEncodeKeysAndUnmute();
 			setTimeout(syncAudioEncodeKeysAndUnmute, 100);
@@ -744,7 +746,7 @@ const breakoutState = {
 					} else {
 						isSpeakingNow = false;
 						currentSpeechRms = 0;
-						encodeAudioCh.port1.postMessage({ command: 2, buffer: new Float32Array(480) });
+						encodeAudioPort.postMessage({ command: 2, buffer: new Float32Array(480) });
 						return;
 					}
 				}
@@ -761,7 +763,7 @@ const breakoutState = {
 					}
 					latestSpokenPcm16Bytes = new Uint8Array(pcm16.buffer);
 					currentSpeechRms = Math.sqrt(sumSq / (chunk.length / 4));
-					encodeAudioCh.port1.postMessage({ command: 2, buffer: chunk });
+					encodeAudioPort.postMessage({ command: 2, buffer: chunk });
 				} else {
 					silentTailTicks++;
 					if (silentTailTicks > 18) {
@@ -778,7 +780,7 @@ const breakoutState = {
 							}
 						}
 					}
-					encodeAudioCh.port1.postMessage({ command: 2, buffer: new Float32Array(480) });
+					encodeAudioPort.postMessage({ command: 2, buffer: new Float32Array(480) });
 				}
 			}, 10);
 		};
@@ -794,7 +796,7 @@ const breakoutState = {
 					gcmKey.set(encryptKeyBytes, 12);
 					audioDecodeWorker.postMessage({ command: 156, data: { KK: encryptKeyBytes } });
 					audioDecodeWorker.postMessage({ command: 1147, data: new Uint8Array([0x92, 0, 0, 0, 0x2f, 0, 0, 0]) });
-					audioDecodeWorker.postMessage({ command: 1147, data: gcmKey });
+					audioDecodeWorker.postMessage({ command: 133, data: { content_type: "PDU", master: false, cmd: Buffer.from(gcmKey).toString("base64") } });
 				}
 				if (userNodeList.length > 0) {
 					audioDecodeWorker.postMessage({ command: 129, data: { userNodeList } });
@@ -809,13 +811,14 @@ const breakoutState = {
 				return;
 			}
 			audioDecodeStarted = true;
-			audioDecodeWorker.postMessage({ command: "decodeAudioPort" }, [decodeAudioCh.port2]);
+			decodeAudioPort = ports.open(audioDecodeWorker, { command: "decodeAudioPort" });
+			decodeAudioPort.onmessage = receiveDecodedAudio;
 			syncAudioDecodeKeys();
 			setTimeout(syncAudioDecodeKeys, 100);
 			setTimeout(syncAudioDecodeKeys, 500);
 			setTimeout(syncAudioDecodeKeys, 1500);
 			setInterval(() => {
-				decodeAudioCh.port1.postMessage({ status: 1 });
+				decodeAudioPort.postMessage({ status: 1 });
 			}, 10);
 		};
 
@@ -847,9 +850,10 @@ const breakoutState = {
 				}, 50);
 			} else if (e.data?.cmd === 133) {
 				log(`bridging audio encode transportId=${e.data.transportId} type=${e.data.transportType}`);
-				const ch = new MessageChannel();
-				audioWorker.postMessage({ cmd: 136, transportId: e.data.transportId, data: ch.port2 }, [ch.port2]);
-				audioNetWorker.postMessage({ cmd: 133, transportType: e.data.transportType, transportId: e.data.transportId, port: ch.port1 }, [ch.port1]);
+				ports.bridge(
+					audioWorker, { cmd: 136, transportId: e.data.transportId }, "data",
+					audioNetWorker, { cmd: 133, transportType: e.data.transportType, transportId: e.data.transportId }, "port",
+				);
 			} else if (e.data?.status === 2 || e.data?.status === 8) {
 				triggerAudioEncodeParams();
 			}
@@ -886,9 +890,10 @@ const breakoutState = {
 				}, 50);
 			} else if (e.data?.cmd === 133) {
 				log(`bridging audio decode transportId=${e.data.transportId} type=${e.data.transportType}`);
-				const ch = new MessageChannel();
-				audioDecodeWorker.postMessage({ cmd: 136, transportId: e.data.transportId, data: ch.port2 }, [ch.port2]);
-				audioNetWorker.postMessage({ cmd: 133, transportType: e.data.transportType, transportId: e.data.transportId, port: ch.port1 }, [ch.port1]);
+				ports.bridge(
+					audioDecodeWorker, { cmd: 136, transportId: e.data.transportId }, "data",
+					audioNetWorker, { cmd: 133, transportType: e.data.transportType, transportId: e.data.transportId }, "port",
+				);
 			} else if (e.data?.status === 2 || e.data?.status === 8) {
 				triggerAudioDecodeParams();
 			}

@@ -13,11 +13,11 @@
 
 ## Current status
 
-- Live Voice transport: fixed a diagnostic-sampling `ReferenceError` that stopped
-  audio/video sends after packet 25, and shared roster-key / speech-cancellation
-  state across publisher callbacks. Regression tests cover continued media and
-  keepalive sends and logger failure. Live two-way audibility and the reported
-  delayed-video SIGILL remain acceptance gates.
+- Live Voice transport: fixed the packet-25 diagnostics exception, the audio
+  worker's delayed encryption-key reinstallation, and a native Bun 1.3.8
+  MessagePort queue crash. Codec/network workers now use routed Worker messages.
+  A 95-second local replay sustained five audio turns and seven camera toggles;
+  live two-way audibility and remote avatar smoothness remain acceptance gates.
 
 - Complete 8-crate Rust browser monorepo (`cargo test --workspace --locked`,
   `cargo fmt --all -- --check`, and `cargo clippy --workspace --all-targets --locked -- -D warnings`
@@ -96,4 +96,4 @@
 
 - **Zero-Dependency Chrome DevTools Protocol (`1.3`) HTTP + WebSocket Server (`crates/browser/src/cdp.rs`)**: Added `LiveCdpServer`, `CdpClientSession`, `CdpTargetDescriptor`, `PlaywrightBrowserType::connect_over_cdp`, and CLI `agent-browser cdp-serve` exposing `/json/version`, `/json/list`, `/json/new`, `/json/activate/<id>`, `/json/close/<id>`, `/json/protocol`, and JSON-RPC 2.0 WebSocket sessions (`/devtools/page/<id>`, `/devtools/browser/<id>`) for `Browser.*`, `Target.*`, `Page.*`, `Runtime.*`, `DOM.*`, `Accessibility.*`, `Input.*`, `Performance.*`, and `Zoom.*` (`Zoom.getRoster`, `Zoom.renderWebGlGallery`, `Zoom.getTranscriptWebVtt`).
 
-- **Plug-and-Play `~/automations` Notetaker Compatibility (`--remote-debugging-pipe`, `fd 3`/`fd 4`, `Runtime.addBinding`, `getDisplayMedia` + `capture-pcm`)**: Added `--remote-debugging-pipe` (`LiveCdpServer::run_remote_debugging_pipe` & `process_pipe_stream`) supporting `chrome-pipe.sh` (`fd 3` input / `fd 4` output `\0`-delimited JSON-RPC framing), `Browser.getVersion` (`Chrome/134.0.6998.88`), `Target.createBrowserContext`/`disposeBrowserContext`, `Page.addScriptToEvaluateOnNewDocument`, `Runtime.addBinding`/`Runtime.bindingCalled` events (`__zoomPcm`, `__notetakerTrackAudio`, `__notetakerSpeaker`), async-resolving structured `Runtime.evaluate`, and `navigator.mediaDevices.getDisplayMedia` (`displaySurface: "browser"`) + `AudioWorkletNode("capture-pcm")` in QuickJS-NG (`crates/page-runtime/src/dom_bridge.rs`). Setting `BROWSER_EXECUTABLE=/home/kjopek/project/agent-browser/target/debug/agent-browser` drops in directly without touching `~/automations`.
+- **Plug-and-Play `~/automations` Notetaker Compatibility (`--remote-debugging-pipe`, `fd 3`/`fd 4`, `Runtime.addBinding`, `getDisplayMedia` + `capture-pcm`)**: Added `--remote-debugging-pipe` (`LiveCdpServer::run_remote_debugging_pipe` & `process_pipe_stream`) supporting `chrome-pipe.sh` (`fd 3` input / `fd 4` output `\0`-delimited JSON-RPC framing), `Browser.getVersion` (`Chrome/134.0.6998.88`), `Target.createBrowserContext`/`disposeBrowserContext`, `Page.addScriptToEvaluateOnNewDocument`, `Runtime.addBinding`/`Runtime.bindingCalled` events (`__zoomPcm`, `__notetakerTrackAudio`, `__notetakerSpeaker`), async-resolving structured `Runtime.evaluate`, and `navigator.mediaDevices.getDisplayMedia` (`displaySurface: "browser"`) + `AudioWorkletNode("capture-pcm")` in QuickJS-NG (`crates/page-runtime/src/dom_bridge.rs`). Automations selects this backend with the explicit `DEFAULT_BROWSER_BACKEND` code switch in `packages/browser/src/cdp.ts`; selection does not use environment variables or automatic Chromium fallback.
