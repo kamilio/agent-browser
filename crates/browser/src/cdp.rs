@@ -4556,6 +4556,15 @@ fn navigate_cdp_target(
               const muteAudioBtn = document.getElementById("mute-audio-btn");
               const videoBtn = document.getElementById("video-btn");
               const leaveBtn = document.getElementById("leave-btn");
+              if (typeof location !== "undefined" && /zoom\.us$/i.test(location.hostname || "")) {
+                const mockHostRow = document.querySelector('#participants-ul li[data-user-id="user-1"]');
+                if (mockHostRow && mockHostRow.parentNode) mockHostRow.parentNode.removeChild(mockHostRow);
+                const partBtn = document.getElementById("participants-btn");
+                if (partBtn) {
+                  partBtn.setAttribute("aria-label", "Participants (1)");
+                  partBtn.textContent = "Participants (1)";
+                }
+              }
               if (videoBtn) {
                 videoBtn.addEventListener("click", () => {
                   const cur = videoBtn.getAttribute("aria-label");
