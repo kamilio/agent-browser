@@ -15,9 +15,13 @@
 
 - Live Voice transport: fixed the packet-25 diagnostics exception, the audio
   worker's delayed encryption-key reinstallation, and a native Bun 1.3.8
-  MessagePort queue crash. Codec/network workers now use routed Worker messages.
-  A 95-second local replay sustained five audio turns and seven camera toggles;
-  live two-way audibility and remote avatar smoothness remain acceptance gates.
+  MessagePort queue crash. A 95-second local codec replay sustained five audio
+  turns and seven camera toggles, but the user still heard no agent-browser audio
+  in the real Zoom session. Outbound audibility remains unresolved.
+- Chromium is selected explicitly in Automations at the user's request. The user
+  confirmed both the spoken count and Live Voice work on Chromium. Its missing
+  avatar-layer initialization is fixed in Automations; keep agent-browser's live
+  audibility gate open before switching back.
 
 - Complete 8-crate Rust browser monorepo (`cargo test --workspace --locked`,
   `cargo fmt --all -- --check`, and `cargo clippy --workspace --all-targets --locked -- -D warnings`
