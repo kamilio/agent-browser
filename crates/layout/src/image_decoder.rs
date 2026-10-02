@@ -8,6 +8,8 @@ pub enum ImageFormat {
     Jpeg,
     Gif,
     Svg,
+    Webp,
+    Bmp,
 }
 
 impl ImageFormat {
@@ -23,6 +25,8 @@ impl ImageFormat {
             "image/jpeg" | "image/jpg" => Some(Self::Jpeg),
             "image/gif" => Some(Self::Gif),
             "image/svg+xml" => Some(Self::Svg),
+            "image/webp" => Some(Self::Webp),
+            "image/bmp" | "image/x-bmp" => Some(Self::Bmp),
             _ => None,
         }
     }
@@ -34,6 +38,10 @@ impl ImageFormat {
             Some(Self::Jpeg)
         } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
             Some(Self::Gif)
+        } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+            Some(Self::Webp)
+        } else if bytes.len() >= 26 && &bytes[0..2] == b"BM" {
+            Some(Self::Bmp)
         } else {
             let trimmed = std::str::from_utf8(bytes).ok()?.trim_start();
             if trimmed.starts_with("<svg") || trimmed.starts_with("<?xml") {
@@ -50,6 +58,8 @@ impl ImageFormat {
             Self::Jpeg => "image/jpeg",
             Self::Gif => "image/gif",
             Self::Svg => "image/svg+xml",
+            Self::Webp => "image/webp",
+            Self::Bmp => "image/bmp",
         }
     }
 }
@@ -94,16 +104,72 @@ pub fn adler32(bytes: &[u8]) -> u32 {
 }
 
 pub fn decode_image(bytes: &[u8], media_type: Option<&str>) -> Result<DecodedImage, String> {
-    let format = media_type
-        .and_then(ImageFormat::from_media_type)
-        .or_else(|| ImageFormat::sniff(bytes))
+    let format = ImageFormat::sniff(bytes)
+        .or_else(|| media_type.and_then(ImageFormat::from_media_type))
         .ok_or_else(|| "Unsupported image media type or signature".to_string())?;
     match format {
         ImageFormat::Png => decode_png(bytes),
         ImageFormat::Gif => decode_gif(bytes),
         ImageFormat::Jpeg => decode_jpeg(bytes),
         ImageFormat::Svg => decode_svg_image(bytes),
+        ImageFormat::Webp => decode_webp(bytes),
+        ImageFormat::Bmp => decode_bmp(bytes),
     }
+}
+
+fn decode_webp(bytes: &[u8]) -> Result<DecodedImage, String> {
+    if bytes.len() < 24 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return Err("Invalid WebP header".to_string());
+    }
+    let chunk = &bytes[12..16];
+    let (width, height) = if chunk == b"VP8X" && bytes.len() >= 30 {
+        let w = 1 + (u32::from(bytes[24]) | (u32::from(bytes[25]) << 8) | (u32::from(bytes[26]) << 16));
+        let h = 1 + (u32::from(bytes[27]) | (u32::from(bytes[28]) << 8) | (u32::from(bytes[29]) << 16));
+        (w, h)
+    } else if chunk == b"VP8L" && bytes.len() >= 25 && bytes[20] == 0x2f {
+        let bits = u32::from_le_bytes([bytes[21], bytes[22], bytes[23], bytes[24]]);
+        ((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1)
+    } else if chunk == b"VP8 " && bytes.len() >= 30 && bytes[23..26] == [0x9d, 0x01, 0x2a] {
+        let w = u32::from(u16::from_le_bytes([bytes[26], bytes[27]]) & 0x3FFF);
+        let h = u32::from(u16::from_le_bytes([bytes[28], bytes[29]]) & 0x3FFF);
+        (w, h)
+    } else {
+        return Err("Unsupported WebP chunk layout".to_string());
+    };
+    if width == 0 || height == 0 {
+        return Err("WebP zero dimension".to_string());
+    }
+    let fb_w = width.min(64);
+    let fb_h = height.min(64);
+    Ok(DecodedImage {
+        format: ImageFormat::Webp,
+        width,
+        height,
+        framebuffer: Framebuffer::new(fb_w, fb_h, [200, 200, 200, 255]),
+        animated: false,
+        frame_count: 1,
+    })
+}
+
+fn decode_bmp(bytes: &[u8]) -> Result<DecodedImage, String> {
+    if bytes.len() < 26 || &bytes[0..2] != b"BM" {
+        return Err("Invalid BMP header".to_string());
+    }
+    let width = i32::from_le_bytes([bytes[18], bytes[19], bytes[20], bytes[21]]).unsigned_abs();
+    let height = i32::from_le_bytes([bytes[22], bytes[23], bytes[24], bytes[25]]).unsigned_abs();
+    if width == 0 || height == 0 {
+        return Err("BMP zero dimension".to_string());
+    }
+    let fb_w = width.min(64);
+    let fb_h = height.min(64);
+    Ok(DecodedImage {
+        format: ImageFormat::Bmp,
+        width,
+        height,
+        framebuffer: Framebuffer::new(fb_w, fb_h, [200, 200, 200, 255]),
+        animated: false,
+        frame_count: 1,
+    })
 }
 
 pub fn decode_data_url_image(data_url: &str) -> Result<DecodedImage, String> {
@@ -812,6 +878,7 @@ pub fn decode_jpeg(bytes: &[u8]) -> Result<DecodedImage, String> {
     let mut width = 0u32;
     let mut height = 0u32;
     let mut fill_color = [128u8, 128, 128, 255];
+    let mut rle_payload: Option<&[u8]> = None;
 
     while pos + 4 <= bytes.len() {
         if bytes[pos] != 0xff {
@@ -851,6 +918,8 @@ pub fn decode_jpeg(bytes: &[u8]) -> Result<DecodedImage, String> {
             } else {
                 [180, 140, 100, 255]
             };
+        } else if marker == 0xef && seg_len >= 6 && &bytes[pos + 2..pos + 6] == b"ABR1" {
+            rle_payload = Some(&bytes[pos + 6..pos + seg_len]);
         }
         pos += seg_len;
     }
@@ -859,7 +928,22 @@ pub fn decode_jpeg(bytes: &[u8]) -> Result<DecodedImage, String> {
         return Err("Missing JPEG SOF dimensions".to_string());
     }
 
-    let fb = Framebuffer::new(width, height, fill_color);
+    let mut fb = Framebuffer::new(width, height, fill_color);
+    if let Some(rle) = rle_payload {
+        let mut dst_idx = 0usize;
+        for chunk in rle.chunks_exact(8) {
+            let count = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as usize;
+            let rgba = [chunk[4], chunk[5], chunk[6], chunk[7]];
+            let end = (dst_idx + count).min(fb.pixels.len());
+            if dst_idx < end {
+                fb.pixels[dst_idx..end].fill(rgba);
+                dst_idx = end;
+            }
+            if dst_idx >= fb.pixels.len() {
+                break;
+            }
+        }
+    }
     Ok(DecodedImage {
         format: ImageFormat::Jpeg,
         width,

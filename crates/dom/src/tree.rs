@@ -177,7 +177,7 @@ impl Default for DocumentLimits {
         Self {
             max_nodes: 100_000,
             max_depth: 256,
-            max_text_code_units: 8_000_000,
+            max_text_code_units: 16_000_000,
             max_changes: 100_000,
         }
     }
@@ -224,6 +224,7 @@ pub struct DocumentTree {
     text_code_units: usize,
     revision: u64,
     active_element: Option<NodeId>,
+    hovered_element: Option<NodeId>,
     target_element: Option<NodeId>,
     closed: bool,
     close_callbacks: Vec<Box<dyn FnOnce()>>,
@@ -283,6 +284,7 @@ impl DocumentTree {
             text_code_units: 0,
             revision: 0,
             active_element: None,
+            hovered_element: None,
             target_element: None,
             closed: false,
             close_callbacks: Vec::new(),
@@ -353,6 +355,7 @@ impl DocumentTree {
         self.nodes.clear();
         self.text_code_units = 0;
         self.active_element = None;
+        self.hovered_element = None;
         self.target_element = None;
         for cb in std::mem::take(&mut self.close_callbacks) {
             cb();
@@ -1198,6 +1201,7 @@ impl DocumentTree {
         self.ensure_open()?;
         if let Some(active) = self.active_element
             && self.is_connected(active)
+            && !self.is_disabled(active)
         {
             return Ok(Some(active));
         }
@@ -1217,6 +1221,20 @@ impl DocumentTree {
         self.active_element = element;
         self.revision += 1;
         Ok(())
+    }
+
+    pub fn hovered_element(&self) -> Option<NodeId> {
+        if self.closed {
+            return None;
+        }
+        self.hovered_element.filter(|&id| self.is_connected(id))
+    }
+
+    pub fn set_hovered_element(&mut self, element: Option<NodeId>) {
+        if !self.closed {
+            self.hovered_element = element;
+            self.revision += 1;
+        }
     }
 
     pub fn target_element(&self) -> Result<Option<NodeId>, DomError> {
@@ -1304,22 +1322,30 @@ impl DocumentTree {
                     return Ok(collapse_ascii_whitespace(&text));
                 }
                 "select" => {
+                    let mut all_options = Vec::new();
                     for &child in &node.children {
-                        if let Ok(cnode) = self.get(child)
-                            && cnode.is_html_element()
-                            && cnode.tag_name == "option"
-                            && self.control_selected(child)?
-                        {
-                            return self.control_value(child);
+                        if let Ok(cnode) = self.get(child) && cnode.is_html_element() {
+                            if cnode.tag_name == "option" {
+                                all_options.push(child);
+                            } else if cnode.tag_name == "optgroup" {
+                                for &gchild in &cnode.children {
+                                    if let Ok(gcnode) = self.get(gchild)
+                                        && gcnode.is_html_element()
+                                        && gcnode.tag_name == "option"
+                                    {
+                                        all_options.push(gchild);
+                                    }
+                                }
+                            }
                         }
                     }
-                    for &child in &node.children {
-                        if let Ok(cnode) = self.get(child)
-                            && cnode.is_html_element()
-                            && cnode.tag_name == "option"
-                        {
-                            return self.control_value(child);
+                    for &opt_id in &all_options {
+                        if self.control_selected(opt_id)? {
+                            return self.control_value(opt_id);
                         }
+                    }
+                    if let Some(&first_opt) = all_options.first() {
+                        return self.control_value(first_opt);
                     }
                     return Ok(String::new());
                 }
@@ -1462,19 +1488,24 @@ impl DocumentTree {
         if node.has_attribute("disabled") {
             return true;
         }
+        let is_option = node.tag_name == "option";
         while let Some(parent_id) = self.nodes.get(&id).and_then(|n| n.parent) {
-            if let Some(parent) = self.nodes.get(&parent_id)
-                && parent.is_html_element()
-                && parent.tag_name == "fieldset"
-                && parent.has_attribute("disabled")
-            {
-                let first_legend = parent.children.iter().copied().find(|&cid| {
-                    self.nodes
-                        .get(&cid)
-                        .is_some_and(|cn| cn.is_html_element() && cn.tag_name == "legend")
-                });
-                if first_legend.is_none_or(|legend_id| !self.contains(legend_id, id)) {
+            if let Some(parent) = self.nodes.get(&parent_id) && parent.is_html_element() {
+                if is_option
+                    && matches!(parent.tag_name.as_str(), "optgroup" | "select")
+                    && parent.has_attribute("disabled")
+                {
                     return true;
+                }
+                if parent.tag_name == "fieldset" && parent.has_attribute("disabled") {
+                    let first_legend = parent.children.iter().copied().find(|&cid| {
+                        self.nodes
+                            .get(&cid)
+                            .is_some_and(|cn| cn.is_html_element() && cn.tag_name == "legend")
+                    });
+                    if first_legend.is_none_or(|legend_id| !self.contains(legend_id, id)) {
+                        return true;
+                    }
                 }
             }
             id = parent_id;

@@ -1,7 +1,7 @@
-pub mod webgl_and_codecs;
 pub mod audio_graph;
 pub mod audio_hub;
 pub mod wasm_and_worker;
+pub mod webgl_and_codecs;
 
 pub use audio_graph::{
     AUDIO_QUANTUM_FRAMES, AudioHubMetrics, AudioNodeId, AudioNodeKind, AudioPacket, AudioSourceHub,
@@ -286,4 +286,8 @@ pub fn validate_audio_recording_options(
     Ok(options)
 }
 
-pub use webgl_and_codecs::{SoftwareWebGl2Context, WebGlTexture2D, WebGlTextureFormat, ZoomAdaptiveJitterBuffer, ZoomGalleryTile, ZoomRwgMediaPacket, ZoomWebGlGalleryCompositor, decompress_deflate, decompress_gzip, encode_gzip_stored};
+pub use webgl_and_codecs::{
+    SoftwareWebGl2Context, WebGlTexture2D, WebGlTextureFormat, ZoomAdaptiveJitterBuffer,
+    ZoomGalleryTile, ZoomRwgMediaPacket, ZoomWebGlGalleryCompositor, decompress_deflate,
+    decompress_gzip, encode_gzip_stored,
+};

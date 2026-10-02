@@ -290,7 +290,9 @@ pub fn create_browser_identity(
     user_agent: Option<&str>,
     languages: Option<&[String]>,
 ) -> Result<BrowserIdentity, NetError> {
-    let ua = user_agent.unwrap_or("AgentBrowser/0.1");
+    let ua = user_agent.unwrap_or(
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36",
+    );
     if ua.is_empty()
         || ua.len() > 2048
         || ua.trim() != ua

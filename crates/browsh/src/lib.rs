@@ -278,13 +278,23 @@ pub fn render_browsh_from_framebuffer(
     fb: &Framebuffer,
     config: &BrowshConfig,
 ) -> BrowshFrame {
+    let snapshot = PageSnapshot::build(tree, layout);
+    render_browsh_with_snapshot_and_framebuffer(tree, layout, &snapshot, fb, config)
+}
+
+pub fn render_browsh_with_snapshot_and_framebuffer(
+    tree: &DocumentTree,
+    layout: &LayoutTree,
+    snapshot: &PageSnapshot,
+    fb: &Framebuffer,
+    config: &BrowshConfig,
+) -> BrowshFrame {
     let cols = config.cols.max(20);
     let rows = config.rows.max(6);
     let chrome_top = usize::from(config.show_chrome);
     let chrome_bottom = usize::from(config.show_chrome);
     let body_rows = rows.saturating_sub(chrome_top + chrome_bottom).max(2);
 
-    let snapshot = PageSnapshot::build(tree, layout);
     let mut frame = BrowshFrame {
         cols,
         rows,
@@ -294,7 +304,7 @@ pub fn render_browsh_from_framebuffer(
         title: snapshot.title.clone(),
     };
 
-    // 1. Sample half-block pixels (top half -> fg, bottom half -> bg, glyph '▀')
+    // 1. Sample half-block pixels (top half -> fg, bottom half -> bg; use space ' ' when uniform, '▀' on high-contrast subpixel edges)
     for r in 0..body_rows {
         let y_top = (((r * 2) as f32 + 0.5) / ((body_rows * 2) as f32) * (fb.height as f32))
             .floor()
@@ -309,8 +319,15 @@ pub fn render_browsh_from_framebuffer(
                 .clamp(0.0, (fb.width.saturating_sub(1)) as f32) as u32;
             let top_rgba = fb.get_pixel(x_px, y_top).unwrap_or([255, 255, 255, 255]);
             let bot_rgba = fb.get_pixel(x_px, y_bot).unwrap_or([255, 255, 255, 255]);
+            let diff = (i32::from(top_rgba[0]) - i32::from(bot_rgba[0])).abs()
+                + (i32::from(top_rgba[1]) - i32::from(bot_rgba[1])).abs()
+                + (i32::from(top_rgba[2]) - i32::from(bot_rgba[2])).abs();
             if let Some(cell) = frame.cell_mut(c, chrome_top + r) {
-                cell.ch = '▀';
+                if diff >= 180 {
+                    cell.ch = '▀';
+                } else {
+                    cell.ch = ' ';
+                }
                 cell.fg = [top_rgba[0], top_rgba[1], top_rgba[2]];
                 cell.bg = [bot_rgba[0], bot_rgba[1], bot_rgba[2]];
                 cell.bold = false;
@@ -318,32 +335,146 @@ pub fn render_browsh_from_framebuffer(
         }
     }
 
-    let scale_x = (cols as f32) / (fb.width.max(1) as f32);
-    let scale_y = (body_rows as f32) / (fb.height.max(1) as f32);
-
-    // 2. Overlay crisp DOM text nodes
-    let root = tree.body().ok().flatten().unwrap_or_else(|| tree.root());
-    overlay_dom_text(
-        tree, layout, root, scale_x, scale_y, chrome_top, body_rows, &mut frame,
-    );
-
-    // 3. Overlay interactive controls and @eN accessibility refs
     let mut node_to_ref = std::collections::BTreeMap::new();
     for (ref_id, &nid) in &snapshot.ref_map {
         node_to_ref.insert(nid, ref_id.clone());
     }
-    overlay_interactive_controls(
+
+    let scale_x = (cols as f32) / (fb.width.max(1) as f32);
+    let mut flat_ax_nodes = Vec::new();
+    flatten_ax_nodes(&snapshot.nodes, &mut flat_ax_nodes);
+
+    let mut control_labels_lower = std::collections::BTreeSet::<String>::new();
+    for ax in &flat_ax_nodes {
+        if matches!(ax.role.as_str(), "textbox" | "searchbox" | "combobox" | "button" | "checkbox" | "link")
+            && (ax.ref_id.is_some() || node_to_ref.contains_key(&ax.node_id))
+        {
+            let nm = collapse_ws(&ax.name).to_ascii_lowercase();
+            if !nm.is_empty() {
+                control_labels_lower.insert(nm);
+            }
+        }
+    }
+
+    let mut rendered_inline_links = std::collections::BTreeSet::<NodeId>::new();
+    let mut all_items = Vec::<BrowshVisualItem>::new();
+    let mut order_counter = 0usize;
+
+    let root = tree.body().ok().flatten().unwrap_or_else(|| tree.root());
+    collect_dom_text_items(
         tree,
         layout,
-        &snapshot.nodes,
+        root,
         &node_to_ref,
-        scale_x,
-        scale_y,
-        chrome_top,
-        body_rows,
-        config.show_refs,
-        &mut frame,
+        &mut rendered_inline_links,
+        &control_labels_lower,
+        cols,
+        &mut order_counter,
+        &mut all_items,
     );
+
+    collect_interactive_control_items(
+        tree,
+        layout,
+        &flat_ax_nodes,
+        &node_to_ref,
+        &rendered_inline_links,
+        config.show_refs,
+        &mut order_counter,
+        &mut all_items,
+        &mut frame.hotspots,
+        scale_x,
+        chrome_top,
+    );
+
+    if all_items.is_empty() {
+        let doc_meta = agent_browser_layout::extract_document_metadata(tree);
+        if !snapshot.title.is_empty() {
+            all_items.push(BrowshVisualItem {
+                tier: 0,
+                y: 16.0,
+                x: 8.0,
+                h: 24.0,
+                order: 1,
+                text: snapshot.title.chars().take(cols.saturating_sub(2)).collect(),
+                fg: [17, 24, 39],
+                bg: None,
+                bold: true,
+                hotspot: None,
+            });
+        }
+        if let Some((_, desc)) = doc_meta.descriptions.first() {
+            all_items.push(BrowshVisualItem {
+                tier: 1,
+                y: 44.0,
+                x: 8.0,
+                h: 20.0,
+                order: 2,
+                text: desc.chars().take(cols.saturating_sub(2)).collect(),
+                fg: [55, 65, 81],
+                bg: None,
+                bold: false,
+                hotspot: None,
+            });
+        }
+    }
+
+    // Select items by priority tier so primary controls + headings always fit within body_rows,
+    // then sort selected items in natural top-to-bottom, left-to-right order.
+    all_items.sort_by_key(|it| (it.tier, (it.y / 6.0).round() as i32, (it.x / 4.0).round() as i32, it.order));
+    let mut selected_items = Vec::<BrowshVisualItem>::new();
+    let max_budget = body_rows.max(1);
+    for item in all_items {
+        if selected_items.len() >= max_budget {
+            break;
+        }
+        selected_items.push(item);
+    }
+
+    selected_items.sort_by_key(|it| ((it.y / 6.0).round() as i32, (it.x / 4.0).round() as i32, it.order));
+
+    let mut cur_row = 0usize;
+    let mut cur_line_y: Option<f32> = None;
+    let mut row_cursor = vec![0usize; body_rows];
+
+    for item in selected_items {
+        if body_rows == 0 {
+            break;
+        }
+        let width = item.text.chars().count().min(cols.saturating_sub(1)).max(1);
+        let desired_col = ((item.x * scale_x).round().max(0.0) as usize).min(cols.saturating_sub(width));
+        let same_visual_line = cur_line_y.is_some_and(|ly| (item.y - ly).abs() <= 8.0);
+        let (col, rel_row) = if same_visual_line
+            && cur_row < body_rows
+            && row_cursor[cur_row] > 0
+            && desired_col >= row_cursor[cur_row] + 1
+            && desired_col + width <= cols
+        {
+            row_cursor[cur_row] = (desired_col + width).min(cols);
+            (desired_col, cur_row)
+        } else {
+            if cur_line_y.is_some() && cur_row + 1 < body_rows {
+                cur_row += 1;
+            }
+            cur_line_y = Some(item.y);
+            let c = if row_cursor[cur_row] == 0 {
+                desired_col
+            } else if row_cursor[cur_row] + 1 + width <= cols {
+                row_cursor[cur_row] + 1
+            } else {
+                0
+            };
+            row_cursor[cur_row] = (c + width).min(cols);
+            (c, cur_row)
+        };
+        let term_row = chrome_top + rel_row;
+        if let Some(mut hs) = item.hotspot {
+            hs.col = col;
+            hs.row = term_row;
+            frame.hotspots.push(hs);
+        }
+        frame.write_text(col, term_row, &item.text, item.fg, item.bg, item.bold);
+    }
 
     // 4. Render top and bottom Browsh chrome bars if enabled
     if config.show_chrome {
@@ -357,35 +488,47 @@ pub fn render_browsh_from_framebuffer(
             if let Some(cell) = frame.cell_mut(c, rows - 1) {
                 cell.ch = ' ';
                 cell.fg = [209, 213, 219];
-                cell.bg = [17, 24, 39];
+                cell.bg = [31, 41, 55];
                 cell.bold = false;
             }
         }
-        let title_part = if frame.title.is_empty() {
-            "Untitled".to_owned()
+        let title_str = if snapshot.title.is_empty() {
+            "Untitled"
         } else {
-            frame.title.clone()
+            &snapshot.title
         };
-        let url_part = if frame.url.is_empty() {
-            "about:blank".to_owned()
-        } else {
-            frame.url.clone()
-        };
-        let header = format!(" [Browsh] {title_part} | {url_part} ");
-        frame.write_text(0, 0, &header, [240, 246, 252], Some([31, 41, 55]), true);
+        let header = format!(
+            " [Browsh] {} | {} ",
+            title_str,
+            if snapshot.url.is_empty() {
+                "about:blank"
+            } else {
+                &snapshot.url
+            }
+        );
+        let clipped_header: String = header.chars().take(cols).collect();
+        frame.write_text(
+            0,
+            0,
+            &clipped_header,
+            [240, 246, 252],
+            Some([31, 41, 55]),
+            true,
+        );
 
         let footer = format!(
             " Refs: {} | {}x{} | Half-Block TrueColor ",
-            snapshot.ref_map.len(),
+            frame.hotspots.len(),
             cols,
             rows
         );
+        let clipped_footer: String = footer.chars().take(cols).collect();
         frame.write_text(
             0,
             rows - 1,
-            &footer,
-            [167, 243, 208],
-            Some([17, 24, 39]),
+            &clipped_footer,
+            [156, 163, 175],
+            Some([31, 41, 55]),
             false,
         );
     }
@@ -393,16 +536,138 @@ pub fn render_browsh_from_framebuffer(
     frame
 }
 
+fn flatten_ax_nodes<'a>(
+    nodes: &'a [agent_browser_layout::AccessibilityNode],
+    out: &mut Vec<&'a agent_browser_layout::AccessibilityNode>,
+) {
+    for ax in nodes {
+        out.push(ax);
+        if !ax.children.is_empty() {
+            flatten_ax_nodes(&ax.children, out);
+        }
+    }
+}
+
+struct BrowshVisualItem {
+    tier: u8,
+    y: f32,
+    x: f32,
+    h: f32,
+    order: usize,
+    text: String,
+    fg: [u8; 3],
+    bg: Option<[u8; 3]>,
+    bold: bool,
+    hotspot: Option<BrowshHotspot>,
+}
+
+fn allocate_row_and_col(
+    desired_col: usize,
+    desired_row: usize,
+    item_len: usize,
+    cols: usize,
+    body_rows: usize,
+    row_cursor: &mut [usize],
+) -> Option<(usize, usize)> {
+    if body_rows == 0 || cols == 0 {
+        return None;
+    }
+    let mut r = desired_row.min(body_rows.saturating_sub(1));
+    let width = item_len.min(cols.saturating_sub(1)).max(1);
+    while r < body_rows {
+        let cur = row_cursor[r];
+        if cur == 0 {
+            let c = desired_col.min(cols.saturating_sub(width));
+            row_cursor[r] = (c + width).min(cols);
+            return Some((c, r));
+        }
+        if desired_col >= cur + 1 && desired_col + width <= cols {
+            row_cursor[r] = (desired_col + width).min(cols);
+            return Some((desired_col, r));
+        }
+        r += 1;
+    }
+    for fallback_r in 0..desired_row.min(body_rows) {
+        let cur = row_cursor[fallback_r];
+        if cur == 0 {
+            let c = desired_col.min(cols.saturating_sub(width));
+            row_cursor[fallback_r] = (c + width).min(cols);
+            return Some((c, fallback_r));
+        }
+    }
+    None
+}
+
+fn collect_inline_paragraph_text(
+    tree: &DocumentTree,
+    node_id: NodeId,
+    node_to_ref: &std::collections::BTreeMap<NodeId, String>,
+    links_out: &mut Vec<NodeId>,
+    buf: &mut String,
+) -> bool {
+    let Ok(node) = tree.get(node_id) else {
+        return true;
+    };
+    if node.get_attribute("hidden").is_some()
+        || node
+            .get_attribute("aria-hidden")
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+    {
+        return true;
+    }
+    match &node.kind {
+        NodeKind::Text => {
+            if node.data.starts_with(|c: char| c.is_ascii_uppercase())
+                && buf.ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | ':'))
+            {
+                buf.push(' ');
+            }
+            buf.push_str(&node.data);
+            true
+        }
+        NodeKind::Element => {
+            let tag = node.tag_name.to_ascii_lowercase();
+            if matches!(
+                tag.as_str(),
+                "button" | "input" | "select" | "textarea" | "div" | "p" | "ul" | "ol" | "table" | "form" | "section" | "article" | "header" | "footer" | "nav" | "main"
+            ) {
+                return false;
+            }
+            if matches!(
+                tag.as_str(),
+                "script" | "style" | "template" | "noscript" | "svg"
+            ) {
+                return true;
+            }
+            if tag == "br" {
+                buf.push(' ');
+                return true;
+            }
+            if tag == "a" && node_to_ref.contains_key(&node_id) {
+                links_out.push(node_id);
+            }
+            for &child in &node.children {
+                if !collect_inline_paragraph_text(tree, child, node_to_ref, links_out, buf) {
+                    return false;
+                }
+            }
+            true
+        }
+        _ => true,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
-fn overlay_dom_text(
+fn collect_dom_text_items(
     tree: &DocumentTree,
     layout: &LayoutTree,
     node_id: NodeId,
-    scale_x: f32,
-    scale_y: f32,
-    chrome_top: usize,
-    body_rows: usize,
-    frame: &mut BrowshFrame,
+    node_to_ref: &std::collections::BTreeMap<NodeId, String>,
+    rendered_inline_links: &mut std::collections::BTreeSet<NodeId>,
+    control_labels_lower: &std::collections::BTreeSet<String>,
+    cols: usize,
+    order_counter: &mut usize,
+    items: &mut Vec<BrowshVisualItem>,
 ) {
     let Ok(node) = tree.get(node_id) else {
         return;
@@ -414,10 +679,13 @@ fn overlay_dom_text(
     {
         return;
     }
-    if let Some(style) = layout.style_of(node_id) {
-        if style.display == Display::None || !style.is_visible() {
-            return;
-        }
+    if let Some(style) = layout.style_of(node_id)
+        && style.display == Display::None
+    {
+        return;
+    }
+    if node_to_ref.contains_key(&node_id) {
+        return;
     }
 
     match &node.kind {
@@ -429,43 +697,129 @@ fn overlay_dom_text(
                 let ptag = parent_node.tag_name.to_ascii_lowercase();
                 if matches!(
                     ptag.as_str(),
-                    "script" | "style" | "template" | "noscript" | "head" | "title"
+                    "script" | "style" | "template" | "noscript" | "head" | "title" | "button" | "option"
                 ) {
                     return;
+                }
+                let mut cur_anc = Some(parent_id);
+                while let Some(aid) = cur_anc {
+                    if node_to_ref.contains_key(&aid) {
+                        return;
+                    }
+                    cur_anc = tree.get(aid).ok().and_then(|n| n.parent);
                 }
                 let transform = layout
                     .style_of(parent_id)
                     .map(|st| TextTransform::parse(&st.get_property_value("text-transform")))
                     .unwrap_or(TextTransform::None);
-                let text = collapse_ws(&apply_text_transform(&node.data, transform));
-                if text.is_empty() {
+                let raw_text = collapse_ws(&apply_text_transform(&node.data, transform));
+                let mut trimmed_text = raw_text
+                    .trim_start_matches(['(', ')', '[', ']'])
+                    .trim_end_matches(['(', '[', '¶', '🔗', '§'])
+                    .trim()
+                    .to_owned();
+                while trimmed_text.ends_with(')')
+                    && trimmed_text.matches(')').count() > trimmed_text.matches('(').count()
+                {
+                    trimmed_text.pop();
+                }
+                let text = trimmed_text.trim().to_owned();
+                let is_heading = matches!(ptag.as_str(), "h1" | "h2" | "h3");
+                if text.is_empty()
+                    || !text.chars().any(char::is_alphanumeric)
+                    || (text.starts_with('$') && text.ends_with(");") && text.contains('='))
+                    || (!is_heading && control_labels_lower.contains(&text.to_ascii_lowercase()))
+                {
                     return;
                 }
+                let clipped: String = text.chars().take(cols.saturating_sub(2)).collect();
                 let rect = layout.rect_of(parent_id);
-                let col = ((rect.x * scale_x).round().max(0.0) as usize)
-                    .min(frame.cols.saturating_sub(1));
-                let rel_row =
-                    ((rect.y * scale_y).floor().max(0.0) as usize).min(body_rows.saturating_sub(1));
                 let fg_rgba = layout
                     .style_of(parent_id)
                     .map(|st| parse_rgba(&st.color))
                     .unwrap_or([17, 24, 39, 255]);
-                let is_bold = matches!(ptag.as_str(), "h1" | "h2" | "h3" | "strong" | "b" | "th");
-                frame.write_text(
-                    col,
-                    chrome_top + rel_row,
-                    &text,
-                    [fg_rgba[0], fg_rgba[1], fg_rgba[2]],
-                    None,
-                    is_bold,
-                );
+                let is_bold = is_heading || matches!(ptag.as_str(), "strong" | "b" | "th");
+                let tier = if is_heading { 0 } else { 1 };
+                *order_counter += 1;
+                items.push(BrowshVisualItem {
+                    tier,
+                    y: rect.y,
+                    x: rect.x,
+                    h: rect.height,
+                    order: *order_counter,
+                    text: clipped,
+                    fg: [fg_rgba[0], fg_rgba[1], fg_rgba[2]],
+                    bg: None,
+                    bold: is_bold,
+                    hotspot: None,
+                });
             }
         }
         _ => {
+            if matches!(node.kind, NodeKind::Element) {
+                let etag = node.tag_name.to_ascii_lowercase();
+                if matches!(
+                    etag.as_str(),
+                    "p" | "li" | "h1" | "h2" | "h3" | "h4" | "label" | "div" | "span"
+                ) && node.children.len() > 1
+                {
+                    let mut inline_links = Vec::new();
+                    let mut combined = String::new();
+                    let mut is_pure_inline = true;
+                    for &ch in &node.children {
+                        if !collect_inline_paragraph_text(
+                            tree,
+                            ch,
+                            node_to_ref,
+                            &mut inline_links,
+                            &mut combined,
+                        ) {
+                            is_pure_inline = false;
+                            break;
+                        }
+                    }
+                    let clean = collapse_ws(&combined);
+                    if is_pure_inline && !clean.is_empty() && !control_labels_lower.contains(&clean.to_ascii_lowercase()) {
+                        for lid in inline_links {
+                            rendered_inline_links.insert(lid);
+                        }
+                        let clipped: String = clean.chars().take(cols.saturating_sub(2)).collect();
+                        let rect = layout.rect_of(node_id);
+                        let fg_rgba = layout
+                            .style_of(node_id)
+                            .map(|st| parse_rgba(&st.color))
+                            .unwrap_or([17, 24, 39, 255]);
+                        let is_heading = matches!(etag.as_str(), "h1" | "h2" | "h3");
+                        let tier = if is_heading { 0 } else { 1 };
+                        *order_counter += 1;
+                        items.push(BrowshVisualItem {
+                            tier,
+                            y: rect.y,
+                            x: rect.x,
+                            h: rect.height,
+                            order: *order_counter,
+                            text: clipped,
+                            fg: [fg_rgba[0], fg_rgba[1], fg_rgba[2]],
+                            bg: None,
+                            bold: is_heading,
+                            hotspot: None,
+                        });
+                        return;
+                    }
+                }
+            }
             let children = node.children.clone();
             for child in children {
-                overlay_dom_text(
-                    tree, layout, child, scale_x, scale_y, chrome_top, body_rows, frame,
+                collect_dom_text_items(
+                    tree,
+                    layout,
+                    child,
+                    node_to_ref,
+                    rendered_inline_links,
+                    control_labels_lower,
+                    cols,
+                    order_counter,
+                    items,
                 );
             }
         }
@@ -473,109 +827,201 @@ fn overlay_dom_text(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn overlay_interactive_controls(
+fn collect_interactive_control_items(
     tree: &DocumentTree,
     layout: &LayoutTree,
-    nodes: &[agent_browser_layout::AccessibilityNode],
+    flat_ax_nodes: &[&agent_browser_layout::AccessibilityNode],
     node_to_ref: &std::collections::BTreeMap<NodeId, String>,
-    scale_x: f32,
-    scale_y: f32,
-    chrome_top: usize,
-    body_rows: usize,
+    rendered_inline_links: &std::collections::BTreeSet<NodeId>,
     show_refs: bool,
-    frame: &mut BrowshFrame,
+    order_counter: &mut usize,
+    items: &mut Vec<BrowshVisualItem>,
+    hotspots: &mut Vec<BrowshHotspot>,
+    scale_x: f32,
+    chrome_top: usize,
 ) {
-    for ax in nodes {
+    let mut link_count = 0usize;
+    for ax in flat_ax_nodes {
+        let Some(ref_id) = ax.ref_id.as_ref().or_else(|| node_to_ref.get(&ax.node_id)) else {
+            continue;
+        };
+        if ax.role == "checkbox" && ax.name.trim().is_empty() {
+            continue;
+        }
         let rect = layout.rect_of(ax.node_id);
-        let col = ((rect.x * scale_x).round().max(0.0) as usize).min(frame.cols.saturating_sub(1));
-        let rel_row =
-            ((rect.y * scale_y).floor().max(0.0) as usize).min(body_rows.saturating_sub(1));
-        let term_row = chrome_top + rel_row;
-
-        if let Some(ref_id) = ax.ref_id.as_ref().or_else(|| node_to_ref.get(&ax.node_id)) {
-            frame.hotspots.push(BrowshHotspot {
+        if ax.role == "link" && rendered_inline_links.contains(&ax.node_id) {
+            hotspots.push(BrowshHotspot {
                 ref_id: ref_id.clone(),
                 role: ax.role.clone(),
                 name: ax.name.clone(),
-                col,
-                row: term_row,
+                col: (rect.x * scale_x).round().max(0.0) as usize,
+                row: chrome_top,
             });
-
-            let badge = if show_refs {
-                format!(" {ref_id}")
-            } else {
-                String::new()
-            };
-            match ax.role.as_str() {
-                "button" => {
-                    let label = if ax.name.is_empty() {
-                        "Button"
-                    } else {
-                        ax.name.as_str()
-                    };
-                    let rendered = format!("[{label}{badge}]");
-                    let bg = if ax.disabled {
-                        [107, 114, 128]
-                    } else {
-                        [37, 99, 235]
-                    };
-                    frame.write_text(col, term_row, &rendered, [255, 255, 255], Some(bg), true);
+            continue;
+        }
+        let badge = if show_refs {
+            format!(" {ref_id}")
+        } else {
+            String::new()
+        };
+        let (rendered, fg, bg_opt, bold, tier) = match ax.role.as_str() {
+            "button" => {
+                let raw_btn_lbl = if !ax.name.trim().is_empty() {
+                    collapse_ws(ax.name.trim())
+                } else if let Some(v) = ax.value.as_deref().filter(|v| !v.trim().is_empty()) {
+                    collapse_ws(v.trim())
+                } else if let Some(v) = tree
+                    .get(ax.node_id)
+                    .ok()
+                    .and_then(|n| n.get_attribute("value").or_else(|| n.get_attribute("title")))
+                    .filter(|v| !v.trim().is_empty())
+                {
+                    collapse_ws(v.trim())
+                } else {
+                    continue;
+                };
+                if raw_btn_lbl.eq_ignore_ascii_case("button") {
+                    continue;
                 }
-                "textbox" | "searchbox" | "combobox" => {
-                    let is_password = tree
-                        .get(ax.node_id)
-                        .ok()
-                        .and_then(|n| n.get_attribute("type"))
-                        .is_some_and(|t| t.eq_ignore_ascii_case("password"));
-                    let val = tree
-                        .control_value(ax.node_id)
-                        .ok()
-                        .filter(|v| !v.is_empty())
-                        .map(|v| {
-                            if is_password {
-                                "*".repeat(v.chars().count())
-                            } else {
-                                v
-                            }
-                        })
-                        .unwrap_or_else(|| ax.name.clone());
-                    let rendered = format!("[{val}_{badge}]");
-                    frame.write_text(
-                        col,
-                        term_row,
-                        &rendered,
-                        [17, 24, 39],
-                        Some([243, 244, 246]),
-                        false,
-                    );
+                let lower_btn = raw_btn_lbl.to_ascii_lowercase();
+                let is_utility_btn = lower_btn.contains("toggle")
+                    || (lower_btn.starts_with("move ") && lower_btn.contains("sidebar"))
+                    || lower_btn.starts_with("hide ")
+                    || lower_btn.starts_with("go to slide")
+                    || lower_btn == "previous slide"
+                    || lower_btn == "next slide"
+                    || lower_btn.contains("clipboard")
+                    || lower_btn.starts_with("copy ")
+                    || lower_btn.contains("tooltip")
+                    || lower_btn.contains("copy link")
+                    || lower_btn.contains("embed")
+                    || lower_btn.contains("notification")
+                    || lower_btn.contains("expand/collapse")
+                    || lower_btn.contains("submenu")
+                    || lower_btn.contains("close ")
+                    || lower_btn == "close"
+                    || lower_btn.contains("drawer")
+                    || lower_btn.contains("theme")
+                    || lower_btn.contains("set view")
+                    || lower_btn.contains("grid settings");
+                if is_utility_btn {
+                    continue;
                 }
-                "checkbox" | "radio" => {
-                    let mark = if ax.checked == Some(true) { "x" } else { " " };
-                    let rendered = format!("[{mark}] {}{badge}", ax.name);
-                    frame.write_text(col, term_row, &rendered, [17, 24, 39], None, false);
-                }
-                "link" => {
-                    let rendered = format!("{}{badge}", ax.name);
-                    frame.write_text(col, term_row, &rendered, [29, 78, 216], None, true);
-                }
-                _ => {}
+                let label: String = raw_btn_lbl.chars().take(22).collect();
+                let bg = if ax.disabled {
+                    [107, 114, 128]
+                } else {
+                    [37, 99, 235]
+                };
+                (format!("[{label}{badge}]"), [255, 255, 255], Some(bg), true, 0u8)
             }
-        }
+            "textbox" | "searchbox" | "combobox" => {
+                let raw_check = ax.value.as_deref().unwrap_or("").trim();
+                if raw_check.starts_with("<iframe") || ax.name.trim().starts_with("<iframe") {
+                    continue;
+                }
+                let is_pwd = tree
+                    .get(ax.node_id)
+                    .ok()
+                    .and_then(|n| n.get_attribute("type"))
+                    .is_some_and(|t| t.eq_ignore_ascii_case("password"))
+                    || (ax.name.len() <= 32 && ax.name.to_ascii_lowercase().contains("password"));
+                let raw_val = ax.value.as_deref().unwrap_or("");
+                let masked_val: String = if is_pwd && !raw_val.is_empty() {
+                    "*".repeat(raw_val.chars().count().min(16))
+                } else {
+                    raw_val.chars().take(16).collect()
+                };
+                let fallback_txt = collapse_ws(&tree.text_content(ax.node_id).unwrap_or_default());
+                let attr_name = tree
+                    .get(ax.node_id)
+                    .ok()
+                    .and_then(|n| n.get_attribute("placeholder").or_else(|| n.get_attribute("name")))
+                    .unwrap_or("");
+                let val_or_ph: String = if !masked_val.is_empty() {
+                    collapse_ws(&masked_val)
+                } else if !ax.name.is_empty() {
+                    collapse_ws(&ax.name).chars().take(18).collect()
+                } else if !fallback_txt.is_empty() {
+                    fallback_txt.chars().take(18).collect()
+                } else if !attr_name.is_empty() {
+                    collapse_ws(attr_name).chars().take(18).collect()
+                } else {
+                    continue;
+                };
+                (
+                    format!("[{val_or_ph}_{badge}]"),
+                    [17, 24, 39],
+                    Some([243, 244, 246]),
+                    false,
+                    0u8,
+                )
+            }
+            "checkbox" => {
+                let mark = if ax.checked == Some(true) { "x" } else { " " };
+                let lbl: String = collapse_ws(&ax.name).chars().take(18).collect();
+                (format!("[{mark}] {lbl}{badge}"), [17, 24, 39], None, false, 0u8)
+            }
+            "link" => {
+                let raw_lbl = if !ax.name.trim().is_empty() {
+                    collapse_ws(ax.name.trim())
+                } else if let Some(t) = tree
+                    .get(ax.node_id)
+                    .ok()
+                    .and_then(|n| n.get_attribute("title").or_else(|| n.get_attribute("aria-label")))
+                    .filter(|v| !v.trim().is_empty())
+                {
+                    collapse_ws(t.trim())
+                } else {
+                    continue;
+                };
+                let label: String = raw_lbl.chars().take(20).collect();
+                link_count += 1;
+                let t = if link_count <= 8 { 1u8 } else { 2u8 };
+                (format!("{label}{badge}"), [37, 99, 235], None, true, t)
+            }
+            _ => {
+                let fallback_label = if !ax.name.is_empty() {
+                    collapse_ws(&ax.name)
+                } else {
+                    collapse_ws(&tree.text_content(ax.node_id).unwrap_or_default())
+                };
+                if !fallback_label.is_empty() {
+                    let lbl: String = fallback_label.chars().take(22).collect();
+                    (
+                        format!("[{lbl}{badge}]"),
+                        [255, 255, 255],
+                        Some([37, 99, 235]),
+                        true,
+                        1u8,
+                    )
+                } else if show_refs {
+                    (ref_id.clone(), [16, 185, 129], Some([17, 24, 39]), true, 1u8)
+                } else {
+                    continue;
+                }
+            }
+        };
 
-        if !ax.children.is_empty() {
-            overlay_interactive_controls(
-                tree,
-                layout,
-                &ax.children,
-                node_to_ref,
-                scale_x,
-                scale_y,
-                chrome_top,
-                body_rows,
-                show_refs,
-                frame,
-            );
-        }
+        *order_counter += 1;
+        items.push(BrowshVisualItem {
+            tier,
+            y: rect.y,
+            x: rect.x,
+            h: rect.height,
+            order: *order_counter,
+            text: rendered,
+            fg,
+            bg: bg_opt,
+            bold,
+            hotspot: Some(BrowshHotspot {
+                ref_id: ref_id.clone(),
+                role: ax.role.clone(),
+                name: ax.name.clone(),
+                col: 0,
+                row: 0,
+            }),
+        });
     }
 }
 

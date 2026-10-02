@@ -520,7 +520,11 @@ impl<'a> SelectorParser<'a> {
                 | "first-of-type" | "last-of-type" | "only-of-type" | "checked" | "disabled"
                 | "enabled" | "required" | "optional" | "read-only" | "read-write"
                 | "placeholder-shown" | "focus" | "focus-visible" | "focus-within" | "target"
-                | "any-link" | "link" => Ok(SimpleSelector::Pseudo(name)),
+                | "any-link" | "link" | "open" | "modal" | "popover-open" | "valid"
+                | "invalid" | "in-range" | "out-of-range" | "indeterminate" | "default"
+                | "defined" | "hover" | "active" | "visited" | "autofill" => {
+                    Ok(SimpleSelector::Pseudo(name))
+                }
                 other => Err(DomError::SyntaxError(format!(
                     "Unsupported pseudo-class :{other}"
                 ))),
@@ -1150,6 +1154,9 @@ fn matches_simple(
                         .is_some_and(|p| !p.is_empty())
                     && tree.control_value(element).is_ok_and(|v| v.is_empty())
             }
+            "hover" => tree
+                .hovered_element()
+                .is_some_and(|hovered| tree.contains(element, hovered)),
             "focus" | "focus-visible" => {
                 tree.active_element().ok().flatten() == Some(element)
                     && tree.body().ok().flatten() != Some(element)
@@ -1165,6 +1172,28 @@ fn matches_simple(
                 node.is_html_element()
                     && matches!(node.tag_name.as_str(), "a" | "area")
                     && node.has_attribute("href")
+            }
+            "open" | "modal" | "popover-open" => {
+                node.is_html_element() && node.has_attribute("open")
+            }
+            "defined" => !node.tag_name.contains('-'),
+            "valid" | "in-range" => {
+                if matches!(node.tag_name.as_str(), "input" | "select" | "textarea") {
+                    let required = node.has_attribute("required");
+                    let val = tree.control_value(element).unwrap_or_default();
+                    !required || !val.is_empty()
+                } else {
+                    false
+                }
+            }
+            "invalid" => {
+                if matches!(node.tag_name.as_str(), "input" | "select" | "textarea") {
+                    let required = node.has_attribute("required");
+                    let val = tree.control_value(element).unwrap_or_default();
+                    required && val.is_empty()
+                } else {
+                    false
+                }
             }
             _ => false,
         },

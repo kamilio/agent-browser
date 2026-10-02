@@ -67497,6 +67497,11 @@ impl LiveWssWasmZoomMeetingEngine {
                                     last_video_on = Some(desired_video_on);
                                     let cam_cap_on = desired_video_on;
                                     let vid_mute_on = !desired_video_on;
+                                    let want_mute = !desired_video_on;
+                                    let sq0 = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                    let _ = ws_sender.send_text(&format!(r#"{{"evt":8203,"body":{{"bOn":true,"mute":{want_mute}}},"seq":{sq0}}}"#));
+                                    let sq0b = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                    let _ = ws_sender.send_text(&format!(r#"{{"evt":8193,"body":{{"bMute":{want_mute},"id":{nid_v}}},"seq":{sq0b}}}"#));
                                     let sq1 = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                                     let _ = ws_sender.send_text(&format!(r#"{{"evt":12307,"body":{{"id":{nid_v},"bOn":{cam_cap_on}}},"seq":{sq1}}}"#));
                                     let sq2 = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -67664,10 +67669,7 @@ impl LiveWssWasmZoomMeetingEngine {
                                 let desired_video_on = std::fs::read_to_string(format!("{file_prefix}-video-state.json"))
                                     .map(|s| s.contains(r#""videoOn":true"#))
                                     .unwrap_or(false);
-                                if (!sent_av_activate && my_node_id > 0 && (txt.contains(r#""confStatus":5"#) || txt.contains(r#""evt":7937"#)))
-                                    || (my_node_id > 0 && desired_video_on && txt.contains(&format!(r#""bVideoOn":false,"id":{my_node_id}"#)))
-                                    || (my_node_id > 0 && !desired_video_on && txt.contains(&format!(r#""bVideoOn":true,"id":{my_node_id}"#)))
-                                {
+                                if !sent_av_activate && my_node_id > 0 && (txt.contains(r#""confStatus":5"#) || txt.contains(r#""evt":7937"#)) {
                                     if !sent_av_activate && !con_id.is_empty() {
                                         for mpath in [
                                             format!("wss://{rwg_host}/wc/media/{}?type=x&cid={}", route.meeting_number, Self::url_encode_component(&con_id)),
@@ -67708,7 +67710,7 @@ impl LiveWssWasmZoomMeetingEngine {
                                     && !my_zoom_id.is_empty()
                                 {
                                     let ssrc_to_use = if video_ssrc > 0 { video_ssrc } else { my_node_id + 2 };
-                                    let sig = format!("{my_node_id}:{ssrc_to_use}:{my_zoom_id}:{encrypt_key}");
+                                    let sig = format!("{my_node_id}:{my_zoom_id}");
                                     let child_exited = video_publisher_child
                                         .as_mut()
                                         .and_then(|c| c.try_wait().ok().flatten())

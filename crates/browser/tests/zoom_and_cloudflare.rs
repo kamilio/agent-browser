@@ -64642,6 +64642,10 @@ fn automations_notetaker_plug_and_play_remote_debugging_pipe_and_tab_capture() {
     // BrowserMeetingDriver.open(), and startTabCapture() over --remote-debugging-pipe:
     let commands = vec![
         r#"{"id":1,"method":"Browser.getVersion","params":{}}"#,
+        r#"{"id":101,"method":"Target.getTargets","params":{}}"#,
+        r#"{"id":102,"method":"Storage.setCookies","params":{"cookies":[{"name":"_zm_ssid","value":"synthetic-auth-only","domain":".zoom.us","path":"/","secure":true,"httpOnly":true},{"name":"synthetic-host-cookie","value":"host-only","url":"https://app.zoom.us/wc","expires":1790829999,"secure":true,"httpOnly":true}]}}"#,
+        r#"{"id":103,"method":"Storage.getCookies","params":{}}"#,
+        r#"{"id":104,"method":"Extensions.loadUnpacked","params":{"path":"/tmp/passkey-ext"}}"#,
         r#"{"id":2,"method":"Browser.setDownloadBehavior","params":{"behavior":"deny"}}"#,
         r#"{"id":3,"method":"Browser.grantPermissions","params":{"origin":"https://app.zoom.us","permissions":["audioCapture","videoCapture"]}}"#,
         r#"{"id":4,"method":"Target.createBrowserContext","params":{"disposeOnDetach":true}}"#,
@@ -64661,7 +64665,7 @@ fn automations_notetaker_plug_and_play_remote_debugging_pipe_and_tab_capture() {
     }
 
     let mut wire_out = Vec::new();
-    LiveCdpServer::process_pipe_stream(&wire_in[..], &mut wire_out)
+    LiveCdpServer::process_pipe_stream(std::io::Cursor::new(wire_in), &mut wire_out)
         .expect("process_pipe_stream must succeed");
 
     let packets: Vec<String> = wire_out
@@ -64675,6 +64679,19 @@ fn automations_notetaker_plug_and_play_remote_debugging_pipe_and_tab_capture() {
     assert!(
         joined_packets.contains(r#""product":"Chrome/134.0.6998.88""#),
         "Browser.getVersion must satisfy Cdp.launch Chrome 120+ check: {joined_packets}"
+    );
+    assert!(
+        joined_packets.contains(r#""id":101,"result":{"targetInfos":[{"targetId":"page-1","type":"page","title":"Agent Browser CDP Target","url":"about:blank""#),
+        "Initial Target.getTargets must report about:blank: {joined_packets}"
+    );
+    assert!(
+        joined_packets.contains(r#""name":"_zm_ssid","value":"synthetic-auth-only","domain":".zoom.us","path":"/","expires":-1,"size":27,"httpOnly":true,"secure":true"#)
+            && joined_packets.contains(r#""name":"synthetic-host-cookie","value":"host-only","domain":"app.zoom.us","path":"/wc","expires":1790829999,"size":30,"httpOnly":true,"secure":true"#),
+        "Storage.getCookies must return both domain and host-only URL cookies: {joined_packets}"
+    );
+    assert!(
+        joined_packets.contains(r#""id":104,"result":{"id":"agent-browser-passkey-ext-1"}"#),
+        "Extensions.loadUnpacked must return an extension id: {joined_packets}"
     );
     // 2. Verify Target.attachToTarget emitted Target.attachedToTarget + sessionId
     assert!(

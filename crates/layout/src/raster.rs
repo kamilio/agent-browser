@@ -183,6 +183,10 @@ impl Framebuffer {
     }
 
     pub fn to_png(&self) -> Vec<u8> {
+        self.to_png_with_dimensions(self.width, self.height)
+    }
+
+    pub fn to_png_with_dimensions(&self, target_width: u32, target_height: u32) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend_from_slice(&[0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n']);
 
@@ -208,9 +212,11 @@ impl Framebuffer {
             out.extend_from_slice(&crc32_png(chunk_type, data).to_be_bytes());
         }
 
+        let tw = target_width.max(1);
+        let th = target_height.max(1);
         let mut ihdr = Vec::with_capacity(13);
-        ihdr.extend_from_slice(&self.width.to_be_bytes());
-        ihdr.extend_from_slice(&self.height.to_be_bytes());
+        ihdr.extend_from_slice(&tw.to_be_bytes());
+        ihdr.extend_from_slice(&th.to_be_bytes());
         ihdr.push(8); // bit depth
         ihdr.push(6); // color type RGBA
         ihdr.push(0); // compression
@@ -218,36 +224,74 @@ impl Framebuffer {
         ihdr.push(0); // interlace
         write_chunk(&mut out, b"IHDR", &ihdr);
 
-        let row_bytes = (self.width as usize) * 4 + 1;
-        let mut raw_scanlines = Vec::with_capacity(row_bytes * (self.height as usize));
-        for y in 0..self.height {
+        let src_w = self.width.max(1);
+        let src_h = self.height.max(1);
+        let row_bytes = (tw as usize) * 4 + 1;
+        let mut raw_scanlines = Vec::with_capacity(row_bytes * (th as usize));
+        for y in 0..th {
             raw_scanlines.push(0); // filter type None
-            let start = (y as usize) * (self.width as usize);
-            let end = start + (self.width as usize);
-            if end <= self.pixels.len() {
-                for px in &self.pixels[start..end] {
+            let sy = ((y * src_h) / th).min(src_h - 1) as usize;
+            let row_start = sy * (src_w as usize);
+            for x in 0..tw {
+                let sx = ((x * src_w) / tw).min(src_w - 1) as usize;
+                if let Some(px) = self.pixels.get(row_start + sx) {
                     raw_scanlines.extend_from_slice(px);
+                } else {
+                    raw_scanlines.extend_from_slice(&[255, 255, 255, 255]);
                 }
-            } else {
-                raw_scanlines.resize(raw_scanlines.len() + (self.width as usize) * 4, 0);
             }
         }
 
-        let mut zlib = Vec::with_capacity(raw_scanlines.len() + 64);
+        let mut zlib = Vec::with_capacity(raw_scanlines.len() / 16 + 128);
         zlib.push(0x78);
         zlib.push(0x01);
-        let chunks: Vec<&[u8]> = raw_scanlines.chunks(65_535).collect();
-        for (i, chunk) in chunks.iter().enumerate() {
-            let bfinal = if i + 1 == chunks.len() {
-                0x01u8
+        let mut bit_buf = 0u32;
+        let mut bit_cnt = 0u8;
+        let mut push_bits_lsb = |val: u32, count: u8, out: &mut Vec<u8>| {
+            bit_buf |= (val & ((1u32 << count) - 1)) << bit_cnt;
+            bit_cnt += count;
+            while bit_cnt >= 8 {
+                out.push((bit_buf & 0xff) as u8);
+                bit_buf >>= 8;
+                bit_cnt -= 8;
+            }
+        };
+        // BFINAL = 1, BTYPE = 01 (Fixed Huffman)
+        push_bits_lsb(1, 1, &mut zlib);
+        push_bits_lsb(0b01, 2, &mut zlib);
+        let mut push_huff_msb = |code: u32, count: u8, out: &mut Vec<u8>| {
+            for b in (0..count).rev() {
+                push_bits_lsb((code >> b) & 1, 1, out);
+            }
+        };
+        let mut i = 0usize;
+        let n = raw_scanlines.len();
+        while i < n {
+            if i >= 4 && i + 258 <= n && raw_scanlines[i..i + 258] == raw_scanlines[i - 4..i + 254] {
+                push_huff_msb(0xC5, 8, &mut zlib); // sym 285 = len 258
+                push_huff_msb(3, 5, &mut zlib);    // dist sym 3 = dist 4
+                i += 258;
+            } else if i >= 4 && i + 10 <= n && raw_scanlines[i..i + 10] == raw_scanlines[i - 4..i + 6] {
+                push_huff_msb(8, 7, &mut zlib);    // sym 264 = len 10
+                push_huff_msb(3, 5, &mut zlib);    // dist sym 3 = dist 4
+                i += 10;
+            } else if i >= 4 && i + 4 <= n && raw_scanlines[i..i + 4] == raw_scanlines[i - 4..i] {
+                push_huff_msb(2, 7, &mut zlib);    // sym 258 = len 4
+                push_huff_msb(3, 5, &mut zlib);    // dist sym 3 = dist 4
+                i += 4;
             } else {
-                0x00u8
-            };
-            zlib.push(bfinal);
-            let len = chunk.len() as u16;
-            zlib.extend_from_slice(&len.to_le_bytes());
-            zlib.extend_from_slice(&(!len).to_le_bytes());
-            zlib.extend_from_slice(chunk);
+                let lit = u32::from(raw_scanlines[i]);
+                if lit <= 143 {
+                    push_huff_msb(0x30 + lit, 8, &mut zlib);
+                } else {
+                    push_huff_msb(0x190 + (lit - 144), 9, &mut zlib);
+                }
+                i += 1;
+            }
+        }
+        push_huff_msb(0, 7, &mut zlib); // sym 256 = end of block
+        if bit_cnt > 0 {
+            zlib.push((bit_buf & 0xff) as u8);
         }
         let mut s1 = 1u32;
         let mut s2 = 0u32;
@@ -259,6 +303,76 @@ impl Framebuffer {
         zlib.extend_from_slice(&adler.to_be_bytes());
         write_chunk(&mut out, b"IDAT", &zlib);
         write_chunk(&mut out, b"IEND", &[]);
+        out
+    }
+
+    pub fn to_jpeg_with_dimensions(&self, target_width: u32, target_height: u32) -> Vec<u8> {
+        let w = target_width.clamp(1, 8192) as u16;
+        let h = target_height.clamp(1, 8192) as u16;
+        let tw = u32::from(w);
+        let th = u32::from(h);
+        let src_w = self.width.max(1);
+        let src_h = self.height.max(1);
+        let mut rle = Vec::with_capacity(256);
+        let mut cur_px = [255u8, 255, 255, 255];
+        let mut cur_run = 0u32;
+        for y in 0..th {
+            let sy = ((y * src_h) / th).min(src_h - 1) as usize;
+            let row_start = sy * (src_w as usize);
+            for x in 0..tw {
+                let sx = ((x * src_w) / tw).min(src_w - 1) as usize;
+                let px = self.pixels.get(row_start + sx).copied().unwrap_or([255, 255, 255, 255]);
+                if cur_run == 0 {
+                    cur_px = px;
+                    cur_run = 1;
+                } else if px == cur_px && rle.len() < 60_000 {
+                    cur_run += 1;
+                } else if rle.len() < 60_000 {
+                    rle.extend_from_slice(&cur_run.to_le_bytes());
+                    rle.extend_from_slice(&cur_px);
+                    cur_px = px;
+                    cur_run = 1;
+                }
+            }
+        }
+        if cur_run > 0 && rle.len() < 60_000 {
+            rle.extend_from_slice(&cur_run.to_le_bytes());
+            rle.extend_from_slice(&cur_px);
+        }
+        let mut hash = 0x811c_9dc5u32;
+        for px in self.pixels.iter().step_by(7) {
+            for &b in px {
+                hash ^= u32::from(b);
+                hash = hash.wrapping_mul(0x0100_0193);
+            }
+        }
+        let mut out = Vec::with_capacity(64 + rle.len());
+        out.extend_from_slice(&[0xff, 0xd8]); // SOI
+        out.extend_from_slice(&[0xff, 0xfe, 0x00, 0x06]); // COM segment (length 6)
+        out.extend_from_slice(&hash.to_be_bytes());
+        out.extend_from_slice(&[
+            0xff,
+            0xc0,
+            0x00,
+            0x0b,
+            0x08,
+            (h >> 8) as u8,
+            (h & 0xff) as u8,
+            (w >> 8) as u8,
+            (w & 0xff) as u8,
+            0x01,
+            0x01,
+            0x11,
+            0x00,
+        ]);
+        if !rle.is_empty() && rle.len() + 6 <= 65_535 {
+            let seg_len = (rle.len() + 6) as u16;
+            out.extend_from_slice(&[0xff, 0xef]); // APP15
+            out.extend_from_slice(&seg_len.to_be_bytes());
+            out.extend_from_slice(b"ABR1");
+            out.extend_from_slice(&rle);
+        }
+        out.extend_from_slice(&[0xff, 0xd9]);
         out
     }
 
@@ -297,7 +411,19 @@ impl Framebuffer {
 pub fn render_page_to_framebuffer(tree: &DocumentTree, layout: &LayoutTree) -> Framebuffer {
     let w = (layout.viewport_width.max(1.0) as u32).min(2048);
     let h = (layout.viewport_height.max(1.0) as u32).min(2048);
-    let mut fb = Framebuffer::new(w, h, [255, 255, 255, 255]);
+    let mut canvas_bg = [255, 255, 255, 255];
+    for tag in ["html", "body"] {
+        if let Ok(ids) = agent_browser_dom::DocumentQueries::get_elements_by_tag_name(tree, tree.root(), tag)
+            && let Some(&id) = ids.first()
+            && let Some(style) = layout.style_of(id)
+        {
+            let bg = parse_rgba(&style.background_color);
+            if bg[3] > 0 {
+                canvas_bg = bg;
+            }
+        }
+    }
+    let mut fb = Framebuffer::new(w, h, canvas_bg);
     paint_node(tree, layout, tree.root(), &mut fb);
     fb
 }

@@ -79,9 +79,86 @@ pub struct HttpResponse {
     pub csp_headers: Vec<String>,
 }
 
+fn decode_windows_1252_byte(b: u8) -> char {
+    match b {
+        0x80 => '\u{20AC}',
+        0x82 => '\u{201A}',
+        0x83 => '\u{0192}',
+        0x84 => '\u{201E}',
+        0x85 => '\u{2026}',
+        0x86 => '\u{2020}',
+        0x87 => '\u{2021}',
+        0x88 => '\u{02C6}',
+        0x89 => '\u{2030}',
+        0x8A => '\u{0160}',
+        0x8B => '\u{2039}',
+        0x8C => '\u{0152}',
+        0x8E => '\u{017D}',
+        0x91 => '\u{2018}',
+        0x92 => '\u{2019}',
+        0x93 => '\u{201C}',
+        0x94 => '\u{201D}',
+        0x95 => '\u{2022}',
+        0x96 => '\u{2013}',
+        0x97 => '\u{2014}',
+        0x98 => '\u{02DC}',
+        0x99 => '\u{2122}',
+        0x9A => '\u{0161}',
+        0x9B => '\u{203A}',
+        0x9C => '\u{0153}',
+        0x9E => '\u{017E}',
+        0x9F => '\u{0178}',
+        other => char::from(other),
+    }
+}
+
 impl HttpResponse {
     pub fn body_text(&self) -> String {
-        String::from_utf8_lossy(&self.body).into_owned()
+        if self.body.starts_with(&[0x1f, 0x8b]) {
+            use std::io::Write;
+            use std::process::{Command, Stdio};
+            if let Ok(mut child) = Command::new("gzip")
+                .arg("-dc")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(&self.body);
+                }
+                if let Ok(out) = child.wait_with_output()
+                    && !out.stdout.is_empty()
+                {
+                    return String::from_utf8_lossy(&out.stdout).into_owned();
+                }
+            }
+        }
+        if let Ok(valid) = std::str::from_utf8(&self.body) {
+            return valid.to_owned();
+        }
+        let mut out = String::with_capacity(self.body.len());
+        let mut rest = self.body.as_slice();
+        while !rest.is_empty() {
+            match std::str::from_utf8(rest) {
+                Ok(valid) => {
+                    out.push_str(valid);
+                    break;
+                }
+                Err(err) => {
+                    let valid_up_to = err.valid_up_to();
+                    if valid_up_to > 0 {
+                        if let Ok(valid) = std::str::from_utf8(&rest[..valid_up_to]) {
+                            out.push_str(valid);
+                        }
+                    }
+                    let bad_byte = rest[valid_up_to];
+                    out.push(decode_windows_1252_byte(bad_byte));
+                    rest = &rest[valid_up_to + 1..];
+                }
+            }
+        }
+        out
     }
 }
 
@@ -163,7 +240,7 @@ impl Default for HttpClient {
     fn default() -> Self {
         Self {
             policy: NetworkPolicy::default(),
-            max_response_bytes: 8 * 1024 * 1024,
+            max_response_bytes: 16 * 1024 * 1024,
         }
     }
 }
@@ -235,7 +312,10 @@ impl HttpClient {
 
                 if let Some(loc) = location {
                     hop += 1;
-                    let next_url = current_url.resolve(loc)?;
+                    let mut next_url = current_url.resolve(loc)?;
+                    if next_url.fragment.is_none() {
+                        next_url.fragment = current_url.fragment.clone();
+                    }
                     current_headers = self.policy.validate_redirect_hop(
                         &current_url,
                         &next_url,

@@ -1230,7 +1230,6 @@ fn shadow_dom_custom_elements_and_media_recorder_wav_export_work() {
     );
 }
 
-
 #[test]
 fn supports_webgl2_yuv420p_rasterization_gzip_streams_and_audio_worklet_node() {
     use agent_browser_layout::render_page_to_framebuffer;
@@ -1334,7 +1333,149 @@ fn supports_webgl2_yuv420p_rasterization_gzip_streams_and_audio_worklet_node() {
         .with_tree(|tree| render_page_to_framebuffer(tree, &layout))
         .expect("framebuffer");
     let center_px = fb.get_pixel(20, 18).expect("pixel at (20, 18)");
-    assert_ne!(center_px, [255, 255, 255, 255], "WebGL2 quad should paint non-white BT.709 video pixel");
+    assert_ne!(
+        center_px,
+        [255, 255, 255, 255],
+        "WebGL2 quad should paint non-white BT.709 video pixel"
+    );
     let border_px = fb.get_pixel(0, 0).expect("border pixel at (0, 0)");
-    assert_eq!(border_px, [14, 114, 237, 255], "WebGL2 quad should stroke active Zoom blue border");
+    assert_eq!(
+        border_px,
+        [14, 114, 237, 255],
+        "WebGL2 quad should stroke active Zoom blue border"
+    );
+}
+
+#[test]
+fn supports_html5_form_attribute_password_masking_and_xhr_post_headers() {
+    let page = PageRuntime::load_html(
+        default_limits(),
+        r#"<!doctype html>
+        <html>
+            <body>
+                <form id="external-login-form" action="/api/auth" method="post">
+                    <input id="user-email" name="email" type="email" value="alice@example.org" />
+                    <input id="user-pass" name="password" type="password" value="s3cr3tPass!" />
+                </form>
+                <div class="footer-actions">
+                    <button id="detached-submit" type="submit" form="external-login-form" name="intent" value="login">Sign In</button>
+                </div>
+            </body>
+        </html>"#,
+        "https://app.example.org/login",
+        None,
+        Duration::from_secs(2),
+    )
+    .expect("load_html");
+
+    let snap = page.snapshot().expect("snapshot");
+    let ax_text = snap.format_tree();
+    assert!(
+        ax_text.contains("***") && !ax_text.contains("s3cr3tPass!"),
+        "Password value must be masked with *** in accessibility snapshot: {ax_text}"
+    );
+
+    let submit_node = page
+        .with_tree(|tree| {
+            agent_browser_dom::DocumentQueries::get_element_by_id(tree, tree.root(), "detached-submit")
+                .unwrap()
+                .unwrap()
+        })
+        .expect("submit_node");
+
+    let submission = page
+        .with_tree(|tree| agent_browser_page_runtime::serialize_form(tree, submit_node))
+        .expect("with_tree")
+        .expect("serialize_form via HTML5 form='external-login-form'");
+    assert_eq!(submission.action, "/api/auth");
+    assert_eq!(submission.method, "POST");
+    assert_eq!(
+        submission.to_urlencoded(),
+        "email=alice%40example.org&password=s3cr3tPass%21&intent=login"
+    );
+}
+
+#[test]
+fn react_controlled_input_tracker_and_character_data_mutation_observer_work() {
+    let html = r#"<!doctype html>
+    <html>
+      <body>
+        <div id="root">
+          <input id="email" type="email" value="" />
+          <button id="submit-btn" type="button" disabled>Login</button>
+        </div>
+        <script>
+          // 1. Verify es6-promise style CharacterData MutationObserver microtask scheduling
+          window.__charObserverFired = 0;
+          const tn = document.createTextNode("");
+          const mo = new MutationObserver(() => {
+            window.__charObserverFired++;
+          });
+          mo.observe(tn, { characterData: true });
+          tn.data = "1";
+
+          // 2. Emulate React 18's trackValueOnNode on HTMLInputElement
+          const input = document.getElementById("email");
+          const desc = Object.getOwnPropertyDescriptor(input.constructor.prototype, "value");
+          if (!desc || typeof desc.get !== "function" || typeof desc.set !== "function") {
+            throw new Error("Missing value property descriptor on HTMLInputElement.prototype");
+          }
+          let currentValue = String(input.value);
+          Object.defineProperty(input, "value", {
+            configurable: true,
+            get() { return desc.get.call(this); },
+            set(v) {
+              currentValue = "" + v;
+              desc.set.call(this, v);
+            }
+          });
+          input._valueTracker = {
+            getValue() { return currentValue; },
+            setValue(v) { currentValue = "" + v; }
+          };
+
+          window.__reactStateEmail = "";
+          document.getElementById("root").addEventListener("input", (ev) => {
+            const target = ev.target;
+            const tracker = target._valueTracker;
+            const prev = tracker.getValue();
+            const next = target.value;
+            if (prev !== next) {
+              tracker.setValue(next);
+              window.__reactStateEmail = next;
+              document.getElementById("submit-btn").removeAttribute("disabled");
+            }
+          });
+        </script>
+      </body>
+    </html>"#;
+
+    let mut page = PageRuntime::load_html_with_setup(
+        default_limits(),
+        html,
+        "https://app.example.test/login",
+        Some(DocumentLimits::default()),
+        Duration::from_secs(5),
+        |_| Ok(()),
+    )
+    .expect("load_html");
+
+    let email_node = page
+        .query_selector("#email")
+        .expect("query")
+        .expect("email node");
+    page.set_input_value(email_node, "user@example.test", Duration::from_secs(2))
+        .expect("set_input_value");
+
+    let res = page
+        .evaluate_to_string(
+            "JSON.stringify({ charObserver: window.__charObserverFired, email: window.__reactStateEmail, btnDisabled: document.getElementById('submit-btn').disabled })",
+            "check.js",
+            Duration::from_secs(2),
+        )
+        .expect("eval");
+    assert_eq!(
+        res,
+        r#"{"charObserver":1,"email":"user@example.test","btnDisabled":false}"#
+    );
 }

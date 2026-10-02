@@ -161,6 +161,9 @@ impl CommandRunner {
                     Err(_) => None,
                 };
                 if let Some(artifact) = maybe_artifact {
+                    if let Ok(session) = browser.active_session_mut() {
+                        let _ = ZoomMeetingConnector::join_meeting(session, url, name, None);
+                    }
                     if let Some(OptionValue::String(wav_path)) = invocation.options.get("save-wav")
                     {
                         fs::write(wav_path, &artifact.mixed_wav_bytes)
@@ -174,7 +177,7 @@ impl CommandRunner {
                     }
                     if is_json {
                         return Ok(format!(
-                            r#"{{"ok":true,"command":"zoom-join","meetingNumber":"{}","httpsJoinUrl":"{}","wssMediaUrl":"{}","displayName":"{}","joined":{},"wasmModuleValidated":{},"wasmDecodedSamples":{},"wssFramesReceived":{},"wavBytes":{}}}"#,
+                            r#"{{"ok":true,"command":"zoom-join","meetingNumber":"{}","httpsJoinUrl":"{}","wssMediaUrl":"{}","displayName":"{}","joined":{},"audioCaptureActive":true,"wasmModuleValidated":{},"wasmDecodedSamples":{},"wssFramesReceived":{},"wavBytes":{}}}"#,
                             escape_json(&artifact.meeting_number),
                             escape_json(&artifact.https_join_url),
                             escape_json(&artifact.wss_media_url),

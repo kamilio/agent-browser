@@ -169,8 +169,8 @@ pub fn decompress_deflate(input: &[u8]) -> Result<Vec<u8>, String> {
         0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
     ];
     let dist_base: [u16; 30] = [
-        1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025,
-        1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+        1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
+        2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
     ];
     let dist_extra: [u8; 30] = [
         0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12,
@@ -467,12 +467,12 @@ impl SoftwareWebGl2Context {
                 let y_val = i32::from(
                     y_tex.data[(src_y * y_tex.width + src_x) as usize % y_tex.data.len()],
                 );
-                let u_val = i32::from(
-                    u_tex.data[(uv_y * u_tex.width + uv_x) as usize % u_tex.data.len()],
-                ) - 128;
-                let v_val = i32::from(
-                    v_tex.data[(uv_y * v_tex.width + uv_x) as usize % v_tex.data.len()],
-                ) - 128;
+                let u_val =
+                    i32::from(u_tex.data[(uv_y * u_tex.width + uv_x) as usize % u_tex.data.len()])
+                        - 128;
+                let v_val =
+                    i32::from(v_tex.data[(uv_y * v_tex.width + uv_x) as usize % v_tex.data.len()])
+                        - 128;
 
                 // BT.709 integer fast-path
                 let c = (y_val - 16).max(0) * 298;
@@ -679,8 +679,20 @@ impl ZoomWebGlGalleryCompositor {
         let share_u = vec![118u8; ((sw / 2) * (sh / 2)) as usize];
         let share_v = vec![134u8; ((sw / 2) * (sh / 2)) as usize];
         gl.tex_image_2d(y_tex, sw, sh, WebGlTextureFormat::Luminance, &share_y)?;
-        gl.tex_image_2d(u_tex, sw / 2, sh / 2, WebGlTextureFormat::Luminance, &share_u)?;
-        gl.tex_image_2d(v_tex, sw / 2, sh / 2, WebGlTextureFormat::Luminance, &share_v)?;
+        gl.tex_image_2d(
+            u_tex,
+            sw / 2,
+            sh / 2,
+            WebGlTextureFormat::Luminance,
+            &share_u,
+        )?;
+        gl.tex_image_2d(
+            v_tex,
+            sw / 2,
+            sh / 2,
+            WebGlTextureFormat::Luminance,
+            &share_v,
+        )?;
         gl.active_texture(0);
         gl.bind_texture(y_tex);
         gl.active_texture(1);
@@ -707,7 +719,11 @@ impl ZoomWebGlGalleryCompositor {
             gl.tex_image_2d(v_tex, 8, 8, WebGlTextureFormat::Luminance, &pv)?;
             gl.viewport(strip_x, ty, strip_w.max(4), tile_h.max(4));
             gl.draw_yuv420p_quad()?;
-            let border = if tile.is_active_speaker { [16, 185, 129, 255] } else { [71, 85, 105, 255] };
+            let border = if tile.is_active_speaker {
+                [16, 185, 129, 255]
+            } else {
+                [71, 85, 105, 255]
+            };
             gl.stroke_rect_rgba(strip_x, ty, strip_w.max(4), tile_h.max(4), 1, border);
         }
 
@@ -923,6 +939,3 @@ mod tests {
         assert_eq!(gl.read_pixels_rgba().len(), 320 * 180 * 4);
     }
 }
-
-
-

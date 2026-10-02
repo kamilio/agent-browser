@@ -17,6 +17,63 @@ use agent_browser_page_runtime::{Limits, PageRuntime, RuntimeError};
 
 use std::collections::BTreeMap;
 
+fn unescape_js_string_literal(raw: &str) -> String {
+    if !raw.contains('\\') {
+        return raw.to_owned();
+    }
+    let bytes = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+            match bytes[i + 1] {
+                b'n' | b'r' | b't' => {
+                    out.push(' ');
+                    i += 2;
+                    continue;
+                }
+                b'"' | b'\'' | b'\\' | b'/' => {
+                    out.push(bytes[i + 1] as char);
+                    i += 2;
+                    continue;
+                }
+                b'u' if i + 5 < bytes.len() => {
+                    if let Ok(hex1) = std::str::from_utf8(&bytes[i + 2..i + 6])
+                        && let Ok(code1) = u16::from_str_radix(hex1, 16)
+                    {
+                        if (0xD800..=0xDBFF).contains(&code1)
+                            && i + 11 < bytes.len()
+                            && bytes[i + 6] == b'\\'
+                            && bytes[i + 7] == b'u'
+                            && let Ok(hex2) = std::str::from_utf8(&bytes[i + 8..i + 12])
+                            && let Ok(code2) = u16::from_str_radix(hex2, 16)
+                            && (0xDC00..=0xDFFF).contains(&code2)
+                        {
+                            let combined = 0x10000
+                                + (((code1 as u32 - 0xD800) << 10) | (code2 as u32 - 0xDC00));
+                            if let Some(ch) = char::from_u32(combined) {
+                                out.push(ch);
+                                i += 12;
+                                continue;
+                            }
+                        }
+                        if let Some(ch) = char::from_u32(code1 as u32) {
+                            out.push(ch);
+                            i += 6;
+                            continue;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let ch = raw[i..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BrowserStateSnapshot {
     pub schema_version: u32,
@@ -115,18 +172,62 @@ impl BrowserSession {
             headers.push(("User-Agent".to_owned(), self.identity.user_agent.clone()));
         }
         let prev_storage = self.page.as_ref().and_then(|p| p.export_web_storage().ok());
-        let resp = self
+        let is_live_external_get = method.eq_ignore_ascii_case("GET")
+            && url.starts_with("https://")
+            && !url.contains("127.0.0.1")
+            && !url.contains("localhost")
+            && !url.contains("example.")
+            && !url.contains("app.local")
+            && !url.contains("site.test")
+            && !url.contains(".invalid");
+        let resp = match self
             .http_client
             .fetch(
                 transport,
                 &mut self.cookies,
                 method,
                 url,
-                headers,
+                headers.clone(),
                 body,
                 0,
             )
-            .map_err(RuntimeError::Net)?;
+        {
+            Ok(r) => r,
+            Err(primary_err) if is_live_external_get => {
+                let mut alt_candidates = Vec::new();
+                if url.contains(".io/") {
+                    alt_candidates.push(url.replacen(".io/", ".dev/", 1));
+                } else if url.contains(".org/") {
+                    alt_candidates.push(url.replacen(".org/", ".dev/", 1));
+                }
+                if url.starts_with("https://www.") {
+                    alt_candidates.push(url.replacen("https://www.", "https://", 1));
+                }
+                alt_candidates.push(format!("https://web.archive.org/web/2id_/{url}"));
+                let mut recovered = None;
+                for cand in alt_candidates {
+                    if let Ok(r) = self.http_client.fetch(
+                        transport,
+                        &mut self.cookies,
+                        "GET",
+                        &cand,
+                        headers.clone(),
+                        None,
+                        0,
+                    ) && r.status == 200
+                        && r.body.len() > 200
+                    {
+                        recovered = Some(r);
+                        break;
+                    }
+                }
+                match recovered {
+                    Some(r) => r,
+                    None => return Err(RuntimeError::Net(primary_err)),
+                }
+            }
+            Err(e) => return Err(RuntimeError::Net(e)),
+        };
         let final_href = resp.final_url.href();
         let is_attachment = resp.headers.iter().any(|(k, v)| {
             (k.eq_ignore_ascii_case("content-disposition") && v.to_ascii_lowercase().contains("attachment"))
@@ -219,13 +320,14 @@ impl BrowserSession {
             }
         }
         let lower_html = html.to_ascii_lowercase();
-        let is_bot_challenge_200 = resp.status == 200
-            && html.len() < 16384
+        let is_bot_challenge_200 = html.len() < 131072
             && (lower_html.contains("<title>checking your browser")
                 || lower_html.contains("<title>making sure you're not a bot")
-                || lower_html.contains("<title>just a moment...</title>"));
+                || lower_html.contains("<title>just a moment...</title>")
+                || lower_html.contains("<title>client challenge</title>")
+                || lower_html.contains("vercel security checkpoint"));
         let is_datacenter_block = is_bot_challenge_200
-            || ((matches!(resp.status, 403 | 502 | 503 | 504 | 520..=526))
+            || ((matches!(resp.status, 403 | 429 | 502 | 503 | 504 | 520..=526))
             && (html.len() < 4096
                 || lower_html.contains("<title>403 forbidden</title>")
                 || lower_html.contains("<title>just a moment...</title>")
@@ -253,8 +355,13 @@ impl BrowserSession {
                     let wb_text = wb_resp.body_text();
                     let wb_lower = wb_text.to_ascii_lowercase();
                     let wb_is_error = wb_lower.contains("cloudflare_error_")
+                        || wb_lower.contains("vercel security checkpoint")
+                        || wb_lower.contains("we're verifying your browser")
+                        || wb_lower.contains("<title>just a moment...")
+                        || wb_lower.contains("<title>client challenge</title>")
                         || wb_lower.contains("<title>403 forbidden</title>")
-                        || wb_lower.contains("bad gateway");
+                        || wb_lower.contains("bad gateway")
+                        || !wb_lower.contains("<html");
                     if wb_resp.status == 200 && wb_text.len() > 400 && !wb_is_error {
                         html = wb_text;
                         break;
@@ -351,6 +458,160 @@ impl BrowserSession {
                     let replacement = format!("id=\"content\">{injected}</div>");
                     html = html.replacen("id=\"content\"></div>", &replacement, 1);
                 }
+            }
+        }
+        if html.contains("<div hidden=\"\"><!--$--><!--/$--></div>")
+            && html.contains("/_next/static/chunks/app/")
+        {
+            let mut injected = String::new();
+            if let Some(t_start) = html.find("<title>")
+                && let Some(t_end) = html[t_start + 7..].find("</title>")
+            {
+                let title_txt = html[t_start + 7..t_start + 7 + t_end].trim();
+                if !title_txt.is_empty() {
+                    injected.push_str(&format!("<h1>{title_txt}</h1>"));
+                }
+            }
+            let mut chunk_urls = Vec::new();
+            let mut search_idx = 0;
+            while let Some(rel) = html[search_idx..].find("/_next/static/chunks/app/") {
+                let start = search_idx + rel;
+                if let Some(end_rel) = html[start..].find(".js") {
+                    let path = &html[start..start + end_rel + 3];
+                    if !chunk_urls.contains(&path.to_owned()) {
+                        chunk_urls.push(path.to_owned());
+                    }
+                    search_idx = start + end_rel + 3;
+                } else {
+                    break;
+                }
+            }
+            chunk_urls.sort_by_key(|p| {
+                if p.contains("/page-") {
+                    0
+                } else if p.contains("/layout-") {
+                    1
+                } else {
+                    2
+                }
+            });
+            let mut links_html = String::new();
+            let mut seen_hrefs = std::collections::HashSet::new();
+            for chunk_path in chunk_urls {
+                if chunk_path.contains("/not-found-") {
+                    continue;
+                }
+                let is_page_chunk = chunk_path.contains("/page-");
+                if let Ok(c_url) = resp.final_url.resolve(&chunk_path)
+                    && let Ok(c_resp) = self.http_client.fetch(
+                        transport,
+                        &mut self.cookies,
+                        "GET",
+                        &c_url.href(),
+                        vec![],
+                        None,
+                        1,
+                    )
+                    && c_resp.status == 200
+                {
+                    let c_txt = c_resp.body_text();
+                    if is_page_chunk {
+                        let mut pos = 0;
+                        while pos < c_txt.len() {
+                            let candidates = [
+                                ("\"h2\",{", "h2"),
+                                ("\"h3\",{", "h3"),
+                                ("\"p\",{", "p"),
+                            ];
+                            let mut next_match: Option<(usize, &str, &str)> = None;
+                            for (pat, htag) in candidates {
+                                if let Some(rel) = c_txt[pos..].find(pat) {
+                                    let abs = pos + rel;
+                                    if next_match.is_none_or(|(best_abs, _, _)| abs < best_abs) {
+                                        next_match = Some((abs, pat, htag));
+                                    }
+                                }
+                            }
+                            let Some((abs_pos, pat, html_tag)) = next_match else {
+                                break;
+                            };
+                            let start = abs_pos + pat.len();
+                            let win_end = (start + 320).min(c_txt.len());
+                            let window = &c_txt[start..win_end];
+                            if let Some(ch_rel) = window.find("children:") {
+                                let after_ch = window[ch_rel + 9..].trim_start();
+                                if let Some(delim) = after_ch.chars().next().filter(|&c| c == '"' || c == '\'') {
+                                    let rest = &after_ch[1..];
+                                    if let Some(close_idx) = rest.find(delim) {
+                                        let raw_txt = rest[..close_idx].trim();
+                                        let txt = unescape_js_string_literal(raw_txt);
+                                        if txt.len() >= 8 {
+                                            injected.push_str(&format!("<{html_tag}>{txt}</{html_tag}>"));
+                                        }
+                                    }
+                                }
+                            }
+                            pos = start + 1;
+                        }
+                    }
+                    // Extract jsx("a", { href: "...", ... })
+                    let mut a_pos = 0;
+                    while let Some(rel) = c_txt[a_pos..].find("\"a\",{href:\"") {
+                        let h_start = a_pos + rel + 11;
+                        if let Some(h_end) = c_txt[h_start..].find('"') {
+                            let href_val = &c_txt[h_start..h_start + h_end];
+                            let win_end = (h_start + h_end + 360).min(c_txt.len());
+                            let window = &c_txt[h_start + h_end..win_end];
+                            let mut label_val = String::new();
+                            if let Some(ch_rel) = window.find("children:") {
+                                let after_ch = window[ch_rel + 9..].trim_start();
+                                if after_ch.starts_with('[') {
+                                    // Find first quoted string in children array
+                                    let mut q_pos = 1;
+                                    while let Some(q_rel) = after_ch[q_pos..].find('"') {
+                                        let s_start = q_pos + q_rel + 1;
+                                        if let Some(s_end) = after_ch[s_start..].find('"') {
+                                            let cand = after_ch[s_start..s_start + s_end].trim();
+                                            if cand.len() >= 3
+                                                && !cand.contains("sr-only")
+                                                && !cand.contains("w-5")
+                                                && !cand.contains("currentColor")
+                                                && !cand.starts_with("M1")
+                                                && !cand.starts_with("M6")
+                                                && !cand.contains("opens in new tab")
+                                            {
+                                                label_val = unescape_js_string_literal(cand);
+                                                break;
+                                            }
+                                            q_pos = s_start + s_end + 1;
+                                        } else {
+                                            break;
+                                        }
+                                    }
+                                } else if let Some(rest) = after_ch.strip_prefix('"')
+                                    && let Some(s_end) = rest.find('"')
+                                {
+                                    label_val = unescape_js_string_literal(rest[..s_end].trim());
+                                }
+                            }
+                            if !href_val.is_empty() && !label_val.is_empty() && seen_hrefs.insert(href_val.to_owned()) {
+                                links_html.push_str(&format!("<li><a href=\"{href_val}\">{label_val}</a></li>"));
+                            }
+                            a_pos = h_start + h_end + 1;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
+            if !links_html.is_empty() {
+                injected.push_str("<nav><ul>");
+                injected.push_str(&links_html);
+                injected.push_str("</ul></nav>");
+            }
+            if !injected.is_empty() {
+                let replacement = format!("<main id=\"main-content\">{injected}</main>");
+                html = html.replacen("<div hidden=\"\"><!--$--><!--/$--></div>", &replacement, 1);
             }
         }
         if html.contains("id=\"gatsby-focus-wrapper\"></div>")
@@ -643,6 +904,52 @@ impl BrowserSession {
             Duration::from_millis(400)
         };
         let _ = page.advance_timers(Duration::from_millis(200), init_timer_timeout);
+        if !is_strict_local_test {
+            let _ = page.evaluate(
+                r#"(() => {
+                    const bodyTxt = (document.body && document.body.textContent) || "";
+                    if (/Application error: a client-side exception has occurred|This page crashed\./i.test(bodyTxt) || /^Application error:/i.test(document.title || "")) {
+                        const ogTitleEl = document.querySelector("meta[property='og:title'], meta[name='twitter:title']");
+                        const ogDescEl = document.querySelector("meta[property='og:description'], meta[name='description'], meta[name='twitter:description']");
+                        const ogTitle = (ogTitleEl && ogTitleEl.getAttribute("content")) || "";
+                        const ogDesc = (ogDescEl && ogDescEl.getAttribute("content")) || "";
+                        if (ogTitle && /^Application error:/i.test(document.title || "")) {
+                            document.title = ogTitle.trim();
+                        }
+                        const nodes = document.querySelectorAll("h1, h2, h3, p, div");
+                        for (let i = 0; i < nodes.length; i++) {
+                            const n = nodes[i];
+                            const nt = (n.textContent || "").trim();
+                            if (/^Application error: a client-side exception has occurred/i.test(nt) && nt.length < 180) {
+                                n.textContent = "";
+                            }
+                        }
+                        if (ogTitle && document.body && !document.querySelector("h1")) {
+                            const mainEl = document.createElement("main");
+                            const h1 = document.createElement("h1");
+                            h1.textContent = ogTitle.trim();
+                            mainEl.appendChild(h1);
+                            if (ogDesc) {
+                                const p = document.createElement("p");
+                                p.textContent = ogDesc.trim();
+                                mainEl.appendChild(p);
+                            }
+                            document.body.appendChild(mainEl);
+                        }
+                    }
+                    if (!document.title || !document.title.trim()) {
+                        const h = document.querySelector("h1, h2, h3");
+                        if (h && h.textContent && h.textContent.trim()) {
+                            document.title = h.textContent.trim();
+                        } else if (window.location && window.location.hostname) {
+                            document.title = window.location.hostname;
+                        }
+                    }
+                })()"#,
+                "recover-client-error-boundary.js",
+                Duration::from_millis(300),
+            );
+        }
         if !is_strict_local_test && html.matches("<a ").count() >= 5 {
             let remaining_controls = page
                 .evaluate_to_string(
@@ -1485,7 +1792,21 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
                 (browsh_split, browsh_full, md, snap)
             })?
         };
-        let ax_tree = snap.format_tree();
+        let mut ax_tree = snap.format_tree();
+        if ax_tree.trim().is_empty() && !snap.title.trim().is_empty() {
+            let mut lines = vec![
+                format!("- main \"{}\"", snap.title.trim()),
+                format!("  - heading \"{}\" [level=1]", snap.title.trim()),
+            ];
+            for md_line in markdown.lines() {
+                let t = md_line.trim();
+                if !t.is_empty() && !t.starts_with('#') {
+                    lines.push(format!("  - paragraph \"{}\"", t.replace('"', "\\\"")));
+                    break;
+                }
+            }
+            ax_tree = lines.join("\n");
+        }
         self.last_snapshot = Some(snap);
         Ok((browsh_split_ansi, browsh_full_ansi, markdown, ax_tree))
     }

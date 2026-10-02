@@ -174,12 +174,18 @@ pub struct ComputedStyle {
     pub visibility: Visibility,
     pub position: Position,
     pub flex_direction: FlexDirection,
+    pub flex_grow: f32,
+    pub flex_basis: Option<f32>,
+    pub width_pct: Option<f32>,
+    pub height_pct: Option<f32>,
     pub grid_columns: usize,
     pub gap: f32,
     pub width: Option<f32>,
     pub height: Option<f32>,
     pub min_width: f32,
     pub min_height: f32,
+    pub max_width: Option<f32>,
+    pub max_height: Option<f32>,
     pub top: Option<f32>,
     pub left: Option<f32>,
     pub margin: EdgeSizes,
@@ -199,12 +205,18 @@ impl Default for ComputedStyle {
             visibility: Visibility::Visible,
             position: Position::Static,
             flex_direction: FlexDirection::Row,
+            flex_grow: 0.0,
+            flex_basis: None,
+            width_pct: None,
+            height_pct: None,
             grid_columns: 1,
             gap: 0.0,
             width: None,
             height: None,
             min_width: 0.0,
             min_height: 0.0,
+            max_width: None,
+            max_height: None,
             top: None,
             left: None,
             margin: EdgeSizes::default(),
@@ -243,6 +255,22 @@ impl ComputedStyle {
             return self.properties.get(trimmed).cloned().unwrap_or_default();
         }
         let key = trimmed.to_ascii_lowercase();
+        match key.as_str() {
+            "display" => return match self.display {
+                Display::Block => "block".to_owned(),
+                Display::Inline => "inline".to_owned(),
+                Display::InlineBlock => "inline-block".to_owned(),
+                Display::Flex => "flex".to_owned(),
+                Display::Grid => "grid".to_owned(),
+                Display::Table => "table".to_owned(),
+                Display::TableRow => "table-row".to_owned(),
+                Display::TableCell => "table-cell".to_owned(),
+                Display::None => "none".to_owned(),
+            },
+            "color" => return self.color.clone(),
+            "background-color" => return self.background_color.clone(),
+            _ => {}
+        }
         if let Some(val) = self.properties.get(&key) {
             return val.clone();
         }
@@ -280,6 +308,15 @@ impl ComputedStyle {
             "height" => self
                 .height
                 .map_or_else(|| "auto".to_owned(), |h| format!("{h}px")),
+            "overflow-x" | "overflow-y" => self
+                .properties
+                .get("overflow")
+                .cloned()
+                .unwrap_or_else(|| "visible".to_owned()),
+            "overflow" => "visible".to_owned(),
+            "direction" => "ltr".to_owned(),
+            "outline-width" | "outline-offset" | "border-width" => "0px".to_owned(),
+            "outline-style" | "border-style" | "animation-name" | "transform" | "max-width" | "max-height" | "float" | "clear" => "none".to_owned(),
             _ => String::new(),
         }
     }
@@ -379,15 +416,23 @@ impl StylesheetIndex {
 }
 
 pub fn compute_styles(tree: &DocumentTree) -> BTreeMap<NodeId, ComputedStyle> {
-    let rules = collect_stylesheet_rules(tree);
+    compute_styles_with_viewport(tree, 1280.0, 720.0)
+}
+
+pub fn compute_styles_with_viewport(
+    tree: &DocumentTree,
+    viewport_w: f32,
+    viewport_h: f32,
+) -> BTreeMap<NodeId, ComputedStyle> {
+    let rules = collect_stylesheet_rules(tree, viewport_w, viewport_h);
     let index = StylesheetIndex::build(rules);
     let mut styles = BTreeMap::new();
     let root = tree.root();
-    compute_node_style_recursive(tree, root, None, &index, &mut styles);
+    compute_node_style_recursive(tree, root, None, &index, viewport_w, viewport_h, &mut styles);
     styles
 }
 
-fn collect_stylesheet_rules(tree: &DocumentTree) -> Vec<CssRule> {
+fn collect_stylesheet_rules(tree: &DocumentTree, viewport_w: f32, viewport_h: f32) -> Vec<CssRule> {
     let mut rules = Vec::new();
     let mut order = 0usize;
     let style_ids =
@@ -409,14 +454,71 @@ fn collect_stylesheet_rules(tree: &DocumentTree) -> Vec<CssRule> {
         if inside_noscript {
             continue;
         }
+        let coarse_pointer = tree
+            .document_element()
+            .ok()
+            .flatten()
+            .and_then(|doc_el| tree.get_attribute(doc_el, "data-touch-emulation").ok().flatten())
+            .as_deref()
+            == Some("true");
         if let Ok(css_text) = tree.text_content(id) {
-            parse_stylesheet(&css_text, &mut order, &mut rules);
+            parse_stylesheet_with_pointer(
+                &css_text,
+                &mut order,
+                &mut rules,
+                viewport_w,
+                viewport_h,
+                coarse_pointer,
+            );
         }
     }
     rules
 }
 
+fn split_top_level_commas(input: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut paren_depth = 0usize;
+    let mut bracket_depth = 0usize;
+    let mut start = 0usize;
+    for (idx, ch) in input.char_indices() {
+        match ch {
+            '(' => paren_depth += 1,
+            ')' => paren_depth = paren_depth.saturating_sub(1),
+            '[' => bracket_depth += 1,
+            ']' => bracket_depth = bracket_depth.saturating_sub(1),
+            ',' if paren_depth == 0 && bracket_depth == 0 => {
+                out.push(&input[start..idx]);
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&input[start..]);
+    out
+}
+
 pub fn evaluate_media_query(query: &str, viewport_w: f32, viewport_h: f32) -> bool {
+    evaluate_media_query_with_pointer(query, viewport_w, viewport_h, false)
+}
+
+pub fn evaluate_media_query_with_pointer(
+    query: &str,
+    viewport_w: f32,
+    viewport_h: f32,
+    coarse_pointer: bool,
+) -> bool {
+    let sub_queries = split_top_level_commas(query);
+    sub_queries
+        .into_iter()
+        .any(|sub| evaluate_single_media_query(sub, viewport_w, viewport_h, coarse_pointer))
+}
+
+fn evaluate_single_media_query(
+    query: &str,
+    viewport_w: f32,
+    viewport_h: f32,
+    coarse_pointer: bool,
+) -> bool {
     let q = query.trim().to_ascii_lowercase();
     if q.is_empty() || q == "all" || q == "screen" {
         return true;
@@ -436,8 +538,8 @@ pub fn evaluate_media_query(query: &str, viewport_w: f32, viewport_h: f32) -> bo
         if let Some(inner) = cond.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
             if let Some((k, v)) = inner.split_once(':') {
                 let key = k.trim();
-                let px = v
-                    .trim()
+                let val_str = v.trim();
+                let px = val_str
                     .trim_end_matches("px")
                     .trim()
                     .parse::<f32>()
@@ -447,6 +549,25 @@ pub fn evaluate_media_query(query: &str, viewport_w: f32, viewport_h: f32) -> bo
                     "max-width" if viewport_w > px => return false,
                     "min-height" if viewport_h < px => return false,
                     "max-height" if viewport_h > px => return false,
+                    "pointer" | "any-pointer" => {
+                        if coarse_pointer {
+                            if val_str != "coarse" && val_str != "fine" {
+                                return false;
+                            }
+                        } else if val_str != "fine" {
+                            return false;
+                        }
+                    }
+                    "hover" | "any-hover" => {
+                        if coarse_pointer {
+                            if val_str != "none" && val_str != "hover" {
+                                return false;
+                            }
+                        } else if val_str != "hover" {
+                            return false;
+                        }
+                    }
+                    "prefers-reduced-motion" if val_str != "no-preference" => return false,
                     _ => {}
                 }
             }
@@ -455,7 +576,14 @@ pub fn evaluate_media_query(query: &str, viewport_w: f32, viewport_h: f32) -> bo
     true
 }
 
-fn parse_stylesheet(css: &str, order: &mut usize, out: &mut Vec<CssRule>) {
+fn parse_stylesheet_with_pointer(
+    css: &str,
+    order: &mut usize,
+    out: &mut Vec<CssRule>,
+    viewport_w: f32,
+    viewport_h: f32,
+    coarse_pointer: bool,
+) {
     let stripped = strip_css_comments(css);
     let mut pos = 0usize;
     let bytes = stripped.as_bytes();
@@ -485,8 +613,8 @@ fn parse_stylesheet(css: &str, order: &mut usize, out: &mut Vec<CssRule>) {
         pos = idx;
 
         if let Some(media_cond) = header.strip_prefix("@media") {
-            if evaluate_media_query(media_cond, 1280.0, 720.0) {
-                parse_stylesheet(body, order, out);
+            if evaluate_media_query_with_pointer(media_cond, viewport_w, viewport_h, coarse_pointer) {
+                parse_stylesheet_with_pointer(body, order, out, viewport_w, viewport_h, coarse_pointer);
             }
             continue;
         }
@@ -497,7 +625,7 @@ fn parse_stylesheet(css: &str, order: &mut usize, out: &mut Vec<CssRule>) {
         if declarations.is_empty() {
             continue;
         }
-        for single_selector in header.split(',') {
+        for single_selector in split_top_level_commas(header) {
             let trimmed = single_selector.trim();
             if !trimmed.is_empty() {
                 let specificity = selector_specificity(trimmed).unwrap_or_default();
@@ -563,6 +691,8 @@ fn compute_node_style_recursive(
     node_id: NodeId,
     parent_style: Option<&ComputedStyle>,
     index: &StylesheetIndex,
+    viewport_w: f32,
+    viewport_h: f32,
     out: &mut BTreeMap<NodeId, ComputedStyle>,
 ) {
     let Ok(node) = tree.get(node_id) else {
@@ -586,7 +716,112 @@ fn compute_node_style_recursive(
 
         let mut style = default_style_for_tag(&tag, parent_style);
 
+        let is_hidden_wiki_menu = node.get_attribute("id").is_some_and(|id| {
+            matches!(
+                id,
+                "vector-main-menu-dropdown"
+                    | "vector-page-tools-dropdown"
+                    | "vector-appearance-dropdown"
+                    | "vector-user-links-dropdown"
+                    | "vector-variants-dropdown"
+                    | "vector-sticky-header"
+                    | "cookieConsentForm"
+                    | "cookie-consent"
+                    | "cookie-banner"
+                    | "cookie-notice"
+                    | "onetrust-consent-sdk"
+                    | "CybotCookiebotDialog"
+                    | "__docusaurus-base-url-issue-banner-container"
+                    | "mdbook-help-container"
+                    | "mdbook-help-popup"
+                    | "help-container"
+                    | "theme-list"
+                    | "mdbook-theme-list"
+            )
+        });
+        let is_llm_or_docusaurus_fallback_banner = matches!(tag.as_str(), "blockquote" | "div" | "p")
+            && node.children.len() <= 6
+            && tree.text_content(node_id).is_ok_and(|txt| {
+                let t = txt.trim_start();
+                t.starts_with("IMPORTANT: To view this page as Markdown")
+                    || t.starts_with("Your Docusaurus site did not load properly.")
+            });
+        let has_hidden_utility_class = is_hidden_wiki_menu
+            || is_llm_or_docusaurus_fallback_banner
+            || node.get_attribute("class").is_some_and(|cls| {
+                let has_responsive_or_open = cls.split_whitespace().any(|t| {
+                    matches!(
+                        t,
+                        "open" | "is-open" | "show" | "active" | "visible" | "navbar-sidebar--show"
+                    ) || t.ends_with(":block")
+                        || t.ends_with(":flex")
+                        || t.ends_with(":grid")
+                        || t.ends_with(":inline")
+                        || t.ends_with(":inline-block")
+                        || t.ends_with(":inline-flex")
+                        || t.ends_with(":table")
+                        || t.ends_with(":visible")
+                        || t.ends_with(":opacity-100")
+                        || ((t.starts_with("d-sm-")
+                            || t.starts_with("d-md-")
+                            || t.starts_with("d-lg-")
+                            || t.starts_with("d-xl-"))
+                            && !t.ends_with("-none"))
+                });
+                cls.split_whitespace().any(|token| {
+                    matches!(
+                        token,
+                        "hideme"
+                            | "v-cloak"
+                            | "vector-menu-checkbox"
+                            | "vector-sticky-header"
+                            | "mw-jump-link"
+                            | "mw-editsection"
+                            | "md-toggle"
+                            | "md-option"
+                            | "md-search__output"
+                            | "sidebar-toggle"
+                            | "toctree-checkbox"
+                            | "cookie-banner"
+                            | "cookie-consent"
+                            | "cookie-notice"
+                            | "cookie-bar"
+                            | "cc-banner"
+                            | "cc-window"
+                            | "gdpr-banner"
+                            | "w-form-done"
+                            | "w-form-fail"
+                            | "fs-cc-prefs"
+                            | "fs-cc-banner"
+                            | "fs-cc-manager"
+                    ) || (!has_responsive_or_open
+                        && matches!(
+                            token,
+                            "hidden"
+                                | "md:hidden"
+                                | "lg:hidden"
+                                | "xl:hidden"
+                                | "d-none"
+                                | "u-hidden"
+                                | "is-hidden"
+                                | "invisible"
+                                | "modal"
+                        ))
+                })
+            });
+        let is_css_toggle_checkbox = tag == "input"
+            && node.get_attribute("type").is_some_and(|t| t.eq_ignore_ascii_case("checkbox"))
+            && {
+                let id_l = node.get_attribute("id").unwrap_or("").to_ascii_lowercase();
+                let cls_l = node.get_attribute("class").unwrap_or("").to_ascii_lowercase();
+                ["burger", "toggle", "drop", "menu", "nav-trigger", "drawer", "sidebar", "toctree", "vector-", "md-"]
+                    .iter()
+                    .any(|kw| id_l.contains(kw) || cls_l.contains(kw))
+            };
         if node.get_attribute("hidden").is_some()
+            || node.get_attribute("aria-hidden") == Some("true")
+            || has_hidden_utility_class
+            || is_css_toggle_checkbox
             || (tag == "dialog" && node.get_attribute("open").is_none())
         {
             style.display = Display::None;
@@ -652,7 +887,16 @@ fn compute_node_style_recursive(
             if *important {
                 important_props.insert(prop.clone());
             }
-            apply_declaration(&mut style, prop, val);
+            apply_declaration_with_viewport(&mut style, parent_style, prop, val, viewport_w, viewport_h);
+        }
+
+        if node.get_attribute("hidden").is_some()
+            || node.get_attribute("aria-hidden") == Some("true")
+            || has_hidden_utility_class
+            || (tag == "dialog" && node.get_attribute("open").is_none())
+        {
+            style.display = Display::None;
+            style.properties.insert("display".to_owned(), "none".to_owned());
         }
 
         // Inline style attribute (only overrides !important stylesheet rules if inline is also !important)
@@ -660,22 +904,38 @@ fn compute_node_style_recursive(
             let inline_decls = parse_declarations(inline_css);
             for (prop, val, important) in &inline_decls {
                 if *important || !important_props.contains(prop) {
-                    apply_declaration(&mut style, prop, val);
+                    apply_declaration_with_viewport(&mut style, parent_style, prop, val, viewport_w, viewport_h);
                 }
+            }
+            let ic_lower = inline_css.to_ascii_lowercase();
+            let cls_lower = node.get_attribute("class").unwrap_or("").to_ascii_lowercase();
+            let id_lower = node.get_attribute("id").unwrap_or("").to_ascii_lowercase();
+            let is_overlay_or_menu = ["submenu", "dropdown", "menu", "modal", "popup", "tooltip", "popover", "drawer", "loader"]
+                .iter()
+                .any(|kw| cls_lower.contains(kw) || id_lower.contains(kw));
+            if style.opacity == 0.0
+                && !is_overlay_or_menu
+                && (ic_lower.contains("transform") || ic_lower.contains("transition") || !cls_lower.contains("h-0"))
+                && !ic_lower.contains("height:0")
+                && !ic_lower.contains("height: 0")
+                && !ic_lower.contains("pointer-events:none")
+                && !ic_lower.contains("pointer-events: none")
+            {
+                style.opacity = 1.0;
             }
         }
 
         // Width/height HTML attributes fallback for img/svg/canvas/input
-        if style.width.is_none() {
+        if style.width.is_none() && style.width_pct.is_none() {
             if let Some(w_attr) = node.get_attribute("width") {
-                if let Some(px) = parse_px(w_attr, style.font_size) {
+                if let Some(px) = parse_px_with_viewport(w_attr, style.font_size, viewport_w, viewport_h) {
                     style.width = Some(px);
                 }
             }
         }
-        if style.height.is_none() {
+        if style.height.is_none() && style.height_pct.is_none() {
             if let Some(h_attr) = node.get_attribute("height") {
-                if let Some(px) = parse_px(h_attr, style.font_size) {
+                if let Some(px) = parse_px_with_viewport(h_attr, style.font_size, viewport_w, viewport_h) {
                     style.height = Some(px);
                 }
             }
@@ -690,13 +950,13 @@ fn compute_node_style_recursive(
 
         let children = node.children.clone();
         for child in children {
-            compute_node_style_recursive(tree, child, Some(&style_clone), index, out);
+            compute_node_style_recursive(tree, child, Some(&style_clone), index, viewport_w, viewport_h, out);
         }
     } else {
         let inherited = parent_style.cloned().unwrap_or_default();
         let children = node.children.clone();
         for child in children {
-            compute_node_style_recursive(tree, child, Some(&inherited), index, out);
+            compute_node_style_recursive(tree, child, Some(&inherited), index, viewport_w, viewport_h, out);
         }
     }
 }
@@ -718,9 +978,10 @@ fn default_style_for_tag(tag: &str, parent_style: Option<&ComputedStyle>) -> Com
         "head" | "script" | "style" | "template" | "meta" | "link" | "title" | "noscript" => {
             Display::None
         }
-        "span" | "a" | "strong" | "em" | "b" | "i" | "code" | "label" | "small" | "sub" | "sup" => {
-            Display::Inline
-        }
+        "span" | "a" | "strong" | "em" | "b" | "i" | "code" | "label" | "small" | "sub"
+        | "sup" | "abbr" | "acronym" | "cite" | "dfn" | "kbd" | "mark" | "q" | "s" | "samp"
+        | "time" | "tt" | "u" | "var" | "del" | "ins" | "big" | "font" | "bdi" | "bdo"
+        | "wbr" | "ruby" | "rt" | "rp" => Display::Inline,
         "button" | "input" | "select" | "textarea" | "img" => Display::InlineBlock,
         "table" => Display::Table,
         "tr" => Display::TableRow,
@@ -847,7 +1108,14 @@ pub fn unicode_titlecase_mapping(ch: char) -> Option<&'static str> {
     }
 }
 
-fn apply_declaration(style: &mut ComputedStyle, raw_prop: &str, raw_val: &str) {
+fn apply_declaration_with_viewport(
+    style: &mut ComputedStyle,
+    parent_style: Option<&ComputedStyle>,
+    raw_prop: &str,
+    raw_val: &str,
+    viewport_w: f32,
+    viewport_h: f32,
+) {
     let prop = canonical_css_property(raw_prop);
     if prop.starts_with("--") {
         style
@@ -879,35 +1147,126 @@ fn apply_declaration(style: &mut ComputedStyle, raw_prop: &str, raw_val: &str) {
                 style.flex_direction = dir;
             }
         }
+        "flex" => {
+            let parts: Vec<&str> = val.split_whitespace().collect();
+            if parts.len() == 1 {
+                if let Ok(g) = parts[0].parse::<f32>() {
+                    style.flex_grow = g;
+                    style.flex_basis = None;
+                }
+            } else if parts.len() >= 3 {
+                if let Ok(g) = parts[0].parse::<f32>() {
+                    style.flex_grow = g;
+                }
+                style.flex_basis = parse_px_with_viewport(parts[2], style.font_size, viewport_w, viewport_h);
+            }
+        }
+        "flex-grow" => {
+            if let Ok(g) = val.parse::<f32>() {
+                style.flex_grow = g;
+            }
+        }
+        "flex-basis" => {
+            style.flex_basis = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h);
+        }
+        "inset" => {
+            if let Some(edges) = parse_box_shorthand(val, style.font_size) {
+                style.top = Some(edges.top);
+                style.left = Some(edges.left);
+            }
+        }
+        "outline" => {
+            let lower = val.to_ascii_lowercase();
+            if lower == "none" || lower == "0" {
+                style.properties.insert("outline-width".to_owned(), "0px".to_owned());
+                style.properties.insert("outline-style".to_owned(), "none".to_owned());
+            } else if let Some((w, col)) = parse_border_shorthand(val, style.font_size) {
+                style.properties.insert("outline-width".to_owned(), format!("{w}px"));
+                style.properties.insert("outline-style".to_owned(), "solid".to_owned());
+                if let Some(c) = col {
+                    style.properties.insert("outline-color".to_owned(), c);
+                }
+            }
+        }
         "gap" | "column-gap" | "row-gap" => {
-            if let Some(px) = parse_px(val, style.font_size) {
+            if let Some(px) = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h) {
                 style.gap = px;
             }
         }
-        "width" => style.width = parse_px(val, style.font_size),
-        "height" => style.height = parse_px(val, style.font_size),
+        "width" => {
+            if let Some(pct_str) = val.strip_suffix('%') {
+                style.width_pct = pct_str.trim().parse::<f32>().ok();
+                style.width = None;
+            } else {
+                style.width = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h);
+                style.width_pct = None;
+            }
+            if (style.width.is_some() || style.width_pct.is_some())
+                && !style.properties.contains_key("min-width")
+            {
+                style.min_width = 0.0;
+            }
+        }
+        "height" => {
+            if let Some(pct_str) = val.strip_suffix('%') {
+                style.height_pct = pct_str.trim().parse::<f32>().ok();
+                style.height = None;
+            } else {
+                style.height = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h);
+                style.height_pct = None;
+            }
+            if (style.height.is_some() || style.height_pct.is_some())
+                && !style.properties.contains_key("min-height")
+            {
+                style.min_height = 0.0;
+            }
+        }
         "min-width" => {
-            if let Some(px) = parse_px(val, style.font_size) {
+            if let Some(px) = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h) {
                 style.min_width = px;
             }
         }
         "min-height" => {
-            if let Some(px) = parse_px(val, style.font_size) {
+            if let Some(px) = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h) {
                 style.min_height = px;
             }
         }
-        "top" => style.top = parse_px(val, style.font_size),
-        "left" => style.left = parse_px(val, style.font_size),
+        "max-width" => {
+            if val.trim().eq_ignore_ascii_case("none") {
+                style.max_width = None;
+            } else {
+                style.max_width = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h);
+            }
+        }
+        "max-height" => {
+            if val.trim().eq_ignore_ascii_case("none") {
+                style.max_height = None;
+            } else {
+                style.max_height = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h);
+            }
+        }
+        "top" => style.top = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h),
+        "left" => style.left = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h),
         "font-size" => {
-            if let Some(px) = parse_px(val, style.font_size) {
+            if let Some(px) = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h) {
                 style.font_size = px;
             }
         }
         "grid-template-columns" => {
             style.grid_columns = parse_grid_columns_count(val);
         }
-        "color" => style.color = normalize_css_color(val),
-        "background" | "background-color" => style.background_color = normalize_css_color(val),
+        "color" => {
+            if val.eq_ignore_ascii_case("inherit") || val.eq_ignore_ascii_case("currentcolor") {
+                style.color = parent_style.map_or_else(|| "rgb(0, 0, 0)".to_owned(), |p| p.color.clone());
+            } else {
+                style.color = normalize_css_color(val);
+            }
+            style.properties.insert("color".to_owned(), style.color.clone());
+        }
+        "background" | "background-color" => {
+            style.background_color = normalize_css_color(val);
+            style.properties.insert("background-color".to_owned(), style.background_color.clone());
+        }
         "opacity" => {
             if let Ok(op) = val.trim().parse::<f32>() {
                 style.opacity = op.clamp(0.0, 1.0);
@@ -1127,31 +1486,40 @@ fn parse_box_shorthand(val: &str, font_size: f32) -> Option<EdgeSizes> {
 }
 
 pub fn parse_px(raw: &str, font_size: f32) -> Option<f32> {
+    parse_px_with_viewport(raw, font_size, 1280.0, 720.0)
+}
+
+pub fn parse_px_with_viewport(
+    raw: &str,
+    font_size: f32,
+    viewport_w: f32,
+    viewport_h: f32,
+) -> Option<f32> {
     let s = raw.trim().to_ascii_lowercase();
     if s == "0" {
         return Some(0.0);
     }
     if let Some(inner) = s.strip_prefix("calc(").and_then(|r| r.strip_suffix(')')) {
-        return eval_simple_math_expr(inner, font_size);
+        return eval_simple_math_expr(inner, font_size, viewport_w, viewport_h);
     }
     if let Some(inner) = s.strip_prefix("min(").and_then(|r| r.strip_suffix(')')) {
         let vals: Vec<f32> = inner
             .split(',')
-            .filter_map(|p| parse_px(p, font_size))
+            .filter_map(|p| parse_px_with_viewport(p, font_size, viewport_w, viewport_h))
             .collect();
         return vals.into_iter().reduce(f32::min);
     }
     if let Some(inner) = s.strip_prefix("max(").and_then(|r| r.strip_suffix(')')) {
         let vals: Vec<f32> = inner
             .split(',')
-            .filter_map(|p| parse_px(p, font_size))
+            .filter_map(|p| parse_px_with_viewport(p, font_size, viewport_w, viewport_h))
             .collect();
         return vals.into_iter().reduce(f32::max);
     }
     if let Some(inner) = s.strip_prefix("clamp(").and_then(|r| r.strip_suffix(')')) {
         let vals: Vec<f32> = inner
             .split(',')
-            .filter_map(|p| parse_px(p, font_size))
+            .filter_map(|p| parse_px_with_viewport(p, font_size, viewport_w, viewport_h))
             .collect();
         if vals.len() == 3 {
             return Some(vals[1].max(vals[0]).min(vals[2]));
@@ -1166,29 +1534,45 @@ pub fn parse_px(raw: &str, font_size: f32) -> Option<f32> {
     if let Some(em) = s.strip_suffix("em") {
         return em.trim().parse::<f32>().ok().map(|v| v * font_size);
     }
+    for suffix in ["dvh", "svh", "lvh", "vh"] {
+        if let Some(num) = s.strip_suffix(suffix) {
+            return num.trim().parse::<f32>().ok().map(|v| v * (viewport_h / 100.0));
+        }
+    }
+    for suffix in ["dvw", "svw", "lvw", "vw"] {
+        if let Some(num) = s.strip_suffix(suffix) {
+            return num.trim().parse::<f32>().ok().map(|v| v * (viewport_w / 100.0));
+        }
+    }
     s.parse::<f32>().ok()
 }
 
-fn eval_simple_math_expr(expr: &str, font_size: f32) -> Option<f32> {
+fn eval_simple_math_expr(expr: &str, font_size: f32, viewport_w: f32, viewport_h: f32) -> Option<f32> {
     if let Some((lhs, rhs)) = expr.split_once(" + ") {
-        return Some(parse_px(lhs, font_size)? + parse_px(rhs, font_size)?);
+        return Some(
+            parse_px_with_viewport(lhs, font_size, viewport_w, viewport_h)?
+                + parse_px_with_viewport(rhs, font_size, viewport_w, viewport_h)?,
+        );
     }
     if let Some((lhs, rhs)) = expr.split_once(" - ") {
-        return Some(parse_px(lhs, font_size)? - parse_px(rhs, font_size)?);
+        return Some(
+            parse_px_with_viewport(lhs, font_size, viewport_w, viewport_h)?
+                - parse_px_with_viewport(rhs, font_size, viewport_w, viewport_h)?,
+        );
     }
     if let Some((lhs, rhs)) = expr.split_once('*') {
-        let a = parse_px(lhs, font_size)?;
-        let b = parse_px(rhs, font_size)?;
+        let a = parse_px_with_viewport(lhs, font_size, viewport_w, viewport_h)?;
+        let b = parse_px_with_viewport(rhs, font_size, viewport_w, viewport_h)?;
         return Some(a * b);
     }
     if let Some((lhs, rhs)) = expr.split_once('/') {
-        let a = parse_px(lhs, font_size)?;
-        let b = parse_px(rhs, font_size)?;
+        let a = parse_px_with_viewport(lhs, font_size, viewport_w, viewport_h)?;
+        let b = parse_px_with_viewport(rhs, font_size, viewport_w, viewport_h)?;
         if b.abs() > f32::EPSILON {
             return Some(a / b);
         }
     }
-    parse_px(expr, font_size)
+    parse_px_with_viewport(expr, font_size, viewport_w, viewport_h)
 }
 
 pub fn parse_grid_columns_count(raw: &str) -> usize {

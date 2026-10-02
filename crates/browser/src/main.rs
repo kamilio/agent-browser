@@ -120,9 +120,30 @@ fn extract_interactive_items(browser: &mut MultiTabBrowser) -> Vec<InteractiveIt
                     hiddenAncestor = true;
                     break;
                 }
-                if (p.classList && (p.classList.contains('hideme') || p.classList.contains('d-none') || p.classList.contains('u-hidden') || p.classList.contains('is-hidden') || p.classList.contains('v-cloak'))) {
+                if (p.hasAttribute && p.hasAttribute('fs-cc')) {
                     hiddenAncestor = true;
                     break;
+                }
+                if (p.tagName && p.tagName.toLowerCase() === 'dialog' && !p.hasAttribute('open')) {
+                    hiddenAncestor = true;
+                    break;
+                }
+                if (p.classList) {
+                    const clsStr = typeof p.className === 'string' ? p.className : '';
+                    const tokens = clsStr.trim().split(/\s+/);
+                    const hasOpenOrResp = tokens.some(t =>
+                        t === 'open' || t === 'is-open' || t === 'show' || t === 'in' || t === 'active' || t === 'is-active' || t === 'visible' || t === 'navbar-sidebar--show' ||
+                        t.endsWith(':block') || t.endsWith(':flex') || t.endsWith(':grid') || t.endsWith(':inline') || t.endsWith(':inline-block') || t.endsWith(':inline-flex') || t.endsWith(':table') || t.endsWith(':visible') || t.endsWith(':opacity-100') ||
+                        ((t.startsWith('d-sm-') || t.startsWith('d-md-') || t.startsWith('d-lg-') || t.startsWith('d-xl-')) && !t.endsWith('-none'))
+                    );
+                    if (!hasOpenOrResp && tokens.some(t =>
+                        t === 'hidden' || t === 'd-none' || t === 'u-hidden' || t === 'is-hidden' || t === 'invisible' || t === 'opacity-0' || t === 'v-cloak' || t === 'hideme' ||
+                        t === 'modal' || t === 'navbar-sidebar' || t === 'navbar-sidebar__backdrop' || t === 'offcanvas' || t === 'off-canvas' || t === 'mobile-menu-drawer' ||
+                        t === 'w-form-done' || t === 'w-form-fail' || t === 'fs-cc-prefs' || t === 'fs-cc-banner' || t === 'fs-cc-manager' || t === 'cookie-banner' || t === 'cookie-modal'
+                    )) {
+                        hiddenAncestor = true;
+                        break;
+                    }
                 }
                 const pid = p.id || '';
                 if (pid === 'vector-main-menu-dropdown' || pid === 'vector-page-tools-dropdown' || pid === 'vector-appearance-dropdown' || pid === 'vector-user-links-dropdown' || pid === 'vector-sticky-header') {
@@ -137,9 +158,9 @@ fn extract_interactive_items(browser: &mut MultiTabBrowser) -> Vec<InteractiveIt
             }
             if (hiddenAncestor) continue;
             if (tag === 'input' && (el.getAttribute('type') || '').toLowerCase() === 'checkbox') {
-                const cid = el.getAttribute('id') || '';
-                const ccls = typeof el.className === 'string' ? el.className : '';
-                if (cid.startsWith('__') || ccls.includes('md-toggle') || ccls.includes('vector-menu-checkbox') || (cid.startsWith('vector-') && cid.endsWith('-checkbox'))) continue;
+                const cid = (el.getAttribute('id') || '').toLowerCase();
+                const ccls = (typeof el.className === 'string' ? el.className : '').toLowerCase();
+                if (cid.startsWith('__') || ['burger', 'toggle', 'drop', 'menu', 'nav-trigger', 'drawer', 'sidebar', 'toctree', 'vector-', 'md-'].some(k => cid.includes(k) || ccls.includes(k))) continue;
             }
             if ((tag === 'input' || tag === 'button') && out.length < 25 && typeof window.getComputedStyle === 'function') {
                 const cs = window.getComputedStyle(el);
@@ -1022,7 +1043,13 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
             } else {
                 let trimmed = raw_line.trim();
                 let is_bare_index_num = trimmed.len() <= 2 && trimmed.chars().all(|c| c.is_ascii_digit());
-                if !trimmed.is_empty() && !is_bare_index_num {
+                let is_llm_prompt_banner = trimmed.contains("To view this page as Markdown")
+                    || trimmed.contains("llms.txt for a full index of all documentation");
+                if !trimmed.is_empty()
+                    && !is_bare_index_num
+                    && !is_llm_prompt_banner
+                    && non_empty_md.last().copied() != Some(trimmed)
+                {
                     non_empty_md.push(trimmed);
                     in_code_fence_flags.push(false);
                 }
@@ -1033,23 +1060,36 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
             .enumerate()
             .take(300)
             .find_map(|(idx, l)| {
-                if !in_code_fence_flags.get(idx).copied().unwrap_or(false) && l.starts_with("# ") {
+                if !in_code_fence_flags.get(idx).copied().unwrap_or(false)
+                    && l.starts_with("# ")
+                    && !l.to_ascii_lowercase().contains("sponsor")
+                {
                     Some(idx)
                 } else {
                     None
                 }
             })
             .filter(|&idx| {
-                idx <= 15
-                    || !non_empty_md[..idx].iter().any(|prev| {
-                        prev.len() >= 65
-                            && !prev.starts_with('[')
-                            && !prev.starts_with('-')
-                            && !prev.starts_with('|')
-                            && !prev.contains("](")
-                            && !prev.contains("fallback because")
-                            && !prev.to_ascii_lowercase().contains("cookie")
-                    })
+                (idx == 0 || idx + 3 < non_empty_md.len())
+                    && (idx <= 40
+                    || non_empty_md[..idx]
+                        .iter()
+                        .filter(|prev| {
+                            let pl = prev.to_ascii_lowercase();
+                            prev.len() >= 100
+                                && !prev.starts_with('[')
+                                && !prev.starts_with('-')
+                                && !prev.starts_with('|')
+                                && !prev.starts_with('<')
+                                && !prev.contains("](")
+                                && !prev.contains("fallback because")
+                                && !pl.contains("cookie")
+                                && !pl.contains("subscribe")
+                                && !pl.contains("newsletter")
+                                && !pl.contains("marketing")
+                        })
+                        .count()
+                        < 2)
             })
             .or_else(|| {
                 non_empty_md
@@ -1060,14 +1100,34 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                         if in_code_fence_flags.get(idx).copied().unwrap_or(false) {
                             return None;
                         }
-                        if !((l.starts_with("## ") || l.starts_with("### ")) && *l != "## Contents") {
+                        let ll = l.to_ascii_lowercase();
+                        if !((l.starts_with("## ") || l.starts_with("### "))
+                            && *l != "## Contents"
+                            && !ll.contains("sponsor"))
+                        {
+                            return None;
+                        }
+                        let has_earlier_hero_prose = non_empty_md[..idx].iter().any(|prev| {
+                            let pl = prev.to_ascii_lowercase();
+                            prev.len() >= 45
+                                && !prev.starts_with('[')
+                                && !prev.starts_with('-')
+                                && !prev.starts_with('|')
+                                && !prev.starts_with('<')
+                                && !prev.contains("](")
+                                && !pl.contains("cookie")
+                                && !pl.contains("copyright")
+                        });
+                        if has_earlier_hero_prose {
                             return None;
                         }
                         let next_slice = &non_empty_md[idx + 1..(idx + 6).min(non_empty_md.len())];
-                        let followed_by_nav_bullets = next_slice
-                            .iter()
-                            .take(3)
-                            .all(|nl| nl.starts_with("- ") && nl.len() < 35);
+                        let followed_by_nav_bullets = next_slice.len() >= 3
+                            && next_slice.iter().take(3).all(|nl| {
+                                (nl.starts_with("- ") && nl.len() < 35)
+                                    || (nl.starts_with("- [") && nl.ends_with(')'))
+                                    || nl.contains("Expand or Collapse")
+                            });
                         if !followed_by_nav_bullets {
                             Some(idx)
                         } else {
@@ -1081,14 +1141,35 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                     .enumerate()
                     .take(90)
                     .find_map(|(idx, l)| {
-                        if !in_code_fence_flags.get(idx).copied().unwrap_or(false)
-                            && (l.starts_with("## ") || l.starts_with("### ") || l.starts_with("#### "))
-                            && *l != "## Contents"
-                        {
-                            Some(idx)
-                        } else {
-                            None
+                        if in_code_fence_flags.get(idx).copied().unwrap_or(false) {
+                            return None;
                         }
+                        let ll = l.to_ascii_lowercase();
+                        if l.len() >= 40
+                            && !l.starts_with('-')
+                            && !l.starts_with('|')
+                            && !l.starts_with('!')
+                            && !l.starts_with('[')
+                            && !ll.contains("copyright")
+                            && !l.contains('©')
+                            && !l.contains("Expand or Collapse")
+                        {
+                            if idx > 0 {
+                                let prev = non_empty_md[idx - 1];
+                                if (12..=60).contains(&prev.len())
+                                    && !prev.starts_with('-')
+                                    && !prev.starts_with('[')
+                                    && !prev.starts_with('|')
+                                {
+                                    return Some(idx - 1);
+                                }
+                            }
+                            return Some(idx);
+                        }
+                        if l.starts_with("#### ") && *l != "## Contents" {
+                            return Some(idx);
+                        }
+                        None
                     })
             })
             .unwrap_or(0);
@@ -1667,7 +1748,7 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                         {
                             final_url = session.current_url().unwrap_or(&current_url).to_owned();
                             title = session
-                                .evaluate_to_string("document.title")
+                                .evaluate_to_string("document.title || (document.querySelector('h1, h2, h3') && document.querySelector('h1, h2, h3').textContent.trim()) || location.hostname")
                                 .unwrap_or_default();
                             selected_idx = 0;
                             page_dirty = true;

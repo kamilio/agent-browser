@@ -375,6 +375,12 @@ pub fn tokenize_html(input: &str) -> Vec<HtmlToken> {
 
         // Start tag `<tag ...>`
         let start = pos + 1;
+        if start < len && (bytes[start] == b'?' || bytes[start] == b'!') {
+            let close = input[start..].find('>').map_or(len, |off| start + off);
+            tokens.push(HtmlToken::Comment(input[start..close].to_owned()));
+            pos = (close + 1).min(len);
+            continue;
+        }
         if start >= len || !bytes[start].is_ascii_alphabetic() {
             tokens.push(HtmlToken::Text("<".to_owned()));
             pos += 1;
@@ -699,7 +705,7 @@ fn build_tree(
                         let html = ensure_html(tree, &mut html_id, &mut stack, html_tag_idx)?;
                         for (k, v) in attributes {
                             if !tree.has_attribute(html, &k)? {
-                                tree.set_attribute(html, &k, &v)?;
+                                let _ = tree.set_attribute(html, &k, &v);
                             }
                         }
                         continue;
@@ -714,7 +720,7 @@ fn build_tree(
                         )?;
                         for (k, v) in attributes {
                             if !tree.has_attribute(head, &k)? {
-                                tree.set_attribute(head, &k, &v)?;
+                                let _ = tree.set_attribute(head, &k, &v);
                             }
                         }
                         if !stack.iter().any(|e| e.id == head) {
@@ -738,7 +744,7 @@ fn build_tree(
                         )?;
                         for (k, v) in attributes {
                             if !tree.has_attribute(body, &k)? {
-                                tree.set_attribute(body, &k, &v)?;
+                                let _ = tree.set_attribute(body, &k, &v);
                             }
                         }
                         continue;
@@ -891,7 +897,7 @@ fn build_tree(
                     } else {
                         attr_k.as_str()
                     };
-                    tree.set_attribute(el_id, final_k, &attr_v)?;
+                    let _ = tree.set_attribute(el_id, final_k, &attr_v);
                 }
                 tree.insert(parent_id, el_id, before_id)?;
 

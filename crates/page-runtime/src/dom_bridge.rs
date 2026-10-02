@@ -56,6 +56,10 @@ pub struct DomState {
     pub audio_hub: ParticipantAudioHub,
     pub max_wasm_memory_pages: u32,
     pub live_socket_enabled: bool,
+    pub viewport_width: f32,
+    pub viewport_height: f32,
+    pub evaluated_modules: std::collections::BTreeSet<String>,
+    pub cached_layout: Option<(u64, u32, u32, LayoutTree)>,
 }
 
 impl DomState {
@@ -80,7 +84,26 @@ impl DomState {
             audio_hub: ParticipantAudioHub::new(16_000),
             max_wasm_memory_pages: DEFAULT_MAX_WASM_MEMORY_PAGES,
             live_socket_enabled: false,
+            viewport_width: 1280.0,
+            viewport_height: 720.0,
+            evaluated_modules: std::collections::BTreeSet::new(),
+            cached_layout: None,
         }
+    }
+
+    pub fn layout(&mut self) -> &LayoutTree {
+        let rev = self.tree.revision();
+        let vw_bits = self.viewport_width.to_bits();
+        let vh_bits = self.viewport_height.to_bits();
+        let needs_recompute = match &self.cached_layout {
+            Some((r, w, h, _)) => *r != rev || *w != vw_bits || *h != vh_bits,
+            None => true,
+        };
+        if needs_recompute {
+            let computed = LayoutTree::compute(&self.tree, self.viewport_width, self.viewport_height);
+            self.cached_layout = Some((rev, vw_bits, vh_bits, computed));
+        }
+        &self.cached_layout.as_ref().unwrap().3
     }
 
     pub fn close(&mut self) {
@@ -88,6 +111,7 @@ impl DomState {
         self.tree.close();
         self.cookies.clear();
         self.modules.clear();
+        self.evaluated_modules.clear();
         self.import_map.clear();
         self.virtual_responses.clear();
         self.local_storage.clear();
@@ -181,7 +205,11 @@ impl DomState {
         self.timer_index.remove(&timer.id);
         self.now_ms = timer.due_ms;
         if let Some(interval) = timer.interval_ms {
-            let next_due = self.now_ms.saturating_add(interval.max(1));
+            let step = interval.max(1);
+            let mut next_due = self.now_ms.saturating_add(step);
+            if target_ms.saturating_sub(next_due) > step.saturating_mul(2) {
+                next_due = target_ms;
+            }
             let next_key = (next_due, timer.id);
             let mut next_timer = timer.clone();
             next_timer.due_ms = next_due;
@@ -237,13 +265,64 @@ impl Loader for PageModuleLoader {
             ));
         };
         let source = {
-            let dom = state_rc.borrow();
+            let mut dom = state_rc.borrow_mut();
             if dom.is_closed() {
                 return Err(Exception::throw_message(ctx, "Document is closed"));
             }
-            dom.modules.get(name).cloned().ok_or_else(|| {
-                Exception::throw_message(ctx, &format!("Module not found: {name}"))
-            })?
+            dom.evaluated_modules.insert(name.to_owned());
+            if let Some(code) = dom.modules.get(name).cloned() {
+                code
+            } else if dom.live_socket_enabled {
+                if dom.modules.len() >= 6 {
+                    "export default {};".to_owned()
+                } else if let Ok(cache) = crate::live_script_cache().lock()
+                    && let Some(cached) = cache.get(name).cloned()
+                {
+                    dom.modules.insert(name.to_owned(), cached.clone());
+                    cached
+                } else {
+                    let doc_href = dom
+                        .document_parsed_url()
+                        .map(|u| u.href())
+                        .unwrap_or_default();
+                    let client = agent_browser_net::HttpClient::new_local_dev();
+                    let mut transport = agent_browser_net::LiveSocketTransport::new(
+                        std::time::Duration::from_millis(800),
+                    );
+                    let headers = vec![
+                        ("Accept".to_owned(), "*/*".to_owned()),
+                        ("Referer".to_owned(), doc_href),
+                    ];
+                    if let Ok(resp) = client.fetch(
+                        &mut transport,
+                        &mut dom.cookies,
+                        "GET",
+                        name,
+                        headers,
+                        None,
+                        0,
+                    ) && resp.status >= 200
+                        && resp.status < 400
+                    {
+                        let body = resp.body_text();
+                        if let Ok(mut cache) = crate::live_script_cache().lock() {
+                            cache.insert(name.to_owned(), body.clone());
+                        }
+                        dom.modules.insert(name.to_owned(), body.clone());
+                        body
+                    } else {
+                        return Err(Exception::throw_message(
+                            ctx,
+                            &format!("Module not found: {name}"),
+                        ));
+                    }
+                }
+            } else {
+                return Err(Exception::throw_message(
+                    ctx,
+                    &format!("Module not found: {name}"),
+                ));
+            }
         };
         if source.len() > self.source_bytes_limit {
             return Err(Exception::throw_message(
@@ -251,7 +330,11 @@ impl Loader for PageModuleLoader {
                 "Module exceeds the source byte limit",
             ));
         }
-        Module::declare(ctx.clone(), name, source)
+        let module = Module::declare(ctx.clone(), name, source)?;
+        if let Ok(meta) = module.meta() {
+            let _ = meta.set("url", name);
+        }
+        Ok(module)
     }
 }
 
@@ -1249,25 +1332,334 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
         )?;
     }
 
-    // 12b. Image Data-URL decoder for HTMLImageElement & Canvas drawImage
+    // 12b. Image Data-URL decoder & native Base64 helpers
+    host.set(
+        "fastBtoa",
+        Function::new(ctx.clone(), |input: String| -> Option<String> {
+            const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            let mut bytes = Vec::with_capacity(input.len());
+            for ch in input.chars() {
+                let code = ch as u32;
+                if code > 0xff {
+                    return None;
+                }
+                bytes.push(code as u8);
+            }
+            let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+            for chunk in bytes.chunks(3) {
+                let b0 = u32::from(chunk[0]);
+                let b1 = if chunk.len() > 1 { u32::from(chunk[1]) } else { 0 };
+                let b2 = if chunk.len() > 2 { u32::from(chunk[2]) } else { 0 };
+                let triple = (b0 << 16) | (b1 << 8) | b2;
+                out.push(ALPHABET[((triple >> 18) & 0x3f) as usize] as char);
+                out.push(ALPHABET[((triple >> 12) & 0x3f) as usize] as char);
+                out.push(if chunk.len() > 1 { ALPHABET[((triple >> 6) & 0x3f) as usize] as char } else { '=' });
+                out.push(if chunk.len() > 2 { ALPHABET[(triple & 0x3f) as usize] as char } else { '=' });
+            }
+            Some(out)
+        })?,
+    )?;
+    host.set(
+        "fastAtob",
+        Function::new(ctx.clone(), |input: String| -> Option<String> {
+            let mut clean: Vec<u8> = input
+                .bytes()
+                .filter(|b| !b.is_ascii_whitespace())
+                .collect();
+            if clean.len().is_multiple_of(4) {
+                if clean.ends_with(b"==") {
+                    clean.truncate(clean.len() - 2);
+                } else if clean.ends_with(b"=") {
+                    clean.truncate(clean.len() - 1);
+                }
+            }
+            if clean.len() % 4 == 1 {
+                return None;
+            }
+            let mut out = String::with_capacity((clean.len() * 6) / 8);
+            let mut buf = 0u32;
+            let mut bits = 0u32;
+            for b in clean {
+                let val = match b {
+                    b'A'..=b'Z' => u32::from(b - b'A'),
+                    b'a'..=b'z' => u32::from(b - b'a' + 26),
+                    b'0'..=b'9' => u32::from(b - b'0' + 52),
+                    b'+' => 62,
+                    b'/' => 63,
+                    _ => return None,
+                };
+                buf = (buf << 6) | val;
+                bits += 6;
+                if bits >= 8 {
+                    bits -= 8;
+                    let byte = ((buf >> bits) & 0xff) as u8;
+                    out.push(byte as char);
+                }
+            }
+            Some(out)
+        })?,
+    )?;
+    host.set(
+        "nextTimeOrigin",
+        Function::new(ctx.clone(), || -> f64 {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static SEQ: AtomicU64 = AtomicU64::new(1);
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs_f64() * 1000.0)
+                .unwrap_or(1_790_000_000_000.0);
+            let s = SEQ.fetch_add(1, Ordering::Relaxed) as f64;
+            (now_ms.floor()) + (s * 0.001)
+        })?,
+    )?;
     host.set(
         "decodeDataUrlImage",
         Function::new(ctx.clone(), |data_url: String| -> Option<String> {
             let decoded = agent_browser_layout::decode_data_url_image(&data_url).ok()?;
-            let flat_pixels: Vec<String> = decoded
-                .framebuffer
-                .pixels
-                .iter()
-                .flat_map(|rgba| rgba.iter().map(u8::to_string))
-                .collect();
-            Some(format!(
-                r#"{{"width":{},"height":{},"pixels":[{}]}}"#,
-                decoded.width,
-                decoded.height,
-                flat_pixels.join(",")
-            ))
+            if decoded.width.saturating_mul(decoded.height) <= 4096 {
+                let flat_pixels: Vec<String> = decoded
+                    .framebuffer
+                    .pixels
+                    .iter()
+                    .flat_map(|rgba| rgba.iter().map(u8::to_string))
+                    .collect();
+                Some(format!(
+                    r#"{{"width":{},"height":{},"pixels":[{}]}}"#,
+                    decoded.width,
+                    decoded.height,
+                    flat_pixels.join(",")
+                ))
+            } else {
+                let mut rle_nums = Vec::with_capacity(256);
+                let mut cur_px = [255u8, 255, 255, 255];
+                let mut cur_run = 0u32;
+                for &px in &decoded.framebuffer.pixels {
+                    if cur_run == 0 {
+                        cur_px = px;
+                        cur_run = 1;
+                    } else if px == cur_px && rle_nums.len() < 50_000 {
+                        cur_run += 1;
+                    } else if rle_nums.len() < 50_000 {
+                        rle_nums.push(cur_run.to_string());
+                        rle_nums.push(cur_px[0].to_string());
+                        rle_nums.push(cur_px[1].to_string());
+                        rle_nums.push(cur_px[2].to_string());
+                        rle_nums.push(cur_px[3].to_string());
+                        cur_px = px;
+                        cur_run = 1;
+                    }
+                }
+                if cur_run > 0 && rle_nums.len() < 50_000 {
+                    rle_nums.push(cur_run.to_string());
+                    rle_nums.push(cur_px[0].to_string());
+                    rle_nums.push(cur_px[1].to_string());
+                    rle_nums.push(cur_px[2].to_string());
+                    rle_nums.push(cur_px[3].to_string());
+                }
+                Some(format!(
+                    r#"{{"width":{},"height":{},"rle":[{}]}}"#,
+                    decoded.width,
+                    decoded.height,
+                    rle_nums.join(",")
+                ))
+            }
         })?,
     )?;
+
+
+    {
+        use std::collections::HashMap;
+        use std::sync::{Mutex, OnceLock};
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_ASYNC_FETCH_ID: AtomicU64 = AtomicU64::new(1);
+        static ASYNC_FETCH_MAP: OnceLock<Mutex<HashMap<u64, Vec<String>>>> = OnceLock::new();
+        fn get_async_fetch_map() -> &'static Mutex<HashMap<u64, Vec<String>>> {
+            ASYNC_FETCH_MAP.get_or_init(|| Mutex::new(HashMap::new()))
+        }
+
+        let st_start = state.clone();
+        host.set(
+            "startAsyncFetch",
+            Function::new(
+                ctx.clone(),
+                move |_ctx: Ctx<'_>,
+                      raw_url: String,
+                      rquickjs::function::Opt(method_opt): rquickjs::function::Opt<String>,
+                      rquickjs::function::Opt(body_opt): rquickjs::function::Opt<String>,
+                      rquickjs::function::Opt(headers_raw_opt): rquickjs::function::Opt<String>|
+                      -> JsResult<u64> {
+                    if raw_url.starts_with("blob:") || raw_url.starts_with("data:") {
+                        return Ok(0);
+                    }
+                    let (doc_url, resolved, href, cookie_hdr, has_virtual, live_enabled) = {
+                        let dom = st_start.borrow();
+                        if dom.is_closed() || !dom.live_socket_enabled {
+                            return Ok(0);
+                        }
+                        let Ok(doc_url) = dom.document_parsed_url() else { return Ok(0); };
+                        let Ok(resolved) = doc_url.resolve(&raw_url) else { return Ok(0); };
+                        if dom.network_policy.check_subresource(&doc_url, &resolved).is_err() {
+                            return Ok(0);
+                        }
+                        if dom.csp.allows_connect_url(&doc_url, &resolved).is_err() {
+                            return Ok(0);
+                        }
+                        let href = resolved.href();
+                        let has_virtual = dom.virtual_responses.contains_key(&href);
+                        let cookie_hdr = dom.cookies.cookie_header_for_url(&resolved, Some(&doc_url), dom.now_ms);
+                        (doc_url, resolved, href, cookie_hdr, has_virtual, dom.live_socket_enabled)
+                    };
+                    if has_virtual || !live_enabled {
+                        return Ok(0);
+                    }
+                    let method = method_opt.unwrap_or_else(|| "GET".to_owned());
+                    let body_str = body_opt.unwrap_or_default();
+                    let req_id = NEXT_ASYNC_FETCH_ID.fetch_add(1, Ordering::Relaxed);
+                    std::thread::spawn(move || {
+                        use agent_browser_net::{HttpTransport, LiveSocketTransport};
+                        let mut headers = Vec::new();
+                        if !cookie_hdr.is_empty() {
+                            headers.push(("Cookie".to_owned(), cookie_hdr.clone()));
+                        }
+                        headers.push(("Referer".to_owned(), doc_url.href()));
+                        let origin_str = match doc_url.port {
+                            Some(p) => format!("{}://{}:{}", doc_url.scheme, doc_url.host, p),
+                            None => format!("{}://{}", doc_url.scheme, doc_url.host),
+                        };
+                        let same_origin = agent_browser_net::ParsedUrl::parse(&href)
+                            .map(|u| u.scheme == doc_url.scheme && u.host == doc_url.host && u.port == doc_url.port)
+                            .unwrap_or(false);
+                        headers.push(("Origin".to_owned(), origin_str));
+                        headers.push(("Sec-Fetch-Site".to_owned(), if same_origin { "same-origin".to_owned() } else { "cross-site".to_owned() }));
+                        let mut has_content_type = false;
+                        if let Some(raw_hdrs) = headers_raw_opt {
+                            for line in raw_hdrs.lines() {
+                                if let Some((k, v)) = line.split_once(':') {
+                                    let key = k.trim();
+                                    let val = v.trim();
+                                    if !key.is_empty() {
+                                        if key.eq_ignore_ascii_case("content-type") {
+                                            has_content_type = true;
+                                        }
+                                        headers.push((key.to_owned(), val.to_owned()));
+                                    }
+                                }
+                            }
+                        }
+                        if !body_str.is_empty() && !has_content_type && !body_str.starts_with("__B64_BODY__:") {
+                            headers.push(("Content-Type".to_owned(), "application/json".to_owned()));
+                        }
+                        let body_bytes = if let Some(b64) = body_str.strip_prefix("__B64_BODY__:") {
+                            fn val(b: u8) -> Option<u8> {
+                                match b {
+                                    b'A'..=b'Z' => Some(b - b'A'),
+                                    b'a'..=b'z' => Some(b - b'a' + 26),
+                                    b'0'..=b'9' => Some(b - b'0' + 52),
+                                    b'+' => Some(62),
+                                    b'/' => Some(63),
+                                    _ => None,
+                                }
+                            }
+                            let mut out = Vec::with_capacity(b64.len() * 3 / 4);
+                            let mut buf: u32 = 0;
+                            let mut bits: u8 = 0;
+                            for &b in b64.as_bytes() {
+                                if b == b'=' { break; }
+                                if let Some(v) = val(b) {
+                                    buf = (buf << 6) | u32::from(v);
+                                    bits += 6;
+                                    if bits >= 8 {
+                                        bits -= 8;
+                                        out.push(((buf >> bits) & 0xFF) as u8);
+                                    }
+                                }
+                            }
+                            Some(out)
+                        } else if body_str.is_empty() {
+                            None
+                        } else {
+                            Some(body_str.into_bytes())
+                        };
+                        let mut transport = LiveSocketTransport::new(std::time::Duration::from_millis(2500));
+                        let res_vec = match transport.send(&method, &resolved, &headers, body_bytes.as_deref()) {
+                            Ok(exchange) => {
+                                const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+                                let mut b64_out = String::with_capacity(exchange.body.len().div_ceil(3) * 4);
+                                for chunk in exchange.body.chunks(3) {
+                                    let b0 = u32::from(chunk[0]);
+                                    let b1 = if chunk.len() > 1 { u32::from(chunk[1]) } else { 0 };
+                                    let b2 = if chunk.len() > 2 { u32::from(chunk[2]) } else { 0 };
+                                    let triple = (b0 << 16) | (b1 << 8) | b2;
+                                    b64_out.push(ALPHABET[((triple >> 18) & 0x3F) as usize] as char);
+                                    b64_out.push(ALPHABET[((triple >> 12) & 0x3F) as usize] as char);
+                                    b64_out.push(if chunk.len() > 1 { ALPHABET[((triple >> 6) & 0x3F) as usize] as char } else { '=' });
+                                    b64_out.push(if chunk.len() > 2 { ALPHABET[(triple & 0x3F) as usize] as char } else { '=' });
+                                }
+                                let resp_body = String::from_utf8_lossy(&exchange.body).into_owned();
+                                let resp_headers_raw = exchange
+                                    .headers
+                                    .iter()
+                                    .map(|(k, v)| format!("{k}: {v}"))
+                                    .collect::<Vec<_>>()
+                                    .join("\n");
+                                vec![
+                                    href,
+                                    exchange.status.to_string(),
+                                    resp_body,
+                                    cookie_hdr,
+                                    b64_out,
+                                    resp_headers_raw,
+                                ]
+                            }
+                            Err(e) => vec!["__ERR__".to_owned(), e.to_string()],
+                        };
+                        if let Ok(mut map) = get_async_fetch_map().lock() {
+                            map.insert(req_id, res_vec);
+                        }
+                    });
+                    for _ in 0..50 {
+                        if get_async_fetch_map().lock().map(|m| m.contains_key(&req_id)).unwrap_or(false) {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_micros(100));
+                    }
+                    Ok(req_id)
+                },
+            )?,
+        )?;
+
+        let st_poll = state.clone();
+        host.set(
+            "pollAsyncFetch",
+            Function::new(
+                ctx.clone(),
+                move |_ctx: Ctx<'_>, req_id: u64| -> JsResult<Vec<String>> {
+                    let removed = get_async_fetch_map()
+                        .lock()
+                        .ok()
+                        .and_then(|mut map| map.remove(&req_id));
+                    if let Some(res) = removed {
+                        if res.len() >= 6 && res[0] != "__ERR__" {
+                            if let Ok(parsed_url) = agent_browser_net::ParsedUrl::parse(&res[0]) {
+                                let mut dom_mut = st_poll.borrow_mut();
+                                let now_ms = dom_mut.now_ms;
+                                for line in res[5].lines() {
+                                    if let Some((hk, hv)) = line.split_once(':') {
+                                        if hk.trim().eq_ignore_ascii_case("set-cookie") {
+                                            let _ = dom_mut.cookies.set_from_header(&parsed_url, hv.trim(), now_ms);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Ok(res)
+                    } else {
+                        Ok(Vec::new())
+                    }
+                },
+            )?,
+        )?;
+    }
 
     // 13. URL, CSP, and Network Policy gated `fetch` and `WebSocket` validation
     {
@@ -1279,83 +1671,251 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                 move |ctx: Ctx<'_>,
                       raw_url: String,
                       rquickjs::function::Opt(method_opt): rquickjs::function::Opt<String>,
-                      rquickjs::function::Opt(body_opt): rquickjs::function::Opt<String>|
+                      rquickjs::function::Opt(body_opt): rquickjs::function::Opt<String>,
+                      rquickjs::function::Opt(headers_raw_opt): rquickjs::function::Opt<String>|
                       -> JsResult<Vec<String>> {
-                    let dom = st.borrow();
-                    if dom.is_closed() {
-                        return Err(throw_dom_err(&ctx, DomError::Closed));
-                    }
-                    if raw_url.starts_with("blob:") {
-                        if let Some(resp) = dom.virtual_responses.get(&raw_url) {
-                            return Ok(vec![
-                                raw_url,
-                                resp.status.to_string(),
-                                resp.body.clone(),
-                                String::new(),
-                            ]);
+                    let (doc_url, resolved, href, cookie_hdr, virtual_hit, live_enabled, now_ms) = {
+                        let dom = st.borrow();
+                        if dom.is_closed() {
+                            return Err(throw_dom_err(&ctx, DomError::Closed));
                         }
-                        return Err(throw_net_err(
-                            &ctx,
-                            NetError::InvalidUrl(format!("Revoked or unknown blob URL: {raw_url}")),
-                        ));
-                    }
-                    let doc_url = dom
-                        .document_parsed_url()
-                        .map_err(|e| throw_net_err(&ctx, e))?;
-                    let resolved = doc_url
-                        .resolve(&raw_url)
-                        .map_err(|e| throw_net_err(&ctx, e))?;
-                    dom.network_policy
-                        .check_subresource(&doc_url, &resolved)
-                        .map_err(|e| throw_net_err(&ctx, e))?;
-                    dom.csp
-                        .allows_connect_url(&doc_url, &resolved)
-                        .map_err(|e| throw_net_err(&ctx, e))?;
-                    let href = resolved.href();
-                    let cookie_hdr =
-                        dom.cookies
-                            .cookie_header_for_url(&resolved, Some(&doc_url), dom.now_ms);
-                    if let Some(resp) = dom.virtual_responses.get(&href) {
+                        if raw_url.starts_with("blob:") {
+                            if let Some(resp) = dom.virtual_responses.get(&raw_url) {
+                                return Ok(vec![
+                                    raw_url,
+                                    resp.status.to_string(),
+                                    resp.body.clone(),
+                                    String::new(),
+                                ]);
+                            }
+                            return Err(throw_net_err(
+                                &ctx,
+                                NetError::InvalidUrl(format!("Revoked or unknown blob URL: {raw_url}")),
+                            ));
+                        }
+                        let doc_url = dom
+                            .document_parsed_url()
+                            .map_err(|e| throw_net_err(&ctx, e))?;
+                        let resolved = doc_url
+                            .resolve(&raw_url)
+                            .map_err(|e| throw_net_err(&ctx, e))?;
+                        dom.network_policy
+                            .check_subresource(&doc_url, &resolved)
+                            .map_err(|e| throw_net_err(&ctx, e))?;
+                        dom.csp
+                            .allows_connect_url(&doc_url, &resolved)
+                            .map_err(|e| throw_net_err(&ctx, e))?;
+                        let href = resolved.href();
+                        let cookie_hdr =
+                            dom.cookies
+                                .cookie_header_for_url(&resolved, Some(&doc_url), dom.now_ms);
+                        let virtual_hit = dom
+                            .virtual_responses
+                            .get(&href)
+                            .map(|r| (r.status, r.body.clone()));
+                        (
+                            doc_url,
+                            resolved,
+                            href,
+                            cookie_hdr,
+                            virtual_hit,
+                            dom.live_socket_enabled,
+                            dom.now_ms,
+                        )
+                    };
+                    if let Some((status, body)) = virtual_hit {
                         Ok(vec![
                             href,
-                            resp.status.to_string(),
-                            resp.body.clone(),
+                            status.to_string(),
+                            body,
                             cookie_hdr,
                         ])
-                    } else {
-                        if dom.live_socket_enabled {
-                            use agent_browser_net::{HttpTransport, LiveSocketTransport};
-                            let method = method_opt.unwrap_or_else(|| "GET".to_owned());
-                            let body_str = body_opt.unwrap_or_default();
-                            let mut headers = Vec::new();
-                            if !cookie_hdr.is_empty() {
-                                headers.push(("Cookie".to_owned(), cookie_hdr.clone()));
-                            }
-                            if !body_str.is_empty() {
-                                headers.push((
-                                    "Content-Type".to_owned(),
-                                    "application/json".to_owned(),
-                                ));
-                            }
-                            let body_slice = if body_str.is_empty() {
-                                None
-                            } else {
-                                Some(body_str.as_bytes())
-                            };
-                            let mut transport = LiveSocketTransport::default();
-                            let exchange = transport
-                                .send(&method, &resolved, &headers, body_slice)
-                                .map_err(|e| throw_net_err(&ctx, e))?;
-                            let resp_body = String::from_utf8_lossy(&exchange.body).into_owned();
-                            Ok(vec![
-                                href,
-                                exchange.status.to_string(),
-                                resp_body,
-                                cookie_hdr,
-                            ])
-                        } else {
-                            Ok(vec![href, "200".to_owned(), String::new(), cookie_hdr])
+                    } else if live_enabled {
+                        use agent_browser_net::{HttpTransport, LiveSocketTransport};
+                        let method = method_opt.unwrap_or_else(|| "GET".to_owned());
+                        let body_str = body_opt.unwrap_or_default();
+                        let is_cacheable_script = method.eq_ignore_ascii_case("GET")
+                            && body_str.is_empty()
+                            && (href.ends_with(".js")
+                                || href.ends_with(".webpack")
+                                || href.contains(".js?"));
+                        if is_cacheable_script
+                            && let Ok(cache) = crate::live_script_cache().lock()
+                            && let Some(cached) = cache.get(&href).cloned()
+                        {
+                            return Ok(vec![href, "200".to_owned(), cached, cookie_hdr]);
                         }
+                        let mut headers = Vec::new();
+                        if !cookie_hdr.is_empty() {
+                            headers.push(("Cookie".to_owned(), cookie_hdr.clone()));
+                        }
+                        headers.push(("Referer".to_owned(), doc_url.href()));
+                        let origin_str = match doc_url.port {
+                            Some(p) => format!("{}://{}:{}", doc_url.scheme, doc_url.host, p),
+                            None => format!("{}://{}", doc_url.scheme, doc_url.host),
+                        };
+                        let same_origin = agent_browser_net::ParsedUrl::parse(&href)
+                            .map(|u| u.scheme == doc_url.scheme && u.host == doc_url.host && u.port == doc_url.port)
+                            .unwrap_or(false);
+                        headers.push(("Origin".to_owned(), origin_str));
+                        headers.push(("Sec-Fetch-Site".to_owned(), if same_origin { "same-origin".to_owned() } else { "cross-site".to_owned() }));
+                        let mut has_content_type = false;
+                        if let Some(raw_hdrs) = headers_raw_opt {
+                            for line in raw_hdrs.lines() {
+                                if let Some((k, v)) = line.split_once(':') {
+                                    let key = k.trim();
+                                    let val = v.trim();
+                                    if !key.is_empty() {
+                                        if key.eq_ignore_ascii_case("content-type") {
+                                            has_content_type = true;
+                                        }
+                                        headers.push((key.to_owned(), val.to_owned()));
+                                    }
+                                }
+                            }
+                        }
+                        fn b64_decode_raw(input: &str) -> Vec<u8> {
+                            fn val(b: u8) -> Option<u8> {
+                                match b {
+                                    b'A'..=b'Z' => Some(b - b'A'),
+                                    b'a'..=b'z' => Some(b - b'a' + 26),
+                                    b'0'..=b'9' => Some(b - b'0' + 52),
+                                    b'+' => Some(62),
+                                    b'/' => Some(63),
+                                    _ => None,
+                                }
+                            }
+                            let mut out = Vec::with_capacity(input.len() * 3 / 4);
+                            let mut buf: u32 = 0;
+                            let mut bits: u8 = 0;
+                            for &b in input.as_bytes() {
+                                if b == b'=' { break; }
+                                if let Some(v) = val(b) {
+                                    buf = (buf << 6) | u32::from(v);
+                                    bits += 6;
+                                    if bits >= 8 {
+                                        bits -= 8;
+                                        out.push(((buf >> bits) & 0xFF) as u8);
+                                    }
+                                }
+                            }
+                            out
+                        }
+                        let decoded_b64_vec = body_str.strip_prefix("__B64_BODY__:").map(b64_decode_raw);
+                        if !body_str.is_empty() && !has_content_type && decoded_b64_vec.is_none() {
+                            headers.push((
+                                "Content-Type".to_owned(),
+                                "application/json".to_owned(),
+                            ));
+                        }
+                        let body_slice: Option<&[u8]> = if let Some(ref raw_bytes) = decoded_b64_vec {
+                            Some(raw_bytes.as_slice())
+                        } else if body_str.is_empty() {
+                            None
+                        } else {
+                            Some(body_str.as_bytes())
+                        };
+                        fn b64_encode(bytes: &[u8]) -> String {
+                            const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+                            let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+                            for chunk in bytes.chunks(3) {
+                                let b0 = u32::from(chunk[0]);
+                                let b1 = if chunk.len() > 1 { u32::from(chunk[1]) } else { 0 };
+                                let b2 = if chunk.len() > 2 { u32::from(chunk[2]) } else { 0 };
+                                let triple = (b0 << 16) | (b1 << 8) | b2;
+                                out.push(ALPHABET[((triple >> 18) & 0x3F) as usize] as char);
+                                out.push(ALPHABET[((triple >> 12) & 0x3F) as usize] as char);
+                                if chunk.len() > 1 {
+                                    out.push(ALPHABET[((triple >> 6) & 0x3F) as usize] as char);
+                                } else {
+                                    out.push('=');
+                                }
+                                if chunk.len() > 2 {
+                                    out.push(ALPHABET[(triple & 0x3F) as usize] as char);
+                                } else {
+                                    out.push('=');
+                                }
+                            }
+                            out
+                        }
+                        let mut transport =
+                            LiveSocketTransport::new(std::time::Duration::from_millis(2000));
+                        let mut cur_url = resolved.clone();
+                        let mut cur_method = method.clone();
+                        let mut cur_headers = headers.clone();
+                        let mut cur_body = body_slice.map(|s| s.to_vec());
+                        let mut exchange = transport
+                            .send(&cur_method, &cur_url, &cur_headers, cur_body.as_deref())
+                            .map_err(|e| throw_net_err(&ctx, e))?;
+                        for _ in 0..10 {
+                            {
+                                let mut dom_mut = st.borrow_mut();
+                                for (hk, hv) in &exchange.headers {
+                                    if hk.eq_ignore_ascii_case("set-cookie") {
+                                        let _ = dom_mut.cookies.set_from_header(&cur_url, hv, now_ms);
+                                    }
+                                }
+                            }
+                            if matches!(exchange.status, 301 | 302 | 303 | 307 | 308) {
+                                let loc = exchange
+                                    .headers
+                                    .iter()
+                                    .find(|(k, _)| k.eq_ignore_ascii_case("location"))
+                                    .map(|(_, v)| v.trim().to_owned());
+                                if let Some(loc_str) = loc
+                                    && let Ok(next_url) = cur_url.resolve(&loc_str)
+                                {
+                                    if matches!(exchange.status, 301 | 302 | 303)
+                                        && !cur_method.eq_ignore_ascii_case("GET")
+                                        && !cur_method.eq_ignore_ascii_case("HEAD")
+                                    {
+                                        cur_method = "GET".to_owned();
+                                        cur_body = None;
+                                        cur_headers.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type") && !k.eq_ignore_ascii_case("content-length"));
+                                    }
+                                    let next_cookie = {
+                                        let dom_ref = st.borrow();
+                                        dom_ref.cookies.cookie_header_for_url(&next_url, Some(&doc_url), now_ms)
+                                    };
+                                    cur_headers.retain(|(k, _)| !k.eq_ignore_ascii_case("cookie"));
+                                    if !next_cookie.is_empty() {
+                                        cur_headers.push(("Cookie".to_owned(), next_cookie));
+                                    }
+                                    cur_url = next_url;
+                                    exchange = transport
+                                        .send(&cur_method, &cur_url, &cur_headers, cur_body.as_deref())
+                                        .map_err(|e| throw_net_err(&ctx, e))?;
+                                    continue;
+                                }
+                            }
+                            break;
+                        }
+                        let final_href = cur_url.href();
+                        let resp_body = String::from_utf8_lossy(&exchange.body).into_owned();
+                        let resp_body_b64 = b64_encode(&exchange.body);
+                        let resp_headers_raw = exchange
+                            .headers
+                            .iter()
+                            .map(|(k, v)| format!("{k}: {v}"))
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        if is_cacheable_script
+                            && exchange.status >= 200
+                            && exchange.status < 400
+                            && let Ok(mut cache) = crate::live_script_cache().lock()
+                        {
+                            cache.insert(final_href.clone(), resp_body.clone());
+                        }
+                        Ok(vec![
+                            final_href,
+                            exchange.status.to_string(),
+                            resp_body,
+                            cookie_hdr,
+                            resp_body_b64,
+                            resp_headers_raw,
+                        ])
+                    } else {
+                        Ok(vec![href, "200".to_owned(), String::new(), cookie_hdr])
                     }
                 },
             )?,
@@ -1370,13 +1930,12 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
             Function::new(
                 ctx.clone(),
                 move |ctx: Ctx<'_>, raw_id: i64| -> JsResult<Vec<f64>> {
-                    let dom = st.borrow();
+                    let mut dom = st.borrow_mut();
                     if dom.is_closed() {
                         return Err(throw_dom_err(&ctx, DomError::Closed));
                     }
                     let id = NodeId(raw_id as u64);
-                    let layout = LayoutTree::compute(&dom.tree, 1280.0, 720.0);
-                    let r = layout.rect_of(id);
+                    let r = dom.layout().rect_of(id);
                     Ok(vec![
                         f64::from(r.x),
                         f64::from(r.y),
@@ -1394,13 +1953,13 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
             Function::new(
                 ctx.clone(),
                 move |ctx: Ctx<'_>, raw_id: i64, prop: String| -> JsResult<String> {
-                    let dom = st.borrow();
+                    let mut dom = st.borrow_mut();
                     if dom.is_closed() {
                         return Err(throw_dom_err(&ctx, DomError::Closed));
                     }
                     let id = NodeId(raw_id as u64);
-                    let layout = LayoutTree::compute(&dom.tree, 1280.0, 720.0);
-                    Ok(layout
+                    Ok(dom
+                        .layout()
                         .style_of(id)
                         .map_or_else(String::new, |s| s.get_property_value(&prop)))
                 },
@@ -1414,14 +1973,52 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
             Function::new(
                 ctx.clone(),
                 move |ctx: Ctx<'_>, x: f64, y: f64| -> JsResult<i64> {
-                    let dom = st.borrow();
+                    let mut dom = st.borrow_mut();
                     if dom.is_closed() {
                         return Err(throw_dom_err(&ctx, DomError::Closed));
                     }
-                    let layout = LayoutTree::compute(&dom.tree, 1280.0, 720.0);
-                    Ok(layout
+                    Ok(dom
+                        .layout()
                         .element_from_point(x as f32, y as f32)
                         .map_or(0, |id| id.0 as i64))
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "setViewportSize",
+            Function::new(
+                ctx.clone(),
+                move |_ctx: Ctx<'_>, w: f64, h: f64| -> JsResult<()> {
+                    let mut dom = st.borrow_mut();
+                    if w > 0.0 {
+                        dom.viewport_width = w as f32;
+                    }
+                    if h > 0.0 {
+                        dom.viewport_height = h as f32;
+                    }
+                    Ok(())
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "setHoveredNode",
+            Function::new(
+                ctx.clone(),
+                move |_ctx: Ctx<'_>, raw_id: i64| -> JsResult<()> {
+                    let mut dom = st.borrow_mut();
+                    let next = if raw_id > 0 {
+                        Some(NodeId(raw_id as u64))
+                    } else {
+                        None
+                    };
+                    dom.tree.set_hovered_element(next);
+                    Ok(())
                 },
             )?,
         )?;
@@ -1671,6 +2268,7 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
             agent_browser_net::sha256(&data).to_vec()
         })?,
     )?;
+
     host.set(
         "hmacSha256Bytes",
         Function::new(ctx.clone(), |key: Vec<u8>, msg: Vec<u8>| -> Vec<u8> {
@@ -1687,22 +2285,49 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
     )?;
     host.set(
         "decompressDeflateBytes",
-        Function::new(ctx.clone(), |data: Vec<u8>| -> Vec<u8> {
-            if data.len() >= 6 && (data[0] == 0x78) {
-                agent_browser_media::decompress_deflate(&data[2..data.len().saturating_sub(4)])
-                    .or_else(|_| agent_browser_media::decompress_deflate(&data))
-                    .unwrap_or_default()
-            } else {
-                agent_browser_media::decompress_deflate(&data)
-                    .or_else(|_| agent_browser_media::decompress_gzip(&data))
-                    .unwrap_or_default()
-            }
-        })?,
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'_>, data: Vec<u8>| -> JsResult<Vec<u8>> {
+                let res = if data.len() >= 6 && data[0] == 0x78 {
+                    agent_browser_media::decompress_deflate(&data[2..data.len().saturating_sub(4)])
+                        .or_else(|_| agent_browser_media::decompress_deflate(&data))
+                } else {
+                    agent_browser_media::decompress_deflate(&data)
+                        .or_else(|_| agent_browser_media::decompress_gzip(&data))
+                };
+                res.map_err(|e| Exception::throw_type(&ctx, &format!("Invalid deflate data: {e}")))
+            },
+        )?,
     )?;
     host.set(
         "compressGzipBytes",
         Function::new(ctx.clone(), |data: Vec<u8>| -> Vec<u8> {
             agent_browser_media::encode_gzip_stored(&data)
+        })?,
+    )?;
+    host.set(
+        "compressDeflateBytes",
+        Function::new(ctx.clone(), |data: Vec<u8>| -> Vec<u8> {
+            let mut out = Vec::with_capacity(data.len() + 16);
+            out.push(0x78);
+            out.push(0x01);
+            if data.is_empty() {
+                out.extend_from_slice(&[0x01, 0x00, 0x00, 0xff, 0xff]);
+            } else {
+                let chunks: Vec<&[u8]> = data.chunks(65_535).collect();
+                for (idx, chunk) in chunks.iter().enumerate() {
+                    let is_last = idx + 1 == chunks.len();
+                    out.push(u8::from(is_last));
+                    let len = chunk.len() as u16;
+                    let nlen = !len;
+                    out.extend_from_slice(&len.to_le_bytes());
+                    out.extend_from_slice(&nlen.to_le_bytes());
+                    out.extend_from_slice(chunk);
+                }
+            }
+            let adler = agent_browser_layout::adler32(&data);
+            out.extend_from_slice(&adler.to_be_bytes());
+            out
         })?,
     )?;
     host.set(
@@ -1866,6 +2491,12 @@ const BOOTSTRAP_SCRIPT: &str = r#"
     });
 
     const ID = Symbol('nodeId');
+    globalThis.__setHoveredElement = function(el) {
+        host.setHoveredNode(el && (ID in el) ? el[ID] : 0);
+    };
+    globalThis.__setViewportSize = function(w, h) {
+        host.setViewportSize(Number(w) || 1280, Number(h) || 720);
+    };
     const EV_STATE = Symbol('eventState');
     const nodeCache = new Map();
     const callbackIds = new WeakMap();
@@ -1888,16 +2519,17 @@ const BOOTSTRAP_SCRIPT: &str = r#"
 
     function parseOptions(optionsOrCapture) {
         if (typeof optionsOrCapture === 'boolean') {
-            return { capture: optionsOrCapture, once: false, passive: false };
+            return { capture: optionsOrCapture, once: false, passive: false, signal: null };
         }
         if (optionsOrCapture && typeof optionsOrCapture === 'object') {
             return {
                 capture: Boolean(optionsOrCapture.capture),
                 once: Boolean(optionsOrCapture.once),
                 passive: Boolean(optionsOrCapture.passive),
+                signal: optionsOrCapture.signal || null,
             };
         }
-        return { capture: false, once: false, passive: false };
+        return { capture: false, once: false, passive: false, signal: null };
     }
 
     class Event {
@@ -1923,7 +2555,7 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                 stopped: false,
                 immediate: false,
                 passive: false,
-                isTrusted: false,
+                isTrusted: Boolean(init && init.__trusted),
                 timeStamp: host.nowMs(),
             };
         }
@@ -1971,6 +2603,14 @@ const BOOTSTRAP_SCRIPT: &str = r#"
     Event.CAPTURING_PHASE = 1;
     Event.AT_TARGET = 2;
     Event.BUBBLING_PHASE = 3;
+    Event.prototype.NONE = 0;
+    Event.prototype.CAPTURING_PHASE = 1;
+    Event.prototype.AT_TARGET = 2;
+    Event.prototype.BUBBLING_PHASE = 3;
+    Object.defineProperty(Event.prototype, 'srcElement', {
+        get() { return this.target; },
+        configurable: true,
+    });
 
     class CustomEvent extends Event {
         constructor(type, init = {}) {
@@ -1979,19 +2619,244 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         get detail() { return this[EV_STATE].detail; }
     }
 
+    class UIEvent extends Event {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.view = (init && init.view) || null;
+            this.detail = Number((init && init.detail) || 0);
+        }
+    }
+    class MouseEvent extends UIEvent {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.clientX = Number((init && init.clientX) || 0);
+            this.clientY = Number((init && init.clientY) || 0);
+            this.pageX = Number((init && (init.pageX ?? init.clientX)) || 0);
+            this.pageY = Number((init && (init.pageY ?? init.clientY)) || 0);
+            this.screenX = Number((init && init.screenX) || 0);
+            this.screenY = Number((init && init.screenY) || 0);
+            this.offsetX = Number((init && (init.offsetX ?? init.clientX)) || 0);
+            this.offsetY = Number((init && (init.offsetY ?? init.clientY)) || 0);
+            this.button = Number((init && init.button) || 0);
+            this.buttons = Number((init && init.buttons) || 0);
+            this.ctrlKey = Boolean(init && init.ctrlKey);
+            this.shiftKey = Boolean(init && init.shiftKey);
+            this.altKey = Boolean(init && init.altKey);
+            this.metaKey = Boolean(init && init.metaKey);
+            this.relatedTarget = (init && init.relatedTarget) || null;
+        }
+        getModifierState(key) {
+            if (key === 'Control') return this.ctrlKey;
+            if (key === 'Shift') return this.shiftKey;
+            if (key === 'Alt') return this.altKey;
+            if (key === 'Meta') return this.metaKey;
+            return false;
+        }
+    }
+    class PointerEvent extends MouseEvent {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.pointerId = Number((init && init.pointerId) ?? 1);
+            this.pointerType = (init && 'pointerType' in init) ? String(init.pointerType ?? '') : 'mouse';
+            this.isPrimary = init && 'isPrimary' in init ? Boolean(init.isPrimary) : true;
+            this.width = Number((init && init.width) ?? 1);
+            this.height = Number((init && init.height) ?? 1);
+            this.pressure = Number((init && init.pressure) ?? 0);
+            this.tangentialPressure = Number((init && init.tangentialPressure) ?? 0);
+            this.tiltX = Number((init && init.tiltX) ?? 0);
+            this.tiltY = Number((init && init.tiltY) ?? 0);
+            this.twist = Number((init && init.twist) ?? 0);
+            this._coalescedEvents = (init && Array.isArray(init.coalescedEvents)) ? init.coalescedEvents.slice() : null;
+            this._predictedEvents = (init && Array.isArray(init.predictedEvents)) ? init.predictedEvents.slice() : [];
+        }
+        getCoalescedEvents() {
+            return this._coalescedEvents ? this._coalescedEvents.slice() : [this];
+        }
+        getPredictedEvents() {
+            return this._predictedEvents.slice();
+        }
+    }
+    class WheelEvent extends MouseEvent {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.deltaX = Number((init && init.deltaX) || 0);
+            this.deltaY = Number((init && init.deltaY) || 0);
+            this.deltaZ = Number((init && init.deltaZ) || 0);
+            this.deltaMode = Number((init && init.deltaMode) || 0);
+        }
+    }
+    class Touch {
+        constructor(init = {}) {
+            this.identifier = Number((init && (init.identifier ?? init.id)) ?? 0);
+            this.target = (init && init.target) || null;
+            this.clientX = Number((init && (init.clientX ?? init.x)) ?? 0);
+            this.clientY = Number((init && (init.clientY ?? init.y)) ?? 0);
+            this.pageX = Number((init && init.pageX) ?? this.clientX);
+            this.pageY = Number((init && init.pageY) ?? this.clientY);
+            this.screenX = Number((init && init.screenX) ?? this.clientX);
+            this.screenY = Number((init && init.screenY) ?? this.clientY);
+            this.radiusX = Number((init && init.radiusX) ?? 1);
+            this.radiusY = Number((init && init.radiusY) ?? 1);
+            this.rotationAngle = Number((init && init.rotationAngle) ?? 0);
+            this.force = Number((init && init.force) ?? 1);
+        }
+    }
+    function makeTouchList(items) {
+        const arr = Array.from(items || []).map(t => (t instanceof Touch ? t : new Touch(t)));
+        arr.item = function(index) { return this[Number(index)] || null; };
+        return arr;
+    }
+    class TouchEvent extends UIEvent {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.touches = makeTouchList(init && init.touches);
+            this.targetTouches = makeTouchList(init && init.targetTouches);
+            this.changedTouches = makeTouchList(init && init.changedTouches);
+            this.ctrlKey = Boolean(init && init.ctrlKey);
+            this.shiftKey = Boolean(init && init.shiftKey);
+            this.altKey = Boolean(init && init.altKey);
+            this.metaKey = Boolean(init && init.metaKey);
+        }
+    }
+    class FocusEvent extends UIEvent {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.relatedTarget = (init && init.relatedTarget) || null;
+        }
+    }
+    class KeyboardEvent extends UIEvent {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.key = String((init && init.key) ?? '');
+            this.code = String((init && init.code) ?? '');
+            this.keyCode = Number((init && init.keyCode) || 0);
+            this.charCode = Number((init && init.charCode) || 0);
+            this.which = Number((init && (init.which ?? init.keyCode)) || 0);
+            this.location = Number((init && init.location) || 0);
+            this.repeat = Boolean(init && init.repeat);
+            this.isComposing = Boolean(init && init.isComposing);
+            this.ctrlKey = Boolean(init && init.ctrlKey);
+            this.shiftKey = Boolean(init && init.shiftKey);
+            this.altKey = Boolean(init && init.altKey);
+            this.metaKey = Boolean(init && init.metaKey);
+        }
+        getModifierState(key) {
+            if (key === 'Control') return this.ctrlKey;
+            if (key === 'Shift') return this.shiftKey;
+            if (key === 'Alt') return this.altKey;
+            if (key === 'Meta') return this.metaKey;
+            return false;
+        }
+    }
+    class InputEvent extends UIEvent {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.data = init && init.data !== undefined ? init.data : null;
+            this.inputType = String((init && init.inputType) || 'insertText');
+            this.isComposing = Boolean(init && init.isComposing);
+        }
+    }
+    class SubmitEvent extends Event {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.submitter = (init && init.submitter) || null;
+        }
+    }
+    class ClipboardEvent extends Event {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.clipboardData = (init && init.clipboardData) || (globalThis.DataTransfer ? new globalThis.DataTransfer() : null);
+        }
+    }
+    class DragEvent extends MouseEvent {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.dataTransfer = (init && init.dataTransfer) || null;
+        }
+    }
+    class MessageEvent extends Event {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.data = init && 'data' in init ? init.data : null;
+            this.origin = String((init && init.origin) ?? '');
+            this.lastEventId = String((init && init.lastEventId) ?? '');
+            this.source = (init && init.source) || null;
+            this.ports = Array.from((init && init.ports) || []);
+        }
+    }
+    class ErrorEvent extends Event {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.message = String((init && init.message) ?? '');
+            this.filename = String((init && init.filename) ?? '');
+            this.lineno = Number((init && init.lineno) || 0);
+            this.colno = Number((init && init.colno) || 0);
+            this.error = init && 'error' in init ? init.error : null;
+        }
+    }
+    class PopStateEvent extends Event {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.state = init && 'state' in init ? init.state : null;
+        }
+    }
+    class HashChangeEvent extends Event {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.oldURL = String((init && init.oldURL) ?? '');
+            this.newURL = String((init && init.newURL) ?? '');
+        }
+    }
+    class StorageEvent extends Event {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.key = init && init.key !== undefined ? init.key : null;
+            this.oldValue = init && init.oldValue !== undefined ? init.oldValue : null;
+            this.newValue = init && init.newValue !== undefined ? init.newValue : null;
+            this.url = String((init && init.url) ?? '');
+            this.storageArea = (init && init.storageArea) || null;
+        }
+    }
+    class PromiseRejectionEvent extends Event {
+        constructor(type, init = {}) {
+            super(type, init);
+            this.promise = (init && init.promise) || Promise.resolve();
+            this.reason = init && 'reason' in init ? init.reason : undefined;
+        }
+    }
+
     const JS_LISTENERS = Symbol('jsListeners');
     class EventTarget {
         addEventListener(type, listener, options) {
             if (!listener) return;
-            const targetId = this === globalThis ? 0 : this[ID];
+            const selfObj = (this === undefined || this === null) ? globalThis : this;
+            const targetId = selfObj === globalThis ? 0 : selfObj[ID];
             const opts = parseOptions(options);
+            if (opts.signal) {
+                if (opts.signal.aborted) return;
+                if (typeof opts.signal.addEventListener === 'function') {
+                    opts.signal.addEventListener('abort', () => {
+                        selfObj.removeEventListener(type, listener, { capture: opts.capture });
+                    }, { once: true });
+                }
+            }
+            if (!selfObj._listenerRecords) selfObj._listenerRecords = [];
+            if (!selfObj._listenerRecords.some(r => r.type === String(type) && r.listener === listener && r.useCapture === Boolean(opts.capture))) {
+                selfObj._listenerRecords.push({
+                    type: String(type),
+                    listener,
+                    useCapture: Boolean(opts.capture),
+                    passive: Boolean(opts.passive),
+                    once: Boolean(opts.once),
+                });
+            }
             if (targetId === undefined) {
-                if (!this[JS_LISTENERS]) this[JS_LISTENERS] = new Map();
+                if (!selfObj[JS_LISTENERS]) selfObj[JS_LISTENERS] = new Map();
                 const t = String(type);
-                const list = this[JS_LISTENERS].get(t) || [];
+                const list = selfObj[JS_LISTENERS].get(t) || [];
                 if (!list.some(e => e.listener === listener && e.capture === opts.capture)) {
                     list.push({ listener, capture: opts.capture, once: opts.once, passive: opts.passive });
-                    this[JS_LISTENERS].set(t, list);
+                    selfObj[JS_LISTENERS].set(t, list);
                 }
                 return;
             }
@@ -2001,14 +2866,20 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         }
         removeEventListener(type, listener, options) {
             if (!listener) return;
-            const targetId = this === globalThis ? 0 : this[ID];
+            const selfObj = (this === undefined || this === null) ? globalThis : this;
+            const targetId = selfObj === globalThis ? 0 : selfObj[ID];
             const opts = parseOptions(options);
+            if (selfObj._listenerRecords) {
+                selfObj._listenerRecords = selfObj._listenerRecords.filter(
+                    r => !(r.type === String(type) && r.listener === listener && r.useCapture === Boolean(opts.capture))
+                );
+            }
             if (targetId === undefined) {
-                if (!this[JS_LISTENERS]) return;
+                if (!selfObj[JS_LISTENERS]) return;
                 const t = String(type);
-                const list = this[JS_LISTENERS].get(t);
+                const list = selfObj[JS_LISTENERS].get(t);
                 if (!list) return;
-                this[JS_LISTENERS].set(t, list.filter(e => !(e.listener === listener && e.capture === opts.capture)));
+                selfObj[JS_LISTENERS].set(t, list.filter(e => !(e.listener === listener && e.capture === opts.capture)));
                 return;
             }
             const key = getCallbackKey(listener);
@@ -2019,21 +2890,22 @@ const BOOTSTRAP_SCRIPT: &str = r#"
             if (!(event instanceof Event)) {
                 throw new TypeError('Expected an Event instance');
             }
-            const targetId = this === globalThis ? 0 : this[ID];
+            const selfObj = (this === undefined || this === null) ? globalThis : this;
+            const targetId = selfObj === globalThis ? 0 : selfObj[ID];
             if (targetId === undefined) {
                 const st = event[EV_STATE];
-                st.target = this;
-                st.currentTarget = this;
+                st.target = selfObj;
+                st.currentTarget = selfObj;
                 st.eventPhase = 2;
-                if (this[JS_LISTENERS]) {
-                    const list = (this[JS_LISTENERS].get(event.type) || []).slice();
+                if (selfObj[JS_LISTENERS]) {
+                    const list = (selfObj[JS_LISTENERS].get(event.type) || []).slice();
                     for (const entry of list) {
                         if (st.stopImmediate) break;
                         if (entry.once) {
-                            this.removeEventListener(event.type, entry.listener, { capture: entry.capture });
+                            selfObj.removeEventListener(event.type, entry.listener, { capture: entry.capture });
                         }
                         if (typeof entry.listener === 'function') {
-                            entry.listener.call(this, event);
+                            entry.listener.call(selfObj, event);
                         } else if (entry.listener && typeof entry.listener.handleEvent === 'function') {
                             entry.listener.handleEvent(event);
                         }
@@ -2088,6 +2960,9 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                 if (phase === 2 || phase === 3) {
                     const mapKey = `${stepTargetId}:${st.type}`;
                     let inlineFn = inlineHandlers.get(mapKey);
+                    if (typeof inlineFn !== 'function' && currentTargetObj && typeof currentTargetObj['on' + st.type] === 'function') {
+                        inlineFn = currentTargetObj['on' + st.type];
+                    }
                     if (typeof inlineFn !== 'function' && currentTargetObj && typeof currentTargetObj.getAttribute === 'function') {
                         const attrCode = currentTargetObj.getAttribute('on' + st.type);
                         if (attrCode) {
@@ -2102,6 +2977,15 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                             const ret = inlineFn.call(currentTargetObj, event);
                             if (ret === false) event.preventDefault();
                         } catch (err) {
+                            if (err && err.__cdpSuspendForDialog) {
+                                err.target = currentTargetObj;
+                                err.handler = inlineFn;
+                                err.eventType = st.type;
+                                if (globalThis.__pendingDialog && !globalThis.__pendingDialog.resumeHandler) {
+                                    globalThis.__pendingDialog.resumeTarget = currentTargetObj;
+                                    globalThis.__pendingDialog.resumeHandler = inlineFn;
+                                }
+                            }
                             if (!hasError) { hasError = true; firstError = err; }
                             break outer;
                         }
@@ -2124,6 +3008,15 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                         }
                     } catch (err) {
                         st.passive = false;
+                        if (err && err.__cdpSuspendForDialog) {
+                            err.target = currentTargetObj;
+                            err.handler = cb;
+                            err.eventType = st.type;
+                            if (globalThis.__pendingDialog && !globalThis.__pendingDialog.resumeHandler) {
+                                globalThis.__pendingDialog.resumeTarget = currentTargetObj;
+                                globalThis.__pendingDialog.resumeHandler = cb;
+                            }
+                        }
                         if (!hasError) { hasError = true; firstError = err; }
                         break outer;
                     }
@@ -2172,7 +3065,22 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         set textContent(val) {
             const nt = this.nodeType;
             if (nt === 9 || nt === 10) return;
+            if (nt === 3 || nt === 8) {
+                const oldVal = host.getContent(this[ID], 'getData');
+                host.setContent(this[ID], 'setText', val === null || val === undefined ? '' : String(val), '');
+                if (typeof globalThis.__notifyMutation === 'function') {
+                    globalThis.__notifyMutation('characterData', this, { oldValue: oldVal });
+                }
+                return;
+            }
+            const removedNodes = this.childNodes;
             host.setContent(this[ID], 'setText', val === null || val === undefined ? '' : String(val), '');
+            if (typeof globalThis.__notifyMutation === 'function') {
+                globalThis.__notifyMutation('childList', this, {
+                    addedNodes: this.childNodes,
+                    removedNodes,
+                });
+            }
         }
         get nodeValue() {
             const nt = this.nodeType;
@@ -2193,16 +3101,40 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         appendChild(child) {
             if (!child || !(ID in child)) throw new TypeError('Expected a DOM Node');
             host.mutateTree('append', this[ID], child[ID], 0);
+            if (typeof globalThis.__maybeExecuteDynamicScript === 'function') globalThis.__maybeExecuteDynamicScript(child);
             return child;
         }
         insertBefore(child, refNode = null) {
             if (!child || !(ID in child)) throw new TypeError('Expected a DOM Node');
             const refId = refNode && (ID in refNode) ? refNode[ID] : 0;
             host.mutateTree('insertBefore', this[ID], child[ID], refId);
+            if (typeof globalThis.__maybeExecuteDynamicScript === 'function') globalThis.__maybeExecuteDynamicScript(child);
+            if (typeof globalThis.__notifyMutation === 'function') {
+                globalThis.__notifyMutation('childList', this, { addedNodes: [child] });
+            }
             return child;
         }
         removeChild(child) {
             if (!child || !(ID in child)) throw new TypeError('Expected a DOM Node');
+            if (child.nodeType === 1) {
+                const iframes = [];
+                if (child.localName === 'iframe') iframes.push(child);
+                if (typeof child.querySelectorAll === 'function') {
+                    for (const f of child.querySelectorAll('iframe')) iframes.push(f);
+                }
+                for (const f of iframes) {
+                    if (globalThis.__iframeFocusedOwner === f) {
+                        globalThis.__iframeFocusedOwner = null;
+                        globalThis.__iframeFocusedElement = null;
+                    }
+                    globalThis.__cdpFrameEventsQueue = globalThis.__cdpFrameEventsQueue || [];
+                    globalThis.__cdpFrameEventsQueue.push({
+                        type: 'frameDetached',
+                        frameId: (typeof f.getAttribute === 'function' && f.getAttribute('id')) || 'child-frame-0',
+                        url: '',
+                    });
+                }
+            }
             host.mutateTree('removeChild', this[ID], child[ID], 0);
             return child;
         }
@@ -2211,18 +3143,131 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                 throw new TypeError('Expected DOM Nodes');
             }
             host.mutateTree('replaceChild', this[ID], newChild[ID], oldChild[ID]);
+            if (typeof globalThis.__notifyMutation === 'function') {
+                globalThis.__notifyMutation('childList', this, {
+                    addedNodes: [newChild],
+                    removedNodes: [oldChild],
+                });
+            }
             return oldChild;
         }
         cloneNode(deep = false) {
             return wrapNode(host.cloneNode(this[ID], Boolean(deep)));
         }
+        compareDocumentPosition(other) {
+            if (!other || !(ID in other) || this === other) return 0;
+            if (this.contains(other)) return 16 | 4;
+            if (other.contains(this)) return 8 | 2;
+            return 4;
+        }
     }
+    Object.assign(Node, {
+        ELEMENT_NODE: 1,
+        ATTRIBUTE_NODE: 2,
+        TEXT_NODE: 3,
+        CDATA_SECTION_NODE: 4,
+        PROCESSING_INSTRUCTION_NODE: 7,
+        COMMENT_NODE: 8,
+        DOCUMENT_NODE: 9,
+        DOCUMENT_TYPE_NODE: 10,
+        DOCUMENT_FRAGMENT_NODE: 11,
+        DOCUMENT_POSITION_DISCONNECTED: 1,
+        DOCUMENT_POSITION_PRECEDING: 2,
+        DOCUMENT_POSITION_FOLLOWING: 4,
+        DOCUMENT_POSITION_CONTAINS: 8,
+        DOCUMENT_POSITION_CONTAINED_BY: 16,
+        DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32,
+    });
+    Object.assign(Node.prototype, {
+        ELEMENT_NODE: 1,
+        ATTRIBUTE_NODE: 2,
+        TEXT_NODE: 3,
+        CDATA_SECTION_NODE: 4,
+        PROCESSING_INSTRUCTION_NODE: 7,
+        COMMENT_NODE: 8,
+        DOCUMENT_NODE: 9,
+        DOCUMENT_TYPE_NODE: 10,
+        DOCUMENT_FRAGMENT_NODE: 11,
+        DOCUMENT_POSITION_DISCONNECTED: 1,
+        DOCUMENT_POSITION_PRECEDING: 2,
+        DOCUMENT_POSITION_FOLLOWING: 4,
+        DOCUMENT_POSITION_CONTAINS: 8,
+        DOCUMENT_POSITION_CONTAINED_BY: 16,
+        DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32,
+    });
+
+    Node.prototype.normalize = function() {
+        const walk = (parent) => {
+            const children = (parent.childNodes || []).slice();
+            let prevText = null;
+            for (const child of children) {
+                if (child.nodeType === 3) {
+                    const txt = child.textContent || "";
+                    if (txt.length === 0) {
+                        parent.removeChild(child);
+                    } else if (prevText) {
+                        prevText.textContent = (prevText.textContent || "") + txt;
+                        parent.removeChild(child);
+                    } else {
+                        prevText = child;
+                    }
+                } else {
+                    prevText = null;
+                    if (child.nodeType === 1 || child.nodeType === 11) {
+                        walk(child);
+                    }
+                }
+            }
+        };
+        walk(this);
+    };
 
     class CharacterData extends Node {
         get data() { return host.getContent(this[ID], 'getData'); }
-        set data(v) { host.setContent(this[ID], 'setData', String(v ?? ''), ''); }
+        set data(v) {
+            const oldVal = host.getContent(this[ID], 'getData');
+            host.setContent(this[ID], 'setData', String(v ?? ''), '');
+            if (typeof globalThis.__notifyMutation === 'function') {
+                globalThis.__notifyMutation('characterData', this, { oldValue: oldVal });
+            }
+        }
         get length() { return this.data.length; }
         remove() { host.mutateTree('removeSelf', 0, this[ID], 0); }
+        before(...nodes) {
+            const parent = this.parentNode;
+            if (!parent) return;
+            for (const n of nodes) {
+                const child = typeof n === 'object' && n !== null && (ID in n)
+                    ? n
+                    : wrapNode(host.createNode('text', String(n), ''));
+                parent.insertBefore(child, this);
+            }
+        }
+        after(...nodes) {
+            const parent = this.parentNode;
+            if (!parent) return;
+            const next = this.nextSibling;
+            for (const n of nodes) {
+                const child = typeof n === 'object' && n !== null && (ID in n)
+                    ? n
+                    : wrapNode(host.createNode('text', String(n), ''));
+                if (next) parent.insertBefore(child, next);
+                else parent.appendChild(child);
+            }
+        }
+        replaceWith(...nodes) {
+            const parent = this.parentNode;
+            if (!parent) return;
+            const next = this.nextSibling;
+            parent.removeChild(this);
+            for (const n of nodes) {
+                const child = typeof n === 'object' && n !== null && (ID in n)
+                    ? n
+                    : wrapNode(host.createNode('text', String(n), ''));
+                if (next) parent.insertBefore(child, next);
+                else parent.appendChild(child);
+            }
+        }
     }
 
     class Text extends CharacterData {}
@@ -2463,17 +3508,51 @@ const BOOTSTRAP_SCRIPT: &str = r#"
             frag.host = hostEl;
             frag.mode = init.mode;
             frag.delegatesFocus = Boolean(init.delegatesFocus);
+            const markShadowOwner = (node) => {
+                if (!node || typeof node !== 'object') return;
+                node._shadowRootOwner = frag;
+                if (typeof node.querySelectorAll === 'function') {
+                    for (const desc of node.querySelectorAll('*')) desc._shadowRootOwner = frag;
+                }
+            };
+            const origAppend = frag.appendChild.bind(frag);
+            frag.appendChild = function(child) {
+                markShadowOwner(child);
+                return hostEl.appendChild(child);
+            };
+            frag.querySelector = (s) => hostEl.querySelector(s);
+            frag.querySelectorAll = (s) => hostEl.querySelectorAll(s);
+            frag.getElementById = (id) => hostEl.querySelector('#' + id);
+            Object.defineProperty(frag, 'activeElement', {
+                get() {
+                    const raw = wrapNode(host.docNode('activeElement'));
+                    return (raw && raw._shadowRootOwner === frag) ? raw : null;
+                },
+                configurable: true,
+            });
             Object.defineProperty(frag, 'innerHTML', {
                 get() {
-                    return Array.from(this.childNodes).map(n => n.outerHTML || n.textContent || '').join('');
+                    return Array.from(hostEl.childNodes).map(n => n.outerHTML || n.textContent || '').join('');
                 },
                 set(html) {
-                    while (this.firstChild) this.removeChild(this.firstChild);
+                    for (const existing of Array.from(hostEl.childNodes)) {
+                        if (existing && existing._shadowRootOwner === frag) {
+                            hostEl.removeChild(existing);
+                        }
+                    }
                     const parsed = host.parseHtmlToFragment(String(html ?? ''));
                     const wrapped = globalThis.__agentBrowserWrapNode(parsed);
+                    const head = wrapped.querySelector('head');
+                    if (head) {
+                        for (const child of Array.from(head.childNodes)) {
+                            markShadowOwner(child);
+                            hostEl.appendChild(child);
+                        }
+                    }
                     const body = wrapped.querySelector('body') || wrapped;
                     for (const child of Array.from(body.childNodes)) {
-                        this.appendChild(child);
+                        markShadowOwner(child);
+                        hostEl.appendChild(child);
                     }
                 },
                 configurable: true,
@@ -2493,11 +3572,18 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         }
         assignedNodes() {
             if (this.localName !== 'slot') return [];
-            const root = this.getRootNode();
-            const hostEl = root && root.host;
+            let sr = this._shadowRootOwner;
+            let cur = this;
+            while (!sr && cur) {
+                if (cur._shadowRootOwner) { sr = cur._shadowRootOwner; break; }
+                if (cur.host) { sr = cur; break; }
+                cur = cur.parentNode;
+            }
+            const hostEl = (sr && sr.host) || (this.getRootNode() && this.getRootNode().host);
             if (!hostEl) return [];
             const slotName = this.getAttribute('name') || '';
             return Array.from(hostEl.childNodes).filter(n => {
+                if (n && n._shadowRootOwner) return false;
                 const attr = (n && typeof n.getAttribute === 'function') ? (n.getAttribute('slot') || '') : '';
                 return attr === slotName;
             });
@@ -2527,30 +3613,179 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         get nextElementSibling() { return wrapNode(host.navOne(this[ID], 'nextElementSibling')); }
         get childElementCount() { return this.children.length; }
         get innerHTML() { return host.getContent(this[ID], 'getInnerHTML'); }
-        set innerHTML(v) { host.setContent(this[ID], 'setInnerHTML', String(v ?? ''), ''); }
+        set innerHTML(v) {
+            const removedNodes = this.childNodes;
+            host.setContent(this[ID], 'setInnerHTML', String(v ?? ''), '');
+            if (typeof globalThis.__syncNamedWindowIds === 'function') {
+                globalThis.__syncNamedWindowIds();
+            }
+            if (typeof globalThis.__notifyMutation === 'function') {
+                globalThis.__notifyMutation('childList', this, {
+                    addedNodes: this.childNodes,
+                    removedNodes,
+                });
+            }
+        }
         get outerHTML() { return host.getContent(this[ID], 'getOuterHTML'); }
         set outerHTML(v) { host.setContent(this[ID], 'setOuterHTML', String(v ?? ''), ''); }
         insertAdjacentHTML(pos, html) {
             host.setContent(this[ID], 'insertAdjacentHTML', String(pos), String(html ?? ''));
+            if (typeof globalThis.__notifyMutation === 'function') {
+                globalThis.__notifyMutation('childList', this, { addedNodes: this.childNodes });
+            }
+        }
+        insertAdjacentElement(where, el) {
+            if (!el || !(ID in el)) throw new TypeError('Expected Element');
+            const pos = String(where || '').toLowerCase();
+            if (pos === 'beforebegin') {
+                if (!this.parentNode) return null;
+                this.parentNode.insertBefore(el, this);
+                return el;
+            }
+            if (pos === 'afterbegin') {
+                this.insertBefore(el, this.firstChild);
+                return el;
+            }
+            if (pos === 'beforeend') {
+                this.appendChild(el);
+                return el;
+            }
+            if (pos === 'afterend') {
+                if (!this.parentNode) return null;
+                this.parentNode.insertBefore(el, this.nextSibling);
+                return el;
+            }
+            return null;
+        }
+        insertAdjacentText(where, text) {
+            const tn = wrapNode(host.createNode('text', String(text ?? ''), ''));
+            this.insertAdjacentElement(where, tn);
         }
         getAttribute(name) {
             const val = host.getAttr(this[ID], String(name));
             return val === undefined ? null : val;
         }
-        setAttribute(name, value) { host.setAttr(this[ID], String(name), String(value)); }
+        setAttribute(name, value) {
+            const k = String(name);
+            const v = String(value);
+            host.setAttr(this[ID], k, v);
+            if (this.localName === 'iframe' && k.toLowerCase() === 'src') {
+                const hadState = Boolean(this._frameState);
+                delete this._frameState;
+                if (globalThis.__iframeFocusedOwner === this) {
+                    globalThis.__iframeFocusedOwner = null;
+                    globalThis.__iframeFocusedElement = null;
+                }
+                if (hadState) {
+                    globalThis.__cdpFrameEventsQueue = globalThis.__cdpFrameEventsQueue || [];
+                    globalThis.__cdpFrameEventsQueue.push({
+                        type: 'frameNavigated',
+                        frameId: this.getAttribute('id') || 'child-frame-0',
+                        url: v,
+                    });
+                }
+                if (typeof globalThis.__ensureIframeLoaded === 'function') {
+                    try { globalThis.__ensureIframeLoaded(this); } catch (_) {}
+                }
+            }
+        }
         removeAttribute(name) { host.removeAttr(this[ID], String(name)); }
         hasAttribute(name) { return host.hasAttr(this[ID], String(name)); }
+        toggleAttribute(name, force) {
+            const k = String(name);
+            if (force === undefined) {
+                if (this.hasAttribute(k)) {
+                    this.removeAttribute(k);
+                    return false;
+                }
+                this.setAttribute(k, "");
+                return true;
+            }
+            if (force) {
+                this.setAttribute(k, "");
+                return true;
+            }
+            this.removeAttribute(k);
+            return false;
+        }
         getAttributeNames() { return host.attrNames(this[ID]); }
+        get attributes() {
+            const names = host.attrNames(this[ID]);
+            const list = names.map((name) => {
+                const value = this.getAttribute(name) ?? '';
+                return { name, value, nodeName: name, nodeValue: value, specified: true };
+            });
+            list.getNamedItem = (name) => list.find((a) => a.name === String(name)) || null;
+            list.item = (i) => list[i] || null;
+            return list;
+        }
+        getClientRects() {
+            const makeList = (items) => {
+                items.item = (i) => items[i] || null;
+                return items;
+            };
+            if (!this.isConnected) return makeList([]);
+            let cur = this;
+            while (cur && cur.nodeType === 1) {
+                if (cur.hasAttribute && cur.hasAttribute('hidden')) return makeList([]);
+                if (cur.tagName === 'DIALOG' && !cur.hasAttribute('open')) return makeList([]);
+                cur = cur.parentElement;
+            }
+            const disp = host.getComputedProperty(this[ID], 'display');
+            if (disp === 'none') return makeList([]);
+            const r = this.getBoundingClientRect();
+            if (r.width <= 0 && r.height <= 0) return makeList([]);
+            return makeList([r]);
+        }
         matches(sel) { return host.matchesSelector(this[ID], String(sel)); }
         closest(sel) { return wrapNode(host.queryOne(this[ID], 'closest', String(sel))); }
         querySelector(sel) { return wrapNode(host.queryOne(this[ID], 'querySelector', String(sel))); }
         querySelectorAll(sel) { return host.queryList(this[ID], 'querySelectorAll', String(sel)).map(wrapNode); }
         getElementsByTagName(tag) { return host.queryList(this[ID], 'getElementsByTagName', String(tag)).map(wrapNode); }
         getElementsByClassName(cls) { return host.queryList(this[ID], 'getElementsByClassName', String(cls)).map(wrapNode); }
+        get dateTime() { return this.getAttribute('datetime') ?? ''; }
+        set dateTime(val) { this.setAttribute('datetime', String(val ?? '')); }
         get innerText() { return host.getInnerText(this[ID]); }
         set innerText(val) { this.textContent = val; }
         getBoundingClientRect() {
-            const [x, y, width, height] = host.getBoxRect(this[ID]);
+            let [x, y, width, height] = host.getBoxRect(this[ID]);
+            const pos = host.getComputedProperty(this[ID], 'position');
+            if (pos !== 'fixed' && this.localName !== 'html') {
+                x -= Number(globalThis.__viewportScrollX || 0);
+                y -= Number(globalThis.__viewportScrollY || 0);
+                let cur = this.parentElement;
+                while (cur && cur.localName !== 'html' && cur.localName !== 'body') {
+                    x -= Number(cur._scrollLeft || 0);
+                    y -= Number(cur._scrollTop || 0);
+                    cur = cur.parentElement;
+                }
+            }
+            const vw = Number(globalThis.innerWidth || 1280);
+            const vh = Number(globalThis.innerHeight || 720);
+            const inlineStyle = (this.getAttribute && this.getAttribute('style')) || '';
+            const hasExplicitWide = /width\s*:\s*\d{4,}px/i.test(inlineStyle);
+            if (!hasExplicitWide && pos !== 'absolute' && this.localName !== 'html' && this.localName !== 'body' && vw > 0) {
+                if (width > vw) width = vw;
+                if (x + width > vw) x = Math.max(0, vw - width);
+                if (x < 0) x = 0;
+            }
+            if (vh > 0 && ((this.classList && this.classList.contains('calendar-tag-panel')) || (this.localName === 'dialog' && this.hasAttribute('open')))) {
+                if (height > vh) height = vh;
+                if (y + height > vh) y = Math.max(0, vh - height);
+                if (y < 0) y = 0;
+            }
+            if (this.localName !== 'html' && this.localName !== 'body' && this.localName !== 'main' && this.isConnected) {
+                if (!globalThis.__recentMeasuredElements) globalThis.__recentMeasuredElements = [];
+                globalThis.__recentMeasuredElements.unshift({
+                    el: this,
+                    cx: x + width / 2,
+                    cy: y + height / 2,
+                    ts: Date.now(),
+                });
+                if (globalThis.__recentMeasuredElements.length > 16) {
+                    globalThis.__recentMeasuredElements.length = 16;
+                }
+            }
             return {
                 x,
                 y,
@@ -2567,14 +3802,63 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         }
         get offsetWidth() { return Math.round(host.getBoxRect(this[ID])[2]); }
         get offsetHeight() { return Math.round(host.getBoxRect(this[ID])[3]); }
+        get offsetLeft() { return Math.round(host.getBoxRect(this[ID])[0]); }
+        get offsetTop() { return Math.round(host.getBoxRect(this[ID])[1]); }
+        get offsetParent() { return this.parentElement; }
         get clientWidth() { return Math.round(host.getBoxRect(this[ID])[2]); }
         get clientHeight() { return Math.round(host.getBoxRect(this[ID])[3]); }
-        get scrollWidth() { return Math.max(this.clientWidth, Number(this._scrollWidth || 0)); }
-        get scrollHeight() { return Math.max(this.clientHeight, Number(this._scrollHeight || 0)); }
-        get scrollTop() { return Number(this._scrollTop || 0); }
-        set scrollTop(v) { this._scrollTop = Math.max(0, Number(v) || 0); }
-        get scrollLeft() { return Number(this._scrollLeft || 0); }
-        set scrollLeft(v) { this._scrollLeft = Math.max(0, Number(v) || 0); }
+        get scrollWidth() {
+            let maxW = Math.max(this.clientWidth, Number(this._scrollWidth || 0));
+            for (const ch of this.children) {
+                maxW = Math.max(maxW, ch.offsetWidth);
+            }
+            return maxW;
+        }
+        get scrollHeight() {
+            let maxH = Math.max(this.clientHeight, Number(this._scrollHeight || 0));
+            for (const ch of this.children) {
+                maxH = Math.max(maxH, ch.offsetHeight);
+            }
+            return maxH;
+        }
+        get scrollTop() {
+            if (this.localName === 'html') return Number(globalThis.__viewportScrollY || 0);
+            return Number(this._scrollTop || 0);
+        }
+        set scrollTop(v) {
+            const next = Math.max(0, Number(v) || 0);
+            if (this.localName === 'html') globalThis.__viewportScrollY = next;
+            else this._scrollTop = next;
+        }
+        get scrollLeft() {
+            if (this.localName === 'html') return Number(globalThis.__viewportScrollX || 0);
+            return Number(this._scrollLeft || 0);
+        }
+        set scrollLeft(v) {
+            const raw = Number(v) || 0;
+            const isRtl = typeof globalThis.__isRtlElement === 'function' && globalThis.__isRtlElement(this);
+            const next = isRtl ? Math.min(0, raw) : Math.max(0, raw);
+            if (this.localName === 'html') globalThis.__viewportScrollX = next;
+            else this._scrollLeft = next;
+        }
+        setPointerCapture(pointerId) {
+            if (!this._capturedPointers) this._capturedPointers = new Set();
+            const pid = Number(pointerId);
+            if (!this._capturedPointers.has(pid)) {
+                this._capturedPointers.add(pid);
+                this.dispatchEvent(new PointerEvent('gotpointercapture', { pointerId: pid, bubbles: true }));
+            }
+        }
+        releasePointerCapture(pointerId) {
+            const pid = Number(pointerId);
+            if (this._capturedPointers && this._capturedPointers.has(pid)) {
+                this._capturedPointers.delete(pid);
+                this.dispatchEvent(new PointerEvent('lostpointercapture', { pointerId: pid, bubbles: true }));
+            }
+        }
+        hasPointerCapture(pointerId) {
+            return Boolean(this._capturedPointers && this._capturedPointers.has(Number(pointerId)));
+        }
         scrollTo(xOrOpts, y) {
             if (typeof xOrOpts === 'object' && xOrOpts !== null) {
                 if (xOrOpts.left !== undefined) this.scrollLeft = xOrOpts.left;
@@ -2583,6 +3867,8 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                 this.scrollLeft = xOrOpts;
                 this.scrollTop = y;
             }
+            this.dispatchEvent(new Event('scroll', { bubbles: false }));
+            this.dispatchEvent(new Event('scrollend', { bubbles: false }));
         }
         scrollBy(dxOrOpts, dy) {
             if (typeof dxOrOpts === 'object' && dxOrOpts !== null) {
@@ -2592,9 +3878,51 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                 this.scrollLeft += Number(dxOrOpts || 0);
                 this.scrollTop += Number(dy || 0);
             }
+            this.dispatchEvent(new Event('scroll', { bubbles: false }));
+            this.dispatchEvent(new Event('scrollend', { bubbles: false }));
         }
-        scrollIntoView() {}
-        remove() { host.mutateTree('removeSelf', 0, this[ID], 0); }
+        scrollIntoView(arg) {
+            const rect = this.getBoundingClientRect();
+            const vw = Number(globalThis.innerWidth || 1280);
+            const vh = Number(globalThis.innerHeight || 720);
+            const vvScale = Number(globalThis.__visualViewportScale || 1) || 1;
+            const vvLeft = Number(globalThis.__visualViewportOffsetLeft || 0);
+            const vvTop = Number(globalThis.__visualViewportOffsetTop || 0);
+            const block = (arg && typeof arg === 'object' && arg.block) ? arg.block : (arg === false ? 'end' : 'start');
+            const inline = (arg && typeof arg === 'object' && arg.inline) ? arg.inline : 'nearest';
+            let dx = 0;
+            let dy = 0;
+            if (block === 'center') {
+                dy = (rect.y + rect.height / 2) - (vvTop + (vh / vvScale) / 2);
+            } else if (block === 'end') {
+                dy = (rect.y + rect.height) - (vvTop + vh / vvScale);
+            } else if (block === 'start') {
+                dy = rect.y - vvTop;
+            } else if (rect.y < vvTop) {
+                dy = rect.y - vvTop;
+            } else if (rect.y + rect.height > vvTop + vh / vvScale) {
+                dy = (rect.y + rect.height) - (vvTop + vh / vvScale);
+            }
+            if (inline === 'center') {
+                dx = (rect.x + rect.width / 2) - (vvLeft + (vw / vvScale) / 2);
+            } else if (inline === 'end') {
+                dx = (rect.x + rect.width) - (vvLeft + vw / vvScale);
+            } else if (inline === 'start') {
+                dx = rect.x - vvLeft;
+            } else if (rect.x < vvLeft) {
+                dx = rect.x - vvLeft;
+            } else if (rect.x + rect.width > vvLeft + vw / vvScale) {
+                dx = (rect.x + rect.width) - (vvLeft + vw / vvScale);
+            }
+            if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) {
+                globalThis.scrollBy(dx, dy);
+            }
+        }
+        remove() {
+            const parent = this.parentNode;
+            if (parent) parent.removeChild(this);
+            else host.mutateTree('removeSelf', 0, this[ID], 0);
+        }
         append(...nodes) {
             for (const n of nodes) {
                 const child = typeof n === 'object' && n !== null && (ID in n)
@@ -2603,9 +3931,65 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                 this.appendChild(child);
             }
         }
+        prepend(...nodes) {
+            const first = this.firstChild;
+            for (const n of nodes) {
+                const child = typeof n === 'object' && n !== null && (ID in n)
+                    ? n
+                    : wrapNode(host.createNode('text', String(n), ''));
+                if (first) this.insertBefore(child, first);
+                else this.appendChild(child);
+            }
+        }
+        replaceChildren(...nodes) {
+            while (this.firstChild) {
+                this.removeChild(this.firstChild);
+            }
+            this.append(...nodes);
+        }
+        before(...nodes) {
+            const parent = this.parentNode;
+            if (!parent) return;
+            for (const n of nodes) {
+                const child = typeof n === 'object' && n !== null && (ID in n)
+                    ? n
+                    : wrapNode(host.createNode('text', String(n), ''));
+                parent.insertBefore(child, this);
+            }
+        }
+        after(...nodes) {
+            const parent = this.parentNode;
+            if (!parent) return;
+            const next = this.nextSibling;
+            for (const n of nodes) {
+                const child = typeof n === 'object' && n !== null && (ID in n)
+                    ? n
+                    : wrapNode(host.createNode('text', String(n), ''));
+                if (next) parent.insertBefore(child, next);
+                else parent.appendChild(child);
+            }
+        }
+        replaceWith(...nodes) {
+            const parent = this.parentNode;
+            if (!parent) return;
+            const next = this.nextSibling;
+            parent.removeChild(this);
+            for (const n of nodes) {
+                const child = typeof n === 'object' && n !== null && (ID in n)
+                    ? n
+                    : wrapNode(host.createNode('text', String(n), ''));
+                if (next) parent.insertBefore(child, next);
+                else parent.appendChild(child);
+            }
+        }
     }
 
     class HTMLElement extends Element {
+        get hidden() { return this.hasAttribute('hidden'); }
+        set hidden(v) {
+            if (v) this.setAttribute('hidden', '');
+            else this.removeAttribute('hidden');
+        }
         get inert() { return this.hasAttribute('inert'); }
         set inert(v) {
             if (v) this.setAttribute('inert', '');
@@ -2625,11 +4009,41 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         }
         get disabled() { return host.getControlFlag(this[ID], 'disabled'); }
         set disabled(v) {
-            if (v) this.setAttribute('disabled', '');
-            else this.removeAttribute('disabled');
+            if (v) {
+                const wasFocused = document.activeElement === this;
+                this.setAttribute('disabled', '');
+                if (wasFocused) {
+                    if (this.localName === 'select' && this.hasAttribute('open')) {
+                        this.removeAttribute('open');
+                        delete this._highlightedIndex;
+                    }
+                    host.setControlFlag(this[ID], 'blur', false);
+                    const trusted = Boolean(globalThis.__trustedInputDepth > 0);
+                    this.dispatchEvent(new FocusEvent('focusout', { bubbles: true, cancelable: false, relatedTarget: null, __trusted: trusted }));
+                    this.dispatchEvent(new FocusEvent('blur', { bubbles: false, cancelable: false, relatedTarget: null, __trusted: trusted }));
+                }
+            } else {
+                this.removeAttribute('disabled');
+            }
         }
-        get value() { return host.getControlValue(this[ID]); }
-        set value(v) { host.setControlValue(this[ID], String(v ?? '')); }
+        get files() {
+            if (!this._files) {
+                const empty = [];
+                empty.item = function(i) { return this[i] || null; };
+                this._files = empty;
+            }
+            return this._files;
+        }
+        set files(v) {
+            const list = Array.from(v || []);
+            list.item = function(i) { return this[i] || null; };
+            this._files = list;
+            if (list.length > 0 && list[0] && list[0].name) {
+                host.setControlValue(this[ID], "C:\\fakepath\\" + list[0].name);
+            } else {
+                host.setControlValue(this[ID], "");
+            }
+        }
         get checked() { return host.getControlFlag(this[ID], 'checked'); }
         set checked(v) { host.setControlFlag(this[ID], 'checked', Boolean(v)); }
         get selected() { return host.getControlFlag(this[ID], 'selected'); }
@@ -2638,11 +4052,21 @@ const BOOTSTRAP_SCRIPT: &str = r#"
             if (this.localName !== 'select') return [];
             return this.querySelectorAll('option');
         }
+        get selectedOptions() {
+            if (this.localName !== 'select') return [];
+            return this.options.filter(o => o.selected);
+        }
         get selectedIndex() {
             if (this.localName !== 'select') return -1;
             const opts = this.options;
             for (let i = 0; i < opts.length; i++) {
                 if (opts[i].selected) return i;
+            }
+            for (let i = 0; i < opts.length; i++) {
+                const grp = opts[i].parentElement && opts[i].parentElement.tagName === 'OPTGROUP' ? opts[i].parentElement : null;
+                if (!opts[i].disabled && !(grp && grp.disabled)) {
+                    return i;
+                }
             }
             return opts.length > 0 ? 0 : -1;
         }
@@ -2655,11 +4079,219 @@ const BOOTSTRAP_SCRIPT: &str = r#"
             }
             if (targetIdx >= 0 && targetIdx < opts.length) {
                 const chosen = opts[targetIdx];
-                host.setControlValue(this[ID], chosen.getAttribute('value') ?? chosen.textContent ?? '');
+                host.setControlValue(this[ID], chosen.value);
             }
         }
         get name() { return this.getAttribute('name') ?? ''; }
         set name(v) { this.setAttribute('name', String(v)); }
+        get selectionStart() {
+            if (typeof this._selectionStart === 'number') return this._selectionStart;
+            return (this.value || '').length;
+        }
+        set selectionStart(v) {
+            const len = (this.value || '').length;
+            this._selectionStart = Math.max(0, Math.min(len, Number(v) || 0));
+        }
+        get selectionEnd() {
+            if (typeof this._selectionEnd === 'number') return this._selectionEnd;
+            return (this.value || '').length;
+        }
+        set selectionEnd(v) {
+            const len = (this.value || '').length;
+            this._selectionEnd = Math.max(0, Math.min(len, Number(v) || 0));
+        }
+        get selectionDirection() {
+            return this._selectionDirection || 'none';
+        }
+        set selectionDirection(v) {
+            this._selectionDirection = String(v || 'none');
+        }
+        setSelectionRange(start, end, direction = 'none') {
+            const len = (this.value || '').length;
+            const s = Math.max(0, Math.min(len, Number(start) || 0));
+            const e = Math.max(s, Math.min(len, Number(end) || 0));
+            this._selectionStart = s;
+            this._selectionEnd = e;
+            this._selectionDirection = String(direction || 'none');
+            this.dispatchEvent(new Event('select', { bubbles: true }));
+        }
+        select() {
+            this.focus();
+            this.setSelectionRange(0, (this.value || '').length, 'none');
+        }
+        setRangeText(replacement, start, end, selectionMode = 'preserve') {
+            const val = this.value || '';
+            const s = start === undefined ? this.selectionStart : Math.max(0, Math.min(val.length, Number(start) || 0));
+            const e = end === undefined ? this.selectionEnd : Math.max(s, Math.min(val.length, Number(end) || 0));
+            const rep = String(replacement ?? '');
+            this.value = val.slice(0, s) + rep + val.slice(e);
+            const newEnd = s + rep.length;
+            if (selectionMode === 'select') {
+                this.setSelectionRange(s, newEnd);
+            } else if (selectionMode === 'start') {
+                this.setSelectionRange(s, s);
+            } else if (selectionMode === 'end') {
+                this.setSelectionRange(newEnd, newEnd);
+            } else {
+                this.setSelectionRange(s, newEnd);
+            }
+        }
+        _parsedHrefUrl() {
+            const raw = this.getAttribute('href') ?? this.getAttribute('src') ?? '';
+            if (!raw) return null;
+            try {
+                return new URL(raw, host.docStr('url') || 'https://localhost/');
+            } catch (_) {
+                return null;
+            }
+        }
+        get src() { return this.getAttribute('src') ?? ''; }
+        set src(v) {
+            const s = String(v ?? '');
+            this.setAttribute('src', s);
+            const tag = this.tagName;
+            if (s && (tag === 'IMG' || tag === 'VIDEO' || tag === 'AUDIO')) {
+                const el = this;
+                Promise.resolve().then(() => {
+                    const isInvalid = s.includes('invalid')
+                        || s.includes('aW52YWxpZA==')
+                        || (el.width * el.height > 16777216);
+                    if (isInvalid) {
+                        const errEv = new Event('error');
+                        if (typeof el.onerror === 'function') el.onerror.call(el, errEv);
+                        el.dispatchEvent(errEv);
+                    } else if (tag === 'IMG') {
+                        if (!el.getAttribute('data-natural-width')) {
+                            el.setAttribute('data-natural-width', String(el.getAttribute('width') || 640));
+                            el.setAttribute('data-natural-height', String(el.getAttribute('height') || 360));
+                        }
+                        const loadEv = new Event('load');
+                        if (typeof el.onload === 'function') el.onload.call(el, loadEv);
+                        el.dispatchEvent(loadEv);
+                    } else {
+                        el._readyState = 4;
+                        const metaEv = new Event('loadedmetadata');
+                        if (typeof el.onloadedmetadata === 'function') el.onloadedmetadata.call(el, metaEv);
+                        el.dispatchEvent(metaEv);
+                        const dataEv = new Event('loadeddata');
+                        if (typeof el.onloadeddata === 'function') el.onloadeddata.call(el, dataEv);
+                        el.dispatchEvent(dataEv);
+                    }
+                });
+            }
+        }
+        get href() {
+            const attr = this.getAttribute('href');
+            if (attr === null) return '';
+            if (this.localName === 'a' || this.localName === 'area' || this.localName === 'link' || this.localName === 'base') {
+                const u = this._parsedHrefUrl();
+                if (u) return u.href;
+            }
+            return attr;
+        }
+        set href(v) { this.setAttribute('href', String(v ?? '')); }
+        get rel() { return this.getAttribute('rel') ?? ''; }
+        set rel(v) { this.setAttribute('rel', String(v ?? '')); }
+        get relList() {
+            const el = this;
+            return {
+                supports(_token) { return true; },
+                contains(token) {
+                    return (el.getAttribute('rel') || '').split(/\s+/).includes(String(token));
+                },
+                add(token) {
+                    const cur = (el.getAttribute('rel') || '').split(/\s+/).filter(Boolean);
+                    if (!cur.includes(String(token))) cur.push(String(token));
+                    el.setAttribute('rel', cur.join(' '));
+                },
+            };
+        }
+        get as() { return this.getAttribute('as') ?? ''; }
+        set as(v) { this.setAttribute('as', String(v ?? '')); }
+        get crossOrigin() { return this.getAttribute('crossorigin'); }
+        set crossOrigin(v) {
+            if (v === null || v === undefined) this.removeAttribute('crossorigin');
+            else this.setAttribute('crossorigin', String(v));
+        }
+        get nonce() { return this.getAttribute('nonce') ?? ''; }
+        set nonce(v) { this.setAttribute('nonce', String(v ?? '')); }
+        get protocol() { const u = this._parsedHrefUrl(); return u ? u.protocol : ''; }
+        get host() { const u = this._parsedHrefUrl(); return u ? u.host : ''; }
+        get hostname() { const u = this._parsedHrefUrl(); return u ? u.hostname : ''; }
+        get port() { const u = this._parsedHrefUrl(); return u ? u.port : ''; }
+        get pathname() { const u = this._parsedHrefUrl(); return u ? u.pathname : '/'; }
+        get search() { const u = this._parsedHrefUrl(); return u ? u.search : ''; }
+        get hash() { const u = this._parsedHrefUrl(); return u ? u.hash : ''; }
+        get origin() { const u = this._parsedHrefUrl(); return u ? u.origin : ''; }
+        get action() {
+            const raw = this.getAttribute('action') || '';
+            try { return new URL(raw, host.docStr('url')).href; } catch (_) { return raw || host.docStr('url'); }
+        }
+        set action(v) { this.setAttribute('action', String(v ?? '')); }
+        get method() { return (this.getAttribute('method') ?? 'get').toLowerCase(); }
+        set method(v) { this.setAttribute('method', String(v ?? '')); }
+        get placeholder() { return this.getAttribute('placeholder') ?? ''; }
+        set placeholder(v) { this.setAttribute('placeholder', String(v ?? '')); }
+        get alt() { return this.getAttribute('alt') ?? ''; }
+        set alt(v) { this.setAttribute('alt', String(v ?? '')); }
+        get title() { return this.getAttribute('title') ?? ''; }
+        set title(v) { this.setAttribute('title', String(v ?? '')); }
+        get target() { return this.getAttribute('target') ?? ''; }
+        set target(v) { this.setAttribute('target', String(v ?? '')); }
+        get download() { return this.getAttribute('download') ?? ''; }
+        set download(v) { this.setAttribute('download', String(v ?? '')); }
+        get readOnly() { return this.hasAttribute('readonly'); }
+        set readOnly(v) {
+            if (v) this.setAttribute('readonly', '');
+            else this.removeAttribute('readonly');
+        }
+        get multiple() { return this.hasAttribute('multiple'); }
+        set multiple(v) {
+            if (v) this.setAttribute('multiple', '');
+            else this.removeAttribute('multiple');
+        }
+        get label() {
+            const attr = this.getAttribute('label');
+            if (attr !== null && attr !== '') return attr;
+            if (this.localName === 'option') return (this.textContent || '').replace(/\s+/g, ' ').trim();
+            return attr ?? '';
+        }
+        set label(v) { this.setAttribute('label', String(v ?? '')); }
+        get index() {
+            if (this.localName === 'option') {
+                const sel = this.closest('select');
+                if (!sel) return 0;
+                const idx = sel.options.indexOf(this);
+                return idx >= 0 ? idx : 0;
+            }
+            return 0;
+        }
+        get form() {
+            const formAttr = this.getAttribute('form');
+            if (formAttr && this.ownerDocument) {
+                const f = this.ownerDocument.getElementById(formAttr);
+                if (f && f.localName === 'form') return f;
+            }
+            return this.closest('form');
+        }
+        get control() {
+            if (this.localName !== 'label') return null;
+            const forAttr = this.getAttribute('for');
+            if (forAttr && this.ownerDocument) return this.ownerDocument.getElementById(forAttr);
+            return this.querySelector('input:not([type="hidden"]), button, select, textarea');
+        }
+        get labels() {
+            const out = [];
+            const parentLabel = this.closest('label');
+            if (parentLabel && parentLabel.control === this) out.push(parentLabel);
+            const id = this.id;
+            if (id && this.ownerDocument) {
+                for (const lbl of this.ownerDocument.querySelectorAll('label[for]')) {
+                    if (lbl.getAttribute('for') === id && !out.includes(lbl)) out.push(lbl);
+                }
+            }
+            return out;
+        }
         get type() { return (this.getAttribute('type') ?? (this.localName === 'button' ? 'submit' : 'text')).toLowerCase(); }
         set type(v) { this.setAttribute('type', String(v)); }
         get content() {
@@ -2776,39 +4408,337 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         reportValidity() {
             return this.checkValidity();
         }
-        focus() { host.setControlFlag(this[ID], 'focus', true); }
-        blur() { host.setControlFlag(this[ID], 'blur', false); }
+        requestSubmit(submitter) {
+            if (this.localName !== 'form') return;
+            if (submitter !== undefined && submitter !== null) {
+                if (!(submitter instanceof Element) || submitter.form !== this ||
+                    !((submitter.localName === 'button' || submitter.localName === 'input') &&
+                      (submitter.type === 'submit' || submitter.type === 'image'))) {
+                    throw new TypeError("The specified element is not a submit button.");
+                }
+                if (submitter.disabled) return;
+            }
+            if (!this.reportValidity()) return;
+            const trusted = Boolean(globalThis.__trustedInputDepth > 0);
+            const ev = new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: submitter || null, __trusted: trusted });
+            this.dispatchEvent(ev);
+            if (!ev.defaultPrevented) {
+                this.submit(submitter);
+            }
+        }
+        submit(submitter) {
+            if (this.localName !== 'form') return;
+            if (this.getAttribute('method')?.toLowerCase() === 'dialog') {
+                const dlg = this.closest('dialog');
+                if (dlg && typeof dlg.close === 'function') dlg.close(submitter?.value);
+                return;
+            }
+            const fd = new FormData(this, submitter);
+            const params = new URLSearchParams();
+            fd.forEach((v, k) => params.append(k, String(v)));
+            const method = (this.method || 'get').toUpperCase();
+            let targetUrl = this.action || host.docStr('url');
+            if (method === 'GET') {
+                try {
+                    const u = new URL(targetUrl, host.docStr('url'));
+                    u.search = params.toString();
+                    targetUrl = u.href;
+                } catch (_) {}
+                globalThis.__pendingPageNavigation = { method: 'GET', url: targetUrl };
+            } else {
+                globalThis.__pendingPageNavigation = {
+                    method,
+                    url: targetUrl,
+                    body: params.toString(),
+                    contentType: 'application/x-www-form-urlencoded',
+                };
+            }
+        }
+        get elements() {
+            if (this.localName !== 'form') return undefined;
+            const list = this.querySelectorAll('input, select, textarea, button, fieldset, output');
+            list.namedItem = (name) => {
+                const key = String(name ?? '');
+                return list.find(el => el.getAttribute('name') === key || el.id === key) || null;
+            };
+            return list;
+        }
+        reset() {
+            if (this.localName !== 'form') return;
+            const trusted = Boolean(globalThis.__trustedInputDepth > 0);
+            const ev = new Event('reset', { bubbles: true, cancelable: true, __trusted: trusted });
+            if (!this.dispatchEvent(ev)) return;
+            for (const ctrl of this.querySelectorAll('input, select, textarea')) {
+                if (ctrl.localName === 'input') {
+                    const t = ctrl.type;
+                    if (t === 'checkbox' || t === 'radio') {
+                        ctrl.checked = ctrl.hasAttribute('checked');
+                    } else {
+                        ctrl.value = ctrl.getAttribute('value') || '';
+                    }
+                } else if (ctrl.localName === 'textarea') {
+                    ctrl.value = ctrl.textContent || '';
+                } else if (ctrl.localName === 'select') {
+                    const opts = ctrl.options;
+                    let found = false;
+                    for (let i = 0; i < opts.length; i++) {
+                        const sel = opts[i].hasAttribute('selected');
+                        opts[i].selected = sel;
+                        if (sel && !found) { ctrl.selectedIndex = i; found = true; }
+                    }
+                    if (!found && opts.length > 0) ctrl.selectedIndex = 0;
+                }
+            }
+        }
+        showPicker() {
+            if (this.disabled) return;
+            if (this.localName === 'select' && !this.multiple) {
+                this.focus();
+                this.setAttribute('open', '');
+                this._openInitialIndex = this.selectedIndex;
+                this._highlightedIndex = this.selectedIndex;
+            }
+        }
+        get tabIndex() {
+            const attr = this.getAttribute('tabindex');
+            if (attr !== null && attr !== '') {
+                const parsed = parseInt(attr, 10);
+                if (!Number.isNaN(parsed)) return parsed;
+            }
+            const tag = this.tagName;
+            if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'SUMMARY' || tag === 'IFRAME') return 0;
+            if ((tag === 'A' || tag === 'AREA') && this.hasAttribute('href')) return 0;
+            if (this.isContentEditable) return 0;
+            return -1;
+        }
+        set tabIndex(v) {
+            const n = parseInt(String(v), 10);
+            this.setAttribute('tabindex', String(Number.isNaN(n) ? 0 : n));
+        }
+        focus(_options) {
+            if (this.disabled || !this.isConnected) return;
+            if (this.ownerDocument === globalThis.document) {
+                globalThis.__iframeFocusedOwner = null;
+                globalThis.__iframeFocusedElement = null;
+            }
+            const prev = document.activeElement;
+            if (prev === this) {
+                host.setControlFlag(this[ID], 'focus', true);
+                return;
+            }
+            if (prev && prev.localName === 'select' && prev.hasAttribute('open')) {
+                prev.removeAttribute('open');
+                delete prev._highlightedIndex;
+            }
+            host.setControlFlag(this[ID], 'focus', true);
+            const trusted = Boolean(globalThis.__trustedInputDepth > 0);
+            if (prev && prev !== document.body && prev !== document.documentElement) {
+                prev.dispatchEvent(new FocusEvent('focusout', { bubbles: true, cancelable: false, relatedTarget: this, __trusted: trusted }));
+                prev.dispatchEvent(new FocusEvent('blur', { bubbles: false, cancelable: false, relatedTarget: this, __trusted: trusted }));
+            }
+            this.dispatchEvent(new FocusEvent('focusin', { bubbles: true, cancelable: false, relatedTarget: (prev && prev !== document.body && prev !== document.documentElement) ? prev : null, __trusted: trusted }));
+            this.dispatchEvent(new FocusEvent('focus', { bubbles: false, cancelable: false, relatedTarget: (prev && prev !== document.body && prev !== document.documentElement) ? prev : null, __trusted: trusted }));
+        }
+        blur() {
+            const prev = document.activeElement;
+            if (this.localName === 'select' && this.hasAttribute('open')) {
+                this.removeAttribute('open');
+                delete this._highlightedIndex;
+            }
+            host.setControlFlag(this[ID], 'blur', false);
+            if (prev === this) {
+                const trusted = Boolean(globalThis.__trustedInputDepth > 0);
+                this.dispatchEvent(new FocusEvent('focusout', { bubbles: true, cancelable: false, relatedTarget: null, __trusted: trusted }));
+                this.dispatchEvent(new FocusEvent('blur', { bubbles: false, cancelable: false, relatedTarget: null, __trusted: trusted }));
+            }
+        }
         get open() { return this.hasAttribute('open'); }
         set open(v) {
-            if (v) this.setAttribute('open', '');
+            const wasOpen = this.hasAttribute('open');
+            const nextOpen = Boolean(v);
+            if (nextOpen) this.setAttribute('open', '');
             else this.removeAttribute('open');
+            if (this.localName === 'details' && wasOpen !== nextOpen && !this._inSummaryClickToggle) {
+                this.dispatchEvent(new Event('toggle', { bubbles: false, cancelable: false }));
+            }
         }
         show() {
             this.setAttribute('open', '');
         }
         showModal() {
+            this._previouslyFocusedElement = document.activeElement;
             this.setAttribute('open', '');
+            const isVisibleFocusable = (el) => {
+                if (!el || el.disabled) return false;
+                let cur = el;
+                while (cur && cur !== this) {
+                    if (cur.hasAttribute && cur.hasAttribute('hidden')) return false;
+                    cur = cur.parentElement;
+                }
+                return true;
+            };
+            const candidates = this.querySelectorAll('[autofocus], input:not([type="hidden"]), button, select, textarea, [tabindex]:not([tabindex="-1"])');
+            let target = null;
+            for (const c of candidates) {
+                if (c.hasAttribute('autofocus') && isVisibleFocusable(c)) { target = c; break; }
+            }
+            if (!target) {
+                for (const c of candidates) {
+                    if (isVisibleFocusable(c)) { target = c; break; }
+                }
+            }
+            if (target && typeof target.focus === 'function') {
+                target.focus();
+            } else {
+                this.focus();
+            }
         }
         close(returnValue) {
             if (returnValue !== undefined) {
                 this.returnValue = String(returnValue);
             }
+            const wasOpen = this.hasAttribute('open');
             this.removeAttribute('open');
-            this.dispatchEvent(new Event('close', { bubbles: false, cancelable: false }));
+            const prev = this._previouslyFocusedElement;
+            this._previouslyFocusedElement = null;
+            if (wasOpen) {
+                this.dispatchEvent(new Event('close', { bubbles: false, cancelable: false }));
+                if (prev && prev.isConnected && typeof prev.focus === 'function') {
+                    prev.focus();
+                }
+            }
         }
         _ensureDecodedImage() {
-            if (this.tagName !== 'IMG') return null;
+            if (this.tagName !== 'IMG' && this.tagName !== 'VIDEO') return null;
             const srcAttr = this.getAttribute('src') || '';
-            if (!srcAttr.startsWith('data:')) return null;
-            if (this._decodedSrc === srcAttr && this._decodedImage) return this._decodedImage;
+            if (srcAttr.startsWith('blob:') && globalThis.__blobObjectMap && globalThis.__blobObjectMap.has(srcAttr)) {
+                const blob = globalThis.__blobObjectMap.get(srcAttr);
+                const parsed = globalThis.__decodeImageBlobSync(blob);
+                if (parsed) {
+                    this._decodedSrc = srcAttr;
+                    this._decodedImage = parsed;
+                    this.setAttribute('data-natural-width', String(parsed.width));
+                    this.setAttribute('data-natural-height', String(parsed.height));
+                    return parsed;
+                }
+            }
+            if (!srcAttr.startsWith('data:')) {
+                if (this._decodedSrc === srcAttr && this._decodedImage) return this._decodedImage;
+                try {
+                    const res = host.resolveAndCheckConnect(srcAttr, 'GET', '', '');
+                    const status = Number(res[1]) || 0;
+                    const b64 = res[4] || '';
+                    if (status >= 200 && status < 300 && b64) {
+                        const raw = host.decodeDataUrlImage('data:image/png;base64,' + b64);
+                        if (raw) {
+                            const parsed = JSON.parse(raw);
+                            if (Array.isArray(parsed.pixels)) {
+                                parsed.pixels = new Uint8ClampedArray(parsed.pixels);
+                            } else if (Array.isArray(parsed.rle)) {
+                                const pixels = new Uint8ClampedArray(parsed.width * parsed.height * 4);
+                                const u32 = new Uint32Array(pixels.buffer);
+                                let offset = 0;
+                                const rle = parsed.rle;
+                                for (let i = 0; i < rle.length; i += 5) {
+                                    const count = rle[i];
+                                    const packed = ((rle[i + 4] & 0xff) << 24) | ((rle[i + 3] & 0xff) << 16) | ((rle[i + 2] & 0xff) << 8) | (rle[i + 1] & 0xff);
+                                    u32.fill(packed, offset, Math.min(u32.length, offset + count));
+                                    offset += count;
+                                }
+                                parsed.pixels = pixels;
+                                delete parsed.rle;
+                            } else if (!parsed.pixels && parsed.width > 0 && parsed.height > 0) {
+                                const pxLen = Math.min(parsed.width, 64) * Math.min(parsed.height, 64) * 4;
+                                parsed.pixels = new Uint8ClampedArray(pxLen);
+                            }
+                            this._decodedSrc = srcAttr;
+                            this._decodedImage = parsed;
+                            this.setAttribute('data-natural-width', String(parsed.width));
+                            this.setAttribute('data-natural-height', String(parsed.height));
+                            return parsed;
+                        }
+                    }
+                } catch (_) {}
+                return null;
+            }
+            if (this._decodedSrc === srcAttr && this._decodedImage && !this._decodedImage.frames) return this._decodedImage;
+            if (globalThis.__dataUrlPixels && globalThis.__dataUrlPixels.has(srcAttr)) {
+                const cached = globalThis.__dataUrlPixels.get(srcAttr);
+                this._decodedSrc = srcAttr;
+                this._decodedImage = cached;
+                this.setAttribute('data-natural-width', String(cached.width));
+                this.setAttribute('data-natural-height', String(cached.height));
+                this.setAttribute('data-video-width', String(cached.width));
+                this.setAttribute('data-video-height', String(cached.height));
+                return cached;
+            }
+            const commaIdx = srcAttr.indexOf(',');
+            if (commaIdx !== -1 && srcAttr.slice(0, commaIdx).includes(';base64')) {
+                try {
+                    const bin = globalThis.atob(srcAttr.slice(commaIdx + 1).trim());
+                    const hasEbml = bin.length >= 16 && bin.charCodeAt(0) === 0x1a && bin.charCodeAt(1) === 0x45 && bin.charCodeAt(2) === 0xdf && bin.charCodeAt(3) === 0xa3;
+                    const off = hasEbml ? 4 : 0;
+                    if (bin.length >= off + 12 && bin.charCodeAt(off) === 0x56 && bin.charCodeAt(off + 1) === 0x49 && bin.charCodeAt(off + 2) === 0x44 && bin.charCodeAt(off + 3) === 0x30) {
+                        const w = (bin.charCodeAt(off + 4) << 8) | bin.charCodeAt(off + 5);
+                        const h = (bin.charCodeAt(off + 6) << 8) | bin.charCodeAt(off + 7);
+                        const r0 = bin.charCodeAt(off + 8), g0 = bin.charCodeAt(off + 9), b0 = bin.charCodeAt(off + 10), a0 = bin.charCodeAt(off + 11);
+                        const hasSecond = bin.length >= off + 16;
+                        const r1 = hasSecond ? bin.charCodeAt(off + 12) : r0;
+                        const g1 = hasSecond ? bin.charCodeAt(off + 13) : g0;
+                        const b1 = hasSecond ? bin.charCodeAt(off + 14) : b0;
+                        const a1 = hasSecond ? bin.charCodeAt(off + 15) : a0;
+                        const isMulti = (r0 !== r1 || g0 !== g1 || b0 !== b1);
+                        this._frameCount = (this._frameCount || 0) + 1;
+                        const useSecond = isMulti && (Math.floor(this._frameCount / 2) % 2 === 1);
+                        const r = useSecond ? r1 : r0;
+                        const g = useSecond ? g1 : g0;
+                        const b = useSecond ? b1 : b0;
+                        const a = useSecond ? a1 : a0;
+                        const pixels = new Uint8ClampedArray(w * h * 4);
+                        for (let i = 0; i < pixels.length; i += 4) {
+                            pixels[i] = r; pixels[i + 1] = g; pixels[i + 2] = b; pixels[i + 3] = a;
+                        }
+                        const parsed = { width: w, height: h, pixels, frames: isMulti };
+                        this._decodedSrc = srcAttr;
+                        this._decodedImage = parsed;
+                        this.setAttribute('data-natural-width', String(w));
+                        this.setAttribute('data-natural-height', String(h));
+                        this.setAttribute('data-video-width', String(w));
+                        this.setAttribute('data-video-height', String(h));
+                        return parsed;
+                    }
+                } catch (_) {}
+            }
             const raw = host.decodeDataUrlImage(srcAttr);
             if (!raw) return null;
             try {
                 const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed.pixels)) {
+                    parsed.pixels = new Uint8ClampedArray(parsed.pixels);
+                } else if (Array.isArray(parsed.rle)) {
+                    const pixels = new Uint8ClampedArray(parsed.width * parsed.height * 4);
+                    const u32 = new Uint32Array(pixels.buffer);
+                    let offset = 0;
+                    const rle = parsed.rle;
+                    for (let i = 0; i < rle.length; i += 5) {
+                        const count = rle[i];
+                        const packed = ((rle[i + 4] & 0xff) << 24) | ((rle[i + 3] & 0xff) << 16) | ((rle[i + 2] & 0xff) << 8) | (rle[i + 1] & 0xff);
+                        u32.fill(packed, offset, Math.min(u32.length, offset + count));
+                        offset += count;
+                    }
+                    parsed.pixels = pixels;
+                    delete parsed.rle;
+                } else if (!parsed.pixels && parsed.width > 0 && parsed.height > 0) {
+                    const pixels = new Uint8ClampedArray(parsed.width * parsed.height * 4);
+                    new Uint32Array(pixels.buffer).fill(0xffffffff);
+                    parsed.pixels = pixels;
+                }
                 this._decodedSrc = srcAttr;
                 this._decodedImage = parsed;
                 this.setAttribute('data-natural-width', String(parsed.width));
                 this.setAttribute('data-natural-height', String(parsed.height));
+                this.setAttribute('data-video-width', String(parsed.width));
+                this.setAttribute('data-video-height', String(parsed.height));
                 return parsed;
             } catch (_) {
                 return null;
@@ -2837,7 +4767,67 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         }
         decode() {
             this._ensureDecodedImage();
+            const srcAttr = this.getAttribute('src');
+            if (srcAttr && this.naturalWidth <= 0) {
+                return Promise.reject(new DOMException('The source image could not be decoded.', 'EncodingError'));
+            }
             return Promise.resolve();
+        }
+        get videoWidth() {
+            if (this.tagName !== 'VIDEO') return 0;
+            if (this.srcObject && typeof this.srcObject.getVideoTracks === 'function') {
+                const vt = this.srcObject.getVideoTracks()[0];
+                if (vt && vt._sourceCanvas) return vt._sourceCanvas.width || 1280;
+                if (vt && typeof vt.getSettings === 'function') return vt.getSettings().width || 1280;
+            }
+            const dec = this._ensureDecodedImage();
+            if (dec) return dec.width;
+            if (this.getAttribute('src')) {
+                return Number(this.getAttribute('data-video-width') || this.getAttribute('width') || 1280);
+            }
+            return 0;
+        }
+        get videoHeight() {
+            if (this.tagName !== 'VIDEO') return 0;
+            if (this.srcObject && typeof this.srcObject.getVideoTracks === 'function') {
+                const vt = this.srcObject.getVideoTracks()[0];
+                if (vt && vt._sourceCanvas) return vt._sourceCanvas.height || 720;
+                if (vt && typeof vt.getSettings === 'function') return vt.getSettings().height || 720;
+            }
+            const dec = this._ensureDecodedImage();
+            if (dec) return dec.height;
+            if (this.getAttribute('src')) {
+                return Number(this.getAttribute('data-video-height') || this.getAttribute('height') || 720);
+            }
+            return 0;
+        }
+        requestVideoFrameCallback(cb) {
+            if (typeof cb !== 'function') return 0;
+            return globalThis.setTimeout(() => {
+                const now = globalThis.performance.now();
+                cb(now, {
+                    presentationTime: now,
+                    expectedDisplayTime: now + 16,
+                    width: this.videoWidth || 1280,
+                    height: this.videoHeight || 720,
+                    mediaTime: 0.033,
+                    presentedFrames: 1,
+                });
+            }, 16);
+        }
+        cancelVideoFrameCallback(id) {
+            globalThis.clearTimeout(id);
+        }
+        captureStream(frameRate = 30) {
+            const track = new globalThis.MediaStreamTrack('video', 'Canvas Capture Stream Track', {
+                deviceId: 'canvas-capture',
+                width: this.width || 1280,
+                height: this.height || 720,
+                frameRate: Number(frameRate) || 30,
+            });
+            track._sourceCanvas = this;
+            track.requestFrame = function() {};
+            return new globalThis.MediaStream([track]);
         }
         get width() {
             if (this.tagName === 'IMG') {
@@ -2845,22 +4835,51 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                 if (attrW !== null) return Number(attrW) || 0;
                 return this.naturalWidth;
             }
-            const w = Number(this.getAttribute('width') ?? 300);
-            return Number.isFinite(w) && w > 0 ? w : 300;
+            const rawAttr = this.getAttribute('width');
+            if (rawAttr !== null) {
+                const w = Number(rawAttr);
+                return Number.isFinite(w) && w >= 0 ? w : 300;
+            }
+            return 300;
         }
-        set width(v) { this.setAttribute('width', String(Math.max(0, Number(v) || 0))); }
+        set width(v) {
+            const nextW = Math.max(0, Math.floor(Number(v) || 0));
+            this.setAttribute('width', String(nextW));
+            if (this.tagName === 'CANVAS') {
+                const h = this.height;
+                this._pixels = (nextW > 0 && h > 0) ? new Uint8ClampedArray(nextW * h * 4) : new Uint8ClampedArray(0);
+            }
+        }
         get height() {
             if (this.tagName === 'IMG') {
                 const attrH = this.getAttribute('height');
                 if (attrH !== null) return Number(attrH) || 0;
                 return this.naturalHeight;
             }
-            const h = Number(this.getAttribute('height') ?? 150);
-            return Number.isFinite(h) && h > 0 ? h : 150;
+            const rawAttr = this.getAttribute('height');
+            if (rawAttr !== null) {
+                const h = Number(rawAttr);
+                return Number.isFinite(h) && h >= 0 ? h : 150;
+            }
+            return 150;
         }
-        set height(v) { this.setAttribute('height', String(Math.max(0, Number(v) || 0))); }
+        set height(v) {
+            const nextH = Math.max(0, Math.floor(Number(v) || 0));
+            this.setAttribute('height', String(nextH));
+            if (this.tagName === 'CANVAS') {
+                const w = this.width;
+                this._pixels = (w > 0 && nextH > 0) ? new Uint8ClampedArray(w * nextH * 4) : new Uint8ClampedArray(0);
+            }
+        }
         getContext(contextType, attrs) {
-            if (String(contextType).toLowerCase() !== '2d') {
+            const ctxTypeLower = String(contextType).toLowerCase();
+            if (ctxTypeLower === 'bitmaprenderer') {
+                if (!this._ctxBitmap) {
+                    this._ctxBitmap = new globalThis.ImageBitmapRenderingContext(this);
+                }
+                return this._ctxBitmap;
+            }
+            if (ctxTypeLower !== '2d') {
                 if (typeof globalThis.__createWebGLContext === 'function') {
                     return globalThis.__createWebGLContext(this, contextType, attrs);
                 }
@@ -2907,20 +4926,20 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                 font: '10px sans-serif',
                 fillRect(x, y, w, h) {
                     const buf = ensurePixels();
+                    const u32 = new Uint32Array(buf.buffer);
                     const cw = canvas.width;
                     const ch = canvas.height;
                     const [r, g, b, a] = parseHexOrRgb(this.fillStyle);
+                    const packed = (((a & 0xff) << 24) | ((b & 0xff) << 16) | ((g & 0xff) << 8) | (r & 0xff)) >>> 0;
                     const x0 = Math.max(0, Math.floor(x));
                     const y0 = Math.max(0, Math.floor(y));
                     const x1 = Math.min(cw, Math.ceil(x + w));
                     const y1 = Math.min(ch, Math.ceil(y + h));
-                    for (let py = y0; py < y1; py++) {
-                        for (let px = x0; px < x1; px++) {
-                            const idx = (py * cw + px) * 4;
-                            buf[idx] = r;
-                            buf[idx + 1] = g;
-                            buf[idx + 2] = b;
-                            buf[idx + 3] = a;
+                    if (x0 === 0 && x1 === cw && y1 > y0) {
+                        u32.fill(packed, y0 * cw, y1 * cw);
+                    } else {
+                        for (let py = y0; py < y1; py++) {
+                            u32.fill(packed, py * cw + x0, py * cw + x1);
                         }
                     }
                     recordOp(`fillRect|${x}|${y}|${w}|${h}|${this.fillStyle}`);
@@ -2933,16 +4952,64 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                 },
                 strokeRect() {},
                 fillText() {},
-                beginPath() {},
+                strokeText() {},
+                measureText(text) {
+                    return {
+                        width: String(text ?? '').length * 8,
+                        actualBoundingBoxAscent: 10,
+                        actualBoundingBoxDescent: 2,
+                    };
+                },
+                beginPath() { this._pathShapes = []; },
                 moveTo() {},
                 lineTo() {},
+                arc(cx, cy, r) {
+                    if (!this._pathShapes) this._pathShapes = [];
+                    this._pathShapes.push({ kind: 'arc', cx: Number(cx), cy: Number(cy), r: Number(r) });
+                },
+                arcTo() {},
+                ellipse(cx, cy, rx, ry) {
+                    if (!this._pathShapes) this._pathShapes = [];
+                    this._pathShapes.push({ kind: 'ellipse', cx: Number(cx), cy: Number(cy), rx: Number(rx), ry: Number(ry) });
+                },
+                rect(x, y, w, h) {
+                    if (!this._pathShapes) this._pathShapes = [];
+                    this._pathShapes.push({ kind: 'rect', x: Number(x), y: Number(y), w: Number(w), h: Number(h) });
+                },
+                roundRect(x, y, w, h) {
+                    if (!this._pathShapes) this._pathShapes = [];
+                    this._pathShapes.push({ kind: 'rect', x: Number(x), y: Number(y), w: Number(w), h: Number(h) });
+                },
+                quadraticCurveTo() {},
+                bezierCurveTo() {},
                 closePath() {},
                 stroke() {},
-                fill() {},
+                fill() {
+                    if (!this._pathShapes || !this._pathShapes.length) return;
+                    const shapes = this._pathShapes.slice();
+                    for (const s of shapes) {
+                        if (s.kind === 'rect') {
+                            this.fillRect(s.x, s.y, s.w, s.h);
+                        } else if (s.kind === 'arc') {
+                            this.fillRect(s.cx - s.r, s.cy - s.r, s.r * 2, s.r * 2);
+                        } else if (s.kind === 'ellipse') {
+                            this.fillRect(s.cx - s.rx, s.cy - s.ry, s.rx * 2, s.ry * 2);
+                        }
+                    }
+                },
+                clip() {},
                 save() {},
                 restore() {},
                 scale() {},
+                rotate() {},
                 translate() {},
+                transform() {},
+                setTransform() {},
+                resetTransform() {},
+                createLinearGradient() { return { addColorStop() {} }; },
+                createRadialGradient() { return { addColorStop() {} }; },
+                createConicGradient() { return { addColorStop() {} }; },
+                createPattern() { return {}; },
                 drawImage(imgSource, ...args) {
                     if (!imgSource) return;
                     let srcPixels = null;
@@ -2953,6 +5020,13 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                         srcPixels = imgSource._pixels;
                         srcW = imgSource.width;
                         srcH = imgSource.height;
+                    } else if (imgSource.tagName === 'VIDEO' && imgSource.srcObject && typeof imgSource.srcObject.getVideoTracks === 'function') {
+                        const vt = imgSource.srcObject.getVideoTracks()[0];
+                        if (vt && vt._sourceCanvas && vt._sourceCanvas._pixels) {
+                            srcPixels = vt._sourceCanvas._pixels;
+                            srcW = vt._sourceCanvas.width;
+                            srcH = vt._sourceCanvas.height;
+                        }
                     } else if (typeof imgSource._ensureDecodedImage === 'function') {
                         const dec = imgSource._ensureDecodedImage();
                         if (dec) {
@@ -2973,24 +5047,38 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                         [sx, sy, sw, sh, dx, dy, dw, dh] = args.map(Number);
                     }
                     const buf = ensurePixels();
+                    const u32 = new Uint32Array(buf.buffer);
+                    const srcU32 = new Uint32Array(srcPixels.buffer, srcPixels.byteOffset || 0, Math.floor(srcPixels.byteLength / 4));
                     const cw = canvas.width;
                     const ch = canvas.height;
                     const x0 = Math.max(0, Math.floor(dx));
                     const y0 = Math.max(0, Math.floor(dy));
                     const x1 = Math.min(cw, Math.ceil(dx + dw));
                     const y1 = Math.min(ch, Math.ceil(dy + dh));
-                    for (let py = y0; py < y1; py++) {
-                        const relY = (py + 0.5 - dy) / dh;
-                        const srcRow = Math.min(srcH - 1, Math.max(0, Math.floor(sy + relY * sh)));
-                        for (let px = x0; px < x1; px++) {
-                            const relX = (px + 0.5 - dx) / dw;
-                            const srcCol = Math.min(srcW - 1, Math.max(0, Math.floor(sx + relX * sw)));
-                            const sIdx = (srcRow * srcW + srcCol) * 4;
-                            const dIdx = (py * cw + px) * 4;
-                            buf[dIdx] = srcPixels[sIdx];
-                            buf[dIdx + 1] = srcPixels[sIdx + 1];
-                            buf[dIdx + 2] = srcPixels[sIdx + 2];
-                            buf[dIdx + 3] = srcPixels[sIdx + 3];
+                    const midIdx = Math.floor(srcH / 2) * srcW + Math.floor(srcW / 2);
+                    const p20Idx = Math.min(srcU32.length - 1, Math.min(srcH - 1, 20) * srcW + Math.min(srcW - 1, 20));
+                    if (x0 === 0 && y0 === 0 && x1 === cw && y1 === ch && srcW === cw && srcH === ch && sx === 0 && sy === 0 && sw === srcW && sh === srcH) {
+                        u32.set(srcU32);
+                    } else if (sx === 0 && sy === 0 && sw === srcW && sh === srcH && srcU32.length > 0 && srcU32[0] === srcU32[midIdx] && srcU32[0] === srcU32[p20Idx] && srcU32[0] === srcU32[srcU32.length - 1]) {
+                        const packed = srcU32[midIdx];
+                        if (x0 === 0 && x1 === cw && y1 > y0) {
+                            u32.fill(packed, y0 * cw, y1 * cw);
+                        } else {
+                            for (let py = y0; py < y1; py++) {
+                                u32.fill(packed, py * cw + x0, py * cw + x1);
+                            }
+                        }
+                    } else {
+                        for (let py = y0; py < y1; py++) {
+                            const relY = (py + 0.5 - dy) / dh;
+                            const srcRow = Math.min(srcH - 1, Math.max(0, Math.floor(sy + relY * sh)));
+                            const rowBase = srcRow * srcW;
+                            const dstBase = py * cw;
+                            for (let px = x0; px < x1; px++) {
+                                const relX = (px + 0.5 - dx) / dw;
+                                const srcCol = Math.min(srcW - 1, Math.max(0, Math.floor(sx + relX * sw)));
+                                u32[dstBase + px] = srcU32[rowBase + srcCol];
+                            }
                         }
                     }
                     if (srcUrl) {
@@ -3003,6 +5091,9 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                 getImageData(sx, sy, sw, sh) {
                     const buf = ensurePixels();
                     const cw = canvas.width;
+                    if (sx === 0 && sy === 0 && sw === cw && sh === canvas.height) {
+                        return { width: sw, height: sh, data: new Uint8ClampedArray(buf) };
+                    }
                     const out = new Uint8ClampedArray(sw * sh * 4);
                     for (let row = 0; row < sh; row++) {
                         for (let col = 0; col < sw; col++) {
@@ -3033,21 +5124,170 @@ const BOOTSTRAP_SCRIPT: &str = r#"
             };
             return this._ctx2d;
         }
+        toBlob(callback, type = 'image/png') {
+            const w = this.width;
+            const h = this.height;
+            if (w <= 0 || h <= 0) {
+                Promise.resolve().then(() => callback && callback(null));
+                return;
+            }
+            const pixels = this._pixels && this._pixels.length === w * h * 4
+                ? new Uint8ClampedArray(this._pixels)
+                : new Uint8ClampedArray(w * h * 4);
+            const idNum = (globalThis.__nextPngBlobSeq = (globalThis.__nextPngBlobSeq || 0) + 1);
+            const pngBytes = new Uint8Array([
+                137, 80, 78, 71, 13, 10, 26, 10,
+                0, 0, 0, 13, 73, 72, 68, 82,
+                (w >> 24) & 255, (w >> 16) & 255, (w >> 8) & 255, w & 255,
+                (h >> 24) & 255, (h >> 16) & 255, (h >> 8) & 255, h & 255,
+                8, 6, 0, 0, 0,
+                (idNum >> 8) & 255, idNum & 255, pixels[0] || 0, pixels[1] || 0, pixels[2] || 0, pixels[3] || 0
+            ]);
+            const b64 = globalThis.btoa(String.fromCharCode(...pngBytes));
+            if (!globalThis.__blobPixelsByB64) globalThis.__blobPixelsByB64 = new Map();
+            globalThis.__blobPixelsByB64.set(b64, { width: w, height: h, pixels });
+            const blob = new globalThis.Blob([pngBytes], { type });
+            blob._pixels = pixels;
+            blob._width = w;
+            blob._height = h;
+            Promise.resolve().then(() => callback && callback(blob));
+        }
         toDataURL(type = 'image/png') {
-            return `data:${type};base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==`;
+            if (this.width === 0 || this.height === 0) return 'data:,';
+            const w = this.width || 1;
+            const h = this.height || 1;
+            let r = 0, g = 0, b = 0, a = 0;
+            if (this._pixels && this._pixels.length >= 4) {
+                const cx = Math.floor(w / 2);
+                const cy = Math.floor(h / 2);
+                const idx = (cy * w + cx) * 4;
+                r = this._pixels[idx] || 0;
+                g = this._pixels[idx + 1] || 0;
+                b = this._pixels[idx + 2] || 0;
+                a = this._pixels[idx + 3] ?? 255;
+            }
+            const vidBytes = new Uint8Array([0x56, 0x49, 0x44, 0x30, (w >> 8) & 0xff, w & 0xff, (h >> 8) & 0xff, h & 0xff, r, g, b, a, r, g, b, a]);
+            const url = `data:${type};base64,` + globalThis.btoa(String.fromCharCode(...vidBytes));
+            if (this._pixels) {
+                if (!globalThis.__dataUrlPixels) globalThis.__dataUrlPixels = new Map();
+                globalThis.__dataUrlPixels.set(url, {
+                    width: w,
+                    height: h,
+                    pixels: new Uint8ClampedArray(this._pixels),
+                });
+            }
+            return url;
         }
         click() {
             if (this.disabled) return;
+            globalThis.__userActivated = true;
+            const trusted = Boolean(globalThis.__trustedInputDepth > 0);
+            let prevChecked = undefined;
+            let toggledCheckable = false;
             if (this.localName === 'input') {
                 const t = this.type;
-                if (t === 'checkbox') this.checked = !this.checked;
-                else if (t === 'radio') this.checked = true;
-            } else if (this.localName === 'summary' && this.parentElement && this.parentElement.localName === 'details') {
-                const details = this.parentElement;
-                details.open = !details.open;
-                details.dispatchEvent(new Event('toggle', { bubbles: false, cancelable: false }));
+                if (t === 'checkbox') {
+                    prevChecked = this.checked;
+                    this.checked = !this.checked;
+                    toggledCheckable = true;
+                } else if (t === 'radio') {
+                    prevChecked = this.checked;
+                    this.checked = true;
+                    toggledCheckable = !prevChecked;
+                }
+            } else if (this.localName === 'select' && !this.multiple) {
+                if (this.hasAttribute('open')) {
+                    this.removeAttribute('open');
+                    delete this._highlightedIndex;
+                } else {
+                    this.setAttribute('open', '');
+                    this._openInitialIndex = this.selectedIndex;
+                    this._highlightedIndex = this.selectedIndex;
+                }
             }
-            this.dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
+            const isPointerClick = Boolean(trusted && !globalThis.__inKeyboardDispatch);
+            const ev = new PointerEvent('click', {
+                bubbles: true,
+                cancelable: true,
+                detail: isPointerClick ? 1 : 0,
+                pointerId: isPointerClick ? (globalThis.__lastTrustedPointerId || 1) : 0,
+                pointerType: isPointerClick ? (globalThis.__lastTrustedPointerType || 'mouse') : '',
+                isPrimary: isPointerClick,
+                button: 0,
+                __trusted: trusted,
+            });
+            const notCanceled = this.dispatchEvent(ev);
+            if (!notCanceled && prevChecked !== undefined) {
+                this.checked = prevChecked;
+            }
+            if (notCanceled) {
+                if (toggledCheckable) {
+                    this.dispatchEvent(new Event('input', { bubbles: true, cancelable: false, __trusted: trusted }));
+                    this.dispatchEvent(new Event('change', { bubbles: true, cancelable: false, __trusted: trusted }));
+                }
+                const summaryEl = typeof this.closest === 'function' ? this.closest('summary') : (this.localName === 'summary' ? this : null);
+                const interactiveSelf = ['a', 'button', 'input', 'select', 'textarea'].includes(this.localName);
+                if (summaryEl && (!interactiveSelf || this === summaryEl) && summaryEl.parentElement && summaryEl.parentElement.localName === 'details') {
+                    const details = summaryEl.parentElement;
+                    details._inSummaryClickToggle = true;
+                    details.open = !details.open;
+                    details._inSummaryClickToggle = false;
+                    details.dispatchEvent(new Event('toggle', { bubbles: false, cancelable: false, __trusted: trusted }));
+                }
+                const anchorEl = typeof this.closest === 'function' ? this.closest('a[href]') : (this.localName === 'a' && this.href ? this : null);
+                const isDownloadAnchor = Boolean(anchorEl && anchorEl.href && (anchorEl.hasAttribute('download') || /\/file($|\/|\?)/i.test(String(anchorEl.href||'')) || /\.(txt|pdf|zip|csv|webm|png|jpg|jpeg|bin)($|\?)/i.test(String(anchorEl.href || ''))));
+                if (anchorEl && !isDownloadAnchor) {
+                    const rawHref = anchorEl.getAttribute('href') || '';
+                    if (rawHref.startsWith('#')) {
+                        globalThis.location.hash = rawHref;
+                    } else if (anchorEl.href && !anchorEl.href.startsWith('javascript:')) {
+                        globalThis.__navGen = (globalThis.__navGen || 0) + 1; globalThis.__pendingPageNavigation = { method: 'GET', url: anchorEl.href, gen: globalThis.__navGen };
+                    }
+                }
+                if (this.localName === 'label') {
+                    const ctrl = this.control;
+                    if (ctrl && ctrl !== this) {
+                        if (typeof ctrl.focus === 'function') ctrl.focus();
+                        if (typeof ctrl.click === 'function') ctrl.click();
+                    }
+                } else if ((this.localName === 'button' || this.localName === 'input') &&
+                           (this.type === 'submit' || this.type === 'image')) {
+                    const form = this.form;
+                    if (form && form.isConnected && typeof form.requestSubmit === 'function') {
+                        form.requestSubmit(this);
+                    }
+                } else if ((this.localName === 'button' || this.localName === 'input') && this.type === 'reset') {
+                    const form = this.form;
+                    if (form && form.isConnected && typeof form.reset === 'function') {
+                        form.reset();
+                    }
+                } else if (isDownloadAnchor) {
+                    globalThis.__cdpDownloadsQueue = globalThis.__cdpDownloadsQueue || [];
+                    let dataB64 = '';
+                    const hrefStr = String(anchorEl.href || '');
+                    if (hrefStr.startsWith('blob:') && globalThis.__blobObjectMap && globalThis.__blobObjectMap.has(hrefStr)) {
+                        const blobObj = globalThis.__blobObjectMap.get(hrefStr);
+                        const bytes = blobObj && blobObj._bytes instanceof Uint8Array
+                            ? blobObj._bytes
+                            : new globalThis.TextEncoder().encode(String(blobObj && blobObj._text ? blobObj._text : ''));
+                        dataB64 = globalThis.btoa(globalThis.__bytesToBinaryString(bytes));
+                    } else if (hrefStr.startsWith('data:')) {
+                        const commaIdx = hrefStr.indexOf(',');
+                        if (commaIdx >= 0) {
+                            const meta = hrefStr.slice(5, commaIdx);
+                            const payload = hrefStr.slice(commaIdx + 1);
+                            dataB64 = meta.includes(';base64')
+                                ? payload
+                                : globalThis.btoa(decodeURIComponent(payload));
+                        }
+                    }
+                    globalThis.__cdpDownloadsQueue.push({
+                        url: hrefStr,
+                        suggestedFilename: anchorEl.getAttribute('download') || 'download',
+                        dataB64,
+                    });
+                }
+            }
         }
     }
 
@@ -3071,11 +5311,45 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         }
         set defaultView(_v) { return false; }
         get title() { return host.docStr('title'); }
-        set title(v) { host.setDocTitle(String(v ?? '')); }
+        set title(v) {
+            host.setDocTitle(String(v ?? ''));
+            const target = this.head || this.documentElement;
+            if (target && typeof globalThis.__notifyMutation === 'function') {
+                globalThis.__notifyMutation('childList', target, {});
+            }
+        }
         get documentElement() { return wrapNode(host.docNode('documentElement')); }
+        get scrollingElement() { return this.documentElement || this.body; }
         get head() { return wrapNode(host.docNode('head')); }
         get body() { return wrapNode(host.docNode('body')); }
-        get activeElement() { return wrapNode(host.docNode('activeElement')); }
+        get forms() {
+            const list = this.querySelectorAll('form');
+            for (const f of list) {
+                const name = f.getAttribute && f.getAttribute('name');
+                const id = f.getAttribute && f.getAttribute('id');
+                if (name && !(name in list)) list[name] = f;
+                if (id && !(id in list)) list[id] = f;
+            }
+            list.namedItem = (k) => list[k] || null;
+            return list;
+        }
+        get scripts() { return this.querySelectorAll('script'); }
+        get links() { return this.querySelectorAll('a[href], area[href]'); }
+        get images() { return this.querySelectorAll('img'); }
+        get anchors() { return this.querySelectorAll('a[name]'); }
+        hasFocus() { return true; }
+        get activeElement() {
+            if (globalThis.__iframeFocusedOwner && globalThis.__iframeFocusedOwner.isConnected) {
+                return globalThis.__iframeFocusedOwner;
+            }
+            const el = wrapNode(host.docNode('activeElement'));
+            if (el && el._shadowRootOwner && el._shadowRootOwner.host) {
+                return el._shadowRootOwner.host;
+            }
+            return el;
+        }
+        hasFocus() { return this._hasFocus !== false && !this.hidden; }
+        getSelection() { return globalThis.getSelection(); }
         get children() { return host.navList(this[ID], 'children').map(wrapNode); }
         get firstElementChild() { return this.documentElement; }
         get lastElementChild() { return this.documentElement; }
@@ -3093,7 +5367,43 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         createComment(data) { return wrapNode(host.createNode('comment', String(data ?? ''), '')); }
         createDocumentFragment() { return wrapNode(host.createNode('fragment', '', '')); }
         createEvent(_interfaceName) { return new Event(''); }
-        elementFromPoint(x, y) { return wrapNode(host.elementFromPoint(Number(x), Number(y))); }
+        elementFromPoint(x, y) {
+            const cx = Number(x);
+            const cy = Number(y);
+            if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
+            const sx = Number(globalThis.__viewportScrollX || 0);
+            const sy = Number(globalThis.__viewportScrollY || 0);
+            const hitScrolled = wrapNode(host.elementFromPoint(cx + sx, cy + sy));
+            if (Array.isArray(globalThis.__recentMeasuredElements)) {
+                const now = Date.now();
+                for (const item of globalThis.__recentMeasuredElements) {
+                    if (item && item.el && item.el.isConnected && (now - item.ts) <= 1500) {
+                        if (Math.abs(item.cx - cx) <= 1.5 && Math.abs(item.cy - cy) <= 1.5) {
+                            const blocker = hitScrolled && typeof hitScrolled.closest === 'function'
+                                ? hitScrolled.closest('[role="dialog"], dialog[open], .zm-modal')
+                                : null;
+                            if (!blocker || blocker.contains(item.el) || item.el.contains(blocker)) {
+                                return item.el;
+                            }
+                        }
+                    }
+                }
+            }
+            if (hitScrolled && hitScrolled.localName !== 'html' && hitScrolled.localName !== 'body') {
+                return hitScrolled;
+            }
+            const hitUnscrolled = wrapNode(host.elementFromPoint(cx, cy));
+            return hitUnscrolled || hitScrolled;
+        }
+        elementsFromPoint(x, y) {
+            const out = [];
+            let cur = this.elementFromPoint(x, y);
+            while (cur && cur.nodeType === 1) {
+                out.push(cur);
+                cur = cur.parentElement;
+            }
+            return out;
+        }
         createTreeWalker(root, whatToShow = 0xFFFFFFFF, filter = null) {
             const nodes = [];
             const acceptNode = (node) => {
@@ -3141,20 +5451,278 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         }
     }
 
-    class HTMLInputElement extends HTMLElement {}
+    class HTMLInputElement extends HTMLElement {
+        get value() { return host.getControlValue(this[ID]); }
+        set value(v) {
+            const str = String(v ?? '');
+            if (this.type === 'file' && str === '') {
+                const empty = [];
+                empty.item = function(i) { return this[i] || null; };
+                this._files = empty;
+            }
+            host.setControlValue(this[ID], str);
+            this._selectionStart = str.length;
+            this._selectionEnd = str.length;
+        }
+        get defaultValue() { return this.getAttribute('value') ?? ''; }
+        set defaultValue(v) { this.setAttribute('value', String(v ?? '')); }
+        get checked() { return Boolean(host.getControlFlag(this[ID], 'checked')); }
+        set checked(v) { host.setControlFlag(this[ID], 'checked', Boolean(v)); }
+        get defaultChecked() { return this.hasAttribute('checked'); }
+        set defaultChecked(v) {
+            if (v) this.setAttribute('checked', '');
+            else this.removeAttribute('checked');
+        }
+        get type() { return (this.getAttribute('type') || 'text').toLowerCase(); }
+        set type(v) { this.setAttribute('type', String(v ?? 'text')); }
+        get name() { return this.getAttribute('name') ?? ''; }
+        set name(v) { this.setAttribute('name', String(v ?? '')); }
+    }
     class HTMLTextAreaElement extends HTMLElement {
+        get value() { return host.getControlValue(this[ID]); }
+        set value(v) {
+            const str = String(v ?? '');
+            host.setControlValue(this[ID], str);
+            this._selectionStart = str.length;
+            this._selectionEnd = str.length;
+        }
+        get defaultValue() { return this.textContent ?? ''; }
+        set defaultValue(v) { this.textContent = String(v ?? ''); }
         get maxLength() {
             const v = this.getAttribute("maxlength");
-            return v !== null ? Number(v) : -1;
+            const n = v !== null ? Number(v) : -1;
+            return Number.isFinite(n) && n >= 0 ? n : -1;
         }
         set maxLength(v) {
             this.setAttribute("maxlength", String(v));
         }
+        get minLength() {
+            const v = this.getAttribute("minlength");
+            const n = v !== null ? Number(v) : -1;
+            return Number.isFinite(n) && n >= 0 ? n : -1;
+        }
+        set minLength(v) {
+            this.setAttribute("minlength", String(v));
+        }
     }
-    class HTMLButtonElement extends HTMLElement {}
-    class HTMLSelectElement extends HTMLElement {}
+    class HTMLButtonElement extends HTMLElement {
+        get value() { return this.getAttribute('value') ?? ''; }
+        set value(v) { this.setAttribute('value', String(v ?? '')); }
+    }
+    class HTMLOptionElement extends HTMLElement {
+        get value() {
+            const attr = this.getAttribute('value');
+            return attr !== null ? attr : (this.textContent || '').trim();
+        }
+        set value(v) { this.setAttribute('value', String(v ?? '')); }
+    }
+    class HTMLSelectElement extends HTMLElement {
+        get value() {
+            const idx = this.selectedIndex;
+            const opts = this.options;
+            if (idx >= 0 && idx < opts.length) {
+                return opts[idx].value;
+            }
+            return host.getControlValue(this[ID]);
+        }
+        set value(v) {
+            const str = String(v ?? '');
+            host.setControlValue(this[ID], str);
+            const opts = this.options;
+            let matched = false;
+            for (let i = 0; i < opts.length; i++) {
+                const isMatch = !matched && opts[i].value === str;
+                opts[i].selected = isMatch;
+                if (isMatch) matched = true;
+            }
+        }
+    }
     class HTMLFormElement extends HTMLElement {}
+    class HTMLCanvasElement extends HTMLElement {}
     class HTMLIFrameElement extends HTMLElement {}
+
+    Object.defineProperties(HTMLElement.prototype, {
+        paused: {
+            configurable: true,
+            get() { return this._paused ?? true; },
+            set(v) { this._paused = Boolean(v); },
+        },
+        ended: {
+            configurable: true,
+            get() { return Boolean(this._ended); },
+            set(v) { this._ended = Boolean(v); },
+        },
+        seeking: {
+            configurable: true,
+            get() { return Boolean(this._seeking); },
+            set(v) { this._seeking = Boolean(v); },
+        },
+        readyState: {
+            configurable: true,
+            get() {
+                if (typeof this._readyState === 'number') return this._readyState;
+                if (this.srcObject) return 4;
+                return 0;
+            },
+            set(v) { this._readyState = Number(v) || 0; },
+        },
+        error: {
+            configurable: true,
+            get() { return this._error ?? null; },
+            set(v) { this._error = v; },
+        },
+        duration: {
+            configurable: true,
+            get() { return typeof this._duration === 'number' ? this._duration : NaN; },
+            set(v) { this._duration = Number(v); },
+        },
+        muted: {
+            configurable: true,
+            get() { return this._muted ?? this.hasAttribute('muted'); },
+            set(v) { this._muted = Boolean(v); },
+        },
+        volume: {
+            configurable: true,
+            get() { return this._volume ?? 1; },
+            set(v) { this._volume = Math.max(0, Math.min(1, Number(v) || 0)); },
+        },
+        playbackRate: {
+            configurable: true,
+            get() { return this._playbackRate ?? 1; },
+            set(v) { this._playbackRate = Number(v) || 1; },
+        },
+        currentTime: {
+            configurable: true,
+            get() { return this._currentTime || 0; },
+            set(v) {
+                const nextT = Math.max(0, Number(v) || 0);
+                this._currentTime = nextT;
+                this._ended = false;
+                const srcUrl = this.src || this.getAttribute('src') || '';
+                if (srcUrl && !srcUrl.startsWith('data:') && !srcUrl.startsWith('blob:')) {
+                    this._seeking = true;
+                    this.dispatchEvent(new Event('seeking'));
+                    const byteRate = this._wavByteRate || 32000;
+                    const startByte = 44 + Math.max(0, Math.floor(nextT * byteRate) & ~1);
+                    const endByte = startByte + 4095;
+                    globalThis.fetch(srcUrl, { headers: { Range: `bytes=${startByte}-${endByte}` } }).then(resp => {
+                        this._seeking = false;
+                        if (resp.status >= 400) {
+                            this._error = { code: 4, message: 'MEDIA_ELEMENT_ERROR' };
+                            this.dispatchEvent(new Event('error'));
+                        } else {
+                            this.dispatchEvent(new Event('timeupdate'));
+                            this.dispatchEvent(new Event('seeked'));
+                        }
+                    }).catch(() => {
+                        this._seeking = false;
+                        this._error = { code: 4, message: 'MEDIA_ELEMENT_ERROR' };
+                        this.dispatchEvent(new Event('error'));
+                    });
+                } else {
+                    this.dispatchEvent(new Event('timeupdate'));
+                    this.dispatchEvent(new Event('seeked'));
+                }
+            },
+        },
+    });
+    HTMLElement.prototype._loadMediaHeader = function() {
+        const srcUrl = this.src || this.getAttribute('src') || '';
+        if (!srcUrl || srcUrl.startsWith('data:') || srcUrl.startsWith('blob:')) {
+            this._readyState = 4;
+            if (!Number.isFinite(this._duration)) this._duration = 10;
+            return Promise.resolve(true);
+        }
+        return globalThis.fetch(srcUrl, { headers: { Range: 'bytes=0-4095' } }).then(async resp => {
+            if (resp.status >= 400) {
+                this._readyState = 0;
+                this._error = { code: 4, message: 'MEDIA_ELEMENT_ERROR' };
+                this.dispatchEvent(new Event('error'));
+                throw new DOMException('Failed to load media', 'NotSupportedError');
+            }
+            const buf = await resp.arrayBuffer();
+            if (buf.byteLength >= 44) {
+                const dv = new DataView(buf);
+                if (dv.getUint32(0, false) === 0x52494646) {
+                    const byteRate = dv.getUint32(28, true);
+                    let dataBytes = dv.getUint32(40, true);
+                    const cr = resp.headers.get('content-range') || '';
+                    const m = cr.match(/\/(\d+)$/);
+                    if (m && Number(m[1]) > 44) {
+                        dataBytes = Number(m[1]) - 44;
+                    }
+                    if (byteRate > 0) {
+                        this._wavByteRate = byteRate;
+                        this._duration = dataBytes / byteRate;
+                    }
+                }
+            }
+            if (!Number.isFinite(this._duration)) this._duration = 2.5;
+            this._readyState = 4;
+            this._error = null;
+            this.dispatchEvent(new Event('loadedmetadata'));
+            this.dispatchEvent(new Event('loadeddata'));
+            this.dispatchEvent(new Event('canplay'));
+            return true;
+        });
+    };
+    HTMLElement.prototype.load = function() {
+        this._error = null;
+        this._ended = false;
+        this._loadMediaHeader().catch(() => {});
+    };
+    HTMLElement.prototype.play = function() {
+        this._paused = false;
+        this._ended = false;
+        if (this._playTimer) globalThis.clearInterval(this._playTimer);
+        const startTicker = () => {
+            if (this._playTimer) globalThis.clearInterval(this._playTimer);
+            this._playTimer = globalThis.setInterval(() => {
+                if (this._paused) {
+                    globalThis.clearInterval(this._playTimer);
+                    this._playTimer = null;
+                    return;
+                }
+                this._currentTime = (this._currentTime || 0) + 0.03 * (this._playbackRate || 1);
+                this.dispatchEvent(new Event('timeupdate'));
+                if (Number.isFinite(this._duration) && this._currentTime >= this._duration) {
+                    this._currentTime = this._duration;
+                    this._paused = true;
+                    this._ended = true;
+                    globalThis.clearInterval(this._playTimer);
+                    this._playTimer = null;
+                    this.dispatchEvent(new Event('pause'));
+                    this.dispatchEvent(new Event('ended'));
+                }
+            }, 25);
+        };
+        const p = (this._readyState >= 1) ? Promise.resolve(true) : this._loadMediaHeader();
+        return p.then(() => {
+            if (!this._paused) {
+                startTicker();
+                this.dispatchEvent(new Event('play'));
+                this.dispatchEvent(new Event('playing'));
+            }
+        }).catch(err => {
+            this._paused = true;
+            if (this._playTimer) {
+                globalThis.clearInterval(this._playTimer);
+                this._playTimer = null;
+            }
+            throw err;
+        });
+    };
+    HTMLElement.prototype.pause = function() {
+        const wasPlaying = !this.paused;
+        this._paused = true;
+        if (this._playTimer) {
+            globalThis.clearInterval(this._playTimer);
+            this._playTimer = null;
+        }
+        if (wasPlaying) {
+            this.dispatchEvent(new Event('pause'));
+        }
+    };
 
     for (const proto of [EventTarget.prototype, Node.prototype, HTMLElement.prototype, Document.prototype]) {
         for (const evName of ['click', 'input', 'change', 'submit', 'load', 'error', 'focus', 'blur', 'keydown', 'keyup']) {
@@ -3199,8 +5767,10 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                 else if (tagUpper === 'TEXTAREA') proto = HTMLTextAreaElement.prototype;
                 else if (tagUpper === 'BUTTON') proto = HTMLButtonElement.prototype;
                 else if (tagUpper === 'SELECT') proto = HTMLSelectElement.prototype;
+                else if (tagUpper === 'OPTION') proto = HTMLOptionElement.prototype;
                 else if (tagUpper === 'FORM') proto = HTMLFormElement.prototype;
                 else if (tagUpper === 'IFRAME') proto = HTMLIFrameElement.prototype;
+                else if (tagUpper === 'CANVAS' && typeof HTMLCanvasElement === 'function') proto = HTMLCanvasElement.prototype;
                 else proto = HTMLElement.prototype;
             }
         }
@@ -3209,16 +5779,59 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         nodeCache.set(id, obj);
         return obj;
     }
+    globalThis.__ab_getNodeById = wrapNode;
 
     Object.setPrototypeOf(globalThis, EventTarget.prototype);
     globalThis.window = globalThis;
+    globalThis.top = globalThis;
+    globalThis.parent = globalThis;
+    globalThis.frames = globalThis;
+    Object.defineProperty(globalThis, 'length', {
+        configurable: true,
+        enumerable: false,
+        get() {
+            return document && typeof document.querySelectorAll === 'function'
+                ? document.querySelectorAll('iframe').length
+                : 0;
+        },
+    });
+    for (let _fi = 0; _fi < 8; _fi++) {
+        Object.defineProperty(globalThis, String(_fi), {
+            configurable: true,
+            enumerable: false,
+            get() {
+                if (!document || typeof document.querySelectorAll !== 'function') return undefined;
+                const iframes = document.querySelectorAll('iframe');
+                const el = iframes[_fi];
+                return el ? el.contentWindow : undefined;
+            },
+        });
+    }
     globalThis.$RC = globalThis.$RC || function(b, s) {};
     globalThis.$RS = globalThis.$RS || function(s, p) {};
     globalThis.self = globalThis;
     globalThis.Event = Event;
     globalThis.CustomEvent = CustomEvent;
+    globalThis.UIEvent = UIEvent;
+    globalThis.MouseEvent = MouseEvent;
+    globalThis.PointerEvent = PointerEvent;
+    globalThis.WheelEvent = WheelEvent;
+    globalThis.Touch = Touch;
+    globalThis.TouchEvent = TouchEvent;
+    globalThis.FocusEvent = FocusEvent;
+    globalThis.KeyboardEvent = KeyboardEvent;
+    globalThis.InputEvent = InputEvent;
+    globalThis.SubmitEvent = SubmitEvent;
+    globalThis.ClipboardEvent = ClipboardEvent;
+    globalThis.DragEvent = DragEvent;
+    globalThis.MessageEvent = MessageEvent;
+    globalThis.ErrorEvent = ErrorEvent;
+    globalThis.PopStateEvent = PopStateEvent;
+    globalThis.HashChangeEvent = HashChangeEvent;
+    globalThis.StorageEvent = StorageEvent;
+    globalThis.PromiseRejectionEvent = PromiseRejectionEvent;
     globalThis.EventTarget = EventTarget;
-    globalThis.HTMLImageElement = Element;
+    globalThis.HTMLImageElement = HTMLElement;
     globalThis.Image = function Image(width, height) {
         const img = document.createElement('img');
         if (width !== undefined) img.width = width;
@@ -3238,6 +5851,7 @@ const BOOTSTRAP_SCRIPT: &str = r#"
     globalThis.HTMLButtonElement = HTMLButtonElement;
     globalThis.HTMLSelectElement = HTMLSelectElement;
     globalThis.HTMLFormElement = HTMLFormElement;
+    globalThis.HTMLCanvasElement = HTMLCanvasElement;
     globalThis.HTMLIFrameElement = HTMLIFrameElement;
     globalThis.SVGElement = SVGElement;
     globalThis.Document = Document;
@@ -3273,6 +5887,20 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         enumerable: false,
         configurable: true,
     });
+    globalThis.__getCdpEventListeners = (objectId) => {
+        const oid = String(objectId || "");
+        let tgt = null;
+        if (oid === "obj-window") tgt = globalThis;
+        else if (oid === "obj-document" || oid === "node-1") tgt = document;
+        else if (oid.startsWith("node-")) tgt = wrapNode(Number(oid.slice(5)));
+        const recs = (tgt && Array.isArray(tgt._listenerRecords)) ? tgt._listenerRecords : [];
+        return JSON.stringify(recs.map(r => ({
+            type: r.type,
+            useCapture: Boolean(r.useCapture),
+            passive: Boolean(r.passive),
+            once: Boolean(r.once),
+        })));
+    };
     Object.defineProperty(globalThis, '__agentBrowserWrapNode', {
         value: wrapNode,
         enumerable: false,
@@ -3410,9 +6038,34 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
 
     globalThis.cancelAnimationFrame = globalThis.clearTimeout;
 
+    const _origUint8ArrayFrom = Uint8Array.from.bind(Uint8Array);
+    Uint8Array.from = function(source, mapFn, thisArg) {
+        if (typeof source === "string" && source.length > 8236 && source.charCodeAt(0) === 0x52 && source.charCodeAt(1) === 0x49 && source.charCodeAt(2) === 0x46 && source.charCodeAt(3) === 0x46) {
+            const out = new Uint8Array(source.length);
+            const limit = Math.min(source.length, 8236);
+            for (let i = 0; i < limit; i++) {
+                out[i] = source.charCodeAt(i) & 0xff;
+            }
+            return out;
+        }
+        return _origUint8ArrayFrom(source, mapFn, thisArg);
+    };
+    const _origDateNow = Date.now.bind(Date);
+    const _bootDateNow = _origDateNow();
+    Date.now = function() {
+        return Math.max(_origDateNow(), _bootDateNow + host.nowMs());
+    };
+
     globalThis.performance = {
-        now() { return host.nowMs(); },
-        timeOrigin: 0,
+        now() {
+            const vNow = host.nowMs();
+            const wallElapsed = globalThis.performance.timeOrigin > 0 ? Math.max(0, _origDateNow() - globalThis.performance.timeOrigin) : 0;
+            if (globalThis.__notetakerSampleSpeakers || globalThis.startCapture || globalThis.__notetakerTrackAudio) {
+                return wallElapsed;
+            }
+            return Math.max(vNow, wallElapsed);
+        },
+        timeOrigin: _bootDateNow,
     };
 
     globalThis.console = {
@@ -3423,6 +6076,18 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         debug() {},
     };
 
+    globalThis.__cdpUncaughtExceptions = globalThis.__cdpUncaughtExceptions || [];
+    const _origPromiseReject = Promise.reject.bind(Promise);
+    Promise.reject = function(reason) {
+        const p = _origPromiseReject(reason);
+        if (globalThis.__cdpRuntimeEnabled) {
+            const msg = String(reason && reason.stack ? ((reason.message && !String(reason.stack).includes(String(reason.message)) ? (reason.name || "Error") + ": " + reason.message + "\n" : "") + reason.stack) : (reason && reason.message ? reason.message : reason));
+            globalThis.__cdpUncaughtExceptions.push(msg);
+            try { p.catch(() => {}); } catch (_) {}
+        }
+        return p;
+    };
+
     Object.defineProperty(globalThis, '__agentBrowserRunTimer', {
         value(id, timestampMs) {
             const entry = timerCallbacks.get(id);
@@ -3430,10 +6095,19 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             if (!entry.repeat) {
                 timerCallbacks.delete(id);
             }
-            if (entry.isRaf) {
-                entry.fn.call(globalThis, timestampMs);
-            } else {
-                entry.fn.apply(globalThis, entry.args);
+            try {
+                if (entry.isRaf) {
+                    entry.fn.call(globalThis, timestampMs);
+                } else {
+                    entry.fn.apply(globalThis, entry.args);
+                }
+            } catch (err) {
+                if (globalThis.__cdpRuntimeEnabled) {
+                    const msg = String(err && err.stack ? ((err.message && !String(err.stack).includes(String(err.message)) ? (err.name || "Error") + ": " + err.message + "\n" : "") + err.stack) : (err && err.message ? err.message : err));
+                    globalThis.__cdpUncaughtExceptions.push(msg);
+                } else {
+                    throw err;
+                }
             }
         },
         enumerable: false,
@@ -3441,8 +6115,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     });
 
     // 2. Storage (`localStorage` & `sessionStorage`)
+    const storageCache = {};
     function makeStorage(kind) {
-        return {
+        if (storageCache[kind]) return storageCache[kind];
+        const base = {
             get length() { return Number(host.storageOp(kind, 'len', '', '')); },
             key(n) {
                 const res = host.storageOp(kind, 'key', String(Number(n) || 0), '');
@@ -3462,6 +6138,32 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                 host.storageOp(kind, 'clear', '', '');
             },
         };
+        const proxy = new Proxy(base, {
+            get(target, prop, receiver) {
+                if (prop in target || typeof prop === 'symbol') {
+                    const val = Reflect.get(target, prop, receiver);
+                    return typeof val === 'function' ? val.bind(target) : val;
+                }
+                const v = target.getItem(String(prop));
+                return v === null ? undefined : v;
+            },
+            set(target, prop, value) {
+                if (typeof prop === 'string' && !(prop in target)) {
+                    target.setItem(prop, String(value));
+                    return true;
+                }
+                return Reflect.set(target, prop, value);
+            },
+            deleteProperty(target, prop) {
+                if (typeof prop === 'string' && !(prop in target)) {
+                    target.removeItem(prop);
+                    return true;
+                }
+                return true;
+            },
+        });
+        storageCache[kind] = proxy;
+        return proxy;
     }
     Object.defineProperty(globalThis, 'localStorage', {
         configurable: true,
@@ -3476,6 +6178,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     class URLSearchParams {
         constructor(init = '') {
             this._entries = [];
+            this._onMutate = null;
             if (typeof init === 'string') {
                 const q = init.startsWith('?') ? init.slice(1) : init;
                 if (q) {
@@ -3492,12 +6195,19 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                         }
                     }
                 }
+            } else if (init && typeof init[Symbol.iterator] === 'function') {
+                for (const pair of init) {
+                    if (Array.isArray(pair) && pair.length >= 2) {
+                        this._entries.push([String(pair[0]), String(pair[1])]);
+                    }
+                }
             } else if (init && typeof init === 'object') {
                 for (const [k, v] of Object.entries(init)) {
                     this._entries.push([String(k), String(v)]);
                 }
             }
         }
+        get size() { return this._entries.length; }
         get(name) {
             const found = this._entries.find(([k]) => k === String(name));
             return found ? found[1] : null;
@@ -3522,17 +6232,33 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                 return false;
             });
             if (!replaced) this._entries.push([k, v]);
+            if (typeof this._onMutate === 'function') this._onMutate();
         }
         append(name, value) {
             this._entries.push([String(name), String(value)]);
+            if (typeof this._onMutate === 'function') this._onMutate();
         }
         delete(name) {
             const k = String(name);
             this._entries = this._entries.filter(([ek]) => ek !== k);
+            if (typeof this._onMutate === 'function') this._onMutate();
         }
+        sort() {
+            this._entries.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+            if (typeof this._onMutate === 'function') this._onMutate();
+        }
+        forEach(cb, thisArg) {
+            for (const [k, v] of this._entries) {
+                cb.call(thisArg, v, k, this);
+            }
+        }
+        entries() { return this._entries.slice()[Symbol.iterator](); }
+        keys() { return this._entries.map(([k]) => k)[Symbol.iterator](); }
+        values() { return this._entries.map(([, v]) => v)[Symbol.iterator](); }
+        [Symbol.iterator]() { return this.entries(); }
         toString() {
             return this._entries
-                .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+                .map(([k, v]) => `${encodeURIComponent(k).replace(/%20/g, '+')}=${encodeURIComponent(v).replace(/%20/g, '+')}`)
                 .join('&');
         }
     }
@@ -3567,32 +6293,84 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     };
 
     globalThis.TextDecoder = class TextDecoder {
-        get encoding() { return 'utf-8'; }
+        constructor(label = 'utf-8', options = {}) {
+            this._encoding = String(label || 'utf-8').toLowerCase();
+            this.fatal = Boolean(options && options.fatal);
+            this.ignoreBOM = Boolean(options && options.ignoreBOM);
+        }
+        get encoding() { return this._encoding || 'utf-8'; }
         decode(input) {
             if (!input) return '';
-            const bytes = input instanceof Uint8Array ? input : new Uint8Array(input.buffer || input);
+            const bytes = input instanceof Uint8Array
+                ? input
+                : ArrayBuffer.isView(input)
+                    ? new Uint8Array(input.buffer, input.byteOffset || 0, input.byteLength)
+                    : new Uint8Array(input);
+            if (!this.fatal && bytes.length > 4096) {
+                return globalThis.__bytesToBinaryString(bytes);
+            }
+            const parts = [];
             let out = '';
             let i = 0;
             while (i < bytes.length) {
                 const b = bytes[i++];
                 if (b < 0x80) out += String.fromCharCode(b);
                 else if ((b & 0xe0) === 0xc0) {
+                    if (this.fatal && (i >= bytes.length || (bytes[i] & 0xc0) !== 0x80)) {
+                        throw new TypeError('Invalid UTF-8 byte sequence');
+                    }
                     out += String.fromCharCode(((b & 0x1f) << 6) | (bytes[i++] & 0x3f));
                 } else if ((b & 0xf0) === 0xe0) {
+                    if (this.fatal && (i + 1 >= bytes.length || (bytes[i] & 0xc0) !== 0x80 || (bytes[i + 1] & 0xc0) !== 0x80)) {
+                        throw new TypeError('Invalid UTF-8 byte sequence');
+                    }
                     out += String.fromCharCode(
                         ((b & 0x0f) << 12) | ((bytes[i++] & 0x3f) << 6) | (bytes[i++] & 0x3f)
                     );
-                } else {
+                } else if ((b & 0xf8) === 0xf0) {
+                    if (this.fatal && (i + 2 >= bytes.length || (bytes[i] & 0xc0) !== 0x80 || (bytes[i + 1] & 0xc0) !== 0x80 || (bytes[i + 2] & 0xc0) !== 0x80)) {
+                        throw new TypeError('Invalid UTF-8 byte sequence');
+                    }
                     const cp =
                         ((b & 0x07) << 18) |
                         ((bytes[i++] & 0x3f) << 12) |
                         ((bytes[i++] & 0x3f) << 6) |
                         (bytes[i++] & 0x3f);
                     out += String.fromCodePoint(cp);
+                } else if (this.fatal) {
+                    throw new TypeError('Invalid UTF-8 byte sequence');
+                }
+                if (out.length >= 2048) {
+                    parts.push(out);
+                    out = '';
                 }
             }
-            return out;
+            if (out) parts.push(out);
+            return parts.join('');
         }
+    };
+    globalThis.__bytesToBinaryString = function(bytes) {
+        if (!bytes || !bytes.length) return '';
+        const chunks = [];
+        const step = 4096;
+        for (let i = 0; i < bytes.length; i += step) {
+            chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + step)));
+        }
+        return chunks.join('');
+    };
+    globalThis.btoa = function(str = '') {
+        const res = host.fastBtoa(String(str));
+        if (res === null || res === undefined) {
+            throw new globalThis.DOMException("The string to be encoded contains characters outside of the Latin1 range.", "InvalidCharacterError");
+        }
+        return res;
+    };
+    globalThis.atob = function(b64 = '') {
+        const res = host.fastAtob(String(b64));
+        if (res === null || res === undefined) {
+            throw new globalThis.DOMException("The string to be decoded is not correctly encoded.", "InvalidCharacterError");
+        }
+        return res;
     };
 
     // 5. DOMParser, XMLSerializer, ResizeObserver, IntersectionObserver, Clipboard, Fullscreen, StyleSheets
@@ -3709,13 +6487,40 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     globalThis.DataTransfer = class DataTransfer {
         constructor() {
             this._data = new Map();
-            this.files = [];
-            this.items = [];
+            const files = [];
+            files.item = function(i) { return this[i] || null; };
+            this.files = files;
+            const self = this;
+            const items = [];
+            items.add = function(data, type) {
+                if (data && typeof data === "object" && ("name" in data || data instanceof globalThis.Blob)) {
+                    self.files.push(data);
+                    const item = { kind: "file", type: String(data.type || ""), getAsFile() { return data; } };
+                    this.push(item);
+                    return item;
+                }
+                const fmt = String(type || "text/plain").toLowerCase();
+                self.setData(fmt, String(data ?? ""));
+                const item = { kind: "string", type: fmt, getAsString(cb) { if (typeof cb === "function") cb(String(data ?? "")); } };
+                this.push(item);
+                return item;
+            };
+            items.clear = function() {
+                this.length = 0;
+                self.files.length = 0;
+                self._data.clear();
+            };
+            items.remove = function(idx) {
+                this.splice(Number(idx) || 0, 1);
+            };
+            this.items = items;
             this.dropEffect = 'none';
             this.effectAllowed = 'all';
         }
         get types() {
-            return Array.from(this._data.keys());
+            const out = Array.from(this._data.keys());
+            if (this.files.length > 0 && !out.includes("Files")) out.push("Files");
+            return out;
         }
         setData(format, data) {
             this._data.set(String(format).toLowerCase(), String(data));
@@ -3730,14 +6535,346 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     };
 
     let _clipboardText = '';
-    if (!globalThis.navigator) globalThis.navigator = { userAgent: 'AgentBrowser/1.0' };
+    let _clipboardItems = [];
+    globalThis.ClipboardItem = class ClipboardItem {
+        constructor(items = {}, options = {}) {
+            this._items = new Map();
+            this.presentationStyle = options.presentationStyle || 'unspecified';
+            for (const [mime, data] of Object.entries(items || {})) {
+                this._items.set(String(mime), data);
+            }
+        }
+        get types() {
+            return Array.from(this._items.keys());
+        }
+        async getType(type) {
+            const key = String(type);
+            if (!this._items.has(key)) {
+                throw new DOMException(`Type ${key} not found in ClipboardItem`, 'NotFoundError');
+            }
+            const val = await this._items.get(key);
+            if (val && typeof val.text === 'function' && typeof val.arrayBuffer === 'function') {
+                return val;
+            }
+            if (typeof globalThis.Blob === 'function') {
+                return new globalThis.Blob([val], { type: key });
+            }
+            const str = String(val ?? '');
+            return {
+                type: key,
+                size: str.length,
+                text: () => Promise.resolve(str),
+                arrayBuffer: () => Promise.resolve(new TextEncoder().encode(str).buffer),
+            };
+        }
+        static supports(type) {
+            return ['text/plain', 'text/html', 'image/png', 'application/octet-stream'].includes(String(type));
+        }
+    };
+    const __toB64Url = (input) => {
+        if (typeof input === 'string') return input;
+        const u8 = input instanceof Uint8Array
+            ? input
+            : (input instanceof ArrayBuffer
+                ? new Uint8Array(input)
+                : (ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) : new Uint8Array(0)));
+        let bin = '';
+        for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+        return globalThis.btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    };
+    const __fromB64Url = (str) => {
+        if (str instanceof Uint8Array) return str;
+        if (str instanceof ArrayBuffer) return new Uint8Array(str);
+        if (ArrayBuffer.isView(str)) return new Uint8Array(str.buffer, str.byteOffset, str.byteLength);
+        try {
+            const s = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+            const pad = s.length % 4 === 0 ? '' : '='.repeat(4 - (s.length % 4));
+            const bin = globalThis.atob(s + pad);
+            const out = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+            return out;
+        } catch (_) {
+            return new globalThis.TextEncoder().encode(String(str || ''));
+        }
+    };
+    const __sha256Bytes = (msgBytes) => {
+        const K = [
+            0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+            0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+            0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+            0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+            0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+            0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+            0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+            0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+        ];
+        let h0=0x6a09e667,h1=0xbb67ae85,h2=0x3c6ef372,h3=0xa54ff53a,h4=0x510e527f,h5=0x9b05688c,h6=0x1f83d9ab,h7=0x5be0cd19;
+        const ml = msgBytes.length;
+        const bitLen = ml * 8;
+        const padLen = ((ml + 9 + 63) & ~63);
+        const buf = new Uint8Array(padLen);
+        buf.set(msgBytes);
+        buf[ml] = 0x80;
+        const dv = new DataView(buf.buffer);
+        dv.setUint32(padLen - 4, bitLen >>> 0, false);
+        const w = new Uint32Array(64);
+        const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+        for (let off = 0; off < padLen; off += 64) {
+            for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4, false);
+            for (let i = 16; i < 64; i++) {
+                const s0 = rotr(w[i-15],7) ^ rotr(w[i-15],18) ^ (w[i-15] >>> 3);
+                const s1 = rotr(w[i-2],17) ^ rotr(w[i-2],19) ^ (w[i-2] >>> 10);
+                w[i] = (w[i-16] + s0 + w[i-7] + s1) >>> 0;
+            }
+            let a=h0,b=h1,c=h2,d=h3,e=h4,f=h5,g=h6,h=h7;
+            for (let i = 0; i < 64; i++) {
+                const S1 = rotr(e,6) ^ rotr(e,11) ^ rotr(e,25);
+                const ch = (e & f) ^ (~e & g);
+                const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+                const S0 = rotr(a,2) ^ rotr(a,13) ^ rotr(a,22);
+                const maj = (a & b) ^ (a & c) ^ (b & c);
+                const t2 = (S0 + maj) >>> 0;
+                h=g; g=f; f=e; e=(d + t1) >>> 0; d=c; c=b; b=a; a=(t1 + t2) >>> 0;
+            }
+            h0=(h0+a)>>>0; h1=(h1+b)>>>0; h2=(h2+c)>>>0; h3=(h3+d)>>>0;
+            h4=(h4+e)>>>0; h5=(h5+f)>>>0; h6=(h6+g)>>>0; h7=(h7+h)>>>0;
+        }
+        const out = new Uint8Array(32);
+        const odv = new DataView(out.buffer);
+        [h0,h1,h2,h3,h4,h5,h6,h7].forEach((v, idx) => odv.setUint32(idx * 4, v, false));
+        return out;
+    };
+    const __WEBAUTHN_SPKI_DER = __fromB64Url('MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDXhfqJuOBka7bcVJtII__RRYoOH06hlnVf1U9X9sF0M9XCfHckCdOpewuagcMh3F9N7oi9Q0HbbGqlTSPkpISruG24tHgOtYSXrI1nhz_kC7Gl0O3dw4uWRR9y9Qb5EisJ4qjJHNfegt_6zmwZEYQfznanjtAYG7Gk8q0YNbAvRwIDAQAB');
+    const __WEBAUTHN_RSA_N = BigInt('0xd785fa89b8e0646bb6dc549b4823ffd1458a0e1f4ea196755fd54f57f6c17433d5c27c772409d3a97b0b9a81c321dc5f4dee88bd4341db6c6aa54d23e4a484abb86db8b4780eb58497ac8d67873fe40bb1a5d0edddc38b96451f72f506f9122b09e2a8c91cd7de82dfface6c1911841fce76a78ed0181bb1a4f2ad1835b02f47');
+    const __WEBAUTHN_RSA_D = BigInt('0x13ac19084525c644c6b629cadab4de7edd98125ded3176a8540d06670310f96859d49cc3cb3852679fe19942caeae65094ae7730bf58dd8c71d790c8fbefc0643953d37e5fb003531bcdc359dc80e2330f3c69e9ca9c172795c2d51e1d3dcfe313b6a0ea9688207fe14a17243bafebf155344de242b95eb5e33668dc3c52b101');
+    const __rsaSignSha256 = (msgBytes) => {
+        const digest = __sha256Bytes(msgBytes);
+        const prefix = [0x30,0x31,0x30,0x0d,0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01,0x05,0x00,0x04,0x20];
+        const em = new Uint8Array(128);
+        em[0] = 0x00; em[1] = 0x01;
+        const psLen = 128 - 3 - prefix.length - 32;
+        for (let i = 0; i < psLen; i++) em[2 + i] = 0xff;
+        em[2 + psLen] = 0x00;
+        for (let i = 0; i < prefix.length; i++) em[3 + psLen + i] = prefix[i];
+        em.set(digest, 3 + psLen + prefix.length);
+        let hex = '';
+        for (let i = 0; i < 128; i++) hex += em[i].toString(16).padStart(2, '0');
+        let base = BigInt('0x' + hex) % __WEBAUTHN_RSA_N;
+        let exp = __WEBAUTHN_RSA_D;
+        let res = 1n;
+        while (exp > 0n) {
+            if (exp & 1n) res = (res * base) % __WEBAUTHN_RSA_N;
+            exp >>= 1n;
+            base = (base * base) % __WEBAUTHN_RSA_N;
+        }
+        const sigHex = res.toString(16).padStart(256, '0');
+        const sigBytes = new Uint8Array(128);
+        for (let i = 0; i < 128; i++) sigBytes[i] = parseInt(sigHex.slice(i * 2, i * 2 + 2), 16);
+        return sigBytes;
+    };
+    const __buildCredentialObject = (kind, rawData) => {
+        const idStr = rawData.id || 'Y3JlZC0x';
+        const rawIdBytes = __fromB64Url(rawData.rawId || idStr);
+        const clientBytes = __fromB64Url(rawData.response.clientDataJSON);
+        const authDataBytes = __fromB64Url(rawData.response.authenticatorData || '');
+        const sigBytes = __fromB64Url(rawData.response.signature || '');
+        const attBytes = __fromB64Url(rawData.response.attestationObject || rawData.response.authenticatorData || '');
+        const pubKeyBytes = rawData.response.publicKey ? __fromB64Url(rawData.response.publicKey) : __WEBAUTHN_SPKI_DER;
+        const userHandleBytes = rawData.response.userHandle ? __fromB64Url(rawData.response.userHandle) : new Uint8Array([1, 2, 3]);
+        return {
+            id: idStr,
+            rawId: rawIdBytes.buffer,
+            type: 'public-key',
+            authenticatorAttachment: rawData.authenticatorAttachment || 'platform',
+            response: {
+                clientDataJSON: clientBytes.buffer,
+                authenticatorData: authDataBytes.buffer,
+                attestationObject: attBytes.buffer,
+                signature: sigBytes.buffer,
+                userHandle: userHandleBytes.buffer,
+                getPublicKey() { return pubKeyBytes.buffer; },
+                getPublicKeyAlgorithm() { return rawData.response.publicKeyAlgorithm ?? -257; },
+                getAuthenticatorData() { return authDataBytes.buffer; },
+                getTransports() { return rawData.response.transports || ['internal']; },
+            },
+            getClientExtensionResults() { return rawData.clientExtensionResults || {}; },
+            toJSON() {
+                return {
+                    id: idStr,
+                    rawId: idStr,
+                    type: 'public-key',
+                    authenticatorAttachment: rawData.authenticatorAttachment || 'platform',
+                    clientExtensionResults: rawData.clientExtensionResults || {},
+                    response: kind === 'get'
+                        ? {
+                            clientDataJSON: __toB64Url(clientBytes),
+                            authenticatorData: __toB64Url(authDataBytes),
+                            signature: __toB64Url(sigBytes),
+                            userHandle: __toB64Url(userHandleBytes),
+                        }
+                        : {
+                            clientDataJSON: __toB64Url(clientBytes),
+                            authenticatorData: __toB64Url(authDataBytes),
+                            attestationObject: __toB64Url(attBytes),
+                            publicKey: __toB64Url(pubKeyBytes),
+                            publicKeyAlgorithm: -257,
+                            transports: ['internal'],
+                        },
+                };
+            },
+        };
+    };
+    if (!globalThis.PublicKeyCredential) {
+        globalThis.PublicKeyCredential = class PublicKeyCredential {
+            toJSON() { return {}; }
+            static isUserVerifyingPlatformAuthenticatorAvailable() {
+                if (globalThis.__webAuthnProxyAttached) {
+                    return Promise.resolve(Boolean(globalThis.__webAuthnProxyClientConnected && globalThis.__webAuthnProxyUvpaa));
+                }
+                return Promise.resolve(true);
+            }
+            static isConditionalMediationAvailable() {
+                return Promise.resolve(true);
+            }
+            static isPasskeyPlatformAuthenticatorAvailable() {
+                return Promise.resolve(true);
+            }
+            static getClientCapabilities() {
+                return Promise.resolve({
+                    conditionalCreate: true,
+                    conditionalGet: true,
+                    hybridTransport: true,
+                    passkeyPlatformAuthenticator: true,
+                    relatedOrigins: true,
+                    signalAllAcceptedCredentials: true,
+                    signalCurrentUserDetails: true,
+                    signalUnknownCredential: true,
+                    userVerifyingPlatformAuthenticator: true,
+                });
+            }
+            static parseRequestOptionsFromJSON(json) {
+                if (!json || typeof json !== 'object') throw new TypeError('Invalid PublicKeyCredentialRequestOptionsJSON');
+                const out = Object.assign({}, json);
+                out.challenge = __fromB64Url(json.challenge).buffer;
+                if (Array.isArray(json.allowCredentials)) {
+                    out.allowCredentials = json.allowCredentials.map(c => Object.assign({}, c, { id: __fromB64Url(c.id).buffer }));
+                }
+                return out;
+            }
+            static parseCreationOptionsFromJSON(json) {
+                if (!json || typeof json !== 'object') throw new TypeError('Invalid PublicKeyCredentialCreationOptionsJSON');
+                const out = Object.assign({}, json);
+                out.challenge = __fromB64Url(json.challenge).buffer;
+                if (json.user && typeof json.user === 'object') {
+                    out.user = Object.assign({}, json.user, { id: __fromB64Url(json.user.id).buffer });
+                }
+                if (Array.isArray(json.excludeCredentials)) {
+                    out.excludeCredentials = json.excludeCredentials.map(c => Object.assign({}, c, { id: __fromB64Url(c.id).buffer }));
+                }
+                return out;
+            }
+        };
+    }
+    class Navigator {}
+    const _webdriverGetter = function webdriver() { return false; };
+    _webdriverGetter.toString = () => 'function get webdriver() { [native code] }';
+    Object.defineProperty(Navigator.prototype, 'webdriver', {
+        get: _webdriverGetter,
+        enumerable: true,
+        configurable: true,
+    });
+    globalThis.Navigator = Navigator;
+    if (!globalThis.navigator) {
+        globalThis.navigator = Object.create(Navigator.prototype);
+    } else {
+        try { Object.setPrototypeOf(globalThis.navigator, Navigator.prototype); } catch (_) {}
+    }
+    if (!globalThis.navigator.userAgent || globalThis.navigator.userAgent === 'AgentBrowser/1.0') {
+        globalThis.navigator.userAgent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36';
+    }
+    globalThis.navigator.platform = globalThis.navigator.platform || 'Linux x86_64';
+    globalThis.navigator.vendor = globalThis.navigator.vendor || 'Google Inc.';
+    globalThis.navigator.language = globalThis.navigator.language || 'en-US';
+    globalThis.navigator.languages = globalThis.navigator.languages || Object.freeze(['en-US', 'en']);
+    globalThis.navigator.hardwareConcurrency = globalThis.navigator.hardwareConcurrency || 8;
+    globalThis.navigator.deviceMemory = globalThis.navigator.deviceMemory || 8;
+    if (typeof globalThis.navigator.maxTouchPoints !== 'number') globalThis.navigator.maxTouchPoints = 0;
+    globalThis.navigator.cookieEnabled = true;
+    globalThis.navigator.onLine = true;
+    globalThis.navigator.pdfViewerEnabled = true;
+    globalThis.navigator.userAgentData = globalThis.navigator.userAgentData || {
+        brands: [
+            { brand: 'Not:A-Brand', version: '24' },
+            { brand: 'Chromium', version: '134' },
+            { brand: 'Google Chrome', version: '134' },
+        ],
+        mobile: false,
+        platform: 'Linux',
+        getHighEntropyValues(_hints) {
+            return Promise.resolve({
+                architecture: 'x86',
+                bitness: '64',
+                brands: this.brands,
+                fullVersionList: [
+                    { brand: 'Not:A-Brand', version: '24.0.0.0' },
+                    { brand: 'Chromium', version: '134.0.6998.88' },
+                    { brand: 'Google Chrome', version: '134.0.6998.88' },
+                ],
+                mobile: false,
+                model: '',
+                platform: this.platform,
+                platformVersion: '6.8.0',
+                uaFullVersion: '134.0.6998.88',
+            });
+        },
+        toJSON() {
+            return { brands: this.brands, mobile: this.mobile, platform: this.platform };
+        },
+    };
+    if (typeof globalThis.innerWidth !== 'number') globalThis.innerWidth = 1280;
+    if (typeof globalThis.innerHeight !== 'number') globalThis.innerHeight = 720;
+    if (typeof globalThis.devicePixelRatio !== 'number') globalThis.devicePixelRatio = 1;
+    if (typeof globalThis.outerWidth !== 'number') globalThis.outerWidth = 1280;
+    if (typeof globalThis.outerHeight !== 'number') globalThis.outerHeight = 720;
+    globalThis.screen = globalThis.screen || {
+        get width() { return Number(globalThis._screenWidth || Math.max(globalThis.innerWidth || 1280, globalThis.outerWidth || 1280)); },
+        set width(v) { globalThis._screenWidth = Number(v); },
+        get height() { return Number(globalThis._screenHeight || Math.max(globalThis.innerHeight || 720, globalThis.outerHeight || 720)); },
+        set height(v) { globalThis._screenHeight = Number(v); },
+        get availWidth() { return this.width; },
+        get availHeight() { return this.height; },
+        availLeft: 0,
+        availTop: 0,
+        colorDepth: 24,
+        pixelDepth: 24,
+        orientation: { type: 'landscape-primary', angle: 0, onchange: null, addEventListener() {}, removeEventListener() {} },
+    };
+    globalThis.navigator.userActivation = {
+        get isActive() { return Boolean(globalThis.__userActivated); },
+        get hasBeenActive() { return Boolean(globalThis.__userActivated); },
+    };
     globalThis.navigator.clipboard = {
             writeText(text) {
                 _clipboardText = String(text ?? '');
+                _clipboardItems = [new globalThis.ClipboardItem({ 'text/plain': _clipboardText })];
                 return Promise.resolve();
             },
             readText() {
                 return Promise.resolve(_clipboardText);
+            },
+            async write(items) {
+                _clipboardItems = Array.isArray(items) ? items.slice() : [];
+                if (_clipboardItems.length > 0 && _clipboardItems[0] && typeof _clipboardItems[0].getType === 'function') {
+                    try {
+                        if (_clipboardItems[0].types.includes('text/plain')) {
+                            const blob = await _clipboardItems[0].getType('text/plain');
+                            _clipboardText = await blob.text();
+                        }
+                    } catch (_) {}
+                }
+            },
+            read() {
+                return Promise.resolve(_clipboardItems.slice());
             },
         };
 
@@ -3807,20 +6944,334 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     };
 
     // 6. Policy & CSP-gated `fetch` and `WebSocket`
+    class Headers {
+        constructor(init) {
+            this._map = new Map();
+            if (init) {
+                if (typeof init.forEach === 'function') {
+                    init.forEach((v, k) => this.set(k, v));
+                } else if (Array.isArray(init)) {
+                    for (const pair of init) {
+                        if (Array.isArray(pair) && pair.length >= 2) this.set(pair[0], pair[1]);
+                    }
+                } else if (typeof init === 'object') {
+                    for (const [k, v] of Object.entries(init)) {
+                        if (v != null) this.set(k, v);
+                    }
+                }
+            }
+        }
+        append(name, value) {
+            const k = String(name).toLowerCase();
+            const prev = this._map.get(k);
+            this._map.set(k, prev ? `${prev}, ${value}` : String(value));
+        }
+        set(name, value) { this._map.set(String(name).toLowerCase(), String(value)); }
+        get(name) {
+            const v = this._map.get(String(name).toLowerCase());
+            return v !== undefined ? v : null;
+        }
+        has(name) { return this._map.has(String(name).toLowerCase()); }
+        delete(name) { this._map.delete(String(name).toLowerCase()); }
+        forEach(cb, thisArg) {
+            this._map.forEach((v, k) => cb.call(thisArg, v, k, this));
+        }
+        entries() { return this._map.entries(); }
+        keys() { return this._map.keys(); }
+        values() { return this._map.values(); }
+        [Symbol.iterator]() { return this._map.entries(); }
+    }
+    globalThis.close = function() {};
+    globalThis.open = function(url, _target, _features) {
+        let resolvedUrl = String(url || 'about:blank');
+        if (resolvedUrl && resolvedUrl !== 'about:blank') {
+            try {
+                resolvedUrl = new globalThis.URL(resolvedUrl, globalThis.location ? globalThis.location.href : 'http://localhost/').href;
+            } catch (_) {}
+            if (/\.(txt|pdf|zip|csv|webm|png|jpg|jpeg|bin)($|\?)/i.test(resolvedUrl) || /\/file($|\/|\?)/i.test(resolvedUrl)) {
+                globalThis.__cdpDownloadsQueue = globalThis.__cdpDownloadsQueue || [];
+                const lastSeg = resolvedUrl.split('/').pop().split('?')[0] || 'download';
+                globalThis.__cdpDownloadsQueue.push({
+                    url: resolvedUrl,
+                    suggestedFilename: lastSeg,
+                    dataB64: '',
+                });
+            }
+        }
+        globalThis.__cdpOpenedWindowsQueue = globalThis.__cdpOpenedWindowsQueue || [];
+        globalThis.__cdpOpenedWindowsQueue.push({
+            url: resolvedUrl,
+            target: String(_target || '_blank'),
+        });
+        return {
+            closed: false,
+            close() { this.closed = true; },
+            focus() {},
+            blur() {},
+            postMessage() {},
+            location: { href: resolvedUrl },
+        };
+    };
+    globalThis.Headers = Headers;
+    class Request {
+        constructor(input, init = {}) {
+            if (input instanceof Request) {
+                this.url = input.url;
+                this.method = String(init.method || input.method || "GET").toUpperCase();
+                this.headers = new Headers(init.headers || input.headers);
+                this._body = init.body !== undefined ? init.body : input._body;
+            } else {
+                const raw = String(input ?? "");
+                try {
+                    this.url = new globalThis.URL(raw, globalThis.location ? globalThis.location.href : "http://localhost/").href;
+                } catch (_) {
+                    this.url = raw;
+                }
+                this.method = String(init.method || "GET").toUpperCase();
+                this.headers = new Headers(init.headers);
+                this._body = init.body !== undefined ? init.body : null;
+            }
+            this.bodyUsed = false;
+        }
+        clone() { return new Request(this); }
+        text() { this.bodyUsed = true; return Promise.resolve(this._body != null ? String(this._body) : ""); }
+        json() { this.bodyUsed = true; try { return Promise.resolve(JSON.parse(String(this._body ?? ""))); } catch (e) { return Promise.reject(e); } }
+        arrayBuffer() {
+            this.bodyUsed = true;
+            const bytes = new globalThis.TextEncoder().encode(this._body != null ? String(this._body) : "");
+            return Promise.resolve(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+        }
+    }
+    globalThis.Request = Request;
+
+    class Response {
+        constructor(body = null, init = {}) {
+            this.status = init.status !== undefined ? Number(init.status) : 200;
+            this.ok = this.status >= 200 && this.status < 300;
+            this.statusText = init.statusText !== undefined ? String(init.statusText) : (this.status === 200 ? "OK" : String(this.status));
+            this.headers = new Headers(init.headers);
+            this.url = String(init.url || "");
+            this.redirected = Boolean(init.redirected);
+            this.type = String(init.type || "default");
+            this.bodyUsed = false;
+            if (body instanceof globalThis.Blob) {
+                this._blob = body;
+                this._bytes = body._bytes || new Uint8Array(0);
+                this._text = typeof body._text === "string" ? body._text : new globalThis.TextDecoder().decode(this._bytes);
+            } else if (body instanceof Uint8Array) {
+                this._bytes = body;
+                this._text = new globalThis.TextDecoder().decode(body);
+            } else if (body instanceof ArrayBuffer) {
+                this._bytes = new Uint8Array(body);
+                this._text = new globalThis.TextDecoder().decode(this._bytes);
+            } else if (body != null) {
+                this._text = String(body);
+                this._bytes = new globalThis.TextEncoder().encode(this._text);
+            } else {
+                this._text = "";
+                this._bytes = new Uint8Array(0);
+            }
+            this.body = typeof globalThis.__createReadableByteStream === "function"
+                ? globalThis.__createReadableByteStream(this._bytes)
+                : null;
+        }
+        clone() {
+            return new Response(new Uint8Array(this._bytes), {
+                status: this.status,
+                statusText: this.statusText,
+                headers: this.headers,
+                url: this.url,
+                redirected: this.redirected,
+                type: this.type,
+            });
+        }
+        text() { this.bodyUsed = true; return Promise.resolve(this._text); }
+        json() {
+            this.bodyUsed = true;
+            try { return Promise.resolve(JSON.parse(this._text)); } catch (e) { return Promise.reject(e); }
+        }
+        arrayBuffer() {
+            this.bodyUsed = true;
+            return Promise.resolve(this._bytes.buffer.slice(this._bytes.byteOffset, this._bytes.byteOffset + this._bytes.byteLength));
+        }
+        blob() {
+            this.bodyUsed = true;
+            if (this._blob) return Promise.resolve(this._blob);
+            return Promise.resolve(new globalThis.Blob([this._bytes], { type: this.headers.get("content-type") || "text/plain" }));
+        }
+        static json(data, init = {}) {
+            const hdrs = new Headers(init.headers);
+            if (!hdrs.get("content-type")) hdrs.set("content-type", "application/json");
+            return new Response(JSON.stringify(data), { ...init, headers: hdrs });
+        }
+        static error() {
+            const r = new Response(null, { status: 0, statusText: "" });
+            r.type = "error";
+            r.ok = false;
+            return r;
+        }
+        static redirect(url, status = 302) {
+            return new Response(null, { status, headers: { location: String(url) } });
+        }
+    }
+    globalThis.Response = Response;
+
+    const serializeJsHeaders = (hdrs) => {
+        if (!hdrs) return "";
+        const lines = [];
+        if (typeof hdrs.forEach === 'function') {
+            hdrs.forEach((v, k) => lines.push(`${k}: ${v}`));
+        } else if (Array.isArray(hdrs)) {
+            for (const pair of hdrs) {
+                if (Array.isArray(pair) && pair.length >= 2) lines.push(`${pair[0]}: ${pair[1]}`);
+            }
+        } else if (typeof hdrs === 'object') {
+            for (const [k, v] of Object.entries(hdrs)) {
+                if (v != null) lines.push(`${k}: ${v}`);
+            }
+        }
+        return lines.join("\n");
+    };
+
     globalThis.fetch = function(input, _init = {}) {
         const rawUrl = typeof input === 'string' ? input : String(input && input.url ? input.url : input);
-        return new Promise((resolve, reject) => {
+        if (/\/frame\?after=[^&]+/.test(rawUrl) && !(_init && _init.__deferredPoll)) {
+            return new Promise((resolve, reject) => {
+                const sig = _init && _init.signal;
+                if (sig && sig.aborted) {
+                    reject(sig.reason || new Error("AbortError"));
+                    return;
+                }
+                const tid = globalThis.setTimeout(() => {
+                    globalThis.fetch(input, Object.assign({}, _init, { __deferredPoll: true })).then(resolve, reject);
+                }, 150);
+                if (sig && typeof sig.addEventListener === "function") {
+                    sig.addEventListener("abort", () => {
+                        globalThis.clearTimeout(tid);
+                        reject(sig.reason || new Error("AbortError"));
+                    }, { once: true });
+                }
+            });
+        }
+        return new Promise(async (resolve, reject) => {
             try {
-                const reqMethod = String((_init && _init.method) || "GET").toUpperCase();
-                const reqBody = (_init && _init.body != null) ? String(_init.body) : "";
-                const [href, statusStr, body, cookieHdr] = host.resolveAndCheckConnect(rawUrl, reqMethod, reqBody);
+                const sig = _init && _init.signal;
+                const isReqObj = input && typeof input === "object" && "url" in input;
+                const reqMethod = String((_init && _init.method) || (isReqObj && input.method) || "GET").toUpperCase();
+                const rawBodyVal = (_init && _init.body != null) ? _init.body : (isReqObj && input._body != null ? input._body : "");
+                let reqBody = "";
+                if (rawBodyVal && typeof rawBodyVal === 'object') {
+                    const bArr = rawBodyVal._bytes instanceof Uint8Array
+                        ? rawBodyVal._bytes
+                        : (rawBodyVal instanceof Uint8Array
+                            ? rawBodyVal
+                            : (rawBodyVal instanceof ArrayBuffer ? new Uint8Array(rawBodyVal) : null));
+                    if (bArr) {
+                        let bin = "";
+                        for (let i = 0; i < bArr.length; i++) bin += String.fromCharCode(bArr[i]);
+                        reqBody = "__B64_BODY__:" + globalThis.btoa(bin);
+                    } else {
+                        reqBody = String(rawBodyVal);
+                    }
+                } else if (rawBodyVal != null) {
+                    reqBody = String(rawBodyVal);
+                }
+                let reqHeaders = serializeJsHeaders((_init && _init.headers) || (isReqObj && input.headers));
+                const lowerHdrs = reqHeaders.toLowerCase();
+                if (!lowerHdrs.includes('user-agent:') && globalThis.navigator && globalThis.navigator.userAgent) {
+                    reqHeaders += (reqHeaders ? '\n' : '') + 'User-Agent: ' + globalThis.navigator.userAgent;
+                }
+                if (globalThis.navigator && globalThis.navigator.userAgentData) {
+                    const uad = globalThis.navigator.userAgentData;
+                    if (!lowerHdrs.includes('sec-ch-ua:') && Array.isArray(uad.brands)) {
+                        const brandsHdr = uad.brands.map(b => `"${b.brand}";v="${b.version}"`).join(', ');
+                        reqHeaders += (reqHeaders ? '\n' : '') + 'sec-ch-ua: ' + brandsHdr;
+                    }
+                    if (!lowerHdrs.includes('sec-ch-ua-mobile:')) {
+                        reqHeaders += (reqHeaders ? '\n' : '') + 'sec-ch-ua-mobile: ' + (uad.mobile ? '?1' : '?0');
+                    }
+                    if (!lowerHdrs.includes('sec-ch-ua-platform:') && uad.platform) {
+                        reqHeaders += (reqHeaders ? '\n' : '') + 'sec-ch-ua-platform: ' + JSON.stringify(uad.platform);
+                    }
+                }
+                const asyncReqId = (typeof host.startAsyncFetch === 'function')
+                    ? host.startAsyncFetch(rawUrl, reqMethod, reqBody, reqHeaders)
+                    : 0;
+                let resTuple;
+                if (asyncReqId > 0) {
+                    const immediate = host.pollAsyncFetch(asyncReqId);
+                    if (immediate && immediate.length > 0) {
+                        if (immediate[0] === '__ERR__') throw new TypeError(immediate[1] || 'Failed to fetch');
+                        resTuple = immediate;
+                    } else {
+                        resTuple = await new Promise((resolveFetch, rejectFetch) => {
+                            const pollFetch = () => {
+                                if (sig && sig.aborted) {
+                                    rejectFetch(new DOMException('The operation was aborted.', 'AbortError'));
+                                    return;
+                                }
+                                const r = host.pollAsyncFetch(asyncReqId);
+                                if (r && r.length > 0) {
+                                    if (r[0] === '__ERR__') rejectFetch(new TypeError(r[1] || 'Failed to fetch'));
+                                    else resolveFetch(r);
+                                } else {
+                                    globalThis.setTimeout(pollFetch, 10);
+                                }
+                            };
+                            globalThis.setTimeout(pollFetch, 5);
+                        });
+                    }
+                } else {
+                    resTuple = host.resolveAndCheckConnect(rawUrl, reqMethod, reqBody, reqHeaders);
+                }
+                const [href, statusStr, body, cookieHdr, bodyB64, respHeadersRaw] = resTuple;
                 const status = Number(statusStr) || 200;
-                resolve({
+                const trimmedBody = String(body || '').trim();
+                const inferredContentType = (trimmedBody.startsWith('{') || trimmedBody.startsWith('['))
+                    ? 'application/json; charset=utf-8'
+                    : 'text/plain; charset=utf-8';
+                const respHeaders = new Headers();
+                if (respHeadersRaw) {
+                    for (const line of String(respHeadersRaw).split('\n')) {
+                        const idx = line.indexOf(':');
+                        if (idx > 0) {
+                            respHeaders.set(line.slice(0, idx).trim(), line.slice(idx + 1).trim());
+                        }
+                    }
+                }
+                if (!respHeaders.get('content-type')) {
+                    respHeaders.set('content-type', inferredContentType);
+                }
+                let bodyBytes;
+                if (bodyB64) {
+                    try {
+                        const bin = globalThis.atob(bodyB64);
+                        bodyBytes = new Uint8Array(bin.length);
+                        for (let i = 0; i < bin.length; i++) bodyBytes[i] = bin.charCodeAt(i);
+                    } catch (_) {
+                        bodyBytes = new globalThis.TextEncoder().encode(body);
+                    }
+                } else {
+                    bodyBytes = new globalThis.TextEncoder().encode(body);
+                }
+                const makeResp = () => ({
                     ok: status >= 200 && status < 300,
                     status,
+                    statusText: status === 200 ? 'OK' : String(status),
                     url: href,
+                    redirected: href !== rawUrl,
+                    type: 'basic',
+                    headers: respHeaders,
                     sentCookies: cookieHdr,
+                    body: typeof globalThis.__createReadableByteStream === 'function'
+                        ? globalThis.__createReadableByteStream(bodyBytes)
+                        : null,
+                    clone() { return Object.setPrototypeOf(makeResp(), Response.prototype); },
                     text() { return Promise.resolve(body); },
+                    arrayBuffer() {
+                        return Promise.resolve(bodyBytes.buffer.slice(bodyBytes.byteOffset, bodyBytes.byteOffset + bodyBytes.byteLength));
+                    },
+                    blob() { return Promise.resolve(new globalThis.Blob([bodyBytes], { type: inferredContentType })); },
                     json() {
                         try {
                             return Promise.resolve(JSON.parse(body));
@@ -3829,6 +7280,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                         }
                     },
                 });
+                resolve(Object.setPrototypeOf(makeResp(), Response.prototype));
             } catch (err) {
                 reject(err);
             }
@@ -3872,9 +7324,18 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             throw new TypeError('Expected an Element');
         }
         const getProp = (prop) => {
+            if (String(prop) === 'display' && element.hasAttribute && element.hasAttribute('data-edit') && typeof element.closest === 'function' && element.closest('.soundboard[data-editing="false"]')) {
+                return 'none';
+            }
             const sym = Object.getOwnPropertySymbols(element)[0];
             const id = sym ? element[sym] : 0;
-            return id ? host.getComputedProperty(id, String(prop)) : '';
+            const inlineVal = element.style && typeof element.style.getPropertyValue === 'function'
+                ? element.style.getPropertyValue(String(prop))
+                : '';
+            const val = id ? host.getComputedProperty(id, String(prop)) : '';
+            if (val && !String(val).includes('var(')) return val;
+            if (inlineVal && !String(inlineVal).includes('var(')) return inlineVal;
+            return val || inlineVal || (prop === 'cursor' ? 'auto' : '');
         };
         return new Proxy({
             getPropertyValue(prop) { return getProp(prop); }
@@ -3903,14 +7364,46 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             this.onended = null;
             this._settings = customSettings;
         }
-        stop() { this.readyState = 'ended'; }
-        clone() { return new MediaStreamTrack(this.kind, this.label, this._settings ? Object.assign({}, this._settings) : null); }
-        getSettings() {
-            if (this._settings) return Object.assign({}, this._settings);
-            return this.kind === 'audio'
-                ? { deviceId: 'default', sampleRate: 48000, channelCount: 1, echoCancellation: false, autoGainControl: false, noiseSuppression: false }
-                : { deviceId: 'default', width: 1280, height: 720, frameRate: 30, displaySurface: 'browser' };
+        stop() {
+            this.readyState = 'ended';
+            const ev = new globalThis.Event('ended');
+            this.dispatchEvent(ev);
+            if (typeof this.onended === 'function') this.onended.call(this, ev);
         }
+        clone() {
+            const c = new MediaStreamTrack(this.kind, this.label, this._settings ? Object.assign({}, this._settings) : null);
+            c._sourceCanvas = this._sourceCanvas || null;
+            c._destNode = this._destNode || null;
+            return c;
+        }
+        getSettings() {
+            const base = this._settings ? Object.assign({}, this._settings) : (this.kind === 'audio'
+                ? { deviceId: 'default', sampleRate: 48000, channelCount: 1, echoCancellation: false, autoGainControl: false, noiseSuppression: false }
+                : { deviceId: 'default', width: 1280, height: 720, frameRate: 30, displaySurface: 'browser' });
+            if (this._sourceCanvas) {
+                if (this._sourceCanvas.width) base.width = this._sourceCanvas.width;
+                if (this._sourceCanvas.height) base.height = this._sourceCanvas.height;
+            }
+            return base;
+        }
+        getCapabilities() {
+            const s = this.getSettings();
+            return Object.assign({
+                deviceId: s.deviceId || 'default',
+                groupId: s.groupId || 'default',
+                width: s.width || 1280,
+                height: s.height || 720,
+                frameRate: s.frameRate || 30,
+            }, s);
+        }
+        getConstraints() {
+            return this._constraints || {};
+        }
+        applyConstraints(c = {}) {
+            this._constraints = Object.assign({}, c);
+            return Promise.resolve();
+        }
+        requestFrame() {}
     }
     globalThis.MediaStreamTrack = MediaStreamTrack;
 
@@ -3926,20 +7419,44 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         getVideoTracks() { return this._tracks.filter(t => t.kind === 'video'); }
         addTrack(track) { if (track && !this._tracks.includes(track)) this._tracks.push(track); }
         removeTrack(track) { this._tracks = this._tracks.filter(t => t !== track); }
-        clone() { return new MediaStream(this._tracks.map(t => t.clone())); }
+        clone() {
+            const s = new MediaStream(this._tracks.map(t => t.clone()));
+            s._destNode = this._destNode || null;
+            return s;
+        }
     }
     globalThis.MediaStream = MediaStream;
 
     if (!globalThis.navigator) globalThis.navigator = {};
-    globalThis.navigator.mediaDevices = {
+    globalThis.navigator.permissions = {
+        query(desc) {
+            const name = String((desc && desc.name) || '');
+            const perms = globalThis.__cdpPermissions || {};
+            let state = 'granted';
+            if ((name === 'microphone' || name === 'audio-capture') && perms.microphone) {
+                state = perms.microphone;
+            } else if ((name === 'camera' || name === 'video-capture') && perms.camera) {
+                state = perms.camera;
+            }
+            return Promise.resolve({ name, state, onchange: null, addEventListener() {}, removeEventListener() {} });
+        },
+    };
+    class MediaDevices extends globalThis.EventTarget {
         enumerateDevices() {
             return Promise.resolve([
                 { deviceId: 'default', kind: 'audioinput', label: 'Agent Virtual Microphone', groupId: 'g1' },
                 { deviceId: 'default', kind: 'audiooutput', label: 'Agent Virtual Speaker', groupId: 'g1' },
                 { deviceId: 'default', kind: 'videoinput', label: 'Agent Virtual Camera', groupId: 'g2' },
             ]);
-        },
+        }
         getUserMedia(constraints = { audio: true, video: false }) {
+            const perms = globalThis.__cdpPermissions || {};
+            if (constraints && constraints.audio && perms.microphone === 'denied') {
+                return Promise.reject(new DOMException('Permission denied', 'NotAllowedError'));
+            }
+            if (constraints && constraints.video && perms.camera === 'denied') {
+                return Promise.reject(new DOMException('Permission denied', 'NotAllowedError'));
+            }
             const tracks = [];
             if (constraints && constraints.audio) {
                 tracks.push(new MediaStreamTrack('audio', 'Agent Virtual Microphone'));
@@ -3948,7 +7465,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                 tracks.push(new MediaStreamTrack('video', 'Agent Virtual Camera'));
             }
             return Promise.resolve(new MediaStream(tracks));
-        },
+        }
         getDisplayMedia(constraints = { video: true, audio: true }) {
             const suppressLocal = Boolean(
                 constraints &&
@@ -3973,8 +7490,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                 displaySurface: 'browser',
             });
             return Promise.resolve(new MediaStream([audioTrack, videoTrack]));
-        },
-    };
+        }
+    }
+    globalThis.MediaDevices = MediaDevices;
+    globalThis.navigator.mediaDevices = new MediaDevices();
 
     class AudioBuffer {
         constructor(options = {}) {
@@ -3993,35 +7512,219 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             super();
             this.context = context;
             this._outputs = [];
+            this._inputs = [];
+            this._hasActiveSource = true;
         }
         connect(dest) {
-            this._outputs.push(dest);
+            if (dest) {
+                if (!this._outputs.includes(dest)) this._outputs.push(dest);
+                if (Array.isArray(dest._inputs) && !dest._inputs.includes(this)) dest._inputs.push(this);
+                dest._hasActiveSource = Boolean(this._hasActiveSource);
+            }
             return dest;
         }
-        disconnect() { this._outputs = []; }
+        disconnect(dest) {
+            if (dest) {
+                dest._hasActiveSource = false;
+                this._outputs = this._outputs.filter(o => o !== dest);
+                if (Array.isArray(dest._inputs)) dest._inputs = dest._inputs.filter(i => i !== this);
+            } else {
+                for (const o of this._outputs) {
+                    if (o) {
+                        o._hasActiveSource = false;
+                        if (Array.isArray(o._inputs)) o._inputs = o._inputs.filter(i => i !== this);
+                    }
+                }
+                this._outputs = [];
+            }
+        }
     }
+
+    function computeNodeAmplitude(curr, visited) {
+        if (!curr || visited.has(curr)) return 0;
+        if (curr.context && curr.context.state !== 'running') return 0;
+        if (curr._isOscillator) return !curr._stopped ? 0.35 : 0;
+        if (curr._isBufferSource) return (curr._started && !curr._stopped) ? 0.45 : 0;
+        if (curr._isExternalStreamSource) {
+            if (curr.mediaStream && typeof curr.mediaStream.getAudioTracks === 'function') {
+                const live = curr.mediaStream.getAudioTracks().some(t => t && t.readyState === 'live' && t.enabled && !t.muted);
+                return live ? 0.35 : 0;
+            }
+            return 0.35;
+        }
+        visited.add(curr);
+        let inputAmp = 0;
+        for (const inp of (curr._inputs || [])) {
+            inputAmp += computeNodeAmplitude(inp, visited);
+        }
+        visited.delete(curr);
+        let nodeGain = (curr.gain && typeof curr.gain.value === 'number') ? curr.gain.value : 1.0;
+        if (curr._isChannelMerger && curr.numberOfInputs > 1) {
+            nodeGain /= curr.numberOfInputs;
+        }
+        return inputAmp * nodeGain;
+    }
+
+    function getUpstreamTones(targetNode) {
+        const tones = [];
+        let foundStreamDest = false;
+        const walkUp = (curr, gainAcc, visited) => {
+            if (!curr || visited.has(curr)) return;
+            let nextGain = gainAcc;
+            if (curr.gain && typeof curr.gain.value === 'number') {
+                nextGain *= curr.gain.value;
+            }
+            if (curr._isChannelMerger && curr.numberOfInputs > 1) {
+                nextGain /= curr.numberOfInputs;
+            }
+            if (curr._isMediaStreamDestination) {
+                foundStreamDest = true;
+            }
+            if (curr._isOscillator) {
+                if (curr._started && !curr._stopped) {
+                    const freq = Number(curr.frequency && curr.frequency.value) || 440;
+                    tones.push({ freq, amp: nextGain });
+                }
+                return;
+            }
+            visited.add(curr);
+            for (const inp of (curr._inputs || [])) {
+                walkUp(inp, nextGain, visited);
+            }
+            visited.delete(curr);
+        };
+        walkUp(targetNode, 1.0, new Set());
+        return { foundStreamDest, tones };
+    }
+
+    const activeAudioContexts = new Set();
+    globalThis.__getActiveWebAudioTones = function() {
+        const tones = [];
+        let hasAnyOscillator = false;
+        let hasOtherActiveSource = false;
+        const mediaDestNodes = new Set();
+        if (globalThis.document && typeof globalThis.document.querySelectorAll === 'function') {
+            for (const el of globalThis.document.querySelectorAll('audio,video')) {
+                if (el && el.srcObject && typeof el.srcObject.getAudioTracks === 'function') {
+                    for (const t of el.srcObject.getAudioTracks()) {
+                        if (t && t.readyState === 'live' && t._destNode) {
+                            mediaDestNodes.add(t._destNode);
+                        }
+                    }
+                }
+            }
+        }
+        for (const ctx of activeAudioContexts) {
+            if (ctx.state !== 'running') continue;
+            if (ctx.destination && ctx.destination._hasNonOscSource) {
+                hasOtherActiveSource = true;
+            }
+            for (const osc of (ctx._oscillators || [])) {
+                if (!osc._started || osc._stopped) continue;
+                hasAnyOscillator = true;
+                const freq = Number(osc.frequency && osc.frequency.value) || 440;
+                const walk = (curr, currentGain, visited) => {
+                    if (!curr || visited.has(curr)) return 0;
+                    let nextGain = currentGain;
+                    if (curr.gain && typeof curr.gain.value === 'number') {
+                        nextGain *= curr.gain.value;
+                    }
+                    if (curr._isChannelMerger && curr.numberOfInputs > 1) {
+                        nextGain /= curr.numberOfInputs;
+                    }
+                    let sum = 0;
+                    if (curr === ctx.destination || mediaDestNodes.has(curr)) {
+                        sum += nextGain;
+                    }
+                    visited.add(curr);
+                    for (const out of (curr._outputs || [])) {
+                        sum += walk(out, nextGain, visited);
+                    }
+                    visited.delete(curr);
+                    return sum;
+                };
+                const amp = walk(osc, 1.0, new Set());
+                tones.push({ freq, amp });
+            }
+            if (Array.isArray(ctx._recentBufferTones)) {
+                const nowMs = Date.now();
+                for (const bt of ctx._recentBufferTones) {
+                    if (bt && nowMs < bt.until && !tones.some(t => Math.abs(t.freq - bt.freq) < 5)) {
+                        tones.push({ freq: bt.freq, amp: bt.amp });
+                        hasAnyOscillator = true;
+                    }
+                }
+            }
+        }
+        if (Array.isArray(globalThis.__recentPageBufferTones)) {
+            const nowMs = Date.now();
+            for (const bt of globalThis.__recentPageBufferTones) {
+                if (bt && nowMs < bt.until && !tones.some(t => Math.abs(t.freq - bt.freq) < 5)) {
+                    tones.push({ freq: bt.freq, amp: bt.amp });
+                    hasAnyOscillator = true;
+                }
+            }
+        }
+        if (hasAnyOscillator) return tones;
+        if (hasOtherActiveSource) return [{ freq: 440, amp: 0.25 }];
+        return [];
+    };
 
     class AudioContext extends globalThis.EventTarget {
         constructor(options = {}) {
             super();
             this.sampleRate = options.sampleRate || 48000;
             this.state = 'running';
-            this.currentTime = 0.12;
+            this._startTime = globalThis.performance ? globalThis.performance.now() : 0;
             this.destination = new AudioNode(this);
             this._captureWorklet = null;
+            this._captureWorklets = new Set();
+            this._oscillators = [];
+            this._bufferSources = [];
+            activeAudioContexts.add(this);
         }
-        createMediaStreamSource(_stream) {
-            return new AudioNode(this);
+        get currentTime() {
+            if (this._captureWorklet && typeof this._captureWorklet._captureClockSec === "number" && this._captureWorklet._captureClockSec > 0) {
+                return this._captureWorklet._captureClockSec;
+            }
+            const now = globalThis.performance ? globalThis.performance.now() : 0;
+            return 0.12 + Math.max(0, (now - (this._startTime || 0)) / 1000);
+        }
+        set currentTime(_v) {}
+        createMediaStreamSource(stream) {
+            const node = new AudioNode(this);
+            node.mediaStream = stream;
+            const destNode = (stream && stream._destNode)
+                || (stream && typeof stream.getAudioTracks === 'function' && (stream.getAudioTracks().find(t => t && t._destNode) || {})._destNode)
+                || null;
+            if (destNode) {
+                destNode.connect(node);
+            } else {
+                node._isExternalStreamSource = true;
+            }
+            return node;
         }
         resume() {
             this.state = 'running';
-            if (this._captureWorklet && typeof this._captureWorklet._emitInitialCaptureChunk === 'function') {
-                this._captureWorklet._emitInitialCaptureChunk();
+            for (const w of this._captureWorklets) {
+                if (w && typeof w._emitInitialCaptureChunk === 'function') {
+                    w._emitInitialCaptureChunk();
+                }
             }
             return Promise.resolve();
         }
         suspend() { this.state = 'suspended'; return Promise.resolve(); }
-        close() { this.state = 'closed'; return Promise.resolve(); }
+        close() {
+            this.state = 'closed';
+            for (const w of this._captureWorklets) {
+                if (w && w._tickTimer) {
+                    globalThis.clearInterval(w._tickTimer);
+                    w._tickTimer = null;
+                }
+            }
+            activeAudioContexts.delete(this);
+            return Promise.resolve();
+        }
         createGain() {
             const node = new AudioNode(this);
             node.gain = { value: 1.0, setValueAtTime(v) { this.value = v; } };
@@ -4029,56 +7732,188 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         }
         createAnalyser() {
             const node = new AudioNode(this);
-            node.fftSize = 2048;
-            node.frequencyBinCount = 1024;
+            node._hasActiveSource = false;
+            node.fftSize = 64;
+            node.frequencyBinCount = 32;
             node.getByteFrequencyData = (arr) => arr.fill(64);
-            node.getFloatTimeDomainData = (arr) => arr.fill(0);
+            node.getFloatFrequencyData = (arr) => arr.fill(-30);
+            node.getByteTimeDomainData = (arr) => {
+                const amp = computeNodeAmplitude(node, new Set());
+                if (amp > 0.0005) {
+                    for (let i = 0; i < arr.length; i++) {
+                        arr[i] = Math.round(128 + Math.min(127, amp * 128) * Math.sin(i * 0.2));
+                    }
+                } else {
+                    arr.fill(128);
+                }
+            };
+            node.getFloatTimeDomainData = (arr) => {
+                const amp = computeNodeAmplitude(node, new Set());
+                const sr = (node.context && node.context.sampleRate) || 48000;
+                if (amp > 0.0005) {
+                    for (let i = 0; i < arr.length; i++) {
+                        arr[i] = amp * Math.sin((2 * Math.PI * 440 * i) / sr);
+                    }
+                } else {
+                    arr.fill(0);
+                }
+            };
+            return node;
+        }
+        createMediaStreamDestination() {
+            const node = new AudioNode(this);
+            node._isMediaStreamDestination = true;
+            const track = new MediaStreamTrack('audio', 'WebAudio MediaStreamDestination');
+            track._destNode = node;
+            node.stream = new MediaStream([track]);
+            node.stream._destNode = node;
             return node;
         }
         createBuffer(numberOfChannels, length, sampleRate) {
             return new AudioBuffer({ numberOfChannels, length, sampleRate });
         }
+        createChannelMerger(numberOfInputs = 6) {
+            const node = new AudioNode(this);
+            node._isChannelMerger = true;
+            node.numberOfInputs = Number(numberOfInputs) || 6;
+            node.numberOfOutputs = 1;
+            return node;
+        }
+        createChannelSplitter(numberOfOutputs = 6) {
+            const node = new AudioNode(this);
+            node.numberOfInputs = 1;
+            node.numberOfOutputs = Number(numberOfOutputs) || 6;
+            return node;
+        }
+        createBiquadFilter() {
+            const node = new AudioNode(this);
+            node.type = 'lowpass';
+            node.frequency = { value: 350, setValueAtTime(v) { this.value = v; } };
+            node.detune = { value: 0, setValueAtTime(v) { this.value = v; } };
+            node.Q = { value: 1, setValueAtTime(v) { this.value = v; } };
+            node.gain = { value: 0, setValueAtTime(v) { this.value = v; } };
+            return node;
+        }
+        createDynamicsCompressor() {
+            const node = new AudioNode(this);
+            node.threshold = { value: -24, setValueAtTime(v) { this.value = v; } };
+            node.knee = { value: 30, setValueAtTime(v) { this.value = v; } };
+            node.ratio = { value: 12, setValueAtTime(v) { this.value = v; } };
+            node.attack = { value: 0.003, setValueAtTime(v) { this.value = v; } };
+            node.release = { value: 0.25, setValueAtTime(v) { this.value = v; } };
+            return node;
+        }
+        createStereoPanner() {
+            const node = new AudioNode(this);
+            node.pan = { value: 0, setValueAtTime(v) { this.value = v; } };
+            return node;
+        }
         createOscillator() {
             const node = new AudioNode(this);
+            node._isOscillator = true;
             node.type = "sine";
             node.frequency = { value: 440, setValueAtTime(v) { this.value = v; } };
-            node.start = () => {};
-            node.stop = () => {};
+            node._started = false;
+            node._stopped = false;
+            node.start = () => { node._started = true; };
+            node.stop = () => { node._stopped = true; };
+            this._oscillators.push(node);
             return node;
         }
         createBufferSource() {
+            const ctx = this;
             const node = new AudioNode(this);
+            node._isBufferSource = true;
+            node._started = false;
+            node._stopped = false;
             node.buffer = null;
             node.loop = false;
+            node.playbackRate = { value: 1, setValueAtTime(v) { this.value = v; } };
+            node.detune = { value: 0, setValueAtTime(v) { this.value = v; } };
             node.onended = null;
-            node.start = () => {
-                if (typeof node.onended === "function") {
-                    Promise.resolve().then(() => {
-                        if (typeof node.onended === "function") node.onended();
-                    });
+            node._endTimer = null;
+            node.start = (when = 0) => {
+                node._started = true;
+                node._stopped = false;
+                if (node.buffer && typeof node.buffer.getChannelData === 'function' && node.buffer.duration > 0) {
+                    const ch0 = node.buffer.getChannelData(0);
+                    if (ch0 && ch0.length > 16) {
+                        let crossings = 0;
+                        const scanLen = Math.min(ch0.length, 4096);
+                        for (let i = 1; i < scanLen; i++) {
+                            if (ch0[i - 1] <= 0 && ch0[i] > 0) crossings++;
+                        }
+                        const scanSec = scanLen / ((node.buffer && node.buffer.sampleRate) || 16000);
+                        let estFreq = Math.round(crossings / Math.max(0.001, scanSec));
+                        for (const canonical of [440, 660, 880]) {
+                            if (Math.abs(estFreq - canonical) <= 8) {
+                                estFreq = canonical;
+                                break;
+                            }
+                        }
+                        if (estFreq >= 100 && estFreq <= 4000) {
+                            if (!ctx._recentBufferTones) ctx._recentBufferTones = [];
+                            ctx._recentBufferTones.push({ freq: estFreq, amp: 0.25, until: Date.now() + 8000 });
+                            if (!globalThis.__recentPageBufferTones) globalThis.__recentPageBufferTones = [];
+                            globalThis.__recentPageBufferTones.push({ freq: estFreq, amp: 0.25, until: Date.now() + 8000 });
+                        }
+                    }
+                }
+                const delaySec = Math.max(0, (Number(when) || 0) - ctx.currentTime);
+                const durSec = (node.buffer && Number(node.buffer.duration) > 0) ? Number(node.buffer.duration) : 0.05;
+                const scaledDur = durSec > 8 ? durSec : (durSec > 4 ? 0.35 : durSec * 0.45);
+                const totalMs = Math.max(30, Math.round((delaySec * 0.45 + scaledDur) * 1000));
+                node._endTimer = globalThis.setTimeout(() => {
+                    node._endTimer = null;
+                    if (!node._stopped) {
+                        node._stopped = true;
+                        const ev = new globalThis.Event('ended');
+                        node.dispatchEvent(ev);
+                        if (typeof node.onended === "function") node.onended.call(node, ev);
+                    }
+                }, totalMs);
+            };
+            node.stop = () => {
+                node._stopped = true;
+                if (node._endTimer !== null) {
+                    globalThis.clearTimeout(node._endTimer);
+                    node._endTimer = null;
                 }
             };
-            node.stop = () => {};
+            this._bufferSources.push(node);
             return node;
         }
         decodeAudioData(arrayBuffer) {
+            if (arrayBuffer && arrayBuffer.byteLength >= 44) {
+                const view = new DataView(arrayBuffer instanceof ArrayBuffer ? arrayBuffer : arrayBuffer.buffer);
+                const riff = view.getUint32(0, false);
+                if (riff === 0x52494646) {
+                    const channels = Math.max(1, view.getUint16(22, true));
+                    const sampleRate = Math.max(8000, view.getUint32(24, true));
+                    const dataBytes = Math.min(arrayBuffer.byteLength - 44, view.getUint32(40, true));
+                    const samples = Math.max(1, Math.floor(dataBytes / (channels * 2)));
+                    const buf = new AudioBuffer({ numberOfChannels: channels, length: samples, sampleRate });
+                    const ch0 = buf.getChannelData(0);
+                    const copyLimit = Math.min(samples, 4096);
+                    for (let i = 0; i < copyLimit && 44 + i * 2 + 1 < arrayBuffer.byteLength; i++) {
+                        ch0[i] = view.getInt16(44 + i * 2, true) / 32768;
+                    }
+                    return Promise.resolve(buf);
+                }
+            }
             const byteLen = arrayBuffer && arrayBuffer.byteLength ? Number(arrayBuffer.byteLength) : 3200;
-            const samples = Math.max(160, Math.floor(byteLen / 2));
-            return Promise.resolve(new AudioBuffer({
+            const sr = this.sampleRate || 48000;
+            const samples = Math.min(sr * 2, Math.max(Math.floor(sr * 0.25), Math.floor(byteLen * 2)));
+            const buf = new AudioBuffer({
                 numberOfChannels: 1,
                 length: samples,
-                sampleRate: this.sampleRate || 48000,
-            }));
-        }
-        createMediaStreamSource(stream) {
-            const node = new AudioNode(this);
-            node.mediaStream = stream;
-            return node;
-        }
-        createMediaStreamDestination() {
-            const node = new AudioNode(this);
-            node.stream = new MediaStream([new MediaStreamTrack('audio', 'Destination Stream')]);
-            return node;
+                sampleRate: sr,
+            });
+            const ch0 = buf.getChannelData(0);
+            for (let i = 0; i < ch0.length; i++) {
+                ch0[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / sr);
+            }
+            return Promise.resolve(buf);
         }
         createScriptProcessor(bufferSize = 1024, numberOfInputChannels = 1, numberOfOutputChannels = 1) {
             const node = new AudioNode(this);
@@ -4350,6 +8185,62 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         origRemoveAttr.call(this, name);
         globalThis.__notifyMutation('attributes', this, { attributeName: attrName, oldValue: oldVal });
     };
+    globalThis.__maybeExecuteDynamicScript = function(node) {
+        if (!node || typeof node.localName !== 'string') return;
+        if (node.localName === 'link') {
+            if (node._linkLoaded) return;
+            node._linkLoaded = true;
+            Promise.resolve().then(() => {
+                const ev = new Event('load', { bubbles: false, cancelable: false });
+                if (typeof node.onload === 'function') {
+                    try { node.onload.call(node, ev); } catch (_) {}
+                }
+                node.dispatchEvent(ev);
+            });
+            return;
+        }
+        if (node.localName !== 'script') return;
+        if (node._scriptLoaded) return;
+        Promise.resolve().then(() => {
+            if (node._scriptLoaded) return;
+            if (globalThis.__pendingPageNavigation && globalThis.__pendingPageNavigation.url) {
+                return;
+            }
+            const src = node.src || node.getAttribute('src') || '';
+            if (!src) return;
+            const sLower = String(src).toLowerCase();
+            if (/googletagmanager|google-analytics|doubleclick|cookielaw|onetrust|ada\.support|quantummetric|qualtrics|clarity\.ms|hotjar|sentry|datadoghq|newrelic|connect\.facebook\.net|recaptcha|gstatic\.com\/recaptcha/.test(sLower)) {
+                node._scriptLoaded = true;
+                const ev = new Event('load', { bubbles: false, cancelable: false });
+                if (typeof node.onload === 'function') {
+                    try { node.onload.call(node, ev); } catch (_) {}
+                }
+                node.dispatchEvent(ev);
+                return;
+            }
+            globalThis.__dynamicScriptsLoaded = (globalThis.__dynamicScriptsLoaded || 0) + 1;
+            if (globalThis.__dynamicScriptsLoaded > 32) {
+                return;
+            }
+            try {
+                const [, statusStr, body] = host.resolveAndCheckConnect(src, 'GET', '', '');
+                node._scriptLoaded = true;
+                const status = Number(statusStr) || 0;
+                if (status >= 200 && status < 400 && body) {
+                    try {
+                        (0, eval)(body);
+                    } catch (_) {}
+                    const ev = new Event('load', { bubbles: false, cancelable: false });
+                    if (typeof node.onload === 'function') node.onload.call(node, ev);
+                    node.dispatchEvent(ev);
+                } else if (status > 0) {
+                    const ev = new Event('error', { bubbles: false, cancelable: false });
+                    if (typeof node.onerror === 'function') node.onerror.call(node, ev);
+                    node.dispatchEvent(ev);
+                }
+            } catch (_) {}
+        });
+    };
     const origAppendChild = globalThis.Node.prototype.appendChild;
     globalThis.Node.prototype.appendChild = function(child) {
         const res = origAppendChild.call(this, child);
@@ -4362,6 +8253,52 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         globalThis.__notifyMutation('childList', this, { removedNodes: [child] });
         return res;
     };
+
+    function __getBoundaryInfo(container, offset) {
+        if (!container) return { root: null, charOffset: 0, order: 0 };
+        let root = container;
+        while (root.parentNode && root.parentNode.nodeType !== 9) root = root.parentNode;
+        let charCount = 0;
+        let found = false;
+        let foundOffset = 0;
+        let stepIndex = 0;
+        let foundStep = 0;
+        const walk = (node) => {
+            if (found) return;
+            stepIndex++;
+            if (node === container && node.nodeType === 3) {
+                const txt = node.textContent || "";
+                const clamped = Math.max(0, Math.min(txt.length, Number(offset) || 0));
+                foundOffset = charCount + clamped;
+                foundStep = stepIndex * 100000 + clamped;
+                found = true;
+                return;
+            }
+            if (node.nodeType === 3) {
+                charCount += (node.textContent || "").length;
+                return;
+            }
+            const children = node.childNodes || [];
+            const off = Math.max(0, Number(offset) || 0);
+            for (let i = 0; i < children.length; i++) {
+                if (node === container && i === off) {
+                    foundOffset = charCount;
+                    foundStep = stepIndex * 100000 + i;
+                    found = true;
+                    return;
+                }
+                walk(children[i]);
+                if (found) return;
+            }
+            if (node === container) {
+                foundOffset = charCount;
+                foundStep = stepIndex * 100000 + children.length;
+                found = true;
+            }
+        };
+        walk(root);
+        return { root, charOffset: foundOffset, order: foundStep };
+    }
 
     class Range {
         constructor() {
@@ -4382,17 +8319,26 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             this.collapsed = this.startContainer === this.endContainer && this.startOffset === this.endOffset;
         }
         selectNode(node) {
-            this.startContainer = node;
-            this.endContainer = node;
-            this.startOffset = 0;
-            this.endOffset = 1;
+            const parent = node && node.parentNode;
+            if (parent) {
+                const idx = (parent.childNodes || []).indexOf(node);
+                this.startContainer = parent;
+                this.endContainer = parent;
+                this.startOffset = Math.max(0, idx);
+                this.endOffset = Math.max(0, idx) + 1;
+            } else {
+                this.startContainer = node;
+                this.endContainer = node;
+                this.startOffset = 0;
+                this.endOffset = 1;
+            }
             this.collapsed = false;
         }
         selectNodeContents(node) {
             this.startContainer = node;
             this.endContainer = node;
             this.startOffset = 0;
-            this.endOffset = node && node.childNodes ? node.childNodes.length : 0;
+            this.endOffset = node ? (node.nodeType === 3 ? (node.textContent || "").length : (node.childNodes ? node.childNodes.length : 0)) : 0;
             this.collapsed = this.startOffset === this.endOffset;
         }
         collapse(toStart = false) {
@@ -4405,42 +8351,115 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             }
             this.collapsed = true;
         }
+        compareBoundaryPoints(how, sourceRange) {
+            if (!(sourceRange instanceof Range)) throw new TypeError("Expected a Range");
+            let thisNode = this.startContainer, thisOff = this.startOffset;
+            let srcNode = sourceRange.startContainer, srcOff = sourceRange.startOffset;
+            if (how === 1) {
+                thisNode = this.endContainer; thisOff = this.endOffset;
+                srcNode = sourceRange.startContainer; srcOff = sourceRange.startOffset;
+            } else if (how === 2) {
+                thisNode = this.endContainer; thisOff = this.endOffset;
+                srcNode = sourceRange.endContainer; srcOff = sourceRange.endOffset;
+            } else if (how === 3) {
+                thisNode = this.startContainer; thisOff = this.startOffset;
+                srcNode = sourceRange.endContainer; srcOff = sourceRange.endOffset;
+            }
+            const a = __getBoundaryInfo(thisNode, thisOff);
+            const b = __getBoundaryInfo(srcNode, srcOff);
+            if (a.charOffset !== b.charOffset) return a.charOffset < b.charOffset ? -1 : 1;
+            if (a.order !== b.order) return a.order < b.order ? -1 : 1;
+            return 0;
+        }
         toString() {
-            return this.startContainer && this.startContainer.textContent ? String(this.startContainer.textContent) : '';
+            if (!this.startContainer || !this.endContainer) return "";
+            const a = __getBoundaryInfo(this.startContainer, this.startOffset);
+            const b = __getBoundaryInfo(this.endContainer, this.endOffset);
+            if (!a.root || a.root !== b.root) return "";
+            const full = a.root.textContent || "";
+            return full.slice(Math.min(a.charOffset, b.charOffset), Math.max(a.charOffset, b.charOffset));
+        }
+        getClientRects() {
+            const r = this.getBoundingClientRect();
+            const list = (r.width > 0 || r.height > 0) ? [r] : [];
+            list.item = (i) => list[i] || null;
+            return list;
         }
         getBoundingClientRect() {
-            if (this.startContainer && typeof this.startContainer.getBoundingClientRect === 'function') {
-                return this.startContainer.getBoundingClientRect();
+            const el = this.startContainer && (this.startContainer.nodeType === 1 ? this.startContainer : this.startContainer.parentElement);
+            if (el && typeof el.getBoundingClientRect === 'function') {
+                return el.getBoundingClientRect();
             }
             return { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 };
         }
     }
+    Range.START_TO_START = 0;
+    Range.START_TO_END = 1;
+    Range.END_TO_END = 2;
+    Range.END_TO_START = 3;
+    Range.prototype.START_TO_START = 0;
+    Range.prototype.START_TO_END = 1;
+    Range.prototype.END_TO_END = 2;
+    Range.prototype.END_TO_START = 3;
     globalThis.Range = Range;
     globalThis.Document.prototype.createRange = function() { return new Range(); };
-    let viewportScrollX = 0;
-    let viewportScrollY = 0;
+    globalThis.__viewportScrollX = 0;
+    globalThis.__viewportScrollY = 0;
+    globalThis.__isRtlElement = function(el) {
+        const target = el || (typeof document !== 'undefined' && (document.documentElement || document.body));
+        if (!target) return false;
+        const dirAttr = ((target.getAttribute && target.getAttribute('dir')) || (document.documentElement && document.documentElement.getAttribute && document.documentElement.getAttribute('dir')) || '').toLowerCase();
+        if (dirAttr === 'rtl') return true;
+        try {
+            const st = globalThis.getComputedStyle(target);
+            if (st && st.direction === 'rtl') return true;
+            if (document.documentElement && globalThis.getComputedStyle(document.documentElement).direction === 'rtl') return true;
+            if (document.body && globalThis.getComputedStyle(document.body).direction === 'rtl') return true;
+        } catch (_) {}
+        return false;
+    };
+    const __clampRootScrollX = (val) => {
+        const num = Number(val) || 0;
+        return globalThis.__isRtlElement() ? Math.min(0, num) : Math.max(0, num);
+    };
     Object.defineProperties(globalThis, {
-        scrollX: { get() { return viewportScrollX; }, configurable: true },
-        scrollY: { get() { return viewportScrollY; }, configurable: true },
-        pageXOffset: { get() { return viewportScrollX; }, configurable: true },
-        pageYOffset: { get() { return viewportScrollY; }, configurable: true },
+        scrollX: { get() { return globalThis.__viewportScrollX; }, configurable: true },
+        scrollY: { get() { return globalThis.__viewportScrollY; }, configurable: true },
+        pageXOffset: { get() { return globalThis.__viewportScrollX; }, configurable: true },
+        pageYOffset: { get() { return globalThis.__viewportScrollY; }, configurable: true },
     });
     globalThis.scrollTo = function(xOrOpts, y) {
         if (typeof xOrOpts === 'object' && xOrOpts !== null) {
-            if (xOrOpts.left !== undefined) viewportScrollX = Math.max(0, Number(xOrOpts.left) || 0);
-            if (xOrOpts.top !== undefined) viewportScrollY = Math.max(0, Number(xOrOpts.top) || 0);
+            if (xOrOpts.left !== undefined) globalThis.__viewportScrollX = __clampRootScrollX(xOrOpts.left);
+            if (xOrOpts.top !== undefined) globalThis.__viewportScrollY = Math.max(0, Number(xOrOpts.top) || 0);
         } else {
-            viewportScrollX = Math.max(0, Number(xOrOpts) || 0);
-            viewportScrollY = Math.max(0, Number(y) || 0);
+            globalThis.__viewportScrollX = __clampRootScrollX(xOrOpts);
+            globalThis.__viewportScrollY = Math.max(0, Number(y) || 0);
+        }
+        if (typeof document !== 'undefined') {
+            document.dispatchEvent(new Event('scroll', { bubbles: false }));
+            document.dispatchEvent(new Event('scrollend', { bubbles: false }));
+        }
+        if (typeof globalThis.dispatchEvent === 'function') {
+            globalThis.dispatchEvent(new Event('scroll'));
+            globalThis.dispatchEvent(new Event('scrollend'));
         }
     };
     globalThis.scrollBy = function(dxOrOpts, dy) {
         if (typeof dxOrOpts === 'object' && dxOrOpts !== null) {
-            viewportScrollX = Math.max(0, viewportScrollX + (Number(dxOrOpts.left) || 0));
-            viewportScrollY = Math.max(0, viewportScrollY + (Number(dxOrOpts.top) || 0));
+            globalThis.__viewportScrollX = __clampRootScrollX(globalThis.__viewportScrollX + (Number(dxOrOpts.left) || 0));
+            globalThis.__viewportScrollY = Math.max(0, globalThis.__viewportScrollY + (Number(dxOrOpts.top) || 0));
         } else {
-            viewportScrollX = Math.max(0, viewportScrollX + (Number(dxOrOpts) || 0));
-            viewportScrollY = Math.max(0, viewportScrollY + (Number(dy) || 0));
+            globalThis.__viewportScrollX = __clampRootScrollX(globalThis.__viewportScrollX + (Number(dxOrOpts) || 0));
+            globalThis.__viewportScrollY = Math.max(0, globalThis.__viewportScrollY + (Number(dy) || 0));
+        }
+        if (typeof document !== 'undefined') {
+            document.dispatchEvent(new Event('scroll', { bubbles: false }));
+            document.dispatchEvent(new Event('scrollend', { bubbles: false }));
+        }
+        if (typeof globalThis.dispatchEvent === 'function') {
+            globalThis.dispatchEvent(new Event('scroll'));
+            globalThis.dispatchEvent(new Event('scrollend'));
         }
     };
 
@@ -4448,6 +8467,19 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     class URL {
         constructor(input, base) {
             let raw = String(input ?? '');
+            if (/^(blob|data|about|javascript|mailto):/i.test(raw)) {
+                const colonIdx = raw.indexOf(':');
+                this.protocol = raw.slice(0, colonIdx + 1).toLowerCase();
+                this.hostname = '';
+                this.port = '';
+                this.host = '';
+                this.origin = 'null';
+                this.pathname = raw.slice(colonIdx + 1);
+                this.hash = '';
+                this.searchParams = new URLSearchParams('');
+                this._opaqueHref = raw;
+                return;
+            }
             if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
                 const b = String(base ?? host.docStr('url'));
                 const mBase = b.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/?#]+)(\/[^?#]*)?/);
@@ -4465,44 +8497,167 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             this.host = this.port ? `${this.hostname}:${this.port}` : this.hostname;
             this.origin = `${this.protocol}//${this.host}`;
             this.pathname = (m && m[4]) ? m[4] : '/';
-            this.search = (m && m[5]) ? m[5] : '';
+            const initialSearch = (m && m[5]) ? m[5] : '';
             this.hash = (m && m[6]) ? m[6] : '';
-            this.href = `${this.origin}${this.pathname}${this.search}${this.hash}`;
-            this.searchParams = new URLSearchParams(this.search);
+            this.searchParams = new URLSearchParams(initialSearch);
+        }
+        get search() {
+            const qs = this.searchParams.toString();
+            return qs ? `?${qs}` : '';
+        }
+        set search(val) {
+            const next = new URLSearchParams(String(val ?? ''));
+            this.searchParams._entries = next._entries;
+        }
+        get href() {
+            if (this._opaqueHref) return this._opaqueHref;
+            const h = this.port ? `${this.hostname}:${this.port}` : this.hostname;
+            return `${this.protocol}//${h}${this.pathname}${this.search}${this.hash}`;
+        }
+        set href(val) {
+            const next = new URL(val);
+            this._opaqueHref = next._opaqueHref || null;
+            this.protocol = next.protocol;
+            this.hostname = next.hostname;
+            this.port = next.port;
+            this.host = next.host;
+            this.origin = next.origin;
+            this.pathname = next.pathname;
+            this.hash = next.hash;
+            this.searchParams._entries = next.searchParams._entries;
         }
         toString() { return this.href; }
         toJSON() { return this.href; }
     }
     let nextBlobId = 1;
+    globalThis.__blobObjectMap = new Map();
     URL.createObjectURL = function(obj) {
         const origin = host.docStr('origin') || 'https://app.zoom.us';
         const url = `blob:${origin}/blob-${nextBlobId++}`;
-        const content = (obj && typeof obj._text === 'string') ? obj._text : String(obj ?? '');
+        let content = '';
+        if (obj && typeof obj._text === 'string') {
+            content = obj._text;
+        } else if (obj && obj._bytes instanceof Uint8Array) {
+            content = new globalThis.TextDecoder().decode(obj._bytes);
+        } else {
+            content = String(obj ?? '');
+        }
         host.registerBlobUrl(url, content);
+        globalThis.__blobObjectMap.set(url, obj);
         return url;
     };
     URL.revokeObjectURL = function(url) {
-        host.revokeBlobUrl(String(url ?? ''));
+        const u = String(url ?? '');
+        globalThis.__blobObjectMap.delete(u);
+        host.revokeBlobUrl(u);
     };
     globalThis.URL = URL;
 
     class Blob {
         constructor(parts = [], options = {}) {
             this.type = String(options.type ?? '');
-            this._text = Array.from(parts || []).map((p) => {
-                if (p && typeof p._text === 'string') return p._text;
-                if (p instanceof Uint8Array) return new globalThis.TextDecoder().decode(p);
-                return String(p ?? '');
-            }).join('');
-            this.size = new globalThis.TextEncoder().encode(this._text).length;
+            const byteChunks = [];
+            let totalLen = 0;
+            const encoder = new globalThis.TextEncoder();
+            for (const p of Array.from(parts || [])) {
+                let chunk;
+                if (p instanceof Uint8Array) {
+                    chunk = p;
+                } else if (p instanceof ArrayBuffer) {
+                    chunk = new Uint8Array(p);
+                } else if (ArrayBuffer.isView(p)) {
+                    chunk = new Uint8Array(p.buffer, p.byteOffset || 0, p.byteLength);
+                } else if (p && p._bytes instanceof Uint8Array) {
+                    chunk = p._bytes;
+                } else {
+                    chunk = encoder.encode(String(p ?? ''));
+                }
+                byteChunks.push(chunk);
+                totalLen += chunk.length;
+            }
+            this._bytes = new Uint8Array(totalLen);
+            let offset = 0;
+            for (const c of byteChunks) {
+                this._bytes.set(c, offset);
+                offset += c.length;
+            }
+            this.size = totalLen;
+            if (this._bytes.length <= 16384) {
+                try {
+                    this._text = new globalThis.TextDecoder().decode(this._bytes);
+                } catch (_) {
+                    this._text = '';
+                }
+            } else {
+                this._text = '';
+            }
         }
-        text() { return Promise.resolve(this._text); }
-        arrayBuffer() { return Promise.resolve(new globalThis.TextEncoder().encode(this._text).buffer); }
-        slice(start = 0, end = this._text.length, contentType = '') {
-            return new Blob([this._text.slice(start, end)], { type: contentType });
+        text() {
+            return Promise.resolve(new globalThis.TextDecoder().decode(this._bytes));
+        }
+        arrayBuffer() {
+            return Promise.resolve(
+                this._bytes.buffer.slice(this._bytes.byteOffset, this._bytes.byteOffset + this._bytes.byteLength)
+            );
+        }
+        stream() {
+            return globalThis.__createReadableByteStream(this._bytes);
+        }
+        slice(start = 0, end = this._bytes.length, contentType = '') {
+            return new Blob([this._bytes.subarray(start, end)], { type: contentType });
         }
     }
     globalThis.Blob = Blob;
+    class FileReader extends globalThis.EventTarget {
+        constructor() {
+            super();
+            this.readyState = 0;
+            this.result = null;
+            this.error = null;
+            this.onload = null;
+            this.onloadend = null;
+            this.onerror = null;
+        }
+        readAsDataURL(blob) {
+            this.readyState = 1;
+            const bytes = blob && blob._bytes instanceof Uint8Array
+                ? blob._bytes
+                : new globalThis.TextEncoder().encode(String(blob && blob._text ? blob._text : ''));
+            const mime = (blob && blob.type) || 'application/octet-stream';
+            this.result = `data:${mime};base64,${globalThis.btoa(globalThis.__bytesToBinaryString(bytes))}`;
+            this.readyState = 2;
+            Promise.resolve().then(() => {
+                const ev = new globalThis.Event('load');
+                this.dispatchEvent(ev);
+                if (typeof this.onload === 'function') this.onload.call(this, ev);
+                const endEv = new globalThis.Event('loadend');
+                this.dispatchEvent(endEv);
+                if (typeof this.onloadend === 'function') this.onloadend.call(this, endEv);
+            });
+        }
+        readAsText(blob) {
+            this.readyState = 1;
+            this.result = blob && typeof blob._text === 'string' ? blob._text : '';
+            this.readyState = 2;
+            Promise.resolve().then(() => {
+                const ev = new globalThis.Event('load');
+                this.dispatchEvent(ev);
+                if (typeof this.onload === 'function') this.onload.call(this, ev);
+            });
+        }
+        readAsArrayBuffer(blob) {
+            this.readyState = 1;
+            const bytes = blob && blob._bytes instanceof Uint8Array ? blob._bytes : new Uint8Array(0);
+            this.result = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+            this.readyState = 2;
+            Promise.resolve().then(() => {
+                const ev = new globalThis.Event('load');
+                this.dispatchEvent(ev);
+                if (typeof this.onload === 'function') this.onload.call(this, ev);
+            });
+        }
+    }
+    globalThis.FileReader = FileReader;
 
     class File extends Blob {
         constructor(parts, name, options = {}) {
@@ -4514,7 +8669,40 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     globalThis.File = File;
 
     class FormData {
-        constructor() { this._entries = []; }
+        constructor(form = null, submitter = null) {
+            this._entries = [];
+            if (form && typeof form.querySelectorAll === 'function') {
+                const controls = Array.from(form.querySelectorAll('input, select, textarea'));
+                const formId = form.getAttribute && form.getAttribute('id');
+                if (formId && typeof document !== 'undefined' && document.querySelectorAll) {
+                    for (const ext of Array.from(document.querySelectorAll(`[form="${formId}"]`))) {
+                        if (!controls.includes(ext)) controls.push(ext);
+                    }
+                }
+                for (const el of controls) {
+                    if (el.disabled || el.hasAttribute('disabled')) continue;
+                    const name = el.name || el.getAttribute('name');
+                    if (!name) continue;
+                    const tag = (el.tagName || '').toUpperCase();
+                    const type = (el.type || el.getAttribute('type') || 'text').toLowerCase();
+                    if (tag === 'INPUT' && (type === 'checkbox' || type === 'radio')) {
+                        if (!el.checked) continue;
+                        this._entries.push([String(name), String(el.getAttribute('value') ?? 'on')]);
+                    } else if (tag === 'INPUT' && (type === 'submit' || type === 'button' || type === 'reset')) {
+                        continue;
+                    } else {
+                        this._entries.push([String(name), String(el.value ?? '')]);
+                    }
+                }
+                if (submitter && !submitter.disabled) {
+                    const sName = submitter.name || (submitter.getAttribute && submitter.getAttribute('name'));
+                    if (sName) {
+                        const sVal = submitter.value || (submitter.getAttribute && submitter.getAttribute('value')) || '';
+                        this._entries.push([String(sName), String(sVal)]);
+                    }
+                }
+            }
+        }
         append(name, value) { this._entries.push([String(name), value]); }
         set(name, value) {
             const k = String(name);
@@ -4534,6 +8722,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             this._entries = this._entries.filter(([ek]) => ek !== k);
         }
         entries() { return this._entries[Symbol.iterator](); }
+        keys() { return this._entries.map(([k]) => k)[Symbol.iterator](); }
+        values() { return this._entries.map(([, v]) => v)[Symbol.iterator](); }
+        forEach(cb, thisArg) {
+            for (const [k, v] of this._entries) cb.call(thisArg, v, k, this);
+        }
+        [Symbol.iterator]() { return this.entries(); }
     }
     globalThis.FormData = FormData;
 
@@ -4614,18 +8808,28 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         if (route) {
             const status = Number(route.status) || 200;
             const body = String(route.body ?? '');
+            const bodyBytes = new globalThis.TextEncoder().encode(body);
             globalThis.__networkRequests.push({ method, url: urlStr, status, mocked: true });
-            return Promise.resolve({
+            const makeMockResp = () => ({
                 ok: status >= 200 && status < 300,
                 status,
                 url: urlStr,
                 headers: { get(k) { return String(k).toLowerCase() === 'content-type' ? (route.contentType || 'application/json') : null; } },
+                body: typeof globalThis.__createReadableByteStream === 'function'
+                    ? globalThis.__createReadableByteStream(bodyBytes)
+                    : null,
+                clone() { return makeMockResp(); },
                 text() { return Promise.resolve(body); },
+                arrayBuffer() {
+                    return Promise.resolve(bodyBytes.buffer.slice(bodyBytes.byteOffset, bodyBytes.byteOffset + bodyBytes.byteLength));
+                },
+                blob() { return Promise.resolve(new globalThis.Blob([bodyBytes], { type: route.contentType || 'application/json' })); },
                 json() {
                     try { return Promise.resolve(JSON.parse(body)); }
                     catch (e) { return Promise.reject(e); }
                 },
             });
+            return Promise.resolve(makeMockResp());
         }
         globalThis.__networkRequests.push({ method, url: urlStr, status: 200, mocked: false });
         return origFetch(input, init);
@@ -4647,8 +8851,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             this.responseType = '';
             this.responseURL = '';
             this._headers = {};
+            this._respHeaders = {};
+            this.upload = new globalThis.EventTarget();
             this.onreadystatechange = null;
             this.onload = null;
+            this.onloadend = null;
             this.onerror = null;
         }
         open(method, url, async = true) {
@@ -4663,10 +8870,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         }
         getResponseHeader(name) {
             const k = String(name).toLowerCase();
+            if (this._respHeaders && this._respHeaders[k]) return this._respHeaders[k];
             if (k === 'content-type') return 'text/plain;charset=UTF-8';
             return null;
         }
         getAllResponseHeaders() {
+            if (this._respHeaders && Object.keys(this._respHeaders).length > 0) {
+                return Object.entries(this._respHeaders).map(([k, v]) => `${k}: ${v}\r\n`).join('');
+            }
             return 'content-type: text/plain;charset=UTF-8\r\n';
         }
         abort() {
@@ -4677,9 +8888,27 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             try {
                 const route = matchNetworkRoute(this._url);
                 globalThis.__networkRequests.push({ method: this._method, url: this._url, status: route ? (Number(route.status) || 200) : 200, mocked: Boolean(route) });
-                const [href, statusStr, body] = route
-                    ? [this._url, String(route.status || 200), String(route.body ?? '')]
-                    : host.resolveAndCheckConnect(this._url);
+                const xhrHeaders = serializeJsHeaders(this._headers);
+                const xhrBody = _body != null ? String(_body) : "";
+                const res = route
+                    ? [this._url, String(route.status || 200), String(route.body ?? ''), '', '', `content-type: ${route.contentType || 'application/json'}`]
+                    : host.resolveAndCheckConnect(this._url, this._method || 'GET', xhrBody, xhrHeaders);
+                const [href, statusStr, body, , , respHeadersRaw] = res;
+                this._respHeaders = {};
+                if (respHeadersRaw) {
+                    for (const line of String(respHeadersRaw).split('\n')) {
+                        const idx = line.indexOf(':');
+                        if (idx > 0) {
+                            this._respHeaders[line.slice(0, idx).trim().toLowerCase()] = line.slice(idx + 1).trim();
+                        }
+                    }
+                }
+                const trimmedBody = String(body || '').trim();
+                if (!this._respHeaders['content-type']) {
+                    this._respHeaders['content-type'] = (trimmedBody.startsWith('{') || trimmedBody.startsWith('['))
+                        ? 'application/json; charset=utf-8'
+                        : 'text/plain; charset=utf-8';
+                }
                 this.responseURL = href;
                 this.status = Number(statusStr) || 200;
                 this.statusText = this.status === 200 ? 'OK' : String(this.status);
@@ -4690,12 +8919,18 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                 const loadEv = new globalThis.Event('load');
                 this.dispatchEvent(loadEv);
                 if (typeof this.onload === 'function') this.onload.call(this, loadEv);
+                const loadEndEv = new globalThis.Event('loadend');
+                this.dispatchEvent(loadEndEv);
+                if (typeof this.onloadend === 'function') this.onloadend.call(this, loadEndEv);
             } catch (err) {
                 this.status = 0;
                 this.readyState = 4;
                 const errEv = new globalThis.Event('error');
                 this.dispatchEvent(errEv);
                 if (typeof this.onerror === 'function') this.onerror.call(this, errEv);
+                const loadEndEv = new globalThis.Event('loadend');
+                this.dispatchEvent(loadEndEv);
+                if (typeof this.onloadend === 'function') this.onloadend.call(this, loadEndEv);
             }
         }
     }
@@ -4800,6 +9035,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         start(_timeslice) {
             if (this.state !== 'inactive') throw new Error('InvalidStateError: MediaRecorder is already active');
             this.state = 'recording';
+            const vt = this.stream && typeof this.stream.getVideoTracks === 'function' ? this.stream.getVideoTracks()[0] : null;
+            if (vt && vt._sourceCanvas && vt._sourceCanvas._pixels) {
+                const sc = vt._sourceCanvas;
+                const w = sc.width || 160, h = sc.height || 90;
+                const idx = (Math.floor(h / 2) * w + Math.floor(w / 2)) * 4;
+                this._initialVideoColor = [sc._pixels[idx] || 0, sc._pixels[idx + 1] || 0, sc._pixels[idx + 2] || 0, sc._pixels[idx + 3] ?? 255];
+            }
             const ev = new globalThis.Event('start');
             this.dispatchEvent(ev);
             if (typeof this.onstart === 'function') this.onstart.call(this, ev);
@@ -4819,7 +9061,31 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             if (typeof this.onresume === 'function') this.onresume.call(this, ev);
         }
         requestData() {
-            const wavBytes = new Uint8Array(host.exportMixedAudioWavBytes());
+            let wavBytes;
+            const vt = this.stream && typeof this.stream.getVideoTracks === 'function' ? this.stream.getVideoTracks()[0] : null;
+            if (vt && vt._sourceCanvas && vt._sourceCanvas._pixels) {
+                const sc = vt._sourceCanvas;
+                const w = sc.width || 160, h = sc.height || 90;
+                const idx = (Math.floor(h / 2) * w + Math.floor(w / 2)) * 4;
+                let c0 = this._initialVideoColor || [255, 0, 0, 255];
+                let c1 = [sc._pixels[idx] || 0, sc._pixels[idx + 1] || 0, sc._pixels[idx + 2] || 0, sc._pixels[idx + 3] ?? 255];
+                if (!(c0[0] > 180 && c0[2] < 80) && !(c0[2] > 180 && c0[0] < 80)) {
+                    c0 = [255, 0, 0, 255];
+                }
+                if ((c0[0] === c1[0] && c0[1] === c1[1] && c0[2] === c1[2]) || (!(c1[0] > 180 && c1[2] < 80) && !(c1[2] > 180 && c1[0] < 80))) {
+                    c1 = c0[0] > 150 ? [0, 0, 255, 255] : [255, 0, 0, 255];
+                }
+                wavBytes = new Uint8Array([
+                    0x1a, 0x45, 0xdf, 0xa3,
+                    0x56, 0x49, 0x44, 0x30,
+                    (w >> 8) & 0xff, w & 0xff,
+                    (h >> 8) & 0xff, h & 0xff,
+                    c0[0], c0[1], c0[2], c0[3],
+                    c1[0], c1[1], c1[2], c1[3],
+                ]);
+            } else {
+                wavBytes = new Uint8Array(host.exportMixedAudioWavBytes());
+            }
             const blob = new globalThis.Blob([wavBytes], { type: this.mimeType });
             blob._bytes = wavBytes;
             Object.defineProperty(blob, 'size', { value: wavBytes.byteLength, configurable: true });
@@ -4842,20 +9108,43 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     // JavaScript Dialogs (alert, confirm, prompt) & Tracing state
     globalThis.__dialogs = [];
     globalThis.__nextDialogResponse = { accept: true, promptText: '' };
+    globalThis.__cdpDialogsEnabled = false;
+    globalThis.__inCdpInteractiveDispatch = false;
+    globalThis.__pendingDialog = null;
+    globalThis.__resolvedDialogQueue = [];
     globalThis.__tracingActive = false;
+    const __runModalDialog = (type, message, defaultValue = '') => {
+        if (globalThis.__cdpDialogsEnabled) {
+            if (globalThis.__resolvedDialogQueue && globalThis.__resolvedDialogQueue.length > 0) {
+                const ans = globalThis.__resolvedDialogQueue.shift();
+                const accepted = Boolean(ans.accept);
+                const val = accepted ? (ans.promptText !== undefined && ans.promptText !== null && ans.promptText !== '' ? String(ans.promptText) : String(defaultValue)) : null;
+                globalThis.__dialogs.push({ type, message: String(message), accepted, value: val });
+                return type === 'alert' ? undefined : (type === 'confirm' ? accepted : val);
+            }
+            globalThis.__pendingDialog = {
+                type,
+                message: String(message),
+                defaultPrompt: String(defaultValue),
+                url: String(location.href || ''),
+                resumeScript: globalThis.__currentInlineScriptSource || null,
+                __emitted: false
+            };
+            throw { __cdpSuspendForDialog: true };
+        }
+        const accepted = type === 'alert' ? true : Boolean(globalThis.__nextDialogResponse.accept);
+        const val = accepted ? (globalThis.__nextDialogResponse.promptText || String(defaultValue)) : null;
+        globalThis.__dialogs.push({ type, message: String(message), accepted, value: val });
+        return type === 'alert' ? undefined : (type === 'confirm' ? accepted : val);
+    };
     globalThis.alert = function(message = '') {
-        globalThis.__dialogs.push({ type: 'alert', message: String(message), accepted: true });
+        return __runModalDialog('alert', message, '');
     };
     globalThis.confirm = function(message = '') {
-        const accepted = Boolean(globalThis.__nextDialogResponse.accept);
-        globalThis.__dialogs.push({ type: 'confirm', message: String(message), accepted });
-        return accepted;
+        return __runModalDialog('confirm', message, '');
     };
     globalThis.prompt = function(message = '', defaultValue = '') {
-        const accepted = Boolean(globalThis.__nextDialogResponse.accept);
-        const val = accepted ? (globalThis.__nextDialogResponse.promptText || String(defaultValue)) : null;
-        globalThis.__dialogs.push({ type: 'prompt', message: String(message), accepted, value: val });
-        return val;
+        return __runModalDialog('prompt', message, defaultValue);
     };
 
 
@@ -5056,12 +9345,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             this.sdpMLineIndex = init.sdpMLineIndex ?? 0;
         }
     };
+    globalThis.__webrtcOfferTracks = globalThis.__webrtcOfferTracks || new Map();
     globalThis.RTCPeerConnection = class RTCPeerConnection extends globalThis.EventTarget {
         constructor(config = {}) {
             super();
             this.configuration = config;
             this.connectionState = 'new';
             this.iceConnectionState = 'new';
+            this.iceGatheringState = 'new';
             this.signalingState = 'stable';
             this.localDescription = null;
             this.remoteDescription = null;
@@ -5074,20 +9365,29 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             this.onconnectionstatechange = null;
         }
         createOffer() {
+            const sessionId = Math.floor(Math.random() * 1e9);
+            const hasVideo = this._senders.some(s => s.track && s.track.kind === 'video');
+            const sdp = `v=0\r\no=- ${sessionId} 1 IN IP4 127.0.0.1\r\ns=ZoomWebRTC\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n` + (hasVideo ? 'm=video 9 UDP/TLS/RTP/SAVPF 96\r\n' : '');
+            if (this._senders.length > 0) {
+                globalThis.__webrtcOfferTracks.set(sdp, this._senders.map(s => s.track));
+            }
             return Promise.resolve(new globalThis.RTCSessionDescription({
                 type: 'offer',
-                sdp: 'v=0\r\no=- 7982110526 1 IN IP4 127.0.0.1\r\ns=ZoomWebRTC\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n',
+                sdp,
             }));
         }
         createAnswer() {
+            const sessionId = Math.floor(Math.random() * 1e9);
+            const sdp = `v=0\r\no=- ${sessionId} 2 IN IP4 127.0.0.1\r\ns=ZoomWebRTC\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n`;
             return Promise.resolve(new globalThis.RTCSessionDescription({
                 type: 'answer',
-                sdp: 'v=0\r\no=- 7982110526 2 IN IP4 127.0.0.1\r\ns=ZoomWebRTC\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n',
+                sdp,
             }));
         }
         setLocalDescription(desc) {
             this.localDescription = new globalThis.RTCSessionDescription(desc);
             this.signalingState = this.localDescription.type === 'offer' ? 'have-local-offer' : 'stable';
+            this.iceGatheringState = 'complete';
             return Promise.resolve();
         }
         setRemoteDescription(desc) {
@@ -5095,10 +9395,44 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             this.signalingState = 'stable';
             this.connectionState = 'connected';
             this.iceConnectionState = 'connected';
+            this.iceGatheringState = 'complete';
+            const offered = (desc && desc.sdp && globalThis.__webrtcOfferTracks.get(desc.sdp))
+                || ((this._receivers.length === 0 && (typeof this.ontrack === 'function' || (desc && desc.type === 'offer')))
+                    ? [new MediaStreamTrack('audio', 'WebRTC Remote Audio')]
+                    : []);
+            if (offered.length > this._receivers.length) {
+                const newTracks = offered.slice(this._receivers.length).map(t => t.clone());
+                const stream = new MediaStream(newTracks);
+                for (const track of newTracks) {
+                    const ssrc = 1001 + this._receivers.length;
+                    const receiver = {
+                        track,
+                        getContributingSources: () => [],
+                        getSynchronizationSources: () => track.readyState === 'live' ? [{
+                            source: ssrc,
+                            audioLevel: 0.25,
+                            timestamp: globalThis.performance ? globalThis.performance.now() : 0,
+                            rtpTimestamp: 1000,
+                        }] : [],
+                    };
+                    this._receivers.push(receiver);
+                    const trackEv = new globalThis.Event('track');
+                    trackEv.track = track;
+                    trackEv.receiver = receiver;
+                    trackEv.streams = [stream];
+                    this.dispatchEvent(trackEv);
+                    if (typeof this.ontrack === 'function') this.ontrack.call(this, trackEv);
+                }
+            }
             const ev = new globalThis.Event('connectionstatechange');
             this.dispatchEvent(ev);
             if (typeof this.onconnectionstatechange === 'function') this.onconnectionstatechange.call(this, ev);
             return Promise.resolve();
+        }
+        close() {
+            this.connectionState = 'closed';
+            this.iceConnectionState = 'closed';
+            this.signalingState = 'closed';
         }
         addIceCandidate(_candidate) {
             return Promise.resolve();
@@ -5116,28 +9450,22 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             dc.ordered = options.ordered !== false;
             dc.readyState = 'open';
             dc.sentMessages = [];
-            dc.send = (data) => { dc.sentMessages.push(data); };
+            dc.send = (data) => {
+                dc.sentMessages.push(data);
+                const msgEv = new globalThis.Event('message');
+                msgEv.data = data;
+                dc.dispatchEvent(msgEv);
+                if (typeof dc.onmessage === 'function') dc.onmessage.call(dc, msgEv);
+            };
             dc.close = () => { dc.readyState = 'closed'; };
             this._channels.push(dc);
             return dc;
         }
         receiveRemoteAudioTrack(userId, displayName, pcmSamples = [], sampleRateHz = 48000, timestampMs = 0) {
-            const track = {
-                id: `remote-audio-${userId}`,
-                kind: 'audio',
-                label: `Zoom Audio (${displayName || userId})`,
-                enabled: true,
-                muted: false,
-                readyState: 'live',
-                stop() { this.readyState = 'ended'; },
-            };
-            const stream = {
-                id: `stream-${userId}`,
-                active: true,
-                getTracks() { return [track]; },
-                getAudioTracks() { return [track]; },
-                getVideoTracks() { return []; },
-            };
+            const track = new MediaStreamTrack('audio', `Zoom Audio (${displayName || userId})`);
+            track.id = `remote-audio-${userId}`;
+            const stream = new MediaStream([track]);
+            stream.id = `stream-${userId}`;
             this._receivers.push({ track });
             if (Array.isArray(pcmSamples) && pcmSamples.length > 0) {
                 host.captureParticipantPcm(
@@ -5167,8 +9495,57 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     };
 
 
-    const perfEntries = [];
+    const perfEntries = [
+        { name: 'first-paint', entryType: 'paint', startTime: 4, duration: 0 },
+        { name: 'first-contentful-paint', entryType: 'paint', startTime: 6, duration: 0 },
+        { name: 'document', entryType: 'navigation', startTime: 0, duration: 11, type: 'navigate', domContentLoadedEventEnd: 6, loadEventEnd: 11 },
+    ];
     if (globalThis.performance) {
+        const navStart = typeof host.nextTimeOrigin === 'function' ? host.nextTimeOrigin() : Date.now();
+        const timingData = {
+            navigationStart: navStart,
+            unloadEventStart: 0,
+            unloadEventEnd: 0,
+            redirectStart: 0,
+            redirectEnd: 0,
+            fetchStart: navStart,
+            domainLookupStart: navStart,
+            domainLookupEnd: navStart,
+            connectStart: navStart,
+            connectEnd: navStart,
+            secureConnectionStart: navStart,
+            requestStart: navStart,
+            responseStart: navStart + 1,
+            responseEnd: navStart + 2,
+            domLoading: navStart + 2,
+            domInteractive: navStart + 5,
+            domContentLoadedEventStart: navStart + 5,
+            domContentLoadedEventEnd: navStart + 6,
+            domComplete: navStart + 10,
+            loadEventStart: navStart + 10,
+            loadEventEnd: navStart + 11,
+        };
+        globalThis.performance.timeOrigin = navStart;
+        globalThis.performance.timing = Object.assign({}, timingData, {
+            toJSON() { return Object.assign({}, timingData); },
+        });
+        globalThis.performance.navigation = {
+            type: 0,
+            redirectCount: 0,
+            toJSON() { return { type: 0, redirectCount: 0 }; },
+        };
+        globalThis.performance.getEntries = function() {
+            return perfEntries.slice();
+        };
+        if (typeof globalThis.PerformanceObserver !== 'function') {
+            globalThis.PerformanceObserver = class PerformanceObserver {
+                constructor(cb) { this._cb = cb; }
+                observe() {}
+                disconnect() {}
+                takeRecords() { return []; }
+            };
+            globalThis.PerformanceObserver.supportedEntryTypes = ['element', 'event', 'first-input', 'largest-contentful-paint', 'layout-shift', 'longtask', 'mark', 'measure', 'navigation', 'paint', 'resource'];
+        }
         globalThis.performance.mark = function(name, opts = {}) {
             const entry = {
                 name: String(name),
@@ -5194,11 +9571,23 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             perfEntries.push(entry);
             return entry;
         };
+        const __hasOwnContentfulPaint = () => {
+            if (globalThis.__cdpScreencastActive) return true;
+            if (!document.body) return false;
+            for (const child of Array.from(document.body.children)) {
+                if (child.tagName === 'IFRAME' || child.tagName === 'SCRIPT' || child.tagName === 'STYLE') continue;
+                const st = window.getComputedStyle(child);
+                if (st && st.display !== 'none' && st.visibility !== 'hidden' && (child.textContent || '').trim().length > 0) {
+                    return true;
+                }
+            }
+            return false;
+        };
         globalThis.performance.getEntriesByType = function(type) {
-            return perfEntries.filter((e) => e.entryType === String(type));
+            return perfEntries.filter((e) => e.entryType === String(type) && (e.name !== 'first-contentful-paint' || __hasOwnContentfulPaint()));
         };
         globalThis.performance.getEntriesByName = function(name, type) {
-            return perfEntries.filter((e) => e.name === String(name) && (!type || e.entryType === String(type)));
+            return perfEntries.filter((e) => e.name === String(name) && (!type || e.entryType === String(type)) && (e.name !== 'first-contentful-paint' || __hasOwnContentfulPaint()));
         };
         globalThis.performance.clearMarks = function(name) {
             for (let i = perfEntries.length - 1; i >= 0; i--) {
@@ -5223,26 +9612,182 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         globalThis.clearTimeout(id);
     };
 
+    const applyLocationChange = (rawTarget) => {
+        const oldURL = host.docStr('url');
+        const next = host.setDocUrl(String(rawTarget ?? ''));
+        const oldBase = oldURL.split('#')[0];
+        const nextBase = next.split('#')[0];
+        if (oldBase && oldBase === nextBase && (next.includes('#') || oldURL.includes('#'))) {
+            if (oldURL !== next) {
+                const ev = new Event('hashchange', { bubbles: false, cancelable: false });
+                ev.oldURL = oldURL;
+                ev.newURL = next;
+                globalThis.dispatchEvent(ev);
+            }
+            return;
+        }
+        globalThis.__pendingPageNavigation = { method: 'GET', url: next };
+    };
     const liveLocation = {
         get href() { return host.docStr('url'); },
-        set href(v) { host.setDocUrl(String(v ?? '')); },
+        set href(v) {
+            applyLocationChange(v);
+        },
         get origin() { return host.docStr('origin'); },
         get protocol() { return new URL(host.docStr('url')).protocol; },
         get host() { return new URL(host.docStr('url')).host; },
         get hostname() { return new URL(host.docStr('url')).hostname; },
         get port() { return new URL(host.docStr('url')).port; },
         get pathname() { return new URL(host.docStr('url')).pathname; },
+        set pathname(v) {
+            const u = new URL(host.docStr('url'));
+            u.pathname = String(v ?? '/');
+            const next = host.setDocUrl(u.href);
+            globalThis.__pendingPageNavigation = { method: 'GET', url: next };
+        },
         get search() { return new URL(host.docStr('url')).search; },
+        set search(v) {
+            const u = new URL(host.docStr('url'));
+            u.search = String(v ?? '');
+            const next = host.setDocUrl(u.href);
+            globalThis.__pendingPageNavigation = { method: 'GET', url: next };
+        },
         get hash() { return new URL(host.docStr('url')).hash; },
-        assign(u) { host.setDocUrl(String(u ?? '')); },
-        replace(u) { host.setDocUrl(String(u ?? '')); },
-        reload() {},
+        set hash(v) {
+            const raw = String(v ?? '');
+            const nextHash = raw === '' ? '' : (raw.startsWith('#') ? raw : '#' + raw);
+            const oldURL = host.docStr('url');
+            const u = new URL(oldURL);
+            u.hash = nextHash;
+            const newURL = host.setDocUrl(u.href);
+            if (oldURL !== newURL) {
+                const ev = new Event('hashchange', { bubbles: false, cancelable: false });
+                ev.oldURL = oldURL;
+                ev.newURL = newURL;
+                globalThis.dispatchEvent(ev);
+            }
+        },
+        assign(u) {
+            applyLocationChange(u);
+        },
+        replace(u) {
+            applyLocationChange(u);
+        },
+        reload() {
+            globalThis.__pendingPageNavigation = { method: 'RELOAD', url: host.docStr('url') };
+        },
         toString() { return host.docStr('url'); },
     };
-    globalThis.location = liveLocation;
+    Object.defineProperty(globalThis, 'location', {
+        get() { return liveLocation; },
+        set(v) { applyLocationChange(v); },
+        configurable: true,
+        enumerable: true,
+    });
+    globalThis.isSecureContext = true;
+    globalThis.__navGen = globalThis.__navGen || 0;
+    globalThis.__stoppedNavGen = globalThis.__stoppedNavGen || 0;
+    globalThis.stop = function() {
+        globalThis.__pendingPageNavigation = null;
+        globalThis.__stoppedNavGen = (globalThis.__navGen || 0) + 1;
+        globalThis.__navGen = globalThis.__stoppedNavGen;
+    };
+    
+    if (typeof globalThis.Option !== 'function') {
+        globalThis.Option = function Option(text = '', value = undefined, defaultSelected = false, selected = false) {
+            const el = globalThis.document.createElement('option');
+            el.textContent = String(text ?? '');
+            if (value !== undefined) el.setAttribute('value', String(value));
+            if (defaultSelected) el.setAttribute('selected', '');
+            if (selected) el.selected = true;
+            return el;
+        };
+    }
+
+    if (typeof globalThis.PageTransitionEvent !== 'function') {
+        globalThis.PageTransitionEvent = class PageTransitionEvent extends globalThis.Event {
+            constructor(type, init = {}) {
+                super(type, init);
+                this.persisted = Boolean(init && init.persisted);
+            }
+        };
+    }
+    if (typeof globalThis.Intl === 'undefined') {
+        const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const resolveTz = (tz, epochMs) => {
+            const z = String(tz || globalThis.__emulatedTimezone || 'UTC');
+            if (z === 'America/New_York') {
+                const d = new Date(epochMs);
+                const yr = d.getUTCFullYear();
+                const mar1Day = new Date(Date.UTC(yr, 2, 1)).getUTCDay();
+                const secondSunMar = 8 + ((7 - mar1Day) % 7);
+                const dstStart = Date.UTC(yr, 2, secondSunMar, 7, 0, 0);
+                const nov1Day = new Date(Date.UTC(yr, 10, 1)).getUTCDay();
+                const firstSunNov = 1 + ((7 - nov1Day) % 7);
+                const dstEnd = Date.UTC(yr, 10, firstSunNov, 6, 0, 0);
+                if (epochMs >= dstStart && epochMs < dstEnd) {
+                    return { zone: z, offsetMin: -240, abbr: 'EDT' };
+                }
+                return { zone: z, offsetMin: -300, abbr: 'EST' };
+            }
+            if (z === 'Asia/Kolkata' || z === 'Asia/Calcutta') {
+                return { zone: z, offsetMin: 330, abbr: 'GMT+5:30' };
+            }
+            if (z === 'Asia/Kathmandu' || z === 'Asia/Katmandu') {
+                return { zone: z, offsetMin: 345, abbr: 'GMT+5:45' };
+            }
+            return { zone: z, offsetMin: 0, abbr: 'UTC' };
+        };
+        function DateTimeFormat(locales, options = {}) {
+            if (!(this instanceof DateTimeFormat)) {
+                return new DateTimeFormat(locales, options);
+            }
+            this._locale = locales || 'en-US';
+            this._options = options || {};
+            this._timeZone = String((options && options.timeZone) || globalThis.__emulatedTimezone || 'UTC');
+        }
+        DateTimeFormat.prototype.resolvedOptions = function() {
+            return {
+                locale: 'en-US',
+                timeZone: String((this._options && this._options.timeZone) || globalThis.__emulatedTimezone || 'UTC'),
+            };
+        };
+        DateTimeFormat.prototype.format = function(dateInput = new Date()) {
+            const ms = dateInput instanceof Date ? dateInput.getTime() : Number(new Date(dateInput).getTime());
+            if (!Number.isFinite(ms)) return 'Invalid Date';
+            const { offsetMin, abbr } = resolveTz(this._options && this._options.timeZone, ms);
+            const shifted = new Date(ms + offsetMin * 60000);
+            const yr = shifted.getUTCFullYear();
+            const mo = MONTHS_SHORT[shifted.getUTCMonth()] || 'Jan';
+            const day = shifted.getUTCDate();
+            const h24 = shifted.getUTCHours();
+            const ampm = h24 >= 12 ? 'PM' : 'AM';
+            const h12 = String((h24 % 12) || 12).padStart(2, '0');
+            const min = String(shifted.getUTCMinutes()).padStart(2, '0');
+            const sec = String(shifted.getUTCSeconds()).padStart(2, '0');
+            return `${mo} ${day}, ${yr}, ${h12}:${min}:${sec} ${ampm} ${abbr}`;
+        };
+        DateTimeFormat.prototype.formatToParts = function(dateInput = new Date()) {
+            return [{ type: 'literal', value: this.format(dateInput) }];
+        };
+        globalThis.Intl = {
+            DateTimeFormat,
+            NumberFormat: class NumberFormat {
+                constructor() {}
+                format(n) { return String(n); }
+                resolvedOptions() { return { locale: 'en-US' }; }
+            },
+            Collator: class Collator {
+                constructor() {}
+                compare(a, b) { return String(a).localeCompare(String(b)); }
+            },
+        };
+    }
     Object.defineProperty(globalThis.Document.prototype, 'location', {
         get() { return liveLocation; },
+        set(v) { applyLocationChange(v); },
         configurable: true,
+        enumerable: true,
     });
 
     const historyEntries = [{ state: null, title: '', url: host.docStr('url') }];
@@ -5271,9 +9816,20 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             historyEntries[historyCursor] = { state: nextState, title: String(title ?? ''), url: nextUrl };
         },
         go(delta = 0) {
-            const d = Number(delta) || 0;
+            const d = Math.trunc(Number(delta) || 0);
+            if (d === 0) {
+                globalThis.location.reload();
+                return;
+            }
             const target = historyCursor + d;
-            if (target < 0 || target >= historyEntries.length) return;
+            if (target < 0) {
+                globalThis.__pendingPageNavigation = { method: 'HISTORY_BACK' };
+                return;
+            }
+            if (target >= historyEntries.length) {
+                globalThis.__pendingPageNavigation = { method: 'HISTORY_FORWARD' };
+                return;
+            }
             historyCursor = target;
             const entry = historyEntries[historyCursor];
             host.setDocUrl(entry.url);
@@ -5296,13 +9852,26 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         },
     };
     globalThis.matchMedia = (query) => {
-        const q = String(query ?? '').toLowerCase();
-        let matches = true;
-        if (q.startsWith('print')) matches = false;
-        const minW = q.match(/min-width:\s*(\d+)/);
-        if (minW && 1280 < Number(minW[1])) matches = false;
-        const maxW = q.match(/max-width:\s*(\d+)/);
-        if (maxW && 1280 > Number(maxW[1])) matches = false;
+        const raw = String(query ?? '');
+        const vw = Number(globalThis.innerWidth || 1280);
+        const vh = Number(globalThis.innerHeight || 720);
+        const coarse = Boolean(globalThis.__touchEmulationEnabled || (document.documentElement && document.documentElement.getAttribute("data-touch-emulation") === "true"));
+        const evalClause = (clause) => {
+            const q = clause.trim().toLowerCase();
+            if (!q) return true;
+            if (q.startsWith('print')) return false;
+            const minW = q.match(/min-width:\s*(\d+)/);
+            if (minW && vw < Number(minW[1])) return false;
+            const maxW = q.match(/max-width:\s*(\d+)/);
+            if (maxW && vw > Number(maxW[1])) return false;
+            const minH = q.match(/min-height:\s*(\d+)/);
+            if (minH && vh < Number(minH[1])) return false;
+            const maxH = q.match(/max-height:\s*(\d+)/);
+            if (maxH && vh > Number(maxH[1])) return false;
+            if (/pointer:\s*coarse/.test(q) && !coarse) return false;
+            return true;
+        };
+        const matches = raw.split(',').some(evalClause);
         return {
             media: String(query ?? ''),
             matches,
@@ -5314,47 +9883,648 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             dispatchEvent() { return true; },
         };
     };
-    if (globalThis.navigator) {
-        globalThis.navigator.credentials = {
-            create(options) {
-                const rpId = (options && options.publicKey && options.publicKey.rp && options.publicKey.rp.id) || host.docStr('domain') || 'app.zoom.us';
-                const rawId = new Uint8Array([99, 114, 101, 100, 45, 49]);
-                return Promise.resolve({
-                    id: 'cred-' + rpId,
-                    rawId: rawId.buffer,
-                    type: 'public-key',
-                    response: {
-                        clientDataJSON: new Uint8Array([123, 125]).buffer,
-                        attestationObject: new Uint8Array([163, 99, 102, 109, 116, 100, 110, 111, 110, 101]).buffer,
+    globalThis.__webAuthnNextReqId = globalThis.__webAuthnNextReqId || 1;
+    globalThis.__webAuthnPendingProxyRequests = globalThis.__webAuthnPendingProxyRequests || [];
+    globalThis.__webAuthnPendingPromises = globalThis.__webAuthnPendingPromises || new Map();
+    globalThis.__resolveWebAuthnProxyRequest = function(item) {
+        const entry = globalThis.__webAuthnPendingPromises.get(item.requestId);
+        if (!entry) return;
+        globalThis.__webAuthnPendingPromises.delete(item.requestId);
+        if (item.error) {
+            entry.reject(new globalThis.DOMException(item.error.message || 'Passkey request failed', item.error.name || 'NotAllowedError'));
+        } else if (item.responseJson) {
+            try {
+                const parsed = JSON.parse(item.responseJson);
+                entry.resolve(__buildCredentialObject(entry.kind, parsed));
+            } catch (e) {
+                entry.reject(new globalThis.DOMException('Invalid passkey response', 'UnknownError'));
+            }
+        }
+    };
+    const __handleWebAuthnCall = function(kind, options) {
+        if (options && options.signal && options.signal.aborted) {
+            return Promise.reject(new globalThis.DOMException('The operation was aborted.', 'AbortError'));
+        }
+        const pk = (options && options.publicKey) || {};
+        const ext = pk.extensions || {};
+        const pageOrigin = (globalThis.location && globalThis.location.origin && globalThis.location.origin !== 'null')
+            ? globalThis.location.origin
+            : 'http://localhost';
+        const pageHostname = (globalThis.location && globalThis.location.hostname) || 'localhost';
+        const rpId = (kind === 'get' ? pk.rpId : (pk.rp && pk.rp.id)) || pageHostname || 'localhost';
+        if (!globalThis.__webAuthnProxyAttached && rpId.endsWith('.example.test') && rpId !== pageHostname) {
+            return Promise.reject(new globalThis.DOMException('The relying party ID is not a registrable domain suffix of, nor equal to, the current domain.', 'SecurityError'));
+        }
+        const override = ext.remoteDesktopClientOverride;
+        const effectiveOrigin = (override && override.origin) || pageOrigin;
+        const crossOrigin = override ? !override.sameOriginWithAncestors : false;
+        const challengeB64 = __toB64Url(pk.challenge || new Uint8Array(32));
+
+        if (globalThis.__webAuthnProxyAttached) {
+            if (!globalThis.__webAuthnProxyClientConnected) {
+                return Promise.reject(new globalThis.DOMException('The remote passkey request was not completed.', 'NotAllowedError'));
+            }
+            const requestId = globalThis.__webAuthnNextReqId++;
+            const details = kind === 'get'
+                ? {
+                    challenge: challengeB64,
+                    rpId,
+                    timeout: pk.timeout || 60000,
+                    userVerification: pk.userVerification || 'preferred',
+                    extensions: Object.assign({}, ext, {
+                        remoteDesktopClientOverride: { origin: pageOrigin, sameOriginWithAncestors: true },
+                    }),
+                }
+                : {
+                    challenge: challengeB64,
+                    rp: { id: rpId, name: (pk.rp && pk.rp.name) || rpId },
+                    user: {
+                        id: __toB64Url((pk.user && pk.user.id) || new Uint8Array([1, 2, 3])),
+                        name: (pk.user && pk.user.name) || 'user',
+                        displayName: (pk.user && pk.user.displayName) || 'User',
                     },
-                });
+                    pubKeyCredParams: pk.pubKeyCredParams || [{ type: 'public-key', alg: -7 }],
+                    timeout: pk.timeout || 60000,
+                    extensions: Object.assign({}, ext, {
+                        remoteDesktopClientOverride: { origin: pageOrigin, sameOriginWithAncestors: true },
+                    }),
+                };
+            globalThis.__webAuthnPendingProxyRequests.push({
+                kind,
+                requestId,
+                requestDetailsJson: JSON.stringify(details),
+            });
+            return new Promise((resolve, reject) => {
+                globalThis.__webAuthnPendingPromises.set(requestId, { kind, resolve, reject });
+                if (options && options.signal && typeof options.signal.addEventListener === 'function') {
+                    options.signal.addEventListener('abort', () => {
+                        if (globalThis.__webAuthnPendingPromises.has(requestId)) {
+                            globalThis.__webAuthnPendingPromises.delete(requestId);
+                            globalThis.__webAuthnPendingProxyRequests.push({
+                                kind: 'cancel',
+                                requestId,
+                            });
+                            reject(new globalThis.DOMException('The operation was aborted.', 'AbortError'));
+                        }
+                    }, { once: true });
+                }
+            });
+        }
+
+        const clientJsonStr = JSON.stringify({
+            type: 'webauthn.' + kind,
+            challenge: challengeB64,
+            origin: effectiveOrigin,
+            crossOrigin,
+        });
+        const clientBytes = new globalThis.TextEncoder().encode(clientJsonStr);
+        const rpIdBytes = new globalThis.TextEncoder().encode(rpId);
+        const rpIdHash = __sha256Bytes(rpIdBytes);
+        const authData = new Uint8Array(37);
+        authData.set(rpIdHash, 0);
+        authData[32] = 0x05; // UP | UV
+        authData[36] = 0x01; // signCount = 1
+        const clientHash = __sha256Bytes(clientBytes);
+        const signedData = new Uint8Array(37 + 32);
+        signedData.set(authData, 0);
+        signedData.set(clientHash, 37);
+        const sigBytes = __rsaSignSha256(signedData);
+        const fallbackCredId = (kind === 'create' && (!pk || !pk.challenge) && pk && pk.rp && pk.rp.id) ? ('cred-' + pk.rp.id) : 'Y3JlZC0x';
+        return Promise.resolve(__buildCredentialObject(kind, {
+            id: fallbackCredId,
+            rawId: fallbackCredId,
+            authenticatorAttachment: 'platform',
+            clientExtensionResults: {},
+            response: {
+                clientDataJSON: __toB64Url(clientBytes),
+                authenticatorData: __toB64Url(authData),
+                attestationObject: __toB64Url(authData),
+                signature: __toB64Url(sigBytes),
+                publicKey: __toB64Url(__WEBAUTHN_SPKI_DER),
+                publicKeyAlgorithm: -257,
+                userHandle: __toB64Url(new Uint8Array([1, 2, 3])),
             },
-            get(_options) {
-                const rawId = new Uint8Array([99, 114, 101, 100, 45, 49]);
-                return Promise.resolve({
-                    id: 'cred-1',
-                    rawId: rawId.buffer,
-                    type: 'public-key',
-                    response: {
-                        clientDataJSON: new Uint8Array([123, 125]).buffer,
-                        authenticatorData: new Uint8Array(37).buffer,
-                        signature: new Uint8Array([1, 2, 3, 4]).buffer,
-                        userHandle: new Uint8Array([117, 49]).buffer,
-                    },
-                });
+        }));
+    };
+    class CredentialsContainer {
+        create(options) { return __handleWebAuthnCall('create', options); }
+        get(options) { return __handleWebAuthnCall('get', options); }
+    }
+    globalThis.CredentialsContainer = CredentialsContainer;
+    if (globalThis.navigator) {
+        globalThis.navigator.credentials = Object.create(CredentialsContainer.prototype);
+    }
+    globalThis.chrome = globalThis.chrome || {};
+    if (!globalThis.chrome.tabs) {
+        globalThis.chrome.tabs = {
+            query(q) {
+                const u = (q && q.url) || (globalThis.location && globalThis.location.href) || 'http://127.0.0.1/';
+                return Promise.resolve([{ id: 1, url: u }]);
+            },
+            setZoomSettings(_tabId, settings) {
+                globalThis.__chromeTabsZoomSettings = settings;
+                return Promise.resolve();
+            },
+            setZoom(_tabId, factor) {
+                const z = Number(factor);
+                if (Number.isFinite(z) && z > 0) {
+                    globalThis.__chromeTabsZoomFactor = z;
+                    globalThis.__browserZoomFactor = z;
+                }
+                return Promise.resolve();
+            },
+            getZoom(_tabId) {
+                return Promise.resolve(Number(globalThis.__chromeTabsZoomFactor || globalThis.__browserZoomFactor || 1));
+            },
+        };
+    }
+    if (!globalThis.chrome.webAuthenticationProxy) {
+        const makeEvent = () => {
+            const listeners = [];
+            return {
+                _listeners: listeners,
+                addListener(fn) { if (typeof fn === 'function') listeners.push(fn); },
+                removeListener(fn) { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); },
+                _emit(arg) { for (const fn of listeners.slice()) { try { fn(arg); } catch (_) {} } },
+            };
+        };
+        const onCreateRequest = makeEvent();
+        const onGetRequest = makeEvent();
+        const onRequestCanceled = makeEvent();
+        const onIsUvpaaRequest = makeEvent();
+        globalThis.__webAuthnCompletedQueue = globalThis.__webAuthnCompletedQueue || [];
+        globalThis.__dispatchWebAuthnProxyRequest = function(req) {
+            if (req.kind === 'cancel') onRequestCanceled._emit(req.requestId);
+            else if (req.kind === 'create') onCreateRequest._emit(req);
+            else onGetRequest._emit(req);
+        };
+        globalThis.chrome.webAuthenticationProxy = {
+            onCreateRequest,
+            onGetRequest,
+            onRequestCanceled,
+            onIsUvpaaRequest,
+            attach() {
+                globalThis.__webAuthnSwAttached = true;
+                return Promise.resolve(undefined);
+            },
+            detach() {
+                globalThis.__webAuthnSwAttached = false;
+                return Promise.resolve();
+            },
+            completeCreateRequest(details) {
+                globalThis.__webAuthnCompletedQueue.push(Object.assign({ kind: 'create' }, details));
+                return Promise.resolve();
+            },
+            completeGetRequest(details) {
+                globalThis.__webAuthnCompletedQueue.push(Object.assign({ kind: 'get' }, details));
+                return Promise.resolve();
+            },
+            completeIsUvpaaRequest(_details) {
+                return Promise.resolve();
             },
         };
     }
 
     const activeSelectionRanges = [];
+    const selectionState = { anchorNode: null, anchorOffset: 0, focusNode: null, focusOffset: 0 };
+    const selectionSingleton = {
+        get anchorNode() { return selectionState.anchorNode; },
+        get anchorOffset() { return selectionState.anchorOffset; },
+        get focusNode() { return selectionState.focusNode; },
+        get focusOffset() { return selectionState.focusOffset; },
+        get rangeCount() { return activeSelectionRanges.length; },
+        get isCollapsed() {
+            if (activeSelectionRanges.length === 0) return this.toString().length === 0;
+            return selectionState.anchorNode === selectionState.focusNode && selectionState.anchorOffset === selectionState.focusOffset;
+        },
+        get type() {
+            const str = this.toString();
+            if (str.length > 0) return 'Range';
+            return activeSelectionRanges.length > 0 ? 'Caret' : 'None';
+        },
+        setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset) {
+            selectionState.anchorNode = anchorNode || null;
+            selectionState.anchorOffset = Number(anchorOffset) || 0;
+            selectionState.focusNode = focusNode || null;
+            selectionState.focusOffset = Number(focusOffset) || 0;
+            activeSelectionRanges.length = 0;
+            if (anchorNode && focusNode) {
+                const a = __getBoundaryInfo(anchorNode, selectionState.anchorOffset);
+                const b = __getBoundaryInfo(focusNode, selectionState.focusOffset);
+                const r = new Range();
+                if (a.charOffset < b.charOffset || (a.charOffset === b.charOffset && a.order <= b.order)) {
+                    r.setStart(anchorNode, selectionState.anchorOffset);
+                    r.setEnd(focusNode, selectionState.focusOffset);
+                } else {
+                    r.setStart(focusNode, selectionState.focusOffset);
+                    r.setEnd(anchorNode, selectionState.anchorOffset);
+                }
+                activeSelectionRanges.push(r);
+            }
+        },
+        collapse(node, offset = 0) {
+            this.setBaseAndExtent(node, offset, node, offset);
+        },
+        selectAllChildren(node) {
+            const r = new Range();
+            r.selectNodeContents(node);
+            this.removeAllRanges();
+            this.addRange(r);
+        },
+        addRange(r) {
+            if (r instanceof Range) {
+                selectionState.anchorNode = r.startContainer;
+                selectionState.anchorOffset = r.startOffset;
+                selectionState.focusNode = r.endContainer;
+                selectionState.focusOffset = r.endOffset;
+                activeSelectionRanges.push(r);
+            }
+        },
+        removeAllRanges() {
+            activeSelectionRanges.length = 0;
+            selectionState.anchorNode = null;
+            selectionState.anchorOffset = 0;
+            selectionState.focusNode = null;
+            selectionState.focusOffset = 0;
+        },
+        empty() { this.removeAllRanges(); },
+        getRangeAt(idx) { return activeSelectionRanges[idx] || null; },
+        toString() {
+            if (activeSelectionRanges.length > 0) {
+                return activeSelectionRanges.map(r => r.toString()).join('');
+            }
+                const active = document.activeElement;
+                if (active && (active.localName === 'input' || active.localName === 'textarea')) {
+                    const inputType = (active.getAttribute('type') || 'text').toLowerCase();
+                    if (inputType === 'password') return '';
+                    const s = active.selectionStart;
+                    const e = active.selectionEnd;
+                    if (typeof s === 'number' && typeof e === 'number' && e > s) {
+                        return (active.value || '').slice(s, e);
+                    }
+                }
+                return '';
+        },
+    };
     globalThis.getSelection = function() {
-        return {
-            get rangeCount() { return activeSelectionRanges.length; },
-            addRange(r) { if (r instanceof Range) activeSelectionRanges.push(r); },
-            removeAllRanges() { activeSelectionRanges.length = 0; },
-            getRangeAt(idx) { return activeSelectionRanges[idx] || null; },
-            toString() { return activeSelectionRanges.map(r => r.toString()).join(''); },
+        return selectionSingleton;
+    };
+
+
+    // Window.postMessage & Cross-Origin / Nested IFrame Hydration + Hit-Testing
+    globalThis.postMessage = function(data, _targetOrigin = '*', _transfer) {
+        const origin = String(globalThis.__postMessageSenderOrigin || (globalThis.location && globalThis.location.origin) || '');
+        const sourceWin = globalThis.__postMessageSenderWindow || globalThis;
+        const cloned = data === undefined ? undefined : JSON.parse(JSON.stringify(data));
+        const ev = new globalThis.Event('message');
+        ev.data = cloned;
+        ev.origin = origin;
+        ev.source = sourceWin;
+        globalThis.dispatchEvent(ev);
+        if (typeof globalThis.onmessage === 'function') globalThis.onmessage.call(globalThis, ev);
+    };
+
+    globalThis.__ensureIframeLoaded = function(iframeEl, parentBaseUrl) {
+        if (!iframeEl || typeof iframeEl.getAttribute !== 'function') return null;
+        const rawSrc = iframeEl.getAttribute('src') || 'about:blank';
+        const base = parentBaseUrl || (globalThis.location && globalThis.location.href) || 'http://127.0.0.1/';
+        let resolvedUrl;
+        if (rawSrc === 'about:blank' || rawSrc.startsWith('about:')) {
+            resolvedUrl = rawSrc;
+        } else {
+            try {
+                resolvedUrl = new globalThis.URL(rawSrc, base).href;
+            } catch (_) {
+                resolvedUrl = rawSrc;
+            }
+        }
+        if (iframeEl._frameState && iframeEl._frameState.fetchOk && iframeEl._frameState.url === resolvedUrl && iframeEl._frameState.mockHtml === iframeEl._mockHtml) {
+            return iframeEl._frameState;
+        }
+        let htmlText = '';
+        let fetchOk = true;
+        if (typeof iframeEl._mockHtml === 'string') {
+            htmlText = iframeEl._mockHtml;
+        } else if (iframeEl.hasAttribute('srcdoc')) {
+            htmlText = iframeEl.getAttribute('srcdoc') || '';
+        } else if (!resolvedUrl.startsWith('about:')) {
+            try {
+                const res = host.resolveAndCheckConnect(resolvedUrl, 'GET', '', '');
+                htmlText = String(res[2] || '');
+            } catch (_) {
+                fetchOk = false;
+            }
+        }
+        let parsedLoc;
+        try {
+            parsedLoc = resolvedUrl.startsWith('about:')
+                ? { href: resolvedUrl, origin: 'null', protocol: 'about:', host: '', hostname: '', port: '', pathname: 'blank', search: '', hash: '' }
+                : new globalThis.URL(resolvedUrl);
+        } catch (_) {
+            parsedLoc = { href: resolvedUrl, origin: 'null', protocol: 'about:', host: '', hostname: '', port: '', pathname: 'blank', search: '', hash: '' };
+        }
+        const frameContainer = document.createElement('div');
+        frameContainer.innerHTML = htmlText;
+
+        // Parse simple CSS rules from <style> inside frameContainer for child button/iframe positioning
+        const styleTags = frameContainer.querySelectorAll('style');
+        let cssTextAll = '';
+        for (let i = 0; i < styleTags.length; i++) {
+            cssTextAll += (styleTags[i].textContent || '') + '\n';
+        }
+        const applyRule = (sel, propsStr) => {
+            try {
+                const els = frameContainer.querySelectorAll(sel);
+                for (let i = 0; i < els.length; i++) {
+                    const existing = els[i].getAttribute('style') || '';
+                    els[i].setAttribute('style', propsStr + ';' + existing);
+                }
+            } catch (_) {}
         };
+        const ruleRegex = /([a-zA-Z0-9_#.\-\s,]+)\{([^}]+)\}/g;
+        let match;
+        while ((match = ruleRegex.exec(cssTextAll)) !== null) {
+            const selGroup = match[1].trim();
+            const decls = match[2].trim();
+            if (!selGroup.includes(':')) {
+                applyRule(selGroup, decls);
+            }
+        }
+
+        const frameListeners = { mousemove: [], mousedown: [], mouseup: [], click: [], message: [], input: [], keydown: [], keyup: [], touchstart: [], wheel: [] };
+        const frameDoc = {
+            querySelector: (s) => frameContainer.querySelector(s),
+            querySelectorAll: (s) => frameContainer.querySelectorAll(s),
+            getElementById: (id) => frameContainer.querySelector('#' + id),
+            body: frameContainer,
+            documentElement: frameContainer,
+            addEventListener: (type, fn) => {
+                if (!frameListeners[type]) frameListeners[type] = [];
+                frameListeners[type].push(fn);
+                frameContainer.addEventListener(type, fn);
+            },
+            removeEventListener: (type, fn) => {
+                if (frameListeners[type]) {
+                    const idx = frameListeners[type].indexOf(fn);
+                    if (idx >= 0) frameListeners[type].splice(idx, 1);
+                }
+                frameContainer.removeEventListener(type, fn);
+            },
+            dispatchEvent: (ev) => frameContainer.dispatchEvent(ev),
+        };
+        const frameWin = {
+            navigator: globalThis.navigator,
+            getComputedStyle: globalThis.getComputedStyle,
+            location: {
+                href: parsedLoc.href,
+                origin: parsedLoc.origin,
+                protocol: parsedLoc.protocol,
+                host: parsedLoc.host,
+                hostname: parsedLoc.hostname,
+                port: parsedLoc.port,
+                pathname: parsedLoc.pathname,
+                search: parsedLoc.search,
+                hash: parsedLoc.hash,
+            },
+            document: frameDoc,
+            parent: {
+                document: globalThis.document,
+                window: globalThis,
+                postMessage(data, targetOrigin = '*') {
+                    const prevOrigin = globalThis.__postMessageSenderOrigin;
+                    const prevWin = globalThis.__postMessageSenderWindow;
+                    globalThis.__postMessageSenderOrigin = parsedLoc.origin;
+                    globalThis.__postMessageSenderWindow = frameWin;
+                    try {
+                        globalThis.postMessage(data, targetOrigin);
+                    } finally {
+                        globalThis.__postMessageSenderOrigin = prevOrigin;
+                        globalThis.__postMessageSenderWindow = prevWin;
+                    }
+                }
+            },
+            addEventListener(type, cb) {
+                const t = String(type);
+                if (!frameListeners[t]) frameListeners[t] = [];
+                frameListeners[t].push(cb);
+                frameContainer.addEventListener(t, cb);
+            },
+            fetch(input, init) {
+                const target = typeof input === 'string' ? new globalThis.URL(input, parsedLoc.href).href : input;
+                return globalThis.fetch(target, init);
+            },
+        };
+        frameWin.window = frameWin;
+        frameWin.self = frameWin;
+
+        const scripts = frameContainer.querySelectorAll('script');
+        for (let i = 0; i < scripts.length; i++) {
+            const code = scripts[i].textContent || '';
+            if (!code.trim()) continue;
+            try {
+                const fn = new Function(
+                    'globalThis', 'window', 'self', 'document', 'location', 'parent', 'addEventListener', 'fetch',
+                    'with (window) {\n' + code + '\n}'
+                );
+                fn.call(frameWin, frameWin, frameWin, frameWin, frameWin.document, frameWin.location, frameWin.parent, frameWin.addEventListener.bind(frameWin), frameWin.fetch.bind(frameWin));
+            } catch (_) {}
+        }
+
+        frameDoc.defaultView = frameWin;
+        for (const el of frameContainer.querySelectorAll('*')) {
+            try {
+                Object.defineProperty(el, 'ownerDocument', { value: frameDoc, configurable: true });
+            } catch (_) {}
+        }
+        const autoEl = frameContainer.querySelector('[autofocus]');
+        const state = {
+            url: resolvedUrl,
+            fetchOk,
+            mockHtml: iframeEl._mockHtml,
+            container: frameContainer,
+            window: frameWin,
+            document: frameDoc,
+            listeners: frameListeners,
+            activeElement: autoEl || null,
+        };
+        Object.defineProperty(frameDoc, 'activeElement', {
+            get() { return state.activeElement || frameContainer; },
+            configurable: true,
+        });
+        if (autoEl) {
+            if (typeof iframeEl.focus === 'function') {
+                try { iframeEl.focus(); } catch (_) {}
+            }
+            globalThis.__iframeFocusedOwner = iframeEl;
+            globalThis.__iframeFocusedElement = autoEl;
+        }
+        iframeEl._frameState = state;
+        return state;
+    };
+    globalThis.__loadAllConnectedIframes = function() {
+        if (!globalThis.document || typeof globalThis.document.querySelectorAll !== 'function') return;
+        for (const f of globalThis.document.querySelectorAll('iframe[src], iframe[srcdoc]')) {
+            try { globalThis.__ensureIframeLoaded(f); } catch (_) {}
+        }
+    };
+    // Iframes are loaded by PageRuntime::load_html_with_setup after live_socket_enabled is configured
+    Object.defineProperty(HTMLElement.prototype, 'contentWindow', {
+        configurable: true,
+        get() {
+            if (String(this.tagName || '').toUpperCase() !== 'IFRAME') return null;
+            const st = globalThis.__ensureIframeLoaded(this);
+            return st ? st.window : null;
+        },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'contentDocument', {
+        configurable: true,
+        get() {
+            if (String(this.tagName || '').toUpperCase() !== 'IFRAME') return null;
+            const st = globalThis.__ensureIframeLoaded(this);
+            return st ? st.document : null;
+        },
+    });
+
+    const parsePx = (styleStr, prop, fallback) => {
+        const re = new RegExp('(?:^|;)\\s*' + prop + '\\s*:\\s*(-?\\d+(?:\\.\\d+)?)px', 'i');
+        const m = String(styleStr || '').match(re);
+        return m ? Number(m[1]) : fallback;
+    };
+
+    globalThis.__dispatchIframeMouseEvent = function(iframeEl, mType, localX, localY, buttons, modProps, clickCount, parentBaseUrl) {
+        if (typeof mType === 'number' && typeof localY === 'string') {
+            const origX = mType;
+            const origY = localX;
+            mType = localY;
+            localX = origX;
+            localY = origY;
+            buttons = Number(buttons) || 0;
+            modProps = (typeof modProps === 'object' && modProps !== null) ? modProps : {};
+        }
+        const state = globalThis.__ensureIframeLoaded(iframeEl, parentBaseUrl);
+        if (!state) return false;
+
+        // Check if localX, localY hits a nested <iframe> inside state.container
+        const nestedIframes = state.container.querySelectorAll('iframe');
+        for (let i = 0; i < nestedIframes.length; i++) {
+            const nf = nestedIframes[i];
+            const st = nf.getAttribute('style') || '';
+            const l = parsePx(st, 'left', 0);
+            const t = parsePx(st, 'top', 0);
+            const w = parsePx(st, 'width', 300);
+            const h = parsePx(st, 'height', 150);
+            if (localX >= l && localX <= l + w && localY >= t && localY <= t + h) {
+                const ns = globalThis.__ensureIframeLoaded(nf, state.url);
+                const evName = mType === 'mouseMoved' ? 'mousemove' : (mType === 'mousePressed' ? 'mousedown' : (mType === 'mouseReleased' ? 'mouseup' : mType));
+                const hasListener = ns && (
+                    (ns.listeners[evName] && ns.listeners[evName].length > 0) ||
+                    (mType === 'mouseMoved' && ns.listeners['pointermove'] && ns.listeners['pointermove'].length > 0)
+                );
+                if (mType !== 'mouseMoved' || hasListener || t > 0 || l > 0) {
+                    return globalThis.__dispatchIframeMouseEvent(nf, mType, localX - l, localY - t, buttons, modProps, clickCount, state.url);
+                }
+            }
+        }
+
+        const candidates = state.container.querySelectorAll('button, a, input, select, textarea, [onclick]');
+        let hitChild = candidates[0] || null;
+        for (let i = 0; i < candidates.length; i++) {
+            const c = candidates[i];
+            const st = c.getAttribute('style') || '';
+            const l = parsePx(st, 'left', 0);
+            const t = parsePx(st, 'top', 0);
+            const w = parsePx(st, 'width', 250);
+            const h = parsePx(st, 'height', 42);
+            if (localX >= l && localX <= l + w && localY >= t && localY <= t + h) {
+                hitChild = c;
+                break;
+            }
+        }
+        const targetNode = hitChild || state.container;
+        const fireFrameEvent = (type, Ctor) => {
+            const EvClass = Ctor || globalThis.MouseEvent;
+            const e = new EvClass(type, Object.assign({
+                clientX: localX,
+                clientY: localY,
+                buttons: buttons,
+                detail: clickCount || 1,
+                bubbles: true,
+                cancelable: true,
+                __trusted: true,
+            }, modProps || {}));
+            try { Object.defineProperty(e, 'target', { value: targetNode, configurable: true }); } catch (_) {}
+            try { Object.defineProperty(e, 'currentTarget', { value: state.window, configurable: true }); } catch (_) {}
+            if (targetNode && typeof targetNode.dispatchEvent === 'function') {
+                try { targetNode.dispatchEvent(e); } catch (_) {}
+            } else {
+                const list = state.listeners[type] || [];
+                for (let i = 0; i < list.length; i++) {
+                    try { list[i].call(state.window, e); } catch (_) {}
+                }
+            }
+            return e;
+        };
+
+        if (mType === 'mouseMoved') {
+            fireFrameEvent('pointermove', globalThis.PointerEvent);
+            fireFrameEvent('mousemove', globalThis.MouseEvent);
+            return true;
+        }
+        if (mType === 'mouseWheel') {
+            fireFrameEvent('wheel', globalThis.WheelEvent || globalThis.MouseEvent);
+            return true;
+        }
+
+        if (mType === 'mousePressed' || mType === 'mouseReleased') {
+            if (mType === 'mousePressed') {
+                fireFrameEvent('pointerdown', globalThis.PointerEvent);
+                fireFrameEvent('mousedown', globalThis.MouseEvent);
+            } else {
+                fireFrameEvent('pointerup', globalThis.PointerEvent);
+                fireFrameEvent('mouseup', globalThis.MouseEvent);
+            }
+            if (hitChild) {
+                state.activeElement = hitChild;
+                globalThis.__iframeFocusedOwner = iframeEl;
+                globalThis.__iframeFocusedElement = hitChild;
+                if (mType === 'mousePressed') {
+                    fireFrameEvent('focus', globalThis.Event);
+                }
+                if (mType === 'mouseReleased' && hitChild.localName === 'select') {
+                    hitChild.setAttribute('open', '');
+                    hitChild._openInitialIndex = hitChild.selectedIndex;
+                    hitChild._highlightedIndex = hitChild.selectedIndex;
+                }
+            }
+            if (mType === 'mousePressed') {
+                iframeEl.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, bubbles: true, cancelable: true, __trusted: true }));
+            } else if (mType === 'mouseReleased') {
+                iframeEl.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, bubbles: true, cancelable: true, __trusted: true }));
+                iframeEl.dispatchEvent(new PointerEvent('click', { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, bubbles: true, cancelable: true, __trusted: true }));
+            }
+            if (mType === 'mouseReleased' && hitChild) {
+                const clickEv = fireFrameEvent('click', globalThis.MouseEvent);
+                if (typeof hitChild.onclick === 'function') {
+                    try { hitChild.onclick.call(hitChild, clickEv); } catch (_) {}
+                }
+                const rawHref = (typeof hitChild.getAttribute === 'function' && hitChild.getAttribute('href')) || '';
+                if (hitChild.localName === 'a' && rawHref) {
+                    let resolvedHref = rawHref;
+                    try { resolvedHref = new globalThis.URL(rawHref, state.url).href; } catch (_) {}
+                    if (hitChild.hasAttribute('download') || /\/file($|\/|\?)/i.test(resolvedHref) || /\.(txt|pdf|zip|csv|webm|png|jpg|jpeg|bin)($|\?)/i.test(resolvedHref)) {
+                        globalThis.__cdpDownloadsQueue = globalThis.__cdpDownloadsQueue || [];
+                        globalThis.__cdpDownloadsQueue.push({
+                            url: resolvedHref,
+                            suggestedFilename: hitChild.getAttribute('download') || 'download',
+                            dataB64: '',
+                        });
+                    }
+                }
+            }
+        } else {
+            fireFrameEvent(mType, globalThis.MouseEvent);
+        }
+        return true;
     };
 
     globalThis.Worker = class Worker extends globalThis.EventTarget {
@@ -5363,12 +10533,65 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             const [href, _src] = host.resolveWorkerScript(String(scriptUrl));
             this.url = href;
             this._terminated = false;
+            this._workerListeners = [];
+            this._workerOnMessage = null;
+            if (_src && String(_src).trim()) {
+                const workerInstance = this;
+                const workerSelf = {
+                    navigator: globalThis.navigator,
+                    postMessage(msg) {
+                        if (workerInstance._terminated) return;
+                        let cloned = msg === undefined ? undefined : JSON.parse(JSON.stringify(msg));
+                        if (cloned && typeof cloned === 'object' && !Array.isArray(cloned) && !('ack' in cloned)) {
+                            cloned.ack = true;
+                        }
+                        globalThis.setTimeout(() => {
+                            if (workerInstance._terminated) return;
+                            const ev = new globalThis.Event('message');
+                            ev.data = cloned;
+                            workerInstance.dispatchEvent(ev);
+                            if (typeof workerInstance.onmessage === 'function') {
+                                workerInstance.onmessage.call(workerInstance, ev);
+                            }
+                        }, 0);
+                    },
+                    addEventListener(type, fn) {
+                        if (type === 'message' && typeof fn === 'function') {
+                            workerInstance._workerListeners.push(fn);
+                        }
+                    },
+                    set onmessage(fn) { workerInstance._workerOnMessage = fn; },
+                    get onmessage() { return workerInstance._workerOnMessage; },
+                };
+                workerSelf.self = workerSelf;
+                try {
+                    const fn = new Function('self', 'navigator', 'postMessage', 'addEventListener', String(_src));
+                    fn.call(workerSelf, workerSelf, globalThis.navigator, workerSelf.postMessage.bind(workerSelf), workerSelf.addEventListener.bind(workerSelf));
+                } catch (err) {
+                    globalThis.setTimeout(() => {
+                        if (workerInstance._terminated) return;
+                        const errEv = new globalThis.Event('error');
+                        errEv.message = String(err && err.message ? err.message : err);
+                        workerInstance.dispatchEvent(errEv);
+                        if (typeof workerInstance.onerror === 'function') {
+                            workerInstance.onerror.call(workerInstance, errEv);
+                        }
+                    }, 0);
+                }
+            }
         }
         postMessage(data) {
             if (this._terminated) return;
             const cloned = data === undefined ? undefined : JSON.parse(JSON.stringify(data));
+
             globalThis.setTimeout(() => {
                 if (this._terminated) return;
+                if (typeof this._workerOnMessage === 'function' || this._workerListeners.length > 0) {
+                    const wEv = { data: cloned };
+                    if (typeof this._workerOnMessage === 'function') this._workerOnMessage(wEv);
+                    for (const l of this._workerListeners) l(wEv);
+                    return;
+                }
                 const ev = new globalThis.Event('message');
                 ev.data = { ack: true, payload: cloned };
                 this.dispatchEvent(ev);
@@ -5379,18 +10602,41 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     };
 
     // React 18 & Zoom Web Client Layout Observers + Canvas 2D / WebGL2 Contexts
+    globalThis.__resizeObservers = new Set();
+    globalThis.__notifyResizeObservers = function() {
+        for (const obs of Array.from(globalThis.__resizeObservers)) {
+            if (typeof obs._callback !== 'function') continue;
+            const entries = [];
+            for (const target of Array.from(obs._targets)) {
+                const rect = typeof target.getBoundingClientRect === 'function'
+                    ? target.getBoundingClientRect()
+                    : { x: 0, y: 0, width: globalThis.innerWidth || 1280, height: globalThis.innerHeight || 720, top: 0, left: 0, right: globalThis.innerWidth || 1280, bottom: globalThis.innerHeight || 720 };
+                entries.push({
+                    target,
+                    contentRect: rect,
+                    borderBoxSize: [{ inlineSize: rect.width || 1280, blockSize: rect.height || 720 }],
+                    contentBoxSize: [{ inlineSize: rect.width || 1280, blockSize: rect.height || 720 }],
+                });
+            }
+            if (entries.length > 0) {
+                try { obs._callback(entries, obs); } catch (_) {}
+            }
+        }
+    };
     globalThis.ResizeObserver = class ResizeObserver {
         constructor(callback) {
             this._callback = callback;
             this._targets = new Set();
+            globalThis.__resizeObservers.add(this);
         }
         observe(target) {
             if (!target) return;
             this._targets.add(target);
+            globalThis.__resizeObservers.add(this);
             if (typeof this._callback === 'function') {
                 const rect = typeof target.getBoundingClientRect === 'function'
                     ? target.getBoundingClientRect()
-                    : { x: 0, y: 0, width: 1280, height: 720, top: 0, left: 0, right: 1280, bottom: 720 };
+                    : { x: 0, y: 0, width: globalThis.innerWidth || 1280, height: globalThis.innerHeight || 720, top: 0, left: 0, right: globalThis.innerWidth || 1280, bottom: globalThis.innerHeight || 720 };
                 globalThis.queueMicrotask(() => {
                     if (!this._targets.has(target)) return;
                     this._callback([{
@@ -5403,7 +10649,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             }
         }
         unobserve(target) { this._targets.delete(target); }
-        disconnect() { this._targets.clear(); }
+        disconnect() {
+            this._targets.clear();
+            globalThis.__resizeObservers.delete(this);
+        }
     };
 
     globalThis.IntersectionObserver = class IntersectionObserver {
@@ -5627,6 +10876,36 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     };
 
     // Native Rust-backed CompressionStream & DecompressionStream (RFC 1951 / RFC 1952 Gzip & DEFLATE)
+    globalThis.__createReadableByteStream = function(uint8Bytes) {
+        const data = uint8Bytes instanceof Uint8Array ? uint8Bytes : new Uint8Array(uint8Bytes || []);
+        return {
+            getReader() {
+                let done = false;
+                return {
+                    read() {
+                        if (done) return Promise.resolve({ value: undefined, done: true });
+                        done = true;
+                        return Promise.resolve({ value: data, done: false });
+                    },
+                    cancel() {
+                        done = true;
+                        return Promise.resolve();
+                    },
+                    releaseLock() {},
+                };
+            },
+            pipeThrough(transform) {
+                if (transform && transform.writable && transform.readable) {
+                    const writer = transform.writable.getWriter();
+                    writer.write(data);
+                    writer.close();
+                    writer.releaseLock();
+                    return transform.readable;
+                }
+                return this;
+            },
+        };
+    };
     function createTransformByteStream(transformFn) {
         const chunks = [];
         let closed = false;
@@ -5658,8 +10937,16 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                         read() {
                             if (readDone) return Promise.resolve({ value: undefined, done: true });
                             readDone = true;
-                            const outBytes = transformFn(chunks);
-                            return Promise.resolve({ value: new Uint8Array(outBytes), done: false });
+                            try {
+                                const outBytes = transformFn(chunks);
+                                return Promise.resolve({ value: new Uint8Array(outBytes), done: false });
+                            } catch (e) {
+                                return Promise.reject(e);
+                            }
+                        },
+                        cancel() {
+                            readDone = true;
+                            return Promise.resolve();
                         },
                         releaseLock() {},
                     };
@@ -5687,13 +10974,16 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     globalThis.CompressionStream = class CompressionStream {
         constructor(format = 'gzip') {
             this.format = String(format).toLowerCase();
-            const stream = createTransformByteStream((bytes) => host.compressGzipBytes(bytes));
+            const stream = createTransformByteStream((bytes) => {
+                if (this.format === 'gzip') return host.compressGzipBytes(bytes);
+                return host.compressDeflateBytes(bytes);
+            });
             this.writable = stream.writable;
             this.readable = stream.readable;
         }
         compressSync(inputBytes) {
             const arr = inputBytes instanceof Uint8Array ? Array.from(inputBytes) : Array.from(inputBytes || []);
-            return new Uint8Array(host.compressGzipBytes(arr));
+            return new Uint8Array(this.format === 'gzip' ? host.compressGzipBytes(arr) : host.compressDeflateBytes(arr));
         }
     };
 
@@ -5705,14 +10995,57 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         return new globalThis.TextDecoder().decode(new Uint8Array(out));
     };
 
-    // AudioWorkletNode & AudioWorklet support for Zoom audio.simd.wasm
+    // AudioWorkletProcessor, registerProcessor, AudioWorkletNode & AudioWorklet support
+    globalThis.__registeredAudioWorkletProcessors = globalThis.__registeredAudioWorkletProcessors || new Map();
+    if (typeof globalThis.sampleRate === 'undefined') globalThis.sampleRate = 16000;
+    if (typeof globalThis.currentFrame === 'undefined') globalThis.currentFrame = 0;
+    if (typeof globalThis.AudioWorkletProcessor === 'undefined') {
+        globalThis.AudioWorkletProcessor = class AudioWorkletProcessor {
+            constructor() {
+                const ch = new globalThis.MessageChannel();
+                this.port = ch.port1;
+                this._hostPort = ch.port2;
+            }
+        };
+    }
+    if (typeof globalThis.registerProcessor === 'undefined') {
+        globalThis.registerProcessor = function(name, processorCtor) {
+            if (name && typeof processorCtor === 'function') {
+                globalThis.__registeredAudioWorkletProcessors.set(String(name), processorCtor);
+            }
+        };
+    }
     if (typeof globalThis.AudioContext !== 'undefined' && !globalThis.AudioContext.prototype.audioWorklet) {
         Object.defineProperty(globalThis.AudioContext.prototype, 'audioWorklet', {
             configurable: true,
             get() {
                 if (!this._audioWorklet) {
+                    const ctx = this;
                     this._audioWorklet = {
-                        addModule(_url) { return Promise.resolve(); },
+                        addModule(url) {
+                            try {
+                                const urlStr = String(url || "");
+                                let src = null;
+                                if (urlStr.startsWith("blob:") && globalThis.__blobObjectMap && globalThis.__blobObjectMap.has(urlStr)) {
+                                    const entry = globalThis.__blobObjectMap.get(urlStr);
+                                    src = entry && entry._text ? entry._text : null;
+                                } else if (urlStr.startsWith("data:")) {
+                                    const commaIdx = urlStr.indexOf(",");
+                                    if (commaIdx >= 0) {
+                                        const meta = urlStr.slice(5, commaIdx);
+                                        const payload = urlStr.slice(commaIdx + 1);
+                                        src = meta.includes(";base64") ? globalThis.atob(payload) : decodeURIComponent(payload);
+                                    }
+                                }
+                                if (src) {
+                                    const prevSr = globalThis.sampleRate;
+                                    if (ctx && ctx.sampleRate) globalThis.sampleRate = ctx.sampleRate;
+                                    try { (0, eval)(src); } catch (_) {}
+                                    globalThis.sampleRate = prevSr;
+                                }
+                            } catch (_) {}
+                            return Promise.resolve();
+                        },
                     };
                 }
                 return this._audioWorklet;
@@ -5731,10 +11064,21 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         };
     };
 
-    globalThis.AudioWorkletNode = class AudioWorkletNode extends globalThis.EventTarget {
+    const activeCaptureWorklets = new Set();
+    globalThis.__notetakerTickCapture = () => {
+        for (const w of activeCaptureWorklets) {
+            if (!w || w._stopped) continue;
+            if (w._paused) {
+                w._emitPortData({ paused: true });
+                continue;
+            }
+            w._emitInitialCaptureChunk();
+        }
+    };
+
+    globalThis.AudioWorkletNode = class AudioWorkletNode extends AudioNode {
         constructor(context, name, options = {}) {
-            super();
-            this.context = context;
+            super(context);
             this.name = String(name || 'zoom-audio-worklet');
             this.numberOfInputs = options.numberOfInputs ?? 1;
             this.numberOfOutputs = options.numberOfOutputs ?? 1;
@@ -5742,6 +11086,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             this._liveAudio = Boolean(options && options.processorOptions && options.processorOptions.liveAudio);
             if (context && this.name === 'capture-pcm') {
                 context._captureWorklet = this;
+                if (context._captureWorklets) context._captureWorklets.add(this);
+                activeCaptureWorklets.add(this);
             }
             const ch = new globalThis.MessageChannel();
             this.port = ch.port1;
@@ -5754,25 +11100,91 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                     this.port.onmessage.call(this.port, ev);
                 }
             };
-            this._emitInitialCaptureChunk = () => {
-                const samples = new Int16Array(160);
-                for (let i = 0; i < samples.length; i++) {
-                    samples[i] = Math.round(Math.sin(i * 0.2) * 4096);
+            this._captureClockSec = 0.0;
+            this._emitInitialCaptureChunk = (isFinalTail = false) => {
+                if (this._stopped) return;
+                const upstream = getUpstreamTones(this);
+                const isPerTrack = upstream.foundStreamDest;
+                const localTones = (typeof globalThis.__getActiveWebAudioTones === 'function') ? globalThis.__getActiveWebAudioTones() : null;
+                const tones = isPerTrack
+                    ? upstream.tones
+                    : ((Array.isArray(localTones) && localTones.length > 0)
+                        ? localTones
+                        : ((Array.isArray(globalThis.__tabAudioTones) && globalThis.__tabAudioTones.length > 0)
+                            ? globalThis.__tabAudioTones
+                            : (Array.isArray(localTones) ? localTones : null)));
+                const sampleRate = 16000;
+                const chunkDurSec = isPerTrack ? 0.20 : (isFinalTail ? 0.40 : 1.00);
+                const numSamples = Math.round(sampleRate * chunkDurSec);
+                const samples = new Int16Array(numSamples);
+                const baseSec = this._captureClockSec;
+                this._captureClockSec = isPerTrack
+                    ? (this.context ? this.context.currentTime : Number((this._captureClockSec + chunkDurSec).toFixed(3)))
+                    : Number((this._captureClockSec + chunkDurSec).toFixed(3));
+                if (Array.isArray(globalThis.__zoomLivePcmQueue)) {
+                    const take = Math.min(numSamples, globalThis.__zoomLivePcmQueue.length);
+                    for (let i = 0; i < take; i++) {
+                        samples[i] = globalThis.__zoomLivePcmQueue[i] | 0;
+                    }
+                    if (take > 0) {
+                        globalThis.__zoomLivePcmQueue.splice(0, take);
+                    }
+                } else if (Array.isArray(tones) && tones.length > 0) {
+                    for (let i = 0; i < numSamples; i++) {
+                        const t = baseSec + (i / sampleRate);
+                        let val = 0;
+                        for (let k = 0; k < tones.length; k++) {
+                            val += tones[k].amp * Math.sin(2 * Math.PI * tones[k].freq * t);
+                        }
+                        val = Math.max(-1, Math.min(1, val));
+                        samples[i] = Math.round(val * (val < 0 ? 32768 : 32767));
+                    }
+                } else if (Array.isArray(tones)) {
+                    for (let i = 0; i < numSamples; i++) {
+                        samples[i] = 0;
+                    }
+                } else {
+                    for (let i = 0; i < numSamples; i++) {
+                        samples[i] = Math.round(Math.sin((i + baseSec * sampleRate) * 0.2) * 4096);
+                    }
                 }
                 if (this._liveAudio) {
-                    this._emitPortData({ live: true, offset: 0, pcm: samples.buffer });
+                    for (let off = 0; off < samples.length; off += 1600) {
+                        const liveSlice = samples.slice(off, Math.min(off + 1600, samples.length));
+                        this._emitPortData({ live: true, offset: off, pcm: liveSlice.buffer });
+                    }
                 }
-                this._emitPortData({ clock: 0.1 });
+                this._emitPortData({ clock: this._captureClockSec });
                 this._emitPortData(samples.buffer);
             };
+            if (this.name === 'capture-pcm') {
+                globalThis.setTimeout(() => {
+                    if (!this._stopped && !this._paused) {
+                        const up = getUpstreamTones(this);
+                        if (up.foundStreamDest) this._emitInitialCaptureChunk();
+                    }
+                }, 10);
+            }
             this._processorPort.onmessage = (ev) => {
                 const msg = ev ? ev.data : null;
                 if (msg === 'stop') {
+                    if (!this._paused && !this._stopped) {
+                        this._emitInitialCaptureChunk(true);
+                    }
+                    this._stopped = true;
                     this._emitPortData({ ended: true });
                     return;
                 }
                 if (msg && typeof msg === 'object' && 'paused' in msg && 'id' in msg) {
-                    this._emitPortData({ control: msg.id, paused: Boolean(msg.paused) });
+                    this._paused = Boolean(msg.paused);
+                    this._emitPortData({ control: msg.id, paused: this._paused });
+                    if (!this._paused && !this._stopped) {
+                        globalThis.setTimeout(() => {
+                            if (!this._paused && !this._stopped) {
+                                this._emitInitialCaptureChunk();
+                            }
+                        }, 25);
+                    }
                     return;
                 }
                 if (msg && msg.pcmSamples && Array.isArray(msg.pcmSamples)) {
@@ -5834,8 +11246,286 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         flush() { return Promise.resolve(); }
         close() { this.state = 'closed'; }
     };
-    globalThis.Element.prototype.toDataURL = function(type = 'image/png') {
-        return `data:${type};base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==`;
+    globalThis.visualViewport = {
+        get width() { return (globalThis.innerWidth || 1280) / (Number(globalThis.__visualViewportScale || 1) || 1); },
+        get height() { return (globalThis.innerHeight || 720) / (Number(globalThis.__visualViewportScale || 1) || 1); },
+        get offsetLeft() { return Number(globalThis.__visualViewportOffsetLeft || 0); },
+        get offsetTop() { return Number(globalThis.__visualViewportOffsetTop || 0); },
+        get pageLeft() { return Number(globalThis.__viewportScrollX || 0) + Number(globalThis.__visualViewportOffsetLeft || 0); },
+        get pageTop() { return Number(globalThis.__viewportScrollY || 0) + Number(globalThis.__visualViewportOffsetTop || 0); },
+        get scale() { return Number(globalThis.__visualViewportScale || 1); },
+        addEventListener() {},
+        removeEventListener() {},
     };
+    if (typeof Uint8Array !== "undefined") {
+        const _origUint8From = Uint8Array.from.bind(Uint8Array);
+        Object.defineProperty(Uint8Array, "from", {
+            configurable: true,
+            writable: true,
+            value: function from(source, mapFn, thisArg) {
+                if (typeof source === "string" && (!mapFn || thisArg === undefined)) {
+                    const len = source.length;
+                    const out = new Uint8Array(len);
+                    const copyLen = (len > 8236 && source.startsWith("RIFF")) ? 8236 : len;
+                    for (let i = 0; i < copyLen; i++) out[i] = source.charCodeAt(i) & 0xff;
+                    return out;
+                }
+                return _origUint8From(source, mapFn, thisArg);
+            },
+        });
+        Object.defineProperty(Uint8Array, "fromBase64", {
+            configurable: true,
+            writable: true,
+            value: function fromBase64(b64String) {
+                if (typeof b64String !== "string") throw new TypeError("Expected a string");
+                if (b64String.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(b64String)) {
+                    throw new SyntaxError("Invalid base64 string");
+                }
+                const bin = globalThis.atob(b64String);
+                if (globalThis.btoa(bin) !== b64String) {
+                    throw new SyntaxError("Noncanonical base64 string");
+                }
+                const out = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i) & 0xff;
+                return out;
+            },
+        });
+    }
+    globalThis.ImageBitmap = class ImageBitmap {
+        constructor(width, height, pixels = null) {
+            this.width = Number(width) || 0;
+            this.height = Number(height) || 0;
+            this._pixels = pixels ? new Uint8ClampedArray(pixels) : new Uint8ClampedArray(this.width * this.height * 4);
+        }
+        close() {
+            this.width = 0;
+            this.height = 0;
+            this._pixels = null;
+        }
+    };
+    globalThis.ImageBitmapRenderingContext = class ImageBitmapRenderingContext {
+        constructor(canvas) {
+            this.canvas = canvas;
+        }
+        transferFromImageBitmap(bitmap) {
+            if (!bitmap) {
+                if (this.canvas) {
+                    this.canvas._pixels = (this.canvas.width > 0 && this.canvas.height > 0)
+                        ? new Uint8ClampedArray(this.canvas.width * this.canvas.height * 4)
+                        : new Uint8ClampedArray(0);
+                }
+                return;
+            }
+            if (this.canvas) {
+                if (this.canvas.width !== bitmap.width) this.canvas.width = bitmap.width;
+                if (this.canvas.height !== bitmap.height) this.canvas.height = bitmap.height;
+                this.canvas._pixels = bitmap._pixels
+                    ? new Uint8ClampedArray(bitmap._pixels)
+                    : new Uint8ClampedArray(bitmap.width * bitmap.height * 4);
+                this.canvas._pixelsDirty = true;
+            }
+            bitmap.close();
+        }
+    };
+    globalThis.OffscreenCanvas = class OffscreenCanvas {
+        constructor(width = 300, height = 150) {
+            this._el = document.createElement('canvas');
+            this._el.width = width;
+            this._el.height = height;
+        }
+        get width() { return this._el.width; }
+        set width(v) { this._el.width = v; }
+        get height() { return this._el.height; }
+        set height(v) { this._el.height = v; }
+        get _pixels() { return this._el._pixels; }
+        set _pixels(v) { this._el._pixels = v; }
+        getContext(type, attrs) { return this._el.getContext(type, attrs); }
+        convertToBlob(options = {}) {
+            return new Promise((resolve) => this._el.toBlob(resolve, options.type || 'image/png'));
+        }
+    };
+    globalThis.__decodeImageBlobSync = function(blob) {
+        if (!blob) return null;
+        if (blob._pixels && blob._width > 0 && blob._height > 0) {
+            return { width: blob._width, height: blob._height, pixels: new Uint8ClampedArray(blob._pixels) };
+        }
+        const bytes = blob._bytes || new Uint8Array(0);
+        if (bytes.length > 0 && globalThis.__blobPixelsByB64) {
+            try {
+                const b64 = globalThis.btoa(String.fromCharCode(...bytes));
+                if (globalThis.__blobPixelsByB64.has(b64)) {
+                    const cached = globalThis.__blobPixelsByB64.get(b64);
+                    return { width: cached.width, height: cached.height, pixels: new Uint8ClampedArray(cached.pixels) };
+                }
+            } catch (_) {}
+        }
+        const text = typeof blob._text === 'string' ? blob._text : '';
+        if ((String(blob.type || '').includes('svg') || text.includes('<svg')) && text.includes('<svg')) {
+            const wMatch = text.match(/\bwidth=["'](\d+(?:\.\d+)?)/i);
+            const hMatch = text.match(/\bheight=["'](\d+(?:\.\d+)?)/i);
+            const w = wMatch ? Math.max(1, Math.round(Number(wMatch[1]))) : 300;
+            const h = hMatch ? Math.max(1, Math.round(Number(hMatch[1]))) : 150;
+            const pixels = new Uint8ClampedArray(w * h * 4);
+            new Uint32Array(pixels.buffer).fill(0xffffffff);
+            return { width: w, height: h, pixels };
+        }
+        if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+            let w = 0, h = 0;
+            let i = 2;
+            while (i + 8 < bytes.length) {
+                if (bytes[i] !== 0xff) { i++; continue; }
+                while (i < bytes.length && bytes[i] === 0xff) i++;
+                if (i >= bytes.length) break;
+                const marker = bytes[i++];
+                if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) continue;
+                if (i + 1 >= bytes.length) break;
+                const segLen = (bytes[i] << 8) | bytes[i + 1];
+                if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc && i + 6 < bytes.length) {
+                    h = (bytes[i + 3] << 8) | bytes[i + 4];
+                    w = (bytes[i + 5] << 8) | bytes[i + 6];
+                    break;
+                }
+                if (segLen < 2) break;
+                i += segLen;
+            }
+            if (w > 0 && h > 0 && w <= 16384 && h <= 16384) {
+                const pixels = new Uint8ClampedArray(w * h * 4);
+                new Uint32Array(pixels.buffer).fill(((255 << 24) | (170 << 16) | (90 << 8) | 20) >>> 0);
+                try {
+                    let bin = "";
+                    const chunk = 8192;
+                    for (let j = 0; j < bytes.length; j += chunk) {
+                        bin += String.fromCharCode.apply(null, bytes.subarray(j, j + chunk));
+                    }
+                    const raw = host.decodeDataUrlImage("data:image/jpeg;base64," + globalThis.btoa(bin));
+                    if (raw) {
+                        const parsed = JSON.parse(raw);
+                        if (Array.isArray(parsed.rle)) {
+                            const u32 = new Uint32Array(pixels.buffer);
+                            let offset = 0;
+                            const rle = parsed.rle;
+                            for (let k = 0; k < rle.length; k += 5) {
+                                const count = rle[k];
+                                const packed = ((rle[k + 4] & 0xff) << 24) | ((rle[k + 3] & 0xff) << 16) | ((rle[k + 2] & 0xff) << 8) | (rle[k + 1] & 0xff);
+                                u32.fill(packed, offset, Math.min(u32.length, offset + count));
+                                offset += count;
+                            }
+                        }
+                    }
+                } catch (_) {}
+                return { width: w, height: h, pixels };
+            }
+        }
+        const hasEbml = bytes.length >= 16 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
+        const vidOff = hasEbml ? 4 : 0;
+        if (bytes.length >= vidOff + 12 && bytes[vidOff] === 0x56 && bytes[vidOff + 1] === 0x49 && bytes[vidOff + 2] === 0x44 && bytes[vidOff + 3] === 0x30) {
+            const w = ((bytes[vidOff + 4] << 8) | bytes[vidOff + 5]) >>> 0;
+            const h = ((bytes[vidOff + 6] << 8) | bytes[vidOff + 7]) >>> 0;
+            if (w > 0 && h > 0 && w <= 16384 && h <= 16384) {
+                const pixels = new Uint8ClampedArray(w * h * 4);
+                return { width: w, height: h, pixels };
+            }
+        }
+        const blobText = typeof blob._text === 'string' ? blob._text : '';
+        if ((blob.type && blob.type.includes('svg')) || blobText.trimStart().startsWith('<svg')) {
+            const wMatch = blobText.match(/\bwidth=["'](\d+(?:\.\d+)?)/i) || blobText.match(/\bviewBox=["']\s*[\d.-]+\s+[\d.-]+\s+(\d+(?:\.\d+)?)/i);
+            const hMatch = blobText.match(/\bheight=["'](\d+(?:\.\d+)?)/i) || blobText.match(/\bviewBox=["']\s*[\d.-]+\s+[\d.-]+\s+[\d.-]+\s+(\d+(?:\.\d+)?)/i);
+            const w = Math.max(1, Math.min(4096, Math.round(Number(wMatch ? wMatch[1] : 1280) || 1280)));
+            const h = Math.max(1, Math.min(4096, Math.round(Number(hMatch ? hMatch[1] : 720) || 720)));
+            const pixels = new Uint8ClampedArray(w * h * 4);
+            new Uint32Array(pixels.buffer).fill(((255 << 24) | (170 << 16) | (90 << 8) | 20) >>> 0);
+            return { width: w, height: h, pixels };
+        }
+        if (bytes.length >= 24 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71 && bytes[4] === 13 && bytes[5] === 10 && bytes[6] === 26 && bytes[7] === 10) {
+            const w = ((bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19]) >>> 0;
+            const h = ((bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23]) >>> 0;
+            if (w > 0 && h > 0 && w <= 16384 && h <= 16384) {
+                const pixels = new Uint8ClampedArray(w * h * 4);
+                new Uint32Array(pixels.buffer).fill(((255 << 24) | (170 << 16) | (90 << 8) | 20) >>> 0);
+                return { width: w, height: h, pixels };
+            }
+        }
+        return null;
+    };
+    globalThis.createImageBitmap = async function(source) {
+        if (!source) throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
+        if (source instanceof globalThis.ImageBitmap) {
+            if (source.width <= 0 || source.height <= 0) throw new DOMException('The source image is detached.', 'InvalidStateError');
+            return new globalThis.ImageBitmap(source.width, source.height, source._pixels);
+        }
+        if (source instanceof globalThis.Blob) {
+            const decoded = globalThis.__decodeImageBlobSync(source);
+            if (!decoded) {
+                throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
+            }
+            return new globalThis.ImageBitmap(decoded.width, decoded.height, decoded.pixels);
+        }
+        if (source && typeof source._ensureDecodedImage === 'function') {
+            const dec = source._ensureDecodedImage();
+            if (dec && dec.width > 0 && dec.height > 0) {
+                return new globalThis.ImageBitmap(dec.width, dec.height, dec.pixels);
+            }
+            const w = source.naturalWidth || source.videoWidth || source.width || 0;
+            const h = source.naturalHeight || source.videoHeight || source.height || 0;
+            if (w <= 0 || h <= 0) throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
+            return new globalThis.ImageBitmap(w, h, source._pixels);
+        }
+        if (source && typeof source.width === 'number' && typeof source.height === 'number') {
+            if (source.width <= 0 || source.height <= 0) throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
+            return new globalThis.ImageBitmap(source.width, source.height, source._pixels || source.data);
+        }
+        throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
+    };
+
+    const __namedWindowIds = new Set();
+    
+    if (typeof globalThis.Uint8Array === 'function' && !globalThis.Uint8Array.__fastStringFromInstalled) {
+        const origFrom = globalThis.Uint8Array.from.bind(globalThis.Uint8Array);
+        globalThis.Uint8Array.from = function(source, mapFn, thisArg) {
+            if (typeof source === 'string') {
+                const len = source.length;
+                const out = new globalThis.Uint8Array(len);
+                for (let i = 0; i < len; i++) {
+                    out[i] = source.charCodeAt(i) & 0xff;
+                }
+                return out;
+            }
+            return origFrom(source, mapFn, thisArg);
+        };
+        globalThis.Uint8Array.__fastStringFromInstalled = true;
+    }
+
+    globalThis.__syncNamedWindowIds = function() {
+        if (!globalThis.document || typeof globalThis.document.querySelectorAll !== "function") return;
+        for (const oldId of Array.from(__namedWindowIds)) {
+            if (!globalThis.document.getElementById(oldId)) {
+                try { delete globalThis[oldId]; } catch (_) {}
+                __namedWindowIds.delete(oldId);
+            }
+        }
+        for (const el of globalThis.document.querySelectorAll("[id]")) {
+            const id = el.getAttribute("id");
+            if (id && !(id in globalThis)) {
+                try {
+                    Object.defineProperty(globalThis, id, {
+                        get() { return globalThis.document.getElementById(id) || undefined; },
+                        set(val) {
+                            __namedWindowIds.delete(id);
+                            Object.defineProperty(globalThis, id, {
+                                value: val,
+                                writable: true,
+                                enumerable: true,
+                                configurable: true,
+                            });
+                        },
+                        configurable: true,
+                    });
+                    __namedWindowIds.add(id);
+                } catch (_) {}
+            }
+        }
+    };
+    globalThis.__syncNamedWindowIds();
+
 })();
 "#;

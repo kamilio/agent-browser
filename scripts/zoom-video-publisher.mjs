@@ -611,6 +611,7 @@ globalThis.WebSocket = class extends __NativeWS {
 		);
 		let audioNetReady = false;
 		let syncAudioEncodeKeysAndUnmute = () => {};
+		let syncAudioDecodeKeys = () => {};
 		audioNetWorker.onmessage = e => {
 			if (e.data?.status === 30) {
 				audioNetWorker.postMessage({ command: "DOWNLOAD_WASM_FROM_MAIN_THREAD_OK", data: netWasm });
@@ -619,8 +620,9 @@ globalThis.WebSocket = class extends __NativeWS {
 				audioNetWorker.postMessage({ command: 136, useTransferRTC: false, isSafar: false, qosoptions: { send: true, recv: true } });
 			} else if (e.data?.status === 35 && typeof e.data.data === "string") {
 				log(`[audio-net] ${e.data.data}`);
-				if (e.data.data === "AESE" || e.data.data === "AE-DWSSE") {
+				if (e.data.data === "AESE" || e.data.data === "AE-DWSSE" || e.data.data === "ADSE" || e.data.data === "AD-DWSSE") {
 					syncAudioEncodeKeysAndUnmute();
+					syncAudioDecodeKeys();
 				}
 			}
 		};
@@ -657,9 +659,7 @@ globalThis.WebSocket = class extends __NativeWS {
 					if (sumAbs / outLen > 25) {
 						lastRwgAudibleAt = Date.now();
 					}
-					if (Date.now() - lastRwgAudibleAt < 1800) {
-						appendFileSync(`${filePrefix}-pcm-in.raw`, Buffer.from(pcm16.buffer, pcm16.byteOffset, pcm16.byteLength));
-					}
+					appendFileSync(`${filePrefix}-pcm-in.raw`, Buffer.from(pcm16.buffer, pcm16.byteOffset, pcm16.byteLength));
 					if (sumAbs / outLen > 120) {
 						activeSpeakerUntil = Date.now() + 6000;
 						for (const [uid, info] of rosterState.entries()) {
@@ -764,7 +764,13 @@ globalThis.WebSocket = class extends __NativeWS {
 						if (isSpeakingNow) {
 							isSpeakingNow = false;
 							currentSpeechRms = 0;
-							try { writeFileSync(`${filePrefix}-mute.signal`, "mute\n"); } catch {}
+							let keepUnmuted = false;
+							try {
+								keepUnmuted = readFileSync(`${filePrefix}-video-state.json`, "utf8").includes('"videoOn":true');
+							} catch {}
+							if (!keepUnmuted) {
+								try { writeFileSync(`${filePrefix}-mute.signal`, "mute\n"); } catch {}
+							}
 						}
 					}
 					encodeAudioCh.port1.postMessage({ command: 2, buffer: new Float32Array(480) });
@@ -772,19 +778,38 @@ globalThis.WebSocket = class extends __NativeWS {
 			}, 10);
 		};
 
+		syncAudioDecodeKeys = () => {
+			try {
+				const userNodeList = buildCurrentUserNodeList();
+				if (encryptKeyBytes.length === 32) {
+					const gcmKey = new Uint8Array(44);
+					gcmKey[0] = 102;
+					gcmKey[4] = 2;
+					gcmKey[8] = 32;
+					gcmKey.set(encryptKeyBytes, 12);
+					audioDecodeWorker.postMessage({ command: 156, data: { KK: encryptKeyBytes } });
+					audioDecodeWorker.postMessage({ command: 1147, data: new Uint8Array([0x92, 0, 0, 0, 0x2f, 0, 0, 0]) });
+					audioDecodeWorker.postMessage({ command: 1147, data: gcmKey });
+				}
+				if (userNodeList.length > 0) {
+					audioDecodeWorker.postMessage({ command: 129, data: { userNodeList } });
+				}
+				audioDecodeWorker.postMessage({ command: "ENCRYPT", encrypt: true });
+			} catch {}
+		};
+
 		const triggerAudioDecodeParams = () => {
-			if (audioDecodeStarted) return;
+			if (audioDecodeStarted) {
+				syncAudioDecodeKeys();
+				return;
+			}
 			audioDecodeStarted = true;
 			audioDecodeWorkerRef = audioDecodeWorker;
-			const userNodeList = buildCurrentUserNodeList();
 			audioDecodeWorker.postMessage({ command: "decodeAudioPort" }, [decodeAudioCh.port2]);
-			if (encryptKeyBytes.length === 32) {
-				audioDecodeWorker.postMessage({ command: 156, data: { KK: encryptKeyBytes } });
-			}
-			if (userNodeList.length > 0) {
-				audioDecodeWorker.postMessage({ command: 129, data: { userNodeList } });
-			}
-			audioDecodeWorker.postMessage({ command: "ENCRYPT", encrypt: true });
+			syncAudioDecodeKeys();
+			setTimeout(syncAudioDecodeKeys, 100);
+			setTimeout(syncAudioDecodeKeys, 500);
+			setTimeout(syncAudioDecodeKeys, 1500);
 			setInterval(() => {
 				decodeAudioCh.port1.postMessage({ status: 1 });
 			}, 10);
@@ -1025,15 +1050,8 @@ globalThis.WebSocket = class extends __NativeWS {
 			const prev = rosterZoomIds.get(u.id);
 			rosterZoomIds.set(u.id, u.zoomID);
 			if (prev !== u.zoomID) {
-				const list = [];
-				for (const [uid, zid] of rosterZoomIds.entries()) {
-					const sn = decodeBase64Flexible(zid);
-					if (sn.length === 16 || sn.length === 32) list.push({ userid: uid, sn });
-				}
-				if (list.length > 0) {
-					try { audioEncodeWorkerRef?.postMessage({ command: 129, data: { userNodeList: list } }); } catch {}
-					try { audioDecodeWorkerRef?.postMessage({ command: 129, data: { userNodeList: list } }); } catch {}
-				}
+				syncAudioEncodeKeysAndUnmute();
+				syncAudioDecodeKeys();
 			}
 		}
 									}

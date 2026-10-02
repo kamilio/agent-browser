@@ -25,7 +25,7 @@ pub use snapshot::{
 };
 pub use style::{
     ComputedStyle, Display, EdgeSizes, FlexDirection, Position, TextTransform, Visibility,
-    apply_text_transform, compute_styles, evaluate_media_query, resolve_css_variables,
+    apply_text_transform, compute_styles, compute_styles_with_viewport, evaluate_media_query, resolve_css_variables,
 };
 
 pub mod svg;

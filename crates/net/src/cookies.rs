@@ -22,6 +22,7 @@ pub struct Cookie {
     pub expires_at_unix_ms: Option<u64>,
 }
 
+#[derive(Clone, Debug)]
 pub struct CookieJar {
     cookies: Vec<Cookie>,
     max_cookies: usize,

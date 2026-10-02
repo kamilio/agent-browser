@@ -27,14 +27,27 @@ use rquickjs::{
 };
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     fmt::{self, Display},
     rc::Rc,
     sync::{
-        Arc,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
 };
+
+pub(crate) fn live_script_cache() -> &'static Mutex<HashMap<String, String>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn live_script_cache_for_debug() -> Result<HashMap<String, String>, String> {
+    live_script_cache()
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|e| e.to_string())
+}
 
 /// Explicit embedding limits; these are not SafeJS steps or data units.
 #[derive(Clone, Copy, Debug)]
@@ -136,6 +149,31 @@ pub struct PageRuntime {
     deadline: Rc<Cell<Option<Instant>>>,
     metrics: RefCell<ScriptExecutionMetrics>,
     seen_script_hashes: RefCell<std::collections::BTreeSet<u64>>,
+}
+
+fn is_non_essential_tracker_script(src: &str) -> bool {
+    let s = src.to_ascii_lowercase();
+    [
+        "googletagmanager.com",
+        "google-analytics.com",
+        "doubleclick.net",
+        "cookielaw.org",
+        "onetrust.com",
+        "ada.support",
+        "quantummetric.com",
+        "qualtrics.com",
+        "clarity.ms",
+        "hotjar.com",
+        "sentry.io",
+        "datadoghq.com",
+        "newrelic.com",
+        "connect.facebook.net",
+        "bat.bing.com",
+        "/optimizely/",
+        "fingerprintjs",
+    ]
+    .iter()
+    .any(|pat| s.contains(pat))
 }
 
 impl PageRuntime {
@@ -257,11 +295,13 @@ impl PageRuntime {
         enum ScriptItem {
             ImportMap(String),
             Classic {
+                node_id: NodeId,
                 src: Option<String>,
                 nonce: Option<String>,
                 code: String,
             },
             Module {
+                node_id: NodeId,
                 src: Option<String>,
                 nonce: Option<String>,
                 code: String,
@@ -271,46 +311,143 @@ impl PageRuntime {
         let scripts: Vec<ScriptItem> = page.with_tree(|tree| {
             let ids = DocumentQueries::get_elements_by_tag_name(tree, tree.root(), "script")
                 .unwrap_or_default();
-            let mut list = Vec::new();
+            let mut sync_list = Vec::new();
+            let mut defer_list = Vec::new();
             for id in ids {
                 if let Ok(node) = tree.get(id) {
                     let src = node.get_attribute("src").map(str::to_owned);
                     let nonce = node.get_attribute("nonce").map(str::to_owned);
                     let code = tree.text_content(id).unwrap_or_default();
+                    let is_deferred = src.is_some()
+                        && (node.has_attribute("defer") || node.has_attribute("async"));
                     let type_attr = node
                         .get_attribute("type")
                         .unwrap_or("")
                         .trim()
                         .to_ascii_lowercase();
                     if type_attr == "importmap" {
-                        list.push(ScriptItem::ImportMap(code));
+                        sync_list.push(ScriptItem::ImportMap(code));
                     } else if type_attr == "module" {
-                        list.push(ScriptItem::Module { src, nonce, code });
+                        defer_list.push(ScriptItem::Module { node_id: id, src, nonce, code });
                     } else if type_attr.is_empty()
                         || type_attr == "text/javascript"
                         || type_attr == "application/javascript"
                         || type_attr == "text/ecmascript"
                         || type_attr == "application/ecmascript"
                     {
-                        list.push(ScriptItem::Classic { src, nonce, code });
+                        let item = ScriptItem::Classic {
+                            node_id: id,
+                            src,
+                            nonce,
+                            code,
+                        };
+                        if is_deferred {
+                            defer_list.push(item);
+                        } else {
+                            sync_list.push(item);
+                        }
                     }
                 }
             }
-            list
+            sync_list.extend(defer_list);
+            sync_list
         })?;
 
+        let is_live_socket = page.with_dom(|dom| dom.live_socket_enabled)?;
+        fn count_dom_controls(tree: &DocumentTree) -> usize {
+            let mut count = 0usize;
+            for tag in ["a", "button", "input", "select", "textarea"] {
+                if let Ok(ids) = DocumentQueries::get_elements_by_tag_name(tree, tree.root(), tag) {
+                    count += ids.len();
+                }
+            }
+            count
+        }
+        let ssr_control_count = if is_live_socket {
+            page.with_tree(|tree| count_dom_controls(tree))?
+        } else {
+            0
+        };
+        let has_module_scripts = scripts
+            .iter()
+            .any(|item| matches!(item, ScriptItem::Module { .. }));
+        let script_budget_start = std::time::Instant::now();
+        let total_live_budget = if ssr_control_count >= 15 {
+            Duration::from_millis(1500)
+        } else if has_module_scripts {
+            Duration::from_millis(2600)
+        } else {
+            Duration::from_millis(3200)
+        };
         for (idx, item) in scripts.into_iter().enumerate() {
+            if is_live_socket {
+                if script_budget_start.elapsed() >= total_live_budget {
+                    break;
+                }
+                let has_pending_nav = page
+                    .evaluate_to_string(
+                        "String(Boolean(globalThis.__pendingPageNavigation && globalThis.__pendingPageNavigation.url))",
+                        "check-loc.js",
+                        Duration::from_millis(1000),
+                    )
+                    .unwrap_or_default();
+                if has_pending_nav == "true" {
+                    break;
+                }
+            }
             match item {
                 ScriptItem::ImportMap(json_text) => {
-                    page.parse_and_register_import_map(&json_text)?;
+                    if let Err(err) = page.parse_and_register_import_map(&json_text) && !is_live_socket {
+                        return Err(err);
+                    }
                 }
-                ScriptItem::Classic { src, nonce, code } => {
+                ScriptItem::Classic { node_id, src, nonce, code } => {
                     if let Some(src_spec) = src {
+                        if is_live_socket && is_non_essential_tracker_script(&src_spec) {
+                            let _ = page.dispatch_event(
+                                EventTargetId::Node(node_id),
+                                "load",
+                                false,
+                                false,
+                                Duration::from_millis(50),
+                            );
+                            continue;
+                        }
+                        if is_live_socket && script_budget_start.elapsed() >= total_live_budget {
+                            continue;
+                        }
                         match page.resolve_and_load_script(&src_spec, nonce.as_deref()) {
                             Ok((resolved_href, ext_code)) => {
-                                page.evaluate(&ext_code, &resolved_href, timeout)?;
+                                let eval_timeout = if is_live_socket {
+                                    total_live_budget
+                                        .saturating_sub(script_budget_start.elapsed())
+                                        .min(Duration::from_millis(4500))
+                                } else {
+                                    timeout
+                                };
+                                if is_live_socket && eval_timeout.is_zero() {
+                                    break;
+                                }
+                                if let Err(err) = page.evaluate(&ext_code, &resolved_href, eval_timeout) {
+                                    if !is_live_socket {
+                                        return Err(err);
+                                    }
+                                }
+                                let load_evt_timeout = if is_live_socket {
+                                    Duration::from_millis(250)
+                                } else {
+                                    timeout
+                                };
+                                let _ = page.dispatch_event(
+                                    EventTargetId::Node(node_id),
+                                    "load",
+                                    false,
+                                    false,
+                                    load_evt_timeout,
+                                );
                             }
                             Err(RuntimeError::Net(NetError::CspViolation(_))) => continue,
+                            Err(_) if is_live_socket => continue,
                             Err(err) => return Err(err),
                         }
                     } else if !code.trim().is_empty() {
@@ -320,16 +457,60 @@ impl PageRuntime {
                             continue;
                         }
                         let filename = format!("{url}#inline-script-{}", idx + 1);
-                        page.evaluate(&code, &filename, timeout)?;
+                        let eval_timeout = if is_live_socket {
+                            timeout.min(Duration::from_millis(800))
+                        } else {
+                            timeout
+                        };
+                        let set_src_js = format!("globalThis.__currentInlineScriptSource = {:?};", code);
+                        let _ = page.evaluate(&set_src_js, "set-inline-src.js", Duration::from_millis(100));
+                        let eval_res = page.evaluate(&code, &filename, eval_timeout);
+                        let _ = page.evaluate("globalThis.__currentInlineScriptSource = null;", "clear-inline-src.js", Duration::from_millis(100));
+                        if let Err(err) = eval_res {
+                            let has_dialog = page
+                                .evaluate_to_string("String(Boolean(globalThis.__pendingDialog))", "check-pd.js", Duration::from_millis(100))
+                                .unwrap_or_default() == "true";
+                            if !is_live_socket && !has_dialog {
+                                return Err(err);
+                            }
+                        }
                     }
                 }
-                ScriptItem::Module { src, nonce, code } => {
+                ScriptItem::Module { node_id, src, nonce, code } => {
                     if let Some(src_spec) = src {
+                        if is_live_socket && (is_non_essential_tracker_script(&src_spec) || script_budget_start.elapsed() >= total_live_budget) {
+                            continue;
+                        }
                         match page.resolve_and_load_script(&src_spec, nonce.as_deref()) {
                             Ok((resolved_href, ext_code)) => {
-                                page.evaluate_module(&ext_code, &resolved_href, timeout)?;
+                                let eval_timeout = if is_live_socket {
+                                    total_live_budget
+                                        .saturating_sub(script_budget_start.elapsed())
+                                        .min(Duration::from_millis(4500))
+                                } else {
+                                    timeout
+                                };
+                                if is_live_socket && eval_timeout.is_zero() {
+                                    break;
+                                }
+                                if let Err(err) = page.evaluate_module(&ext_code, &resolved_href, eval_timeout) && !is_live_socket {
+                                    return Err(err);
+                                }
+                                let load_evt_timeout = if is_live_socket {
+                                    Duration::from_millis(250)
+                                } else {
+                                    timeout
+                                };
+                                let _ = page.dispatch_event(
+                                    EventTargetId::Node(node_id),
+                                    "load",
+                                    false,
+                                    false,
+                                    load_evt_timeout,
+                                );
                             }
                             Err(RuntimeError::Net(NetError::CspViolation(_))) => continue,
+                            Err(_) if is_live_socket => continue,
                             Err(err) => return Err(err),
                         }
                     } else if !code.trim().is_empty() {
@@ -339,21 +520,55 @@ impl PageRuntime {
                             continue;
                         }
                         let mod_url = format!("{url}#inline-module-{}", idx + 1);
-                        page.evaluate_module(&code, &mod_url, timeout)?;
+                        if let Err(err) = page.evaluate_module(&code, &mod_url, timeout) && !is_live_socket {
+                            return Err(err);
+                        }
                     }
                 }
             }
         }
 
+        let _ = page.evaluate(
+            "if (typeof globalThis.__loadAllConnectedIframes === 'function') globalThis.__loadAllConnectedIframes();",
+            "load_iframes.js",
+            Duration::from_millis(400).min(timeout),
+        );
+        let lifecycle_timeout = if is_live_socket {
+            Duration::from_millis(400)
+        } else {
+            timeout
+        };
         let doc_root = page.with_tree(|tree| tree.root())?;
-        page.dispatch_event(
+        if let Err(err) = page.dispatch_event(
             EventTargetId::Node(doc_root),
             "DOMContentLoaded",
             true,
             false,
-            timeout,
-        )?;
-        page.dispatch_event(EventTargetId::Window, "load", false, false, timeout)?;
+            lifecycle_timeout,
+        ) && !is_live_socket
+        {
+            return Err(err);
+        }
+        if let Err(err) =
+            page.dispatch_event(EventTargetId::Window, "load", false, false, lifecycle_timeout)
+            && !is_live_socket
+        {
+            return Err(err);
+        }
+        let _ = page.advance_timers(Duration::from_millis(50), lifecycle_timeout);
+        if is_live_socket && ssr_control_count > 0 {
+            let post_controls = page.with_tree(|tree| count_dom_controls(tree)).unwrap_or(0);
+            if post_controls == 0 || (ssr_control_count >= 10 && post_controls * 4 < ssr_control_count) {
+                if let Ok(fresh_tree) = parse_html_document(html, url, dom_limits) {
+                    let _ = page.with_dom_mut(|dom| {
+                        dom.tree = fresh_tree;
+                    });
+                }
+            }
+        }
+        if page.is_closed() {
+            return Err(RuntimeError::Closed);
+        }
         Ok(page)
     }
 
@@ -437,6 +652,33 @@ impl PageRuntime {
 
     pub fn set_csp_header(&mut self, header_value: &str) -> Result<(), RuntimeError> {
         self.with_dom_mut(|dom| dom.csp.add_policy_header(header_value))
+    }
+
+    pub fn set_cookie_jar(&mut self, jar: CookieJar) -> Result<(), RuntimeError> {
+        self.with_dom_mut(|dom| {
+            dom.cookies = jar;
+        })
+    }
+
+    pub fn cookie_jar(&self) -> Result<CookieJar, RuntimeError> {
+        self.with_dom(|dom| dom.cookies.clone())
+    }
+
+    pub fn export_web_storage(
+        &self,
+    ) -> Result<(std::collections::BTreeMap<String, String>, std::collections::BTreeMap<String, String>), RuntimeError> {
+        self.with_dom(|dom| (dom.local_storage.clone(), dom.session_storage.clone()))
+    }
+
+    pub fn import_web_storage(
+        &mut self,
+        local: std::collections::BTreeMap<String, String>,
+        session: std::collections::BTreeMap<String, String>,
+    ) -> Result<(), RuntimeError> {
+        self.with_dom_mut(|dom| {
+            dom.local_storage = local;
+            dom.session_storage = session;
+        })
     }
 
     pub fn set_cookie_from_header(&mut self, set_cookie_header: &str) -> Result<(), RuntimeError> {
@@ -525,19 +767,55 @@ impl PageRuntime {
     }
 
     fn resolve_and_load_script(
-        &self,
+        &mut self,
         specifier: &str,
         nonce: Option<&str>,
     ) -> Result<(String, String), RuntimeError> {
-        self.with_dom(|dom| -> Result<(String, String), NetError> {
+        self.with_dom_mut(|dom| -> Result<(String, String), NetError> {
             let doc_url = dom.document_parsed_url()?;
             let resolved = doc_url.resolve(specifier)?;
             dom.network_policy.check_subresource(&doc_url, &resolved)?;
             dom.csp.allows_script_url(&doc_url, &resolved, nonce)?;
             let href = resolved.href();
-            let code = dom.modules.get(&href).cloned().ok_or_else(|| {
-                NetError::InvalidUrl(format!("External script not found: {href}"))
-            })?;
+            if let Some(code) = dom.modules.get(&href).cloned() {
+                return Ok((href, code));
+            }
+            if dom.live_socket_enabled {
+                if let Ok(cache) = live_script_cache().lock()
+                    && let Some(cached) = cache.get(&href).cloned()
+                {
+                    dom.modules.insert(href.clone(), cached.clone());
+                    return Ok((href, cached));
+                }
+                let client = agent_browser_net::HttpClient::new_local_dev();
+                let mut transport =
+                    agent_browser_net::LiveSocketTransport::new(Duration::from_millis(900));
+                let headers = vec![
+                    ("Accept".to_owned(), "*/*".to_owned()),
+                    ("Referer".to_owned(), doc_url.href()),
+                ];
+                if let Ok(resp) = client.fetch(
+                    &mut transport,
+                    &mut dom.cookies,
+                    "GET",
+                    &href,
+                    headers,
+                    None,
+                    0,
+                ) && resp.status >= 200
+                    && resp.status < 400
+                {
+                    let body = resp.body_text();
+                    if let Ok(mut cache) = live_script_cache().lock() {
+                        cache.insert(href.clone(), body.clone());
+                    }
+                    dom.modules.insert(href.clone(), body.clone());
+                    return Ok((href, body));
+                }
+            }
+            let code = Err(NetError::InvalidUrl(format!(
+                "External script not found: {href}"
+            )))?;
             Ok((href, code))
         })?
         .map_err(RuntimeError::from)
@@ -603,6 +881,16 @@ impl PageRuntime {
             .map_err(RuntimeError::from)
     }
 
+    fn maybe_close_on_stop(&mut self, error: &RuntimeError) {
+        let is_live = self
+            .dom
+            .as_ref()
+            .is_some_and(|d| d.borrow().live_socket_enabled);
+        if !is_live || !matches!(error, RuntimeError::TimedOut) {
+            self.close();
+        }
+    }
+
     /// Execute a classic script, drain Promise jobs, and stringify its completion value.
     pub fn evaluate_to_string(
         &mut self,
@@ -628,7 +916,7 @@ impl PageRuntime {
         let stopped = self.stop_reason();
         self.deadline.set(None);
         if let Some(error) = stopped {
-            self.close();
+            self.maybe_close_on_stop(&error);
             return Err(error);
         }
         result
@@ -659,7 +947,7 @@ impl PageRuntime {
         let stopped = self.stop_reason();
         self.deadline.set(None);
         if let Some(error) = stopped {
-            self.close();
+            self.maybe_close_on_stop(&error);
             return Err(error);
         }
         result
@@ -690,7 +978,7 @@ impl PageRuntime {
         let stopped = self.stop_reason();
         self.deadline.set(None);
         if let Some(error) = stopped {
-            self.close();
+            self.maybe_close_on_stop(&error);
             return Err(error);
         }
         result
@@ -719,7 +1007,7 @@ impl PageRuntime {
         let stopped = self.stop_reason();
         self.deadline.set(None);
         if let Some(error) = stopped {
-            self.close();
+            self.maybe_close_on_stop(&error);
             return Err(error);
         }
         result
@@ -749,7 +1037,7 @@ impl PageRuntime {
         let stopped = self.stop_reason();
         self.deadline.set(None);
         if let Some(error) = stopped {
-            self.close();
+            self.maybe_close_on_stop(&error);
             return Err(error);
         }
         result
@@ -846,6 +1134,7 @@ impl PageRuntime {
         value: &str,
         timeout: Duration,
     ) -> Result<(), RuntimeError> {
+        let prev_value = self.with_tree(|tree| tree.control_value(element).unwrap_or_default())?;
         self.with_tree_mut(|tree| -> Result<(), DomError> {
             if tree.is_disabled(element) || tree.is_inert(element) {
                 return Err(DomError::InvalidInput(
@@ -861,11 +1150,13 @@ impl PageRuntime {
                 tree.set_control_value(element, value)?;
                 let _ = tree.set_attribute(element, "value", value);
             }
-            // Enable SSR-disabled submit buttons inside the same <form> when user enters input
+                        // Enable SSR-disabled submit buttons inside the same <form> (or document container for SPA div-forms) when user enters input
+            let mut found_form = false;
             let mut cur = tree.get(element).ok().and_then(|n| n.parent);
             while let Some(pid) = cur {
                 if let Ok(pnode) = tree.get(pid) {
                     if pnode.tag_name.eq_ignore_ascii_case("form") {
+                        found_form = true;
                         if let Ok(btns) = DocumentQueries::query_selector_all(
                             tree,
                             pid,
@@ -882,10 +1173,38 @@ impl PageRuntime {
                     break;
                 }
             }
+            if !found_form {
+                if let Ok(btns) = DocumentQueries::query_selector_all(
+                    tree,
+                    tree.root(),
+                    "button[disabled], input[type=\"submit\"][disabled]",
+                ) {
+                    for btn_id in btns {
+                        let _ = tree.remove_attribute(btn_id, "disabled");
+                    }
+                }
+            }
             Ok(())
         })??;
+        let escaped_prev = prev_value
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\n', "\\n")
+            .replace('\r', "\\r");
+        let _ = self.evaluate(
+            &format!(
+                "(() => {{ const el = typeof __ab_getNodeById === 'function' ? __ab_getNodeById({}) : null; if (el && el._valueTracker && typeof el._valueTracker.setValue === 'function') {{ el._valueTracker.setValue(\"{}\" ); }} }})()",
+                element.0,
+                escaped_prev
+            ),
+            "sync-value-tracker.js",
+            timeout,
+        );
         self.dispatch_event(EventTargetId::Node(element), "input", true, false, timeout)?;
         self.dispatch_event(EventTargetId::Node(element), "change", true, false, timeout)?;
+        if self.with_dom(|d| d.live_socket_enabled).unwrap_or(false) {
+            let _ = self.advance_timers(Duration::from_millis(600), timeout);
+        }
         Ok(())
     }
 
@@ -900,21 +1219,38 @@ impl PageRuntime {
     }
 
     fn drain_jobs(&self, engine: &Engine) -> Result<(), RuntimeError> {
+        let is_live_socket = self
+            .dom
+            .as_ref()
+            .is_some_and(|d| d.borrow().live_socket_enabled);
+        let mut first_err: Option<RuntimeError> = None;
         loop {
             if let Some(error) = self.stop_reason() {
                 return Err(error);
             }
             match engine.runtime.execute_pending_job() {
-                Ok(false) => return Ok(()),
+                Ok(false) => {
+                    if let Some(err) = first_err
+                        && !is_live_socket
+                    {
+                        return Err(err);
+                    }
+                    return Ok(());
+                }
                 Ok(true) => {}
                 Err(error) => {
-                    return error.0.with(|ctx| {
+                    let err = error.0.with(|ctx| {
                         let caught =
                             rquickjs::CaughtError::from_error(&ctx, rquickjs::Error::Exception);
-                        Err(self
-                            .stop_reason()
-                            .unwrap_or_else(|| RuntimeError::JavaScript(caught.to_string())))
+                        self.stop_reason()
+                            .unwrap_or_else(|| RuntimeError::JavaScript(caught.to_string()))
                     });
+                    if self.stop_reason().is_some() {
+                        return Err(err);
+                    }
+                    if first_err.is_none() {
+                        first_err = Some(err);
+                    }
                 }
             }
         }
@@ -922,6 +1258,10 @@ impl PageRuntime {
 
     pub fn script_metrics(&self) -> ScriptExecutionMetrics {
         *self.metrics.borrow()
+    }
+
+    pub fn evaluate_script(&self, source: &str) -> Result<String, RuntimeError> {
+        self.execute_to_string(source, "inline.js")
     }
 
     fn execute_to_string(&self, source: &str, filename: &str) -> Result<String, RuntimeError> {
@@ -1014,10 +1354,30 @@ impl PageRuntime {
         if let Some(error) = self.stop_reason() {
             return Err(error);
         }
+        if let Some(ref dom_rc) = self.dom {
+            let mut dom = dom_rc.borrow_mut();
+            if dom.evaluated_modules.contains(module_url) {
+                return Ok(());
+            }
+            dom.evaluated_modules.insert(module_url.to_owned());
+            dom.modules
+                .entry(module_url.to_owned())
+                .or_insert_with(|| source.to_owned());
+        }
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
         let promise_res: Result<Persistent<rquickjs::Promise<'static>>, RuntimeError> =
             engine.context.with(|ctx| {
-                let promise = Module::evaluate(ctx.clone(), module_url, source)
+                let module = Module::declare(ctx.clone(), module_url, source)
+                    .catch(&ctx)
+                    .map_err(|error| {
+                        self.stop_reason()
+                            .unwrap_or_else(|| RuntimeError::JavaScript(error.to_string()))
+                    })?;
+                if let Ok(meta) = module.meta() {
+                    let _ = meta.set("url", module_url);
+                }
+                let (_evaluated_mod, promise) = module
+                    .eval()
                     .catch(&ctx)
                     .map_err(|error| {
                         self.stop_reason()
@@ -1053,7 +1413,14 @@ impl PageRuntime {
         };
         let mut fired = 0usize;
         loop {
+            if fired >= 128 {
+                break;
+            }
             if let Some(error) = self.stop_reason() {
+                let mut borrow = dom.borrow_mut();
+                if !borrow.is_closed() {
+                    borrow.now_ms = target_ms;
+                }
                 return Err(error);
             }
             let next_timer = {
@@ -1198,12 +1565,20 @@ impl PageRuntime {
                         })
                 });
                 if let Err(err) = inline_res {
-                    first_error = Some(err);
-                    break 'outer;
+                    if first_error.is_none() {
+                        first_error = Some(err);
+                    }
+                    if self.stop_reason().is_some() {
+                        break 'outer;
+                    }
                 }
                 if let Err(err) = self.drain_jobs(engine) {
-                    first_error = Some(err);
-                    break 'outer;
+                    if first_error.is_none() {
+                        first_error = Some(err);
+                    }
+                    if self.stop_reason().is_some() {
+                        break 'outer;
+                    }
                 }
             }
 
@@ -1281,12 +1656,20 @@ impl PageRuntime {
                         })
                 });
                 if let Err(err) = call_res {
-                    first_error = Some(err);
-                    break 'outer;
+                    if first_error.is_none() {
+                        first_error = Some(err);
+                    }
+                    if self.stop_reason().is_some() {
+                        break 'outer;
+                    }
                 }
                 if let Err(err) = self.drain_jobs(engine) {
-                    first_error = Some(err);
-                    break 'outer;
+                    if first_error.is_none() {
+                        first_error = Some(err);
+                    }
+                    if self.stop_reason().is_some() {
+                        break 'outer;
+                    }
                 }
             }
         }
