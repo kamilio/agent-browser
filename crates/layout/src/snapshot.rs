@@ -323,11 +323,41 @@ fn is_subtree_hidden(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId) 
         return true;
     };
     if node.get_attribute("hidden").is_some()
+        || node.get_attribute("fs-cc").is_some()
         || node
             .get_attribute("aria-hidden")
             .is_some_and(|v| v.eq_ignore_ascii_case("true"))
     {
         return true;
+    }
+    if let Some(cls) = node.get_attribute("class") {
+        let has_open = cls.split_whitespace().any(|t| {
+            matches!(
+                t,
+                "navbar-sidebar--show" | "open" | "is-open" | "show" | "active" | "visible"
+            )
+        });
+        if !has_open
+            && cls.split_whitespace().any(|t| {
+                matches!(
+                    t,
+                    "navbar-sidebar"
+                        | "navbar-sidebar__backdrop"
+                        | "offcanvas"
+                        | "off-canvas"
+                        | "mobile-menu-drawer"
+                        | "w-form-done"
+                        | "w-form-fail"
+                        | "fs-cc-prefs"
+                        | "fs-cc-banner"
+                        | "fs-cc-manager"
+                        | "cookie-banner"
+                        | "cookie-modal"
+                )
+            })
+        {
+            return true;
+        }
     }
     if let Some(style) = layout.style_of(node_id) {
         if style.display == Display::None || !style.is_visible() {
@@ -471,7 +501,7 @@ fn infer_role(tree: &DocumentTree, node_id: NodeId, tag: &str) -> Option<String>
                 .to_ascii_lowercase();
             match input_type.as_str() {
                 "hidden" => None,
-                "button" | "submit" | "reset" => Some("button".to_owned()),
+                "button" | "submit" | "reset" | "image" => Some("button".to_owned()),
                 "checkbox" => Some("checkbox".to_owned()),
                 "radio" => Some("radio".to_owned()),
                 "search" => Some("searchbox".to_owned()),
@@ -507,6 +537,38 @@ fn infer_role(tree: &DocumentTree, node_id: NodeId, tag: &str) -> Option<String>
 }
 
 fn is_interactive(tree: &DocumentTree, node_id: NodeId, tag: &str, role: &str) -> bool {
+    if tag == "a"
+        && let Ok(n) = tree.get(node_id)
+    {
+        if n.get_attribute("class").is_some_and(|cls| {
+            cls.split_whitespace().any(|c| {
+                matches!(
+                    c,
+                    "headerlink" | "header-anchor" | "hash-link" | "anchor-link" | "pilcrow"
+                )
+            })
+        }) {
+            return false;
+        }
+        if let Ok(raw_txt) = tree.text_content(node_id)
+        {
+            let clean = raw_txt
+                .replace(['\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}'], "");
+            let t = clean.trim();
+            if matches!(t, "¶" | "🔗" | "§" | "#")
+                || (t.is_empty()
+                    && n.get_attribute("aria-label").is_none()
+                    && n.get_attribute("title").is_none()
+                    && n.children.iter().all(|&cid| {
+                        tree.get(cid)
+                            .ok()
+                            .is_none_or(|cn| cn.tag_name != "img" && cn.tag_name != "svg")
+                    }))
+            {
+                return false;
+            }
+        }
+    }
     if matches!(
         tag,
         "button" | "input" | "select" | "textarea" | "option" | "summary"
@@ -585,6 +647,18 @@ fn compute_accessible_name(
                 }
             }
         }
+        let mut cur_parent = node.parent;
+        while let Some(pid) = cur_parent {
+            let Ok(pnode) = tree.get(pid) else { break };
+            if pnode.tag_name.eq_ignore_ascii_case("label") {
+                let label_text = extract_visible_text_from_node(tree, layout, pid);
+                if !label_text.is_empty() {
+                    return label_text;
+                }
+                break;
+            }
+            cur_parent = pnode.parent;
+        }
         if let Some(placeholder) = node.get_attribute("placeholder") {
             let trimmed = collapse_whitespace(placeholder);
             if !trimmed.is_empty() {
@@ -592,9 +666,13 @@ fn compute_accessible_name(
             }
         }
     }
-    if tag == "img" {
+    if tag == "img" || tag == "input" {
         if let Some(alt) = node.get_attribute("alt") {
-            return collapse_whitespace(alt);
+            let trimmed = collapse_whitespace(alt);
+            let lower = trimmed.to_ascii_lowercase();
+            if !trimmed.is_empty() && !lower.contains("[object object]") && lower != "undefined" {
+                return trimmed;
+            }
         }
     }
     let text = extract_visible_text_from_node(tree, layout, node_id);
@@ -619,7 +697,276 @@ pub fn extract_visible_text_from_node(
 ) -> String {
     let mut out = String::new();
     collect_visible_text(tree, layout, node_id, &mut out);
+    let collapsed = collapse_multiline_whitespace(&out);
+    if collapsed
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase())
+    {
+        let first_word = collapsed.split_whitespace().next().unwrap_or("");
+        if first_word.len() >= 3
+            && let Ok(node) = tree.get(node_id)
+        {
+            for &child_id in &node.children {
+                if let Ok(child) = tree.get(child_id)
+                    && child.kind == NodeKind::Element
+                    && child.tag_name.eq_ignore_ascii_case("img")
+                    && let Some(alt) = child.get_attribute("alt")
+                {
+                    for alt_word in alt.split_whitespace() {
+                        let clean_alt = alt_word.trim_matches(|c: char| !c.is_alphanumeric());
+                        if clean_alt.len() > first_word.len()
+                            && clean_alt
+                                .to_ascii_lowercase()
+                                .ends_with(&first_word.to_ascii_lowercase())
+                        {
+                            let rest = &collapsed[first_word.len()..];
+                            return format!("{clean_alt}{rest}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    collapsed
+}
+
+fn extract_inline_markdown_from_node(
+    tree: &DocumentTree,
+    layout: &LayoutTree,
+    node_id: NodeId,
+) -> String {
+    let mut out = String::new();
+    collect_inline_markdown(tree, layout, node_id, &mut out);
     collapse_multiline_whitespace(&out)
+}
+
+fn collect_inline_markdown(
+    tree: &DocumentTree,
+    layout: &LayoutTree,
+    node_id: NodeId,
+    out: &mut String,
+) {
+    if is_subtree_hidden(tree, layout, node_id) {
+        return;
+    }
+    let Ok(node) = tree.get(node_id) else {
+        return;
+    };
+    match &node.kind {
+        NodeKind::Text => {
+            let transform = node
+                .parent
+                .and_then(|pid| layout.style_of(pid))
+                .map(|st| TextTransform::parse(&st.get_property_value("text-transform")))
+                .unwrap_or(TextTransform::None);
+            let transformed = apply_text_transform(&node.data, transform);
+            if (transformed.starts_with(|c: char| c.is_ascii_uppercase())
+                && out.ends_with(|c: char| {
+                    c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | ':' | '/')
+                }))
+                || (transformed.trim().len() == 4
+                    && transformed.trim().chars().all(|c| c.is_ascii_digit())
+                    && out.ends_with(|c: char| c.is_ascii_alphanumeric()))
+            {
+                out.push(' ');
+            }
+            out.push_str(&transformed.replace(['\r', '\n', '\t'], " "));
+        }
+        NodeKind::Element => {
+            let tag = node.tag_name.to_ascii_lowercase();
+            if matches!(
+                tag.as_str(),
+                "script" | "style" | "template" | "noscript" | "head"
+            ) {
+                return;
+            }
+            if tag == "br" {
+                out.push('\n');
+                return;
+            }
+            if matches!(tag.as_str(), "code" | "kbd" | "samp" | "tt") {
+                let txt = extract_visible_text_from_node(tree, layout, node_id);
+                if !txt.is_empty() {
+                    out.push('`');
+                    out.push_str(&txt);
+                    out.push('`');
+                }
+                return;
+            }
+            if matches!(tag.as_str(), "strong" | "b") {
+                let txt = extract_visible_text_from_node(tree, layout, node_id);
+                if !txt.is_empty() {
+                    out.push_str("**");
+                    out.push_str(&txt);
+                    out.push_str("**");
+                }
+                return;
+            }
+            if matches!(tag.as_str(), "em" | "i") {
+                let txt = extract_visible_text_from_node(tree, layout, node_id);
+                if !txt.is_empty() {
+                    out.push('*');
+                    out.push_str(&txt);
+                    out.push('*');
+                }
+                return;
+            }
+            if tag == "a"
+                && let Some(href) = node.get_attribute("href")
+            {
+                let txt = extract_visible_text_from_node(tree, layout, node_id);
+                if !txt.is_empty() {
+                    out.push('[');
+                    out.push_str(&txt);
+                    out.push_str("](");
+                    out.push_str(href.trim());
+                    out.push(')');
+                }
+                return;
+            }
+            let is_block = layout
+                .style_of(node_id)
+                .is_some_and(|s| !matches!(s.display, Display::Inline | Display::InlineBlock));
+            if is_block && !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            let children = node.children.clone();
+            for child in children {
+                collect_inline_markdown(tree, layout, child, out);
+            }
+            if is_block && !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+        }
+        _ => {
+            let children = node.children.clone();
+            for child in children {
+                collect_inline_markdown(tree, layout, child, out);
+            }
+        }
+    }
+}
+
+fn extract_preformatted_text_from_node(
+    tree: &DocumentTree,
+    layout: &LayoutTree,
+    node_id: NodeId,
+) -> String {
+    let mut out = String::new();
+    collect_preformatted_text(tree, layout, node_id, &mut out);
+    out.replace('\t', "    ")
+        .lines()
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim_matches('\n')
+        .to_owned()
+}
+
+fn collect_preformatted_text(
+    tree: &DocumentTree,
+    layout: &LayoutTree,
+    node_id: NodeId,
+    out: &mut String,
+) {
+    if is_subtree_hidden(tree, layout, node_id) {
+        return;
+    }
+    let Ok(node) = tree.get(node_id) else {
+        return;
+    };
+    match &node.kind {
+        NodeKind::Text => {
+            out.push_str(&node.data);
+        }
+        NodeKind::Element => {
+            let tag = node.tag_name.to_ascii_lowercase();
+            if matches!(
+                tag.as_str(),
+                "script" | "style" | "template" | "noscript" | "head"
+            ) {
+                return;
+            }
+            if tag == "br" {
+                out.push('\n');
+                return;
+            }
+            let is_code_line = matches!(tag.as_str(), "div" | "p" | "li" | "tr")
+                || (tag == "span"
+                    && node.get_attribute("class").is_some_and(|c| {
+                        c.split_whitespace().any(|t| {
+                            matches!(t, "line" | "token-line" | "code-line" | "ec-line")
+                        })
+                    }));
+            let children = node.children.clone();
+            for child in children {
+                collect_preformatted_text(tree, layout, child, out);
+            }
+            if is_code_line && !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+        }
+        _ => {
+            let children = node.children.clone();
+            for child in children {
+                collect_preformatted_text(tree, layout, child, out);
+            }
+        }
+    }
+}
+
+fn dedup_repeating_children(
+    tree: &DocumentTree,
+    layout: &LayoutTree,
+    children: &[NodeId],
+) -> Vec<NodeId> {
+    let elem_children: Vec<NodeId> = children
+        .iter()
+        .copied()
+        .filter(|&cid| {
+            tree.get(cid)
+                .map(|n| n.kind == NodeKind::Element)
+                .unwrap_or(false)
+        })
+        .collect();
+    if elem_children.len() >= 6 {
+        let texts: Vec<String> = elem_children
+            .iter()
+            .map(|&cid| {
+                let mut s = String::new();
+                if let Ok(n) = tree.get(cid) {
+                    for &gc in &n.children {
+                        if let Ok(gn) = tree.get(gc) && gn.kind == NodeKind::Text {
+                            s.push_str(gn.data.trim());
+                        }
+                    }
+                }
+                s
+            })
+            .collect();
+        if texts.iter().all(|t| !t.is_empty()) {
+            for k in 2..=(elem_children.len() / 2) {
+                if elem_children.len() % k == 0 {
+                    let is_periodic = (k..elem_children.len()).all(|i| texts[i] == texts[i % k]);
+                    if is_periodic {
+                        let keep_set: std::collections::HashSet<NodeId> =
+                            elem_children[..k].iter().copied().collect();
+                        return children
+                            .iter()
+                            .copied()
+                            .filter(|cid| {
+                                tree.get(*cid)
+                                    .map(|n| n.kind != NodeKind::Element || keep_set.contains(cid))
+                                    .unwrap_or(true)
+                            })
+                            .collect();
+                    }
+                }
+            }
+        }
+    }
+    children.to_vec()
 }
 
 fn collect_visible_text(
@@ -641,7 +988,15 @@ fn collect_visible_text(
                 .and_then(|pid| layout.style_of(pid))
                 .map(|st| TextTransform::parse(&st.get_property_value("text-transform")))
                 .unwrap_or(TextTransform::None);
-            out.push_str(&apply_text_transform(&node.data, transform));
+            let transformed = apply_text_transform(&node.data, transform);
+            if transformed.starts_with(|c: char| c.is_ascii_uppercase())
+                && out.ends_with(|c: char| {
+                    c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | ':' | '/')
+                })
+            {
+                out.push(' ');
+            }
+            out.push_str(&transformed.replace(['\r', '\n', '\t'], " "));
         }
         NodeKind::Element => {
             let tag = node.tag_name.to_ascii_lowercase();
@@ -658,15 +1013,38 @@ fn collect_visible_text(
             let is_block = layout
                 .style_of(node_id)
                 .is_some_and(|s| !matches!(s.display, Display::Inline | Display::InlineBlock));
+            let is_multiword_sibling_span = tag == "span"
+                && node.children.iter().any(|&cid| {
+                    tree.get(cid)
+                        .map(|cn| cn.kind == NodeKind::Text && cn.data.trim().contains(' '))
+                        .unwrap_or(false)
+                });
+            let is_card_span = is_multiword_sibling_span
+                || (tag == "span"
+                    && node.get_attribute("class").is_some_and(|cls| {
+                        let c = cls.to_ascii_lowercase();
+                        c.contains("title")
+                            || c.contains("meta")
+                            || c.contains("author")
+                            || c.contains("date")
+                            || c.contains("sub")
+                            || c.contains("desc")
+                            || c.contains("badge")
+                            || c.contains("card")
+                    }));
             if is_block && !out.is_empty() && !out.ends_with('\n') {
                 out.push('\n');
+            } else if is_card_span && !out.is_empty() && !out.ends_with([' ', '\n']) {
+                out.push(' ');
             }
-            let children = node.children.clone();
+            let children = dedup_repeating_children(tree, layout, &node.children);
             for child in children {
                 collect_visible_text(tree, layout, child, out);
             }
             if is_block && !out.is_empty() && !out.ends_with('\n') {
                 out.push('\n');
+            } else if is_card_span && !out.is_empty() && !out.ends_with([' ', '\n']) {
+                out.push(' ');
             }
         }
         _ => {
@@ -852,7 +1230,17 @@ pub fn render_page_as_markdown(
     let root = tree.body().ok().flatten().unwrap_or_else(|| tree.root());
     let mut body_md = String::new();
     render_markdown_node(tree, layout, root, options, &node_to_ref, &mut body_md);
-    let cleaned_body = collapse_multiline_whitespace(&body_md);
+    let mut cleaned_body = collapse_multiline_whitespace(&body_md);
+    if cleaned_body.is_empty() {
+        let mut fallback_lines = Vec::new();
+        if !snapshot.title.is_empty() {
+            fallback_lines.push(format!("# {}", snapshot.title));
+        }
+        if let Some((_, desc)) = doc_meta.descriptions.first() {
+            fallback_lines.push(desc.clone());
+        }
+        cleaned_body = fallback_lines.join("\n\n");
+    }
 
     let mut out = String::new();
     if options.include_frontmatter {
@@ -935,6 +1323,8 @@ fn render_markdown_node(
     };
     match &node.kind {
         NodeKind::Text => {
+            let has_leading_ws = node.data.starts_with(char::is_whitespace);
+            let has_trailing_ws = node.data.ends_with(char::is_whitespace);
             let transform = node
                 .parent
                 .and_then(|pid| layout.style_of(pid))
@@ -943,10 +1333,26 @@ fn render_markdown_node(
             let transformed = apply_text_transform(&node.data, transform);
             let collapsed = collapse_whitespace(&transformed);
             if !collapsed.is_empty() {
-                if !out.is_empty() && !out.ends_with(['\n', ' ', '[', '(', '*', '`']) {
+                let needs_space_after_inline = out.ends_with([')', ']', '*', '`'])
+                    && collapsed.chars().next().is_some_and(char::is_alphanumeric);
+                let needs_space_at_tag_boundary = (collapsed
+                    .starts_with(|c: char| c.is_ascii_uppercase())
+                    && out.ends_with(|c: char| {
+                        c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | ':' | '/')
+                    }))
+                    || (collapsed.len() == 4
+                        && collapsed.chars().all(|c| c.is_ascii_digit())
+                        && out.ends_with(|c: char| c.is_ascii_alphanumeric()));
+                if (has_leading_ws || needs_space_after_inline || needs_space_at_tag_boundary)
+                    && !out.is_empty()
+                    && !out.ends_with(['\n', ' ', '[', '('])
+                {
                     out.push(' ');
                 }
                 out.push_str(&collapsed);
+                if has_trailing_ws && !out.ends_with(' ') {
+                    out.push(' ');
+                }
             }
         }
         NodeKind::Element => {
@@ -965,7 +1371,22 @@ fn render_markdown_node(
                 let mut caption = None;
                 let mut rows = Vec::new();
                 collect_table_rows(tree, layout, node_id, "body", &mut caption, &mut rows);
-                if !rows.is_empty() {
+                let has_th = rows.iter().any(|r| r.cells.iter().any(|c| c.is_header));
+                let has_huge_cell = rows.iter().any(|r| r.cells.iter().any(|c| c.text.len() > 240));
+                let has_nested_table_or_form = DocumentQueries::get_elements_by_tag_name(tree, node_id, "table")
+                    .map(|v| !v.is_empty())
+                    .unwrap_or(false)
+                    || DocumentQueries::get_elements_by_tag_name(tree, node_id, "form")
+                        .map(|v| !v.is_empty())
+                        .unwrap_or(false);
+                let has_empty_cell_or_border0 = node.get_attribute("border") == Some("0")
+                    || rows.iter().any(|r| r.cells.iter().any(|c| c.text.trim().is_empty()));
+                let is_layout_table = matches!(explicit_role.as_str(), "presentation" | "none")
+                    || !has_th
+                    || has_huge_cell
+                    || has_nested_table_or_form
+                    || has_empty_cell_or_border0;
+                if !rows.is_empty() && !is_layout_table {
                     let headers = rows
                         .first()
                         .filter(|r| r.cells.iter().any(|c| c.is_header))
@@ -986,13 +1407,17 @@ fn render_markdown_node(
                     ensure_blank_line(out);
                     out.push_str(&extracted.to_markdown());
                     out.push('\n');
+                    return;
                 }
-                return;
             }
             match tag.as_str() {
                 "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                     let level = tag[1..].parse::<usize>().unwrap_or(1);
-                    let txt = extract_visible_text_from_node(tree, layout, node_id);
+                    let raw_txt = extract_visible_text_from_node(tree, layout, node_id);
+                    let txt = raw_txt
+                        .trim_end_matches(['¶', '🔗', '§'])
+                        .trim()
+                        .to_owned();
                     if !txt.is_empty() {
                         ensure_blank_line(out);
                         out.push_str(&"#".repeat(level));
@@ -1003,6 +1428,16 @@ fn render_markdown_node(
                 }
                 "a" => {
                     let txt = extract_visible_text_from_node(tree, layout, node_id);
+                    let is_multiline_card = txt.contains('\n');
+                    let clean_txt = if is_multiline_card {
+                        txt.lines()
+                            .map(str::trim)
+                            .filter(|l| !l.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(" — ")
+                    } else {
+                        txt
+                    };
                     let href = node.get_attribute("href").unwrap_or("");
                     let ref_badge = if options.include_interactive_refs {
                         node_to_ref
@@ -1012,13 +1447,20 @@ fn render_markdown_node(
                     } else {
                         String::new()
                     };
-                    if !txt.is_empty() && !href.is_empty() {
-                        if !out.is_empty() && !out.ends_with(['\n', ' ']) {
+                    if is_multiline_card && !clean_txt.is_empty() {
+                        ensure_newline(out);
+                        if !href.is_empty() {
+                            out.push_str(&format!("- [{clean_txt}]({href}){ref_badge}\n"));
+                        } else {
+                            out.push_str(&format!("- {clean_txt}{ref_badge}\n"));
+                        }
+                    } else if !clean_txt.is_empty() && !href.is_empty() {
+                        if !out.is_empty() && !out.ends_with(['\n', ' ', '(', '[', '{', '"', '“', '‘']) {
                             out.push(' ');
                         }
-                        out.push_str(&format!("[{txt}]({href}){ref_badge}"));
-                    } else if !txt.is_empty() {
-                        out.push_str(&txt);
+                        out.push_str(&format!("[{clean_txt}]({href}){ref_badge}"));
+                    } else if !clean_txt.is_empty() {
+                        out.push_str(&clean_txt);
                         out.push_str(&ref_badge);
                     }
                 }
@@ -1061,7 +1503,29 @@ fn render_markdown_node(
                 "img" => {
                     let alt = node.get_attribute("alt").unwrap_or("").trim();
                     let src = node.get_attribute("src").unwrap_or("").trim();
-                    if !alt.is_empty() || !src.is_empty() {
+                    let alt_lower = alt.to_ascii_lowercase();
+                    let is_generic_alt = alt_lower.contains("[object object]")
+                        || alt.chars().all(|c| c.is_ascii_digit())
+                        || alt_lower.ends_with(" logo")
+                        || alt_lower.starts_with("logo ")
+                        || matches!(
+                            alt_lower.as_str(),
+                            "logo"
+                                | "image"
+                                | "icon"
+                                | "avatar"
+                                | "banner"
+                                | "thumbnail"
+                                | "photo"
+                                | "picture"
+                                | "decoration"
+                                | "spacer"
+                                | "undefined"
+                                | "null"
+                        );
+                    let dup_prefix = format!("![{alt}](");
+                    let last_line = out.lines().last().unwrap_or("");
+                    if !alt.is_empty() && !is_generic_alt && !last_line.contains(&dup_prefix) {
                         if !out.is_empty() && !out.ends_with(['\n', ' ']) {
                             out.push(' ');
                         }
@@ -1084,7 +1548,7 @@ fn render_markdown_node(
                     }
                 }
                 "pre" => {
-                    let txt = extract_visible_text_from_node(tree, layout, node_id);
+                    let txt = extract_preformatted_text_from_node(tree, layout, node_id);
                     if !txt.is_empty() {
                         ensure_blank_line(out);
                         out.push_str("```\n");
@@ -1098,7 +1562,7 @@ fn render_markdown_node(
                 "strong" | "b" => {
                     let txt = extract_visible_text_from_node(tree, layout, node_id);
                     if !txt.is_empty() {
-                        if !out.is_empty() && !out.ends_with(['\n', ' ']) {
+                        if !out.is_empty() && !out.ends_with(['\n', ' ', '(', '[', '{', '"', '“', '‘']) {
                             out.push(' ');
                         }
                         out.push_str(&format!("**{txt}**"));
@@ -1107,27 +1571,56 @@ fn render_markdown_node(
                 "em" | "i" => {
                     let txt = extract_visible_text_from_node(tree, layout, node_id);
                     if !txt.is_empty() {
-                        if !out.is_empty() && !out.ends_with(['\n', ' ']) {
+                        if !out.is_empty() && !out.ends_with(['\n', ' ', '(', '[', '{', '"', '“', '‘']) {
                             out.push(' ');
                         }
                         out.push_str(&format!("*{txt}*"));
                     }
                 }
                 "li" => {
-                    let txt = extract_visible_text_from_node(tree, layout, node_id);
+                    let txt = extract_inline_markdown_from_node(tree, layout, node_id);
                     if !txt.is_empty() {
+                        let joined = txt
+                            .lines()
+                            .map(str::trim)
+                            .filter(|l| !l.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(" · ");
                         if !out.is_empty() && !out.ends_with('\n') {
                             out.push('\n');
                         }
                         out.push_str("- ");
-                        out.push_str(&txt);
+                        out.push_str(&joined);
+                        out.push('\n');
+                    }
+                }
+                "dt" => {
+                    let txt = extract_visible_text_from_node(tree, layout, node_id);
+                    if !txt.is_empty() {
+                        ensure_newline(out);
+                        out.push_str(&format!("- **{txt}**: "));
+                    }
+                }
+                "dd" => {
+                    let txt = extract_inline_markdown_from_node(tree, layout, node_id);
+                    if !txt.is_empty() {
+                        let joined = txt
+                            .lines()
+                            .map(str::trim)
+                            .filter(|l| !l.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(" · ");
+                        if !out.ends_with(": ") && !out.ends_with(['\n', ' ']) {
+                            out.push(' ');
+                        }
+                        out.push_str(&joined);
                         out.push('\n');
                     }
                 }
                 "code" => {
                     let txt = extract_visible_text_from_node(tree, layout, node_id);
                     if !txt.is_empty() {
-                        if !out.is_empty() && !out.ends_with(['\n', ' ']) {
+                        if !out.is_empty() && !out.ends_with(['\n', ' ', '(', '[', '{', '"', '“', '‘']) {
                             out.push(' ');
                         }
                         out.push('`');
@@ -1135,13 +1628,40 @@ fn render_markdown_node(
                         out.push('`');
                     }
                 }
-                "p" | "div" | "section" | "article" | "main" => {
+                "p" | "div" | "section" | "article" | "main" | "tr" => {
                     ensure_newline(out);
+                    let children = dedup_repeating_children(tree, layout, &node.children);
+                    let span_count = children
+                        .iter()
+                        .filter(|&&cid| {
+                            tree.get(cid)
+                                .map(|n| n.kind == NodeKind::Element && n.tag_name.eq_ignore_ascii_case("span"))
+                                .unwrap_or(false)
+                        })
+                        .count();
+                    for (idx, child) in children.into_iter().enumerate() {
+                        if idx > 0
+                            && span_count >= 3
+                            && tree
+                                .get(child)
+                                .map(|n| n.kind == NodeKind::Element && n.tag_name.eq_ignore_ascii_case("span"))
+                                .unwrap_or(false)
+                            && !out.ends_with(['\n', ' '])
+                        {
+                            out.push_str(" · ");
+                        }
+                        render_markdown_node(tree, layout, child, options, node_to_ref, out);
+                    }
+                    ensure_newline(out);
+                }
+                "td" | "th" => {
+                    if !out.is_empty() && !out.ends_with(['\n', ' ']) {
+                        out.push(' ');
+                    }
                     let children = node.children.clone();
                     for child in children {
                         render_markdown_node(tree, layout, child, options, node_to_ref, out);
                     }
-                    ensure_newline(out);
                 }
                 _ => {
                     let children = node.children.clone();
@@ -1207,6 +1727,14 @@ pub fn serialize_form(tree: &DocumentTree, form_or_control_id: NodeId) -> Option
         },
         &mut fields,
     );
+    if form_or_control_id != form_id && !is_descendant_of(tree, form_or_control_id, form_id) {
+        collect_form_controls(
+            tree,
+            form_or_control_id,
+            Some(form_or_control_id),
+            &mut fields,
+        );
+    }
 
     Some(FormSubmission {
         form_id,
@@ -1217,7 +1745,26 @@ pub fn serialize_form(tree: &DocumentTree, form_or_control_id: NodeId) -> Option
     })
 }
 
+fn is_descendant_of(tree: &DocumentTree, node_id: NodeId, ancestor_id: NodeId) -> bool {
+    let mut cur = tree.get(node_id).ok().and_then(|n| n.parent);
+    while let Some(pid) = cur {
+        if pid == ancestor_id {
+            return true;
+        }
+        cur = tree.get(pid).ok().and_then(|n| n.parent);
+    }
+    false
+}
+
 fn find_enclosing_form(tree: &DocumentTree, start: NodeId) -> Option<NodeId> {
+    if let Ok(start_node) = tree.get(start)
+        && let Some(form_attr) = start_node.get_attribute("form")
+        && !form_attr.trim().is_empty()
+        && let Ok(Some(target_form)) =
+            agent_browser_dom::DocumentQueries::get_element_by_id(tree, tree.root(), form_attr.trim())
+    {
+        return Some(target_form);
+    }
     let mut cur = Some(start);
     while let Some(id) = cur {
         let node = tree.get(id).ok()?;
@@ -1351,15 +1898,44 @@ fn ensure_blank_line(out: &mut String) {
 }
 
 fn collapse_whitespace(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
+    s.replace(['\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}'], "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn collapse_multiline_whitespace(s: &str) -> String {
-    s.lines()
-        .map(collapse_whitespace)
-        .filter(|l| !l.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
+    let s_clean = s.replace(['\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}'], "");
+    let mut out = Vec::new();
+    let mut in_code_fence = false;
+    let mut prev_code_blank = false;
+    for raw_line in s_clean.lines() {
+        let trimmed_start = raw_line.trim_start();
+        if trimmed_start.starts_with("```") {
+            in_code_fence = !in_code_fence;
+            prev_code_blank = false;
+            out.push(trimmed_start.trim_end().to_owned());
+            continue;
+        }
+        if in_code_fence {
+            let line = raw_line.trim_end();
+            if line.is_empty() {
+                if !prev_code_blank {
+                    out.push(String::new());
+                    prev_code_blank = true;
+                }
+            } else {
+                prev_code_blank = false;
+                out.push(line.to_owned());
+            }
+        } else {
+            let collapsed = collapse_whitespace(raw_line);
+            if !collapsed.is_empty() {
+                out.push(collapsed);
+            }
+        }
+    }
+    out.join("\n")
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

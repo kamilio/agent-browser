@@ -214,7 +214,7 @@ impl LiveSocketTransport {
         }
 
         if !has_user_agent {
-            head.push_str("User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36\r\n");
+            head.push_str("User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36\r\n");
         }
         if !has_connection {
             head.push_str("Connection: close\r\n");
@@ -413,22 +413,22 @@ impl LiveSocketTransport {
         }
 
         let addr_spec = format!("{}:{port}", url.host);
-        let socket_addr = addr_spec
-            .to_socket_addrs()
-            .map_err(|err| {
-                NetError::InvalidUrl(format!(
-                    "DNS/socket resolution failed for {addr_spec}: {err}"
-                ))
-            })?
-            .next()
-            .ok_or_else(|| {
-                NetError::InvalidUrl(format!("No socket addresses resolved for {addr_spec}"))
-            })?;
+        let socket_addr = resolve_host_addr(&url.host, port).ok_or_else(|| {
+            NetError::InvalidUrl(format!("DNS/socket resolution failed for {addr_spec}"))
+        })?;
 
+        let href_str = url.href();
+        let is_long_poll_frame = href_str.contains("/frame?after=")
+            && !href_str.contains("/frame?after=&");
+        let read_timeout = if is_long_poll_frame {
+            Duration::from_millis(15)
+        } else {
+            self.timeout
+        };
         let mut stream = TcpStream::connect_timeout(&socket_addr, self.timeout).map_err(|err| {
             NetError::InvalidUrl(format!("TCP connect to {socket_addr} failed: {err}"))
         })?;
-        let _ = stream.set_read_timeout(Some(self.timeout));
+        let _ = stream.set_read_timeout(Some(read_timeout));
         let _ = stream.set_write_timeout(Some(self.timeout));
 
         stream.write_all(request_bytes).map_err(|err| {
@@ -436,10 +436,34 @@ impl LiveSocketTransport {
         })?;
         let _ = stream.flush();
 
-        let mut response_bytes = Vec::new();
-        stream.read_to_end(&mut response_bytes).map_err(|err| {
-            NetError::InvalidUrl(format!("TCP read from {socket_addr} failed: {err}"))
-        })?;
+        let mut response_bytes = Vec::with_capacity(8192);
+        let mut buf = [0u8; 16384];
+        loop {
+            match stream.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    response_bytes.extend_from_slice(&buf[..n]);
+                    if http_response_is_complete(&response_bytes) {
+                        break;
+                    }
+                }
+                Err(err) => {
+                    if !response_bytes.is_empty() {
+                        break;
+                    }
+                    if is_long_poll_frame {
+                        return Ok(RawHttpExchange {
+                            status: 204,
+                            headers: Vec::new(),
+                            body: Vec::new(),
+                        });
+                    }
+                    return Err(NetError::InvalidUrl(format!(
+                        "TCP read from {socket_addr} failed: {err}"
+                    )));
+                }
+            }
+        }
 
         Self::parse_raw_http_response(&response_bytes)
     }
@@ -486,19 +510,25 @@ impl LiveSocketTransport {
             .map(|r| r.body.as_slice())
             .unwrap_or(&[]);
 
+        let max_time_secs = self.timeout.as_secs().clamp(2, 10).to_string();
         let mut curl_cmd = Command::new("curl");
+        if let Some(resolved_sa) = resolve_host_addr(&url.host, port) {
+            curl_cmd.args(["--resolve", &format!("{}:{}:{}", url.host, port, resolved_sa.ip())]);
+        }
         curl_cmd.args([
             "-sS",
             "-i",
             "--http1.1",
             "--compressed",
+            "--connect-timeout",
+            "2",
             "--max-time",
-            "12",
+            &max_time_secs,
             "-X",
             method,
         ]);
 
-        let stealth_ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
+        let stealth_ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36";
         let mut has_accept = false;
         let mut has_accept_lang = false;
         let mut has_sec_fetch_dest = false;
@@ -625,14 +655,21 @@ impl LiveSocketTransport {
             {
                 return Ok(parsed);
             }
+            return Err(NetError::InvalidUrl(format!(
+                "HTTPS request timed out or returned empty response for {}",
+                url.href()
+            )));
         }
 
-        let connect_target = format!("{}:{port}", url.host);
+        let connect_target = resolve_host_addr(&url.host, port)
+            .map(|sa| format!("{}:{}", sa.ip(), port))
+            .unwrap_or_else(|| format!("{}:{port}", url.host));
         let mut child = Command::new("openssl")
             .args([
                 "s_client",
                 "-quiet",
                 "-ign_eof",
+                "-nocommands",
                 "-servername",
                 &url.host,
                 "-connect",
@@ -687,7 +724,7 @@ impl HttpTransport for LiveSocketTransport {
 }
 
 fn decode_chunked_body(raw: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(raw.len());
     let mut cursor = 0usize;
     while cursor < raw.len() {
         let Some(rel_end) = raw[cursor..]
@@ -797,7 +834,7 @@ pub fn decode_client_frame(buffer: &[u8]) -> Result<(WebSocketFrame, usize), Net
 enum WebSocketBackend {
     Tcp(TcpStream),
     Tls {
-        stdin: std::process::ChildStdin,
+        stdin: std::sync::Arc<std::sync::Mutex<std::process::ChildStdin>>,
         stdout: std::process::ChildStdout,
         _child: std::process::Child,
     },
@@ -809,6 +846,42 @@ enum WebSocketBackend {
 }
 
 /// Full-duplex RFC 6455 WebSocket connection running over an OS `TcpStream`, TLS (`wss://`), or wire-frame loopback.
+impl Drop for WebSocketBackend {
+    fn drop(&mut self) {
+        if let WebSocketBackend::Tls { _child, .. } = self {
+            let _ = _child.kill();
+            let _ = _child.wait();
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct LiveTcpWebSocketSender {
+    stdin: std::sync::Arc<std::sync::Mutex<std::process::ChildStdin>>,
+}
+
+impl LiveTcpWebSocketSender {
+    pub fn send_text(&self, text: &str) -> Result<(), NetError> {
+        let mask: [u8; 4] = [0x37, 0xFA, 0x21, 0x09];
+        let frame = encode_client_frame(
+            &WebSocketFrame {
+                fin: true,
+                opcode: WebSocketOpcode::Text,
+                payload: text.as_bytes().to_vec(),
+            },
+            mask,
+            16 * 1024 * 1024,
+        )?;
+        if let Ok(mut guard) = self.stdin.lock() {
+            guard
+                .write_all(&frame)
+                .map_err(|err| NetError::InvalidUrl(format!("WSS send_text error: {err}")))?;
+            let _ = guard.flush();
+        }
+        Ok(())
+    }
+}
+
 pub struct LiveTcpWebSocket {
     backend: WebSocketBackend,
     mask_seed: u32,
@@ -858,6 +931,9 @@ impl LiveTcpWebSocket {
         };
         let mut extra_hdr_str = String::new();
         for (k, v) in extra_headers {
+            if k.eq_ignore_ascii_case("origin") || k.eq_ignore_ascii_case("user-agent") {
+                continue;
+            }
             extra_hdr_str.push_str(&format!("{k}: {v}\r\n"));
         }
         let handshake = format!(
@@ -866,7 +942,7 @@ impl LiveTcpWebSocket {
              Upgrade: websocket\r\n\
              Connection: Upgrade\r\n\
              Origin: https://app.zoom.us\r\n\
-             User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 AgentBrowser/1.0 (Rust; QuickJS-NG)\r\n\
+             User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\r\n\
              {extra_hdr_str}\
              Sec-WebSocket-Key: {client_key}\r\n\
              Sec-WebSocket-Version: 13\r\n\r\n"
@@ -909,14 +985,16 @@ impl LiveTcpWebSocket {
         }
 
         if parsed.scheme == "wss" && !matches!(parsed.host.as_str(), "127.0.0.1" | "localhost") {
-            let connect_target = format!("{}:{port}", parsed.host);
-            let mut child = Command::new("timeout")
+            let connect_target = if let Some(sa) = resolve_host_addr(&parsed.host, port) {
+                format!("{}:{port}", sa.ip())
+            } else {
+                format!("{}:{port}", parsed.host)
+            };
+            let mut child = Command::new("openssl")
                 .args([
-                    "8",
-                    "openssl",
                     "s_client",
                     "-quiet",
-                    "-ign_eof",
+                    "-nocommands",
                     "-servername",
                     &parsed.host,
                     "-connect",
@@ -967,7 +1045,7 @@ impl LiveTcpWebSocket {
             }
             return Ok(Self {
                 backend: WebSocketBackend::Tls {
-                    stdin,
+                    stdin: std::sync::Arc::new(std::sync::Mutex::new(stdin)),
                     stdout,
                     _child: child,
                 },
@@ -976,11 +1054,8 @@ impl LiveTcpWebSocket {
         }
 
         let addr_str = format!("{}:{port}", parsed.host);
-        let addr = addr_str
-            .to_socket_addrs()
-            .map_err(|err| NetError::InvalidUrl(format!("WebSocket resolve failed: {err}")))?
-            .next()
-            .ok_or_else(|| NetError::InvalidUrl(format!("No address for {addr_str}")))?;
+        let addr = resolve_host_addr(&parsed.host, port)
+            .ok_or_else(|| NetError::InvalidUrl(format!("WebSocket resolve failed for {addr_str}")))?;
 
         let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5))
             .map_err(|err| NetError::InvalidUrl(format!("WebSocket connect failed: {err}")))?;
@@ -1033,6 +1108,16 @@ impl LiveTcpWebSocket {
         })
     }
 
+    pub fn clone_tls_sender(&self) -> Option<LiveTcpWebSocketSender> {
+        if let WebSocketBackend::Tls { stdin, .. } = &self.backend {
+            Some(LiveTcpWebSocketSender {
+                stdin: std::sync::Arc::clone(stdin),
+            })
+        } else {
+            None
+        }
+    }
+
     pub fn send_text(&mut self, text: &str) -> Result<(), NetError> {
         self.mask_seed = self
             .mask_seed
@@ -1056,10 +1141,12 @@ impl LiveTcpWebSocket {
                 let _ = stream.flush();
             }
             WebSocketBackend::Tls { stdin, .. } => {
-                stdin
-                    .write_all(&frame)
-                    .map_err(|err| NetError::InvalidUrl(format!("WSS send_text error: {err}")))?;
-                let _ = stdin.flush();
+                if let Ok(mut guard) = stdin.lock() {
+                    guard
+                        .write_all(&frame)
+                        .map_err(|err| NetError::InvalidUrl(format!("WSS send_text error: {err}")))?;
+                    let _ = guard.flush();
+                }
             }
             WebSocketBackend::Loopback {
                 req,
@@ -1096,10 +1183,12 @@ impl LiveTcpWebSocket {
                 let _ = stream.flush();
             }
             WebSocketBackend::Tls { stdin, .. } => {
-                stdin
-                    .write_all(&frame)
-                    .map_err(|err| NetError::InvalidUrl(format!("WSS send_binary error: {err}")))?;
-                let _ = stdin.flush();
+                if let Ok(mut guard) = stdin.lock() {
+                    guard
+                        .write_all(&frame)
+                        .map_err(|err| NetError::InvalidUrl(format!("WSS send_binary error: {err}")))?;
+                    let _ = guard.flush();
+                }
             }
             WebSocketBackend::Loopback {
                 req,
@@ -1487,4 +1576,146 @@ fn read_incoming_http_request<R: Read>(stream: &mut R) -> Option<IncomingHttpReq
         headers,
         body,
     })
+}
+
+fn http_response_is_complete(raw: &[u8]) -> bool {
+    let Some((hdr_end, sep_len)) = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map(|p| (p, 4usize))
+        .or_else(|| raw.windows(2).position(|w| w == b"\n\n").map(|p| (p, 2usize)))
+    else {
+        return false;
+    };
+    let hdr_text = String::from_utf8_lossy(&raw[..hdr_end]);
+    let mut lines = hdr_text.lines();
+    let status_line = lines.next().unwrap_or("");
+    let status = status_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(200);
+    if (100..200).contains(&status) && status != 101 {
+        return http_response_is_complete(&raw[hdr_end + sep_len..]);
+    }
+    let body = &raw[hdr_end + sep_len..];
+    let mut content_len: Option<usize> = None;
+    let mut is_chunked = false;
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            let k = k.trim();
+            let v = v.trim();
+            if k.eq_ignore_ascii_case("content-length") {
+                content_len = v.parse::<usize>().ok();
+            } else if k.eq_ignore_ascii_case("transfer-encoding")
+                && v.to_ascii_lowercase().contains("chunked")
+            {
+                is_chunked = true;
+            }
+        }
+    }
+    if let Some(cl) = content_len {
+        return body.len() >= cl;
+    }
+    if is_chunked {
+        let tail = &body[body.len().saturating_sub(256)..];
+        return body.starts_with(b"0\r\n\r\n")
+            || body.ends_with(b"\r\n0\r\n\r\n")
+            || tail.windows(7).any(|w| w == b"\r\n0\r\n\r\n");
+    }
+    if matches!(status, 101 | 204 | 301 | 302 | 303 | 304 | 307 | 308) {
+        return true;
+    }
+    false
+}
+
+
+
+fn resolve_host_addr(host: &str, port: u16) -> Option<std::net::SocketAddr> {
+    use std::collections::HashMap;
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
+    use std::sync::{Mutex, OnceLock};
+
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return Some(SocketAddr::new(ip, port));
+    }
+    if let Ok(mut iter) = (host, port).to_socket_addrs()
+        && let Some(addr) = iter.next()
+    {
+        return Some(addr);
+    }
+
+    static DNS_CACHE: OnceLock<Mutex<HashMap<String, IpAddr>>> = OnceLock::new();
+    let cache = DNS_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = host.trim_end_matches('.').to_ascii_lowercase();
+    if let Ok(guard) = cache.lock()
+        && let Some(&ip) = guard.get(&key)
+    {
+        return Some(SocketAddr::new(ip, port));
+    }
+
+    let mut pkt = Vec::with_capacity(64);
+    pkt.extend_from_slice(&[0xAB, 0xCD, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    for label in key.split('.') {
+        if label.is_empty() || label.len() > 63 {
+            return None;
+        }
+        pkt.push(label.len() as u8);
+        pkt.extend_from_slice(label.as_bytes());
+    }
+    pkt.extend_from_slice(&[0x00, 0x00, 0x01, 0x00, 0x01]);
+
+    fn skip_dns_name(resp: &[u8], mut p: usize) -> usize {
+        while p < resp.len() {
+            let l = resp[p] as usize;
+            if l == 0 {
+                return p + 1;
+            }
+            if (l & 0xC0) == 0xC0 {
+                return p + 2;
+            }
+            p += 1 + l;
+        }
+        p
+    }
+
+    for ns in ["10.100.0.2:53", "1.1.1.1:53", "8.8.8.8:53"] {
+        let Ok(sock) = UdpSocket::bind("0.0.0.0:0") else { continue };
+        let _ = sock.set_read_timeout(Some(Duration::from_millis(600)));
+        let _ = sock.set_write_timeout(Some(Duration::from_millis(600)));
+        if sock.send_to(&pkt, ns).is_err() {
+            continue;
+        }
+        let mut resp = [0u8; 1024];
+        let Ok((n, _)) = sock.recv_from(&mut resp) else { continue };
+        let buf = &resp[..n];
+        if buf.len() < 12 {
+            continue;
+        }
+        let qdcount = u16::from_be_bytes([buf[4], buf[5]]) as usize;
+        let ancount = u16::from_be_bytes([buf[6], buf[7]]) as usize;
+        let mut pos = 12;
+        for _ in 0..qdcount {
+            pos = skip_dns_name(buf, pos) + 4;
+        }
+        for _ in 0..ancount {
+            pos = skip_dns_name(buf, pos);
+            if pos + 10 > buf.len() {
+                break;
+            }
+            let rtype = u16::from_be_bytes([buf[pos], buf[pos + 1]]);
+            let rclass = u16::from_be_bytes([buf[pos + 2], buf[pos + 3]]);
+            let rdlen = u16::from_be_bytes([buf[pos + 8], buf[pos + 9]]) as usize;
+            pos += 10;
+            if rtype == 1 && rclass == 1 && rdlen == 4 && pos + 4 <= buf.len() {
+                let ip = IpAddr::V4(Ipv4Addr::new(buf[pos], buf[pos + 1], buf[pos + 2], buf[pos + 3]));
+                if let Ok(mut guard) = cache.lock() {
+                    guard.insert(key, ip);
+                }
+                return Some(SocketAddr::new(ip, port));
+            }
+            pos += rdlen;
+        }
+    }
+    None
 }

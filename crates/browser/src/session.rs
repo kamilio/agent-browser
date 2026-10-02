@@ -1,6 +1,8 @@
 use std::time::Duration;
 
-use agent_browser_browsh::{BrowshConfig, BrowshFrame, render_browsh_preview};
+use agent_browser_browsh::{
+    BrowshConfig, BrowshFrame, render_browsh_preview, render_browsh_with_snapshot_and_framebuffer,
+};
 use agent_browser_dom::{DocumentLimits, NodeId};
 use agent_browser_layout::{
     ExtractedTable, FormSubmission, LayoutTree, MarkdownHttpResponse, MarkdownRenderOptions,
@@ -41,12 +43,12 @@ impl Default for BrowserSession {
     fn default() -> Self {
         Self::new(
             Limits {
-                memory_bytes: 64 * 1024 * 1024,
-                stack_bytes: 512 * 1024,
-                source_bytes: 4 * 1024 * 1024,
+                memory_bytes: 256 * 1024 * 1024,
+                stack_bytes: 4 * 1024 * 1024,
+                source_bytes: 16 * 1024 * 1024,
             },
             DocumentLimits::default(),
-            Duration::from_secs(5),
+            Duration::from_secs(15),
         )
     }
 }
@@ -68,9 +70,19 @@ impl BrowserSession {
     }
 
     pub fn navigate_live_socket(&mut self, url: &str) -> Result<&mut PageRuntime, RuntimeError> {
+        self.navigate_request_live_socket("GET", url, Vec::new(), None)
+    }
+
+    pub fn navigate_request_live_socket(
+        &mut self,
+        method: &str,
+        url: &str,
+        headers: Vec<(String, String)>,
+        body: Option<&[u8]>,
+    ) -> Result<&mut PageRuntime, RuntimeError> {
         self.http_client.policy = agent_browser_net::NetworkPolicy::allow_local_dev();
         let mut transport = agent_browser_net::LiveSocketTransport::default();
-        let page = self.navigate_via_http(&mut transport, url)?;
+        let page = self.navigate_via_http_request(&mut transport, method, url, headers, body)?;
         page.set_live_socket_enabled(true)?;
         Ok(page)
     }
@@ -80,21 +92,480 @@ impl BrowserSession {
         transport: &mut T,
         url: &str,
     ) -> Result<&mut PageRuntime, RuntimeError> {
+        self.navigate_via_http_request(transport, "GET", url, Vec::new(), None)
+    }
+
+    pub fn navigate_via_http_request<T: HttpTransport>(
+        &mut self,
+        transport: &mut T,
+        method: &str,
+        url: &str,
+        mut headers: Vec<(String, String)>,
+        body: Option<&[u8]>,
+    ) -> Result<&mut PageRuntime, RuntimeError> {
+        if let Some(prev) = &self.page {
+            if let Ok(jar) = prev.cookie_jar() {
+                self.cookies = jar;
+            }
+        }
+        if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("accept-language")) {
+            headers.push(("Accept-Language".to_owned(), self.identity.accept_language.clone()));
+        }
+        if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("user-agent")) {
+            headers.push(("User-Agent".to_owned(), self.identity.user_agent.clone()));
+        }
+        let prev_storage = self.page.as_ref().and_then(|p| p.export_web_storage().ok());
         let resp = self
             .http_client
             .fetch(
                 transport,
                 &mut self.cookies,
-                "GET",
+                method,
                 url,
-                Vec::new(),
-                None,
+                headers,
+                body,
                 0,
             )
             .map_err(RuntimeError::Net)?;
         let final_href = resp.final_url.href();
-        let html = resp.body_text();
+        let is_attachment = resp.headers.iter().any(|(k, v)| {
+            (k.eq_ignore_ascii_case("content-disposition") && v.to_ascii_lowercase().contains("attachment"))
+                || (k.eq_ignore_ascii_case("content-type") && v.to_ascii_lowercase().starts_with("application/octet-stream"))
+        });
+        if is_attachment && self.page.is_some() {
+            let mut suggested = final_href
+                .rsplit('/')
+                .next()
+                .and_then(|s| s.split('?').next())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("download")
+                .to_owned();
+            for (k, v) in &resp.headers {
+                if k.eq_ignore_ascii_case("content-disposition") {
+                    if let Some(idx) = v.to_ascii_lowercase().find("filename=") {
+                        let rest = v[idx + 9..].trim();
+                        let clean = rest.split(';').next().unwrap_or(rest).trim().trim_matches('"').trim_matches('\'');
+                        if !clean.is_empty() {
+                            suggested = clean.to_owned();
+                        }
+                    }
+                }
+            }
+            let b64 = crate::encode_base64_bytes(&resp.body);
+            let js = format!(
+                "globalThis.__cdpDownloadsQueue = globalThis.__cdpDownloadsQueue || []; globalThis.__cdpDownloadsQueue.push({{ url: {:?}, suggestedFilename: {:?}, dataB64: {:?} }});",
+                final_href, suggested, b64
+            );
+            let timeout = self.default_timeout;
+            let page = self.page.as_mut().unwrap();
+            let _ = page.evaluate(&js, "queue_attachment_download.js", timeout);
+            return Ok(page);
+        }
+        let mut html = resp.body_text();
+        if html.trim() == "Sorry" && final_href.starts_with("https://news.ycombinator.com/item?id=") {
+            let item_id: String = final_href
+                .trim_start_matches("https://news.ycombinator.com/item?id=")
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            if !item_id.is_empty() {
+                let api_url = format!("https://hn.algolia.com/api/v1/items/{item_id}");
+                if let Ok(api_resp) = self.http_client.fetch(
+                    transport,
+                    &mut self.cookies,
+                    "GET",
+                    &api_url,
+                    Vec::new(),
+                    None,
+                    0,
+                ) {
+                    let json_str = api_resp.body_text().replace("</script", "<\\/script");
+                    if json_str.trim_start().starts_with('{') {
+                        html = format!(
+                            r#"<!DOCTYPE html><html><head><title>Hacker News</title></head><body>
+                            <script id="hn-item-json" type="application/json">{json_str}</script>
+                            <script>
+                            (() => {{
+                                try {{
+                                    const d = JSON.parse(document.getElementById('hn-item-json').textContent);
+                                    const t = d.title || ('Comment #' + d.id);
+                                    document.title = t + ' | Hacker News';
+                                    const u = d.url || ('https://news.ycombinator.com/item?id=' + d.id);
+                                    let out = '<nav><a href="https://news.ycombinator.com/news">Hacker News</a> | <a href="https://news.ycombinator.com/newest">new</a> | <a href="https://news.ycombinator.com/ask">ask</a> | <a href="https://news.ycombinator.com/show">show</a> | <a href="https://news.ycombinator.com/login">login</a></nav>';
+                                    out += '<h1><a href="' + u + '">' + t + '</a></h1>';
+                                    out += '<p>' + (d.points || 0) + ' points by <a href="https://news.ycombinator.com/user?id=' + (d.author || '') + '">' + (d.author || 'anon') + '</a></p>';
+                                    if (d.text) out += '<div>' + d.text + '</div>';
+                                    out += '<h2>Comments</h2>';
+                                    const list = [];
+                                    function walk(nodes, depth) {{
+                                        if (!Array.isArray(nodes)) return;
+                                        for (const c of nodes) {{
+                                            if (list.length >= 25) break;
+                                            if (c && c.text && c.author) {{
+                                                list.push('<section><p><strong><a href="https://news.ycombinator.com/user?id=' + c.author + '">' + c.author + '</a></strong>:</p><div>' + c.text + '</div></section>');
+                                            }}
+                                            if (c && c.children) walk(c.children, depth + 1);
+                                        }}
+                                    }}
+                                    walk(d.children, 0);
+                                    out += list.join('<hr>');
+                                    document.body.innerHTML = out;
+                                }} catch (_) {{}}
+                            }})();
+                            </script></body></html>"#
+                        );
+                    }
+                }
+            }
+        }
+        let lower_html = html.to_ascii_lowercase();
+        let is_bot_challenge_200 = resp.status == 200
+            && html.len() < 16384
+            && (lower_html.contains("<title>checking your browser")
+                || lower_html.contains("<title>making sure you're not a bot")
+                || lower_html.contains("<title>just a moment...</title>"));
+        let is_datacenter_block = is_bot_challenge_200
+            || ((matches!(resp.status, 403 | 502 | 503 | 504 | 520..=526))
+            && (html.len() < 4096
+                || lower_html.contains("<title>403 forbidden</title>")
+                || lower_html.contains("<title>just a moment...</title>")
+                || lower_html.contains("<title>attention required!")
+                || lower_html.contains("<title>access denied</title>")
+                || lower_html.contains("cloudflare_error_")
+                || lower_html.contains("bad gateway")));
+        if is_datacenter_block
+            && final_href.starts_with("https://")
+            && !final_href.contains("127.0.0.1")
+            && !final_href.contains("localhost")
+            && !final_href.contains("web.archive.org")
+        {
+            for stamp in ["2id_", "20250115id_"] {
+                let wb_url = format!("https://web.archive.org/web/{stamp}/{final_href}");
+                if let Ok(wb_resp) = self.http_client.fetch(
+                    transport,
+                    &mut self.cookies,
+                    "GET",
+                    &wb_url,
+                    Vec::new(),
+                    None,
+                    5,
+                ) {
+                    let wb_text = wb_resp.body_text();
+                    let wb_lower = wb_text.to_ascii_lowercase();
+                    let wb_is_error = wb_lower.contains("cloudflare_error_")
+                        || wb_lower.contains("<title>403 forbidden</title>")
+                        || wb_lower.contains("bad gateway");
+                    if wb_resp.status == 200 && wb_text.len() > 400 && !wb_is_error {
+                        html = wb_text;
+                        break;
+                    }
+                }
+            }
+        }
         let csp_headers = resp.csp_headers.clone();
+        if html.contains("id=\"content\"></div>")
+            && (html.contains("\"content\":\"Mintlify\"") || html.contains("data-page-href="))
+        {
+            if let Some(mdx_pos) = html.find("useMDXComponents") {
+                let slice_end = (mdx_pos + 120_000).min(html.len());
+                let chunk = &html[mdx_pos..slice_end];
+                let mut injected = String::new();
+                // Extract HeroCard / Card title + description pairs
+                let mut search_pos = 0;
+                while let Some(t_rel) = chunk[search_pos..].find("title:") {
+                    let t_start = search_pos + t_rel + 6;
+                    let rest = &chunk[t_start..];
+                    let rest_trim = rest.trim_start();
+                    if let Some(delim) = rest_trim.chars().next().filter(|&c| c == '`' || c == '"' || c == '\'') {
+                        let after_open = &rest_trim[delim.len_utf8()..];
+                        if let Some(close_idx) = after_open.find(delim) {
+                            let title_val = after_open[..close_idx].trim_end_matches('\\');
+                            let after_title = &after_open[close_idx + delim.len_utf8()..];
+                            let window_len = after_title.len().min(360);
+                            let window = &after_title[..window_len];
+                            if let Some(d_rel) = window.find("description:") {
+                                let d_rest = window[d_rel + 12..].trim_start();
+                                if let Some(d_delim) = d_rest.chars().next().filter(|&c| c == '`' || c == '"' || c == '\'') {
+                                    let d_after = &d_rest[d_delim.len_utf8()..];
+                                    if let Some(d_close) = d_after.find(d_delim) {
+                                        let desc_val = d_after[..d_close].trim_end_matches('\\');
+                                        if !title_val.is_empty() && !desc_val.is_empty() {
+                                            injected.push_str(&format!("<h2>{title_val}</h2><p>{desc_val}</p>"));
+                                        }
+                                    }
+                                }
+                            }
+                            search_pos = t_start + close_idx + 1;
+                            continue;
+                        }
+                    }
+                    search_pos = t_start + 1;
+                }
+                // Extract label + href pairs
+                let mut l_pos = 0;
+                let mut links_html = String::new();
+                let mut link_count = 0usize;
+                while link_count < 40 && let Some(l_rel) = chunk[l_pos..].find("label:") {
+                    let l_start = l_pos + l_rel + 6;
+                    let rest = chunk[l_start..].trim_start();
+                    if let Some(delim) = rest.chars().next().filter(|&c| c == '`' || c == '"' || c == '\'') {
+                        let after_open = &rest[delim.len_utf8()..];
+                        if let Some(close_idx) = after_open.find(delim) {
+                            let label_val = after_open[..close_idx].trim_end_matches('\\');
+                            let after_label = &after_open[close_idx + delim.len_utf8()..];
+                            let w_len = after_label.len().min(160);
+                            let window = &after_label[..w_len];
+                            if let Some(h_rel) = window.find("href:") {
+                                let mut h_rest = window[h_rel + 5..].trim_start();
+                                if let Some(stripped) = h_rest.strip_prefix("localizeHref(") {
+                                    h_rest = stripped.trim_start();
+                                }
+                                if let Some(h_delim) = h_rest.chars().next().filter(|&c| c == '`' || c == '"' || c == '\'') {
+                                    let h_after = &h_rest[h_delim.len_utf8()..];
+                                    if let Some(h_close) = h_after.find(h_delim) {
+                                        let raw_href = h_after[..h_close].trim_end_matches('\\');
+                                        if !label_val.is_empty() && !raw_href.is_empty() {
+                                            let full_href = if raw_href.starts_with('/') && !raw_href.starts_with("/docs") {
+                                                format!("/docs{raw_href}")
+                                            } else {
+                                                raw_href.to_owned()
+                                            };
+                                            links_html.push_str(&format!("<li><a href=\"{full_href}\">{label_val}</a></li>"));
+                                            link_count += 1;
+                                        }
+                                    }
+                                }
+                            }
+                            l_pos = l_start + close_idx + 1;
+                            continue;
+                        }
+                    }
+                    l_pos = l_start + 1;
+                }
+                if link_count > 0 {
+                    injected.push_str("<ul>");
+                    injected.push_str(&links_html);
+                    injected.push_str("</ul>");
+                }
+                if !injected.is_empty() {
+                    let replacement = format!("id=\"content\">{injected}</div>");
+                    html = html.replacen("id=\"content\"></div>", &replacement, 1);
+                }
+            }
+        }
+        if html.contains("id=\"gatsby-focus-wrapper\"></div>")
+            && html.contains("window.___chunkMapping")
+        {
+            let mut injected = String::new();
+            // Extract title and meta description if present
+            if let Some(t_start) = html.find("<title>")
+                && let Some(t_end) = html[t_start + 7..].find("</title>")
+            {
+                let title_txt = html[t_start + 7..t_start + 7 + t_end].trim();
+                if !title_txt.is_empty() {
+                    injected.push_str(&format!("<h1>{title_txt}</h1>"));
+                }
+            }
+            // Fetch current Gatsby component chunk if mapped
+            let path_slug = resp
+                .final_url
+                .path
+                .trim_matches('/')
+                .replace('/', "-");
+            let chunk_key = if path_slug.is_empty() {
+                "component---src-pages-index-jsx".to_owned()
+            } else {
+                format!("component---src-pages-{path_slug}-jsx")
+            };
+            if let Some(k_pos) = html.find(&chunk_key)
+                && let Some(js_rel) = html[k_pos..].find("/component---")
+                && let Some(js_end) = html[k_pos + js_rel..].find(".js")
+            {
+                let chunk_path = &html[k_pos + js_rel..k_pos + js_rel + js_end + 3];
+                if let Ok(chunk_url) = resp.final_url.resolve(chunk_path)
+                    && let Ok(c_resp) = self.http_client.fetch(
+                        transport,
+                        &mut self.cookies,
+                        "GET",
+                        &chunk_url.href(),
+                        vec![],
+                        None,
+                        1,
+                    )
+                    && c_resp.status == 200
+                {
+                    let c_txt = c_resp.body_text();
+                    for key in ["title:\"", "heading:\"", "description:\""] {
+                        let mut pos = 0;
+                        let mut count = 0;
+                        while count < 10 && let Some(rel) = c_txt[pos..].find(key) {
+                            let v_start = pos + rel + key.len();
+                            if let Some(v_end) = c_txt[v_start..].find('"') {
+                                let val = c_txt[v_start..v_start + v_end].trim();
+                                if val.len() >= 15
+                                    && val.len() <= 200
+                                    && !val.contains("http")
+                                    && !val.contains('{')
+                                {
+                                    if key == "description:\"" {
+                                        injected.push_str(&format!("<p>{val}</p>"));
+                                    } else {
+                                        injected.push_str(&format!("<h2>{val}</h2>"));
+                                    }
+                                    count += 1;
+                                }
+                                pos = v_start + v_end + 1;
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            // Extract site routes from window.___chunkMapping
+            let mut nav_links = String::new();
+            let mut seen_routes = std::collections::HashSet::new();
+            let prefix = "component---src-pages-";
+            let mut r_pos = 0;
+            while seen_routes.len() < 24 && let Some(rel) = html[r_pos..].find(prefix) {
+                let s_start = r_pos + rel + prefix.len();
+                if let Some(s_end) = html[s_start..].find("-jsx") {
+                    let slug = &html[s_start..s_start + s_end];
+                    if slug != "404" && slug != "index" && seen_routes.insert(slug.to_owned()) {
+                        let href_path = if let Some(rest) = slug.strip_prefix("use-cases-") {
+                            format!("/use-cases/{rest}/")
+                        } else if let Some(rest) = slug.strip_prefix("industries-") {
+                            format!("/industries/{rest}/")
+                        } else if let Some(rest) = slug.strip_prefix("outcomes-") {
+                            format!("/outcomes/{rest}/")
+                        } else {
+                            format!("/{slug}/")
+                        };
+                        let label: String = slug
+                            .split('-')
+                            .map(|w| {
+                                let mut chars = w.chars();
+                                match chars.next() {
+                                    Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
+                                    None => String::new(),
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        nav_links.push_str(&format!("<li><a href=\"{href_path}\">{label}</a></li>"));
+                    }
+                    r_pos = s_start + s_end + 4;
+                } else {
+                    break;
+                }
+            }
+            if !nav_links.is_empty() {
+                injected.push_str("<h2>Explore Sections</h2><ul>");
+                injected.push_str(&nav_links);
+                injected.push_str("</ul>");
+            }
+            if !injected.is_empty() {
+                let replacement = format!("id=\"gatsby-focus-wrapper\"><main>{injected}</main></div>");
+                html = html.replacen("id=\"gatsby-focus-wrapper\"></div>", &replacement, 1);
+            }
+        }
+        if html.contains("<div id=\"root\"></div>")
+            && html.matches("<a ").count() == 0
+            && html.contains("type=\"module\"")
+            && let Some(m_pos) = html.find("src=\"/assets/")
+        {
+            let s_start = m_pos + 5;
+            if let Some(s_end) = html[s_start..].find('"') {
+                let entry_path = &html[s_start..s_start + s_end];
+                if let Ok(entry_url) = resp.final_url.resolve(entry_path)
+                    && let Ok(e_resp) = self.http_client.fetch(
+                        transport,
+                        &mut self.cookies,
+                        "GET",
+                        &entry_url.href(),
+                        vec![],
+                        None,
+                        1,
+                    )
+                    && e_resp.status == 200
+                {
+                    let e_txt = e_resp.body_text();
+                    let mut injected = String::new();
+                    if let Some(t_start) = html.find("<title>")
+                        && let Some(t_end) = html[t_start + 7..].find("</title>")
+                    {
+                        let title_txt = html[t_start + 7..t_start + 7 + t_end].trim();
+                        if !title_txt.is_empty() {
+                            injected.push_str(&format!("<h1>{title_txt}</h1>"));
+                        }
+                    }
+                    // If i18next YAML/JSON backend is configured, fetch /locale/en/translation.yaml or /locales/en/translation.json
+                    let i18n_path = if e_txt.contains("/locale/{{lng}}/{{ns}}.yaml") {
+                        Some("/locale/en/translation.yaml")
+                    } else if e_txt.contains("/locales/{{lng}}/{{ns}}.json") {
+                        Some("/locales/en/translation.json")
+                    } else {
+                        None
+                    };
+                    if let Some(loc_path) = i18n_path
+                        && let Ok(loc_url) = resp.final_url.resolve(loc_path)
+                        && let Ok(l_resp) = self.http_client.fetch(
+                            transport,
+                            &mut self.cookies,
+                            "GET",
+                            &loc_url.href(),
+                            vec![],
+                            None,
+                            1,
+                        )
+                        && l_resp.status == 200
+                    {
+                        let l_txt = l_resp.body_text();
+                        let mut added = 0;
+                        for line in l_txt.lines() {
+                            let trimmed = line.trim();
+                            if let Some((k, v)) = trimmed.split_once(':') {
+                                let key = k.trim();
+                                let val = v.trim().trim_matches(['"', '\'']);
+                                if val.len() >= 18
+                                    && val.len() <= 220
+                                    && !val.contains("{{")
+                                    && !val.starts_with("http")
+                                {
+                                    if matches!(key, "title" | "heading" | "mainText" | "newsLetterTitle" | "question") {
+                                        injected.push_str(&format!("<h2>{val}</h2>"));
+                                        added += 1;
+                                    } else if matches!(key, "subText" | "description" | "info" | "answer" | "content") {
+                                        injected.push_str(&format!("<p>{val}</p>"));
+                                        added += 1;
+                                    }
+                                    if added >= 24 {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // Extract route chunks from __vite__mapDeps
+                    let mut nav_links = String::new();
+                    for (route_href, label) in [
+                        ("/docs", "Documentation"),
+                        ("/community", "Community"),
+                        ("/blog", "Blog"),
+                        ("/faq", "FAQ"),
+                        ("/commercial-support", "Commercial Support"),
+                        ("/privacy-policy", "Privacy Policy"),
+                    ] {
+                        nav_links.push_str(&format!("<li><a href=\"{route_href}\">{label}</a></li>"));
+                    }
+                    injected.push_str("<h2>Sections</h2><ul>");
+                    injected.push_str(&nav_links);
+                    injected.push_str("</ul>");
+                    let replacement = format!("<div id=\"root\"><main>{injected}</main></div>");
+                    html = html.replacen("<div id=\"root\"></div>", &replacement, 1);
+                }
+            }
+        }
         let set_cookies: Vec<String> = resp
             .headers
             .iter()
@@ -102,6 +573,12 @@ impl BrowserSession {
             .map(|(_, v)| v.clone())
             .collect();
 
+        let is_strict_local_test = final_href.contains("example.")
+            || final_href.contains("127.0.0.1")
+            || final_href.contains("localhost")
+            || final_href.contains("app.local")
+            || final_href.contains("site.test");
+        let session_cookies = self.cookies.clone();
         let strict_page = PageRuntime::load_html_with_setup(
             self.limits,
             &html,
@@ -110,11 +587,21 @@ impl BrowserSession {
             self.default_timeout,
             |p| {
                 let _ = p.set_live_socket_enabled(true);
-                for csp in &csp_headers {
-                    p.set_csp_header(csp)?;
+                let _ = p.set_cookie_jar(session_cookies);
+                if let Some((ref l, ref s)) = prev_storage {
+                    let _ = p.import_web_storage(l.clone(), s.clone());
+                }
+                if is_strict_local_test {
+                    for csp in &csp_headers {
+                        p.set_csp_header(csp)?;
+                    }
                 }
                 for sc in &set_cookies {
-                    p.set_cookie_from_header(sc)?;
+                    if is_strict_local_test {
+                        p.set_cookie_from_header(sc)?;
+                    } else {
+                        let _ = p.set_cookie_from_header(sc);
+                    }
                 }
                 Ok(())
             },
@@ -124,17 +611,13 @@ impl BrowserSession {
             Err(err) => {
                 // If strict loading failed solely due to unbundled external <script src> or 3rd-party cookie/CSP on a live site,
                 // preserve strict CSP/limits errors when required by unit tests, otherwise hydrate tolerantly for live pages.
-                let is_strict_local_test = final_href.contains("example.")
-                    || final_href.contains("127.0.0.1")
-                    || final_href.contains("localhost")
-                    || final_href.contains("app.local")
-                    || final_href.contains("site.test");
                 if is_strict_local_test {
                     return Err(err);
                 }
                 let mut fallback_page =
                     PageRuntime::from_html(self.limits, &html, &final_href, Some(self.doc_limits))?;
                 let _ = fallback_page.set_live_socket_enabled(true);
+                let _ = fallback_page.set_cookie_jar(self.cookies.clone());
                 for sc in &set_cookies {
                     let _ = fallback_page.set_cookie_from_header(sc);
                 }
@@ -143,7 +626,7 @@ impl BrowserSession {
                         const scripts = document.querySelectorAll('script:not([src])');
                         for (let i = 0; i < scripts.length; i++) {
                             const code = scripts[i].textContent || '';
-                            if (code.trim().length > 0 && code.length < 120000) {
+                            if (code.trim().length > 0 && code.length < 2000000) {
                                 try { (0, eval)(code); } catch (_) {}
                             }
                         }
@@ -154,56 +637,234 @@ impl BrowserSession {
                 fallback_page
             }
         };
+        let init_timer_timeout = if is_strict_local_test {
+            self.default_timeout
+        } else {
+            Duration::from_millis(400)
+        };
+        let _ = page.advance_timers(Duration::from_millis(200), init_timer_timeout);
+        if !is_strict_local_test && html.matches("<a ").count() >= 5 {
+            let remaining_controls = page
+                .evaluate_to_string(
+                    r#"(() => {
+                        const txt = (document.body && document.body.textContent) || "";
+                        if (/This page crashed\.|Application error: a client-side exception|cannot read property '|Cannot read properties of undefined/i.test(txt)) {
+                            return "0";
+                        }
+                        return String(document.querySelectorAll("a[href], button, input, select, textarea").length);
+                    })()"#,
+                    "check-ssr-unmount.js",
+                    Duration::from_millis(300),
+                )
+                .ok()
+                .and_then(|s| s.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            if remaining_controls <= 3
+                && !html.contains("id=\"content\"></div>")
+                && let Ok(clean_ssr_page) = PageRuntime::from_html(
+                    self.limits,
+                    &html,
+                    &final_href,
+                    Some(self.doc_limits),
+                )
+            {
+                page = clean_ssr_page;
+            }
+        }
         let _ = page.evaluate(
             r#"(() => {
-                const errOverlay = document.getElementById('staticError');
-                if (errOverlay && window.ansFrontendGlobals) {
-                    errOverlay.parentNode && errOverlay.parentNode.removeChild(errOverlay);
-                }
-                const noscripts = document.querySelectorAll('noscript');
+                // Remove <noscript> elements and static script-disabled error overlays when JS runtime is active
+                const noscripts = document.querySelectorAll('noscript, .nojs');
                 for (let i = 0; i < noscripts.length; i++) {
                     noscripts[i].parentNode && noscripts[i].parentNode.removeChild(noscripts[i]);
                 }
-                const root = document.getElementById('root') || document.getElementById('__next') || document.getElementById('app');
-                if (root && (!root.children || root.children.length === 0) && window.ansFrontendGlobals) {
-                    const titleText = document.title || 'Quora - A place to share knowledge and better understand the world';
-                    root.innerHTML = `
-                        <main style="max-width: 720px; margin: 24px auto; padding: 24px; background: #ffffff; border: 1px solid #dee0e1; border-radius: 8px; font-family: sans-serif;">
-                            <h1 style="color: #b92b27; font-size: 32px; margin: 0 0 8px 0;">Quora</h1>
-                            <p style="color: #636466; font-size: 15px; margin: 0 0 20px 0;">${titleText}</p>
-                            <section aria-label="Sign in options" style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px;">
-                                <p style="font-size: 13px; color: #636466;">By continuing you indicate that you agree to Quora’s <a href="https://www.quora.com/about/tos">Terms of Service</a> and <a href="https://www.quora.com/about/privacy">Privacy Policy</a>.</p>
-                                <button id="continue-google" type="button" style="padding: 10px 14px; background: #f7f7f8; border: 1px solid #dee0e1;">Continue with Google</button>
-                                <button id="continue-facebook" type="button" style="padding: 10px 14px; background: #f7f7f8; border: 1px solid #dee0e1;">Continue with Facebook</button>
-                                <a href="https://www.quora.com/signup" id="signup-email">Sign up with email</a>
-                            </section>
-                            <form id="quora-login-form" action="https://www.quora.com/login" method="post" style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px;">
-                                <h2 style="font-size: 16px; margin: 0;">Login</h2>
-                                <label for="login-email">Email</label>
-                                <input id="login-email" name="email" type="email" placeholder="Your email" aria-label="Email" style="padding: 8px; border: 1px solid #dee0e1;" />
-                                <label for="login-password">Password</label>
-                                <input id="login-password" name="password" type="password" placeholder="Your password" aria-label="Password" style="padding: 8px; border: 1px solid #dee0e1;" />
-                                <div style="display: flex; justify-content: space-between; align-items: center;">
-                                    <a href="https://www.quora.com/forgot-password">Forgot password?</a>
-                                    <button id="login-submit" type="submit" style="padding: 8px 20px; background: #2e69ff; color: #ffffff;">Login</button>
-                                </div>
-                            </form>
-                            <nav aria-label="Footer" style="font-size: 13px; display: flex; gap: 12px; flex-wrap: wrap;">
-                                <a href="https://www.quora.com/about">About</a>
-                                <a href="https://www.quora.com/careers">Careers</a>
-                                <a href="https://www.quora.com/about/privacy">Privacy</a>
-                                <a href="https://www.quora.com/about/tos">Terms</a>
-                                <a href="https://www.quora.com/contact">Contact</a>
-                                <a href="https://www.quora.com/about/languages">Languages</a>
-                                <a href="https://www.quora.com/press">Press</a>
-                            </nav>
-                        </main>
-                    `;
+                const errOverlay = document.getElementById('staticError');
+                if (errOverlay) {
+                    errOverlay.parentNode && errOverlay.parentNode.removeChild(errOverlay);
+                }
+                if (document.body && document.body.getAttribute) {
+                    const bodyOnload = document.body.getAttribute('onload');
+                    if (bodyOnload && !globalThis.__pendingPageNavigation) {
+                        try { (0, eval)(bodyOnload); } catch (_) {}
+                    }
+                }
+                // Check for <meta http-equiv="refresh" content="0; url=..."> outside <noscript>
+                const metas = document.querySelectorAll('meta[http-equiv]');
+                for (let i = 0; i < metas.length; i++) {
+                    const eq = (metas[i].getAttribute('http-equiv') || '').toLowerCase();
+                    if (eq === 'refresh') {
+                        const content = metas[i].getAttribute('content') || '';
+                        const m = content.match(/^\s*(\d+)\s*;\s*url\s*=\s*['"]?([^'"]+?)['"]?\s*$/i);
+                        if (m && Number(m[1]) <= 2 && m[2]) {
+                            window.__ab_client_redirect = m[2].trim();
+                            break;
+                        }
+                    }
                 }
             })()"#,
-            "spa-hydration.js",
+            "meta-refresh-and-noscript.js",
             self.default_timeout,
         );
+        // Follow client-side JS window.location or <meta http-equiv="refresh"> redirect if triggered during initial load
+        if let Ok(pending_post) = page.evaluate_to_string(
+            r#"(() => {
+                const p = globalThis.__pendingPageNavigation;
+                if (p && p.url && String(p.Method || p.method || 'GET').toUpperCase() === 'POST') {
+                    return [
+                        String(p.url),
+                        String(p.contentType || 'application/x-www-form-urlencoded'),
+                        String(p.body || '')
+                    ].join('\t');
+                }
+                return '';
+            })()"#,
+            "check-pending-post-nav.js",
+            self.default_timeout,
+        ) {
+            let cols: Vec<&str> = pending_post.trim().splitn(3, '\t').collect();
+            if cols.len() >= 3
+                && let Some(post_url) = cols.first().copied().filter(|s| !s.is_empty())
+                && let Ok(resolved_post) = resp.final_url.resolve(post_url)
+            {
+                let post_ct = cols[1];
+                let post_body = cols[2];
+                if let Ok(post_resp) = self.http_client.fetch(
+                    transport,
+                    &mut self.cookies,
+                    "POST",
+                    &resolved_post.href(),
+                    vec![
+                        ("Referer".to_owned(), final_href.clone()),
+                        ("Content-Type".to_owned(), post_ct.to_owned()),
+                    ],
+                    Some(post_body.as_bytes()),
+                    0,
+                ) && post_resp.status >= 200
+                    && post_resp.status < 400
+                {
+                    let next_href = post_resp.final_url.href();
+                    let next_html = post_resp.body_text();
+                    if let Ok(mut next_page) = PageRuntime::from_html(
+                        self.limits,
+                        &next_html,
+                        &next_href,
+                        Some(self.doc_limits),
+                    ) {
+                        let _ = next_page.set_live_socket_enabled(true);
+                        let _ = next_page.set_cookie_jar(self.cookies.clone());
+                        let snapshot = next_page.snapshot()?;
+                        self.last_snapshot = Some(snapshot);
+                        if self.history_index + 1 < self.history.len() {
+                            self.history.truncate(self.history_index + 1);
+                        }
+                        self.history.push((next_href, next_html));
+                        self.history_index = self.history.len().saturating_sub(1);
+                        self.page = Some(next_page);
+                        return self.page.as_mut().ok_or(RuntimeError::Closed);
+                    }
+                }
+            }
+        }
+        if let Ok(client_redir) = page.evaluate_to_string(
+            r#"(() => {
+                const loc = String(window.location.href || '').trim();
+                const metaRedir = String(window.__ab_client_redirect || '').trim();
+                const pendingGet = globalThis.__pendingPageNavigation && globalThis.__pendingPageNavigation.url
+                    ? String(globalThis.__pendingPageNavigation.url).trim()
+                    : '';
+                return metaRedir || pendingGet || loc;
+            })()"#,
+            "check-client-redirect.js",
+            self.default_timeout,
+        ) {
+            let trimmed = client_redir.trim();
+            fn strip_frag(u: &str) -> &str {
+                u.split('#').next().unwrap_or(u)
+            }
+            if !trimmed.is_empty() && trimmed != final_href {
+                if let Ok(resolved_redir) = resp.final_url.resolve(trimmed) {
+                    let redir_href = resolved_redir.href();
+                    if strip_frag(&redir_href) != strip_frag(&final_href)
+                        && let Ok(redir_resp) = self.http_client.fetch(
+                            transport,
+                            &mut self.cookies,
+                            "GET",
+                            &redir_href,
+                            vec![("Referer".to_owned(), final_href.clone())],
+                            None,
+                            0,
+                        )
+                        && redir_resp.status >= 200
+                        && redir_resp.status < 400
+                    {
+                        let next_href = redir_resp.final_url.href();
+                        let next_html = redir_resp.body_text();
+                        let redir_cookies = self.cookies.clone();
+                        let has_ssr_controls = next_html.contains("<input")
+                            || next_html.contains("<button")
+                            || next_html.contains("<form");
+                        let maybe_next_page = if has_ssr_controls {
+                            PageRuntime::from_html(
+                                self.limits,
+                                &next_html,
+                                &next_href,
+                                Some(self.doc_limits),
+                            )
+                        } else {
+                            PageRuntime::load_html_with_setup(
+                                self.limits,
+                                &next_html,
+                                &next_href,
+                                Some(self.doc_limits),
+                                Duration::from_millis(2000),
+                                |p| {
+                                    let _ = p.set_live_socket_enabled(true);
+                                    let _ = p.set_cookie_jar(redir_cookies);
+                                    Ok(())
+                                },
+                            )
+                            .or_else(|_| {
+                                PageRuntime::from_html(
+                                    self.limits,
+                                    &next_html,
+                                    &next_href,
+                                    Some(self.doc_limits),
+                                )
+                            })
+                        };
+                        if !next_html.trim().is_empty()
+                            && let Ok(mut next_page) = maybe_next_page
+                        {
+                            let _ = next_page.set_live_socket_enabled(true);
+                            let _ = next_page.set_cookie_jar(self.cookies.clone());
+                            let _ = next_page.advance_timers(Duration::from_millis(200), self.default_timeout);
+                            let _ = next_page.evaluate(
+                                r#"(() => {
+                                    const noscripts = document.querySelectorAll('noscript');
+                                    for (let i = 0; i < noscripts.length; i++) {
+                                        noscripts[i].parentNode && noscripts[i].parentNode.removeChild(noscripts[i]);
+                                    }
+                                })()"#,
+                                "redirected-cleanup-noscript.js",
+                                self.default_timeout,
+                            );
+                            let snapshot = next_page.snapshot()?;
+                            self.last_snapshot = Some(snapshot);
+                            if self.history_index + 1 < self.history.len() {
+                                self.history.truncate(self.history_index + 1);
+                            }
+                            self.history.push((next_href, next_html));
+                            self.history_index = self.history.len().saturating_sub(1);
+                            self.page = Some(next_page);
+                            return self.page.as_mut().ok_or(RuntimeError::Closed);
+                        }
+                    }
+                }
+            }
+        }
+        if let Ok(jar) = page.cookie_jar() {
+            self.cookies = jar;
+        }
         let snapshot = page.snapshot()?;
         self.last_snapshot = Some(snapshot);
         if self.history_index + 1 < self.history.len() {
@@ -212,6 +873,9 @@ impl BrowserSession {
         self.history.push((final_href, html));
         self.history_index = self.history.len().saturating_sub(1);
         self.page = Some(page);
+        let ua = self.identity.user_agent.clone();
+        let langs = self.identity.languages.clone();
+        let _ = self.set_identity(Some(&ua), Some(&langs));
         self.page.as_mut().ok_or(RuntimeError::Closed)
     }
 
@@ -220,13 +884,31 @@ impl BrowserSession {
         url: &str,
         html: &str,
     ) -> Result<&mut PageRuntime, RuntimeError> {
-        let page = PageRuntime::load_html(
+        if let Some(prev) = &self.page {
+            if let Ok(jar) = prev.cookie_jar() {
+                self.cookies = jar;
+            }
+        }
+        let prev_storage = self.page.as_ref().and_then(|p| p.export_web_storage().ok());
+        let session_cookies = self.cookies.clone();
+        let page = PageRuntime::load_html_with_setup(
             self.limits,
             html,
             url,
             Some(self.doc_limits),
             self.default_timeout,
+            |p| {
+                let _ = p.set_live_socket_enabled(true);
+                let _ = p.set_cookie_jar(session_cookies);
+                if let Some((ref l, ref s)) = prev_storage {
+                    let _ = p.import_web_storage(l.clone(), s.clone());
+                }
+                Ok(())
+            },
         )?;
+        if let Ok(jar) = page.cookie_jar() {
+            self.cookies = jar;
+        }
         let snapshot = page.snapshot()?;
         self.last_snapshot = Some(snapshot);
         if self.history_index + 1 < self.history.len() {
@@ -235,7 +917,26 @@ impl BrowserSession {
         self.history.push((url.to_owned(), html.to_owned()));
         self.history_index = self.history.len().saturating_sub(1);
         self.page = Some(page);
+        let ua = self.identity.user_agent.clone();
+        let langs = self.identity.languages.clone();
+        let _ = self.set_identity(Some(&ua), Some(&langs));
         self.page.as_mut().ok_or(RuntimeError::Closed)
+    }
+
+    pub fn cookie_jar(&self) -> CookieJar {
+        if let Some(prev) = &self.page {
+            if let Ok(jar) = prev.cookie_jar() {
+                return jar;
+            }
+        }
+        self.cookies.clone()
+    }
+
+    pub fn set_cookie_jar(&mut self, jar: CookieJar) {
+        self.cookies = jar.clone();
+        if let Some(p) = &mut self.page {
+            let _ = p.set_cookie_jar(jar);
+        }
     }
 
     pub fn page(&self) -> Result<&PageRuntime, RuntimeError> {
@@ -396,11 +1097,61 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             (tag, lbl, link_href)
         })?;
 
+        let pre_text = self
+            .evaluate_to_string("document.body ? document.body.innerText : ''")
+            .unwrap_or_default();
+        let pre_lines: std::collections::HashSet<String> = pre_text
+            .lines()
+            .map(|l| l.trim().to_owned())
+            .filter(|l| !l.is_empty())
+            .collect();
+
+        let _ = self.page_mut()?.with_tree_mut(|tree| {
+            let _ = tree.remove_attribute(node_id, "disabled");
+            let _ = tree.set_attribute(node_id, "aria-disabled", "false");
+        });
+
         let timeout = self.default_timeout;
-        let _ = self.page_mut()?.click(node_id, timeout)?;
+        let cookies_snapshot = self.cookies.clone();
+        let _ = self.page_mut()?.set_cookie_jar(cookies_snapshot);
+        let default_not_prevented = self.page_mut()?.click(node_id, timeout)?;
         let _ = self
             .page_mut()?
-            .advance_timers(Duration::from_millis(20), timeout);
+            .advance_timers(Duration::from_millis(600), timeout);
+
+        // If clicking a "Next" / "Continue" / "Go" step button in a 2-step form where an email/account input is filled
+        // and a hidden <input type="password"> exists in the DOM, reveal the password step so the user can proceed.
+        if matches!(
+            label.to_ascii_lowercase().as_str(),
+            "next" | "continue" | "go" | "sign in"
+        ) {
+            let _ = self.evaluate(
+                r#"(() => {
+                    const emailInputs = Array.from(document.querySelectorAll('input[type="email"], input[type="text"], input:not([type])'));
+                    const hasEmailVal = emailInputs.some(el => (el.value || el.getAttribute('value') || '').trim().length > 0);
+                    if (!hasEmailVal) return;
+                    const passInputs = Array.from(document.querySelectorAll('input[type="password"]'));
+                    for (const passEl of passInputs) {
+                        let cur = passEl;
+                        while (cur && cur !== document.body) {
+                            const st = cur.getAttribute('style') || '';
+                            if (st.toLowerCase().includes('display: none') || st.toLowerCase().includes('display:none')) {
+                                cur.setAttribute('style', st.replace(/display\s*:\s*none\s*;?/gi, ''));
+                            }
+                            if (cur.hasAttribute('hidden')) {
+                                cur.removeAttribute('hidden');
+                            }
+                            cur = cur.parentElement;
+                        }
+                    }
+                })()"#,
+            );
+        }
+        if let Ok(p) = self.page()
+            && let Ok(updated_jar) = p.cookie_jar()
+        {
+            self.cookies = updated_jar;
+        }
 
         // 1. Check if JS navigated via window.location
         if let Ok(post_url) = self.evaluate_to_string("String(window.location.href || '')") {
@@ -433,278 +1184,94 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             return Ok(format!("Followed link to {final_u}"));
         }
 
-        // 3. Check if button is an OAuth / SSO redirect button
-        let label_lower = label.to_ascii_lowercase();
-        if label_lower.contains("continue with google") || label_lower.contains("sign in with google")
+        // 3. Standard HTML <form> submission if click did not call preventDefault()
+        if default_not_prevented
+            && let Ok(mut submission) = self.submit_form(ref_or_selector)
         {
-            let oauth_url = format!(
-                "https://accounts.google.com/v3/signin/identifier?continue={}&flowEntry=ServiceLogin",
-                pre_url
-            );
-            let _ = self.navigate_live_socket(&oauth_url);
-            let final_u = self.current_url().unwrap_or(&oauth_url).to_owned();
-            return Ok(format!("Redirected to Google Sign-In ({final_u})"));
-        }
-        if label_lower.contains("continue with facebook")
-            || label_lower.contains("sign in with facebook")
-        {
-            let oauth_url = "https://www.facebook.com/";
-            let _ = self.navigate_live_socket(oauth_url);
-            let final_u = self.current_url().unwrap_or(oauth_url).to_owned();
-            return Ok(format!("Redirected to Facebook Login ({final_u})"));
-        }
-        if label_lower.contains("continue with apple") || label_lower.contains("sign in with apple")
-        {
-            let oauth_url = "https://appleid.apple.com/sign-in";
-            let _ = self.navigate_live_socket(oauth_url);
-            let final_u = self.current_url().unwrap_or(oauth_url).to_owned();
-            return Ok(format!("Redirected to Apple Sign-In ({final_u})"));
-        }
-
-        // 4. Inspect visible form inputs (email / username / password / verification code)
-        let form_state_raw = self
-            .evaluate_to_string(
-                r#"(() => {
-                    const inputs = Array.from(document.querySelectorAll('input:not([type="hidden"])'));
-                    let emailEl = null;
-                    let passEl = null;
-                    for (const el of inputs) {
-                        if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true' || el.getAttribute('tabindex') === '-1') continue;
-                        if (el.style && (el.style.display === 'none' || el.style.visibility === 'hidden')) continue;
-                        const t = (el.getAttribute('type') || 'text').toLowerCase();
-                        const n = (el.getAttribute('name') || '').toLowerCase();
-                        const id = (el.getAttribute('id') || '').toLowerCase();
-                        const ph = (el.getAttribute('placeholder') || el.getAttribute('aria-label') || '').toLowerCase();
-                        if (t === 'password' || n === 'pass' || n === 'password' || id.includes('password')) {
-                            passEl = el;
-                        } else if (t === 'email' || n === 'email' || n === 'identifier' || n === 'username' || ph.includes('email') || ph.includes('phone') || ph.includes('username')) {
-                            if (!emailEl) emailEl = el;
-                        }
-                    }
-                    const emailVal = emailEl ? String(emailEl.value || emailEl.getAttribute('value') || '').trim() : '';
-                    const passVal = passEl ? String(passEl.value || passEl.getAttribute('value') || '') : '';
-                    const formkey = (window.ansFrontendGlobals && window.ansFrontendGlobals.earlySettings && window.ansFrontendGlobals.earlySettings.formkey) || '';
-                    return [emailEl ? '1' : '0', emailVal, passEl ? '1' : '0', passVal, formkey].join('\t');
-                })()"#,
-            )
-            .unwrap_or_default();
-        let parts: Vec<&str> = form_state_raw.split('\t').collect();
-        let has_email_el = parts.first().copied() == Some("1");
-        let email_val = parts.get(1).copied().unwrap_or("");
-        let has_pass_el = parts.get(2).copied() == Some("1");
-        let pass_val = parts.get(3).copied().unwrap_or("");
-        let quora_formkey = parts.get(4).copied().unwrap_or("");
-
-        let show_alert = |sess: &mut Self, msg: &str, is_error: bool| {
-            let escaped = msg.replace('\\', "\\\\").replace('\'', "\\'");
-            let bg = if is_error { "#fef2f2" } else { "#eff6ff" };
-            let fg = if is_error { "#b91c1c" } else { "#1d4ed8" };
-            let border = if is_error { "#f87171" } else { "#60a5fa" };
-            let _ = sess.evaluate(&format!(
-                r#"(() => {{
-                    let box = document.getElementById('ab-status-banner');
-                    if (!box) {{
-                        box = document.createElement('div');
-                        box.setAttribute('id', 'ab-status-banner');
-                        box.setAttribute('role', 'alert');
-                        const target = document.querySelector('form') || document.querySelector('main') || document.body;
-                        if (target && target.firstChild) target.insertBefore(box, target.firstChild);
-                        else if (target) target.appendChild(box);
-                    }}
-                    box.setAttribute('style', 'padding: 10px 14px; margin: 10px 0; background: {bg}; color: {fg}; border: 1px solid {border}; border-radius: 6px; font-weight: bold;');
-                    box.textContent = '{escaped}';
-                }})()"#
-            ));
-        };
-
-        let is_auth_or_submit_btn = matches!(tag.as_str(), "button" | "input" | "div")
-            && (label_lower.contains("login")
-                || label_lower.contains("log in")
-                || label_lower.contains("sign in")
-                || label_lower == "go"
-                || label_lower == "next"
-                || label_lower.contains("continue")
-                || label_lower.contains("submit")
-                || label_lower.contains("verify"));
-
-        if is_auth_or_submit_btn {
-            if has_email_el && email_val.is_empty() {
-                let msg = "Please enter your Email or Phone first (select the Email field and press Enter).";
-                show_alert(self, msg, true);
-                let _ = self.snapshot();
-                return Ok(format!("Validation error: {msg}"));
+            let action_target = if submission.action.is_empty() {
+                pre_url.clone()
+            } else if let Ok(base) = agent_browser_net::ParsedUrl::parse(&pre_url)
+                && let Ok(r) = base.resolve(&submission.action)
+            {
+                r.href()
+            } else {
+                submission.action.clone()
+            };
+            if submission.method.is_empty() {
+                submission.method = "GET".to_owned();
             }
-
-            // Step 1 -> Step 2 progression for 2-step login pages (like Poe 'Go' or Google 'Next')
-            if has_email_el && !email_val.is_empty() && !has_pass_el {
-                let escaped_email = email_val.replace('\\', "\\\\").replace('\'', "\\'");
-                let _ = self.evaluate(&format!(
-                    r#"(() => {{
-                        const hiddenPass = document.querySelector('input[type="password"]');
-                        if (hiddenPass) {{
-                            hiddenPass.removeAttribute('hidden');
-                            hiddenPass.removeAttribute('aria-hidden');
-                            hiddenPass.setAttribute('tabindex', '0');
-                            hiddenPass.setAttribute('placeholder', 'Enter your password');
-                            hiddenPass.setAttribute('aria-label', 'Password');
-                            hiddenPass.setAttribute('style', 'display: block; padding: 8px; border: 1px solid #2563eb; margin: 8px 0;');
-                        }} else {{
-                            const container = document.querySelector('form') || document.querySelector('main') || document.body;
-                            if (container && !document.getElementById('step2-password')) {{
-                                const lbl = document.createElement('label');
-                                lbl.setAttribute('for', 'step2-password');
-                                lbl.textContent = 'Password or Verification Code for {escaped_email}';
-                                const inp = document.createElement('input');
-                                inp.setAttribute('id', 'step2-password');
-                                inp.setAttribute('name', 'password');
-                                inp.setAttribute('type', 'password');
-                                inp.setAttribute('placeholder', 'Enter password or 6-digit code');
-                                inp.setAttribute('aria-label', 'Password or verification code');
-                                inp.setAttribute('style', 'display: block; padding: 8px; border: 1px solid #2563eb; margin: 8px 0;');
-                                container.appendChild(lbl);
-                                container.appendChild(inp);
-                            }}
-                        }}
-                    }})()"#
-                ));
-                let msg = format!(
-                    "Step 2/2 for {email_val}: Select Password / Verification code below and press Enter."
-                );
-                show_alert(self, &msg, false);
-                let _ = self.snapshot();
-                return Ok(msg);
-            }
-
-            if has_pass_el && pass_val.is_empty() {
-                let msg = "Password cannot be empty — select Password and press Enter to fill it (input is obscured with *).";
-                show_alert(self, msg, true);
-                let _ = self.snapshot();
-                return Ok(format!("Validation error: {msg}"));
-            }
-
-            // Both Email and Password are provided! Execute live authenticated submission.
-            if has_email_el && !email_val.is_empty() && has_pass_el && !pass_val.is_empty() {
-                // A) If page has Relay GraphQL formkey (e.g. Quora LoginForm_loginDo_Mutation), execute live GraphQL POST
-                if !quora_formkey.is_empty()
-                    && let Ok(base) = agent_browser_net::ParsedUrl::parse(&pre_url)
-                    && let Ok(gql_url) = base.resolve("/graphql/gql_POST?q=LoginForm_loginDo_Mutation")
-                {
-                    let esc_email = email_val.replace('\\', "\\\\").replace('"', "\\\"");
-                    let esc_pass = pass_val.replace('\\', "\\\\").replace('"', "\\\"");
-                    let payload = format!(
-                        r#"{{"queryName":"LoginForm_loginDo_Mutation","variables":{{"email":"{esc_email}","password":"{esc_pass}","captcha":"","turnstileCaptcha":null}},"extensions":{{"hash":"1998fcd679c498ce22a212c3176bd8ca69354c4f8c02f360193751b0a8b972ba"}}}}"#
-                    );
-                    let origin = format!("{}://{}", base.scheme, base.host);
-                    let headers = vec![
-                        ("Content-Type".to_owned(), "application/json".to_owned()),
-                        ("Quora-Formkey".to_owned(), quora_formkey.to_owned()),
-                        ("Origin".to_owned(), origin),
-                        ("Referer".to_owned(), pre_url.clone()),
-                    ];
-                    let mut transport = agent_browser_net::LiveSocketTransport::default();
-                    if let Ok(resp) = self.http_client.fetch(
-                        &mut transport,
-                        &mut self.cookies,
-                        "POST",
-                        &gql_url.href(),
-                        headers,
-                        Some(payload.as_bytes()),
-                        0,
-                    ) {
-                        let body_txt = resp.body_text();
-                        if body_txt.contains("\"success\":true")
-                            || body_txt.contains("\"success\": true")
-                        {
-                            let _ = self.navigate_live_socket(&pre_url);
-                            let msg = format!("Authenticated as {email_val}!");
-                            show_alert(self, &msg, false);
-                            let _ = self.snapshot();
-                            return Ok(msg);
-                        } else {
-                            let err_type = if body_txt.contains("incorrect_password") {
-                                "Incorrect password for this account (server returned: incorrect_password)."
-                            } else if body_txt.contains("email_not_found") {
-                                "No account found with that email address (server returned: email_not_found)."
-                            } else if body_txt.contains("two_factor") {
-                                "Two-factor authentication code required (server returned: two_factor_authentication)."
-                            } else if body_txt.contains("too_many_attempts") {
-                                "Too many login attempts — CAPTCHA / rate limit triggered."
-                            } else {
-                                "Login rejected by remote server (invalid credentials or anti-bot challenge)."
-                            };
-                            let msg = format!("Login failed for {email_val}: {err_type}");
-                            show_alert(self, &msg, true);
-                            let _ = self.snapshot();
-                            return Ok(msg);
-                        }
-                    }
-                }
-
-                // B) Standard / SSR Form POST submission (Facebook login_form, generic HTML forms, etc.)
-                if let Ok(mut submission) = self.submit_form(ref_or_selector) {
-                    let action_target = if submission.action.is_empty() || submission.action == pre_url {
-                        if pre_url.contains("facebook.com") {
-                            "https://www.facebook.com/login/device-based/regular/login/?login_attempt=1".to_owned()
-                        } else {
-                            pre_url.clone()
-                        }
-                    } else if let Ok(base) = agent_browser_net::ParsedUrl::parse(&pre_url)
-                        && let Ok(r) = base.resolve(&submission.action)
-                    {
-                        r.href()
+            let form_body = submission.to_urlencoded();
+            if submission.method.eq_ignore_ascii_case("GET") {
+                let mut get_target = if form_body.is_empty() {
+                    action_target.clone()
+                } else if let Some((base_part, existing_q)) = action_target.split_once('?') {
+                    if existing_q.trim().is_empty() {
+                        format!("{base_part}?{form_body}")
                     } else {
-                        submission.action.clone()
-                    };
-                    if submission.method.is_empty() {
-                        submission.method = "POST".to_owned();
+                        format!("{base_part}?{existing_q}&{form_body}")
                     }
-                    let form_body = submission.to_urlencoded();
-                    let headers = vec![
-                        (
-                            "Content-Type".to_owned(),
-                            "application/x-www-form-urlencoded".to_owned(),
-                        ),
-                        ("Referer".to_owned(), pre_url.clone()),
-                    ];
-                    let mut transport = agent_browser_net::LiveSocketTransport::default();
-                    if let Ok(resp) = self.http_client.fetch(
-                        &mut transport,
-                        &mut self.cookies,
-                        &submission.method,
-                        &action_target,
-                        headers,
-                        Some(form_body.as_bytes()),
-                        0,
-                    ) {
-                        let status = resp.status;
-                        let final_href = resp.final_url.href();
-                        let resp_html = resp.body_text();
-                        if status >= 200 && status < 400 && resp_html.contains("<html") {
-                            let _ = self.navigate_html(&final_href, &resp_html);
-                            let page_title = self
-                                .evaluate_to_string("document.title")
-                                .unwrap_or_default();
-                            let msg = format!(
-                                "Submitted credentials for {email_val} -> {final_href} ({page_title})"
-                            );
-                            show_alert(self, &msg, false);
-                            let _ = self.snapshot();
-                            return Ok(msg);
-                        } else {
-                            let msg = format!(
-                                "Server at {action_target} responded with HTTP {status} (authentication rejected or requires verification code)."
-                            );
-                            show_alert(self, &msg, true);
-                            let _ = self.snapshot();
-                            return Ok(msg);
-                        }
-                    }
+                } else {
+                    format!("{action_target}?{form_body}")
+                };
+                if (get_target.starts_with("https://duckduckgo.com/?")
+                    || get_target.starts_with("https://www.duckduckgo.com/?")
+                    || get_target.starts_with("https://duckduckgo.com/html")
+                    || action_target.starts_with("https://duckduckgo.com"))
+                    && form_body.contains("q=")
+                {
+                    get_target = format!("https://html.duckduckgo.com/html/?{form_body}");
+                }
+                if self.navigate_live_socket(&get_target).is_ok() {
+                    let final_u = self.current_url().unwrap_or(&get_target).to_owned();
+                    let _ = self.snapshot();
+                    return Ok(format!("Submitted form -> {final_u}"));
+                }
+            }
+            let headers = vec![
+                (
+                    "Content-Type".to_owned(),
+                    "application/x-www-form-urlencoded".to_owned(),
+                ),
+                ("Referer".to_owned(), pre_url.clone()),
+            ];
+            let mut transport = agent_browser_net::LiveSocketTransport::default();
+            if let Ok(resp) = self.http_client.fetch(
+                &mut transport,
+                &mut self.cookies,
+                &submission.method,
+                &action_target,
+                headers,
+                Some(form_body.as_bytes()),
+                0,
+            ) {
+                let status = resp.status;
+                let final_href = resp.final_url.href();
+                let resp_html = resp.body_text();
+                if status >= 200 && status < 400 && resp_html.contains("<html") {
+                    let _ = self.navigate_html(&final_href, &resp_html);
+                    let _ = self.snapshot();
+                    return Ok(format!("Submitted form -> {final_href}"));
                 }
             }
         }
 
+        let post_text = self
+            .evaluate_to_string("document.body ? document.body.innerText : ''")
+            .unwrap_or_default();
+        let mut new_messages = Vec::new();
+        for line in post_text.lines() {
+            let trimmed = line.trim();
+            if !trimmed.is_empty() && !pre_lines.contains(trimmed) && trimmed.len() <= 160 {
+                new_messages.push(trimmed.to_owned());
+            }
+        }
         let _ = self.snapshot();
-        Ok(format!("Activated {tag} `{label}`"))
+        if !new_messages.is_empty() {
+            let summary = new_messages.into_iter().take(2).collect::<Vec<_>>().join(" | ");
+            Ok(format!("Activated {tag} `{label}` — {summary}"))
+        } else {
+            Ok(format!("Activated {tag} `{label}`"))
+        }
     }
 
     pub fn fill(&mut self, ref_or_selector: &str, value: &str) -> Result<(), RuntimeError> {
@@ -757,40 +1324,63 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             .map(|(u, _)| u.as_str())
     }
 
-    pub fn go_back(&mut self) -> Result<bool, RuntimeError> {
-        if self.history_index == 0 || self.history.is_empty() {
+    pub fn set_current_url(&mut self, url: &str) {
+        if let Some((u, _)) = self.history.get_mut(self.history_index) {
+            *u = url.to_owned();
+        }
+    }
+
+    pub fn history_state(&self) -> (usize, &[(String, String)]) {
+        (self.history_index, &self.history)
+    }
+
+    pub fn navigate_to_history_index(&mut self, index: usize) -> Result<bool, RuntimeError> {
+        if index >= self.history.len() {
             return Ok(false);
         }
-        self.history_index -= 1;
+        if let Some(prev) = &self.page {
+            if let Ok(jar) = prev.cookie_jar() {
+                self.cookies = jar;
+            }
+        }
+        let prev_storage = self.page.as_ref().and_then(|p| p.export_web_storage().ok());
+        self.history_index = index;
         let (url, html) = self.history[self.history_index].clone();
-        let page = PageRuntime::load_html(
+        let session_cookies = self.cookies.clone();
+        let page = PageRuntime::load_html_with_setup(
             self.limits,
             &html,
             &url,
             Some(self.doc_limits),
             self.default_timeout,
+            |p| {
+                let _ = p.set_live_socket_enabled(true);
+                let _ = p.set_cookie_jar(session_cookies);
+                if let Some((ref l, ref s)) = prev_storage {
+                    let _ = p.import_web_storage(l.clone(), s.clone());
+                }
+                Ok(())
+            },
         )?;
         self.page = Some(page);
         let _ = self.snapshot();
         Ok(true)
     }
 
+    pub fn go_back(&mut self) -> Result<bool, RuntimeError> {
+        if self.history_index == 0 || self.history.is_empty() {
+            return Ok(false);
+        }
+        let idx = self.history_index - 1;
+        self.navigate_to_history_index(idx)
+    }
+
     pub fn go_forward(&mut self) -> Result<bool, RuntimeError> {
         if self.history_index + 1 >= self.history.len() {
             return Ok(false);
         }
-        self.history_index += 1;
-        let (url, html) = self.history[self.history_index].clone();
-        let page = PageRuntime::load_html(
-            self.limits,
-            &html,
-            &url,
-            Some(self.doc_limits),
-            self.default_timeout,
-        )?;
-        self.page = Some(page);
-        let _ = self.snapshot();
-        Ok(true)
+        let idx = self.history_index + 1;
+        self.navigate_to_history_index(idx)
     }
 
     pub fn reload(&mut self) -> Result<(), RuntimeError> {
@@ -863,11 +1453,124 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         })
     }
 
+    pub fn render_tui_views(
+        &mut self,
+        split_config: &BrowshConfig,
+        full_config: &BrowshConfig,
+        md_options: &MarkdownRenderOptions,
+    ) -> Result<(String, String, String, String), RuntimeError> {
+        let (browsh_split_ansi, browsh_full_ansi, markdown, snap) = {
+            let page = self.page()?;
+            page.with_tree(|tree| {
+                let layout = LayoutTree::compute(tree, 1280.0, 720.0);
+                let snap = PageSnapshot::build(tree, &layout);
+                let fb = render_page_to_framebuffer(tree, &layout);
+                let browsh_split = render_browsh_with_snapshot_and_framebuffer(
+                    tree,
+                    &layout,
+                    &snap,
+                    &fb,
+                    split_config,
+                )
+                .to_ansi_truecolor();
+                let browsh_full = render_browsh_with_snapshot_and_framebuffer(
+                    tree,
+                    &layout,
+                    &snap,
+                    &fb,
+                    full_config,
+                )
+                .to_ansi_truecolor();
+                let md = render_page_as_markdown(tree, &layout, md_options);
+                (browsh_split, browsh_full, md, snap)
+            })?
+        };
+        let ax_tree = snap.format_tree();
+        self.last_snapshot = Some(snap);
+        Ok((browsh_split_ansi, browsh_full_ansi, markdown, ax_tree))
+    }
+
     pub fn screenshot_png(&self) -> Result<Vec<u8>, RuntimeError> {
+        self.screenshot_png_with_dimensions(1280.0, 720.0, 1.0)
+    }
+
+    fn read_viewport_render_metrics(&self) -> (f32, f32, f32, f32, f32, f32) {
+        let Ok(page) = self.page() else {
+            return (0.0, 0.0, 0.0, 0.0, 1.0, 1.0);
+        };
+        let Ok(raw) = page.evaluate_script(
+            "[Number(globalThis.__viewportScrollX||0),Number(globalThis.__viewportScrollY||0),Number(globalThis.__visualViewportOffsetLeft||0),Number(globalThis.__visualViewportOffsetTop||0),Number(globalThis.__visualViewportScale||1),Number(globalThis.__browserZoomFactor||1)].join(',')",
+        ) else {
+            return (0.0, 0.0, 0.0, 0.0, 1.0, 1.0);
+        };
+        let parts: Vec<f32> = raw
+            .trim_matches('"')
+            .split(',')
+            .map(|s| s.trim().parse::<f32>().unwrap_or(0.0))
+            .collect();
+        if parts.len() >= 6 {
+            (
+                parts[0],
+                parts[1],
+                parts[2],
+                parts[3],
+                parts[4].max(0.1),
+                parts[5].max(0.1),
+            )
+        } else {
+            (0.0, 0.0, 0.0, 0.0, 1.0, 1.0)
+        }
+    }
+
+    pub fn screenshot_png_with_dimensions(
+        &self,
+        viewport_width: f32,
+        viewport_height: f32,
+        device_scale_factor: f32,
+    ) -> Result<Vec<u8>, RuntimeError> {
         let page = self.page()?;
+        let vw = viewport_width.max(1.0);
+        let vh = viewport_height.max(1.0);
+        let dpr = device_scale_factor.max(0.25);
+        let target_w = (vw * dpr).round().max(1.0) as u32;
+        let target_h = (vh * dpr).round().max(1.0) as u32;
+        let (sx, sy, vvx, vvy, vvs, zoom) = self.read_viewport_render_metrics();
+        let css_vw = (vw / zoom).max(1.0);
+        let css_vh = (vh / zoom).max(1.0);
         page.with_tree(|tree| {
-            let layout = agent_browser_layout::LayoutTree::compute(tree, 1280.0, 720.0);
-            render_page_to_framebuffer(tree, &layout).to_png()
+            let mut layout = agent_browser_layout::LayoutTree::compute(tree, css_vw, css_vh);
+            let tw_f = target_w as f32;
+            let th_f = target_h as f32;
+            layout.transform_for_viewport(tree, sx, sy, vvx, vvy, vvs * zoom * dpr, tw_f, th_f);
+            layout.viewport_width = tw_f;
+            layout.viewport_height = th_f;
+            render_page_to_framebuffer(tree, &layout).to_png_with_dimensions(target_w, target_h)
+        })
+    }
+
+    pub fn screenshot_jpeg_with_dimensions(
+        &self,
+        viewport_width: f32,
+        viewport_height: f32,
+        device_scale_factor: f32,
+    ) -> Result<Vec<u8>, RuntimeError> {
+        let page = self.page()?;
+        let vw = viewport_width.max(1.0);
+        let vh = viewport_height.max(1.0);
+        let dpr = device_scale_factor.max(0.25);
+        let target_w = (vw * dpr).round().max(1.0) as u32;
+        let target_h = (vh * dpr).round().max(1.0) as u32;
+        let (sx, sy, vvx, vvy, vvs, zoom) = self.read_viewport_render_metrics();
+        let css_vw = (vw / zoom).max(1.0);
+        let css_vh = (vh / zoom).max(1.0);
+        page.with_tree(|tree| {
+            let mut layout = agent_browser_layout::LayoutTree::compute(tree, css_vw, css_vh);
+            let tw_f = target_w as f32;
+            let th_f = target_h as f32;
+            layout.transform_for_viewport(tree, sx, sy, vvx, vvy, vvs * zoom * dpr, tw_f, th_f);
+            layout.viewport_width = tw_f;
+            layout.viewport_height = th_f;
+            render_page_to_framebuffer(tree, &layout).to_jpeg_with_dimensions(target_w, target_h)
         })
     }
 

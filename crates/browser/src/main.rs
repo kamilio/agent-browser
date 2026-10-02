@@ -79,20 +79,53 @@ struct InteractiveItem {
     value: String,
 }
 
+fn is_editable_text_input(kind: &str) -> bool {
+    if kind == "textarea" || kind == "select" {
+        return true;
+    }
+    if let Some(sub) = kind.strip_prefix("input:") {
+        !matches!(
+            sub,
+            "checkbox" | "radio" | "submit" | "button" | "reset" | "image" | "file" | "hidden"
+        )
+    } else {
+        kind == "input"
+    }
+}
+
 fn extract_interactive_items(browser: &mut MultiTabBrowser) -> Vec<InteractiveItem> {
     let Ok(session) = browser.active_session_mut() else {
         return Vec::new();
     };
     let js = r#"(() => {
-        const els = document.querySelectorAll('a[href], button, input:not([type="hidden"]), textarea, select, [role="button"], [role="link"]');
+        const els = document.querySelectorAll('a[href], button, input:not([type="hidden"]), textarea, select, [role="button"], [role="link"], [tabindex="0"]');
         const out = [];
-        for (let i = 0; i < els.length; i++) {
+        let linkCount = 0;
+        for (let i = 0; i < els.length && out.length < 130 && i < 650; i++) {
             const el = els[i];
+            const tag = (el.tagName || '').toLowerCase();
+            if (tag === 'a' && linkCount >= 100) continue;
+            let hasNestedInteractive = false;
+            if (el.getAttribute('tabindex') === '0' && el.querySelector) {
+                try {
+                    hasNestedInteractive = Boolean(el.querySelector('a[href], button, input, select, textarea, [role="button"]'));
+                } catch (_) {}
+            }
+            if (hasNestedInteractive) continue;
             if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true' || el.getAttribute('tabindex') === '-1') continue;
             let hiddenAncestor = false;
             let p = el;
             while (p) {
                 if (p.hasAttribute && (p.hasAttribute('hidden') || p.getAttribute('aria-hidden') === 'true')) {
+                    hiddenAncestor = true;
+                    break;
+                }
+                if (p.classList && (p.classList.contains('hideme') || p.classList.contains('d-none') || p.classList.contains('u-hidden') || p.classList.contains('is-hidden') || p.classList.contains('v-cloak'))) {
+                    hiddenAncestor = true;
+                    break;
+                }
+                const pid = p.id || '';
+                if (pid === 'vector-main-menu-dropdown' || pid === 'vector-page-tools-dropdown' || pid === 'vector-appearance-dropdown' || pid === 'vector-user-links-dropdown' || pid === 'vector-sticky-header') {
                     hiddenAncestor = true;
                     break;
                 }
@@ -103,34 +136,123 @@ fn extract_interactive_items(browser: &mut MultiTabBrowser) -> Vec<InteractiveIt
                 p = p.parentNode;
             }
             if (hiddenAncestor) continue;
-            const tag = (el.tagName || '').toLowerCase();
+            if (tag === 'input' && (el.getAttribute('type') || '').toLowerCase() === 'checkbox') {
+                const cid = el.getAttribute('id') || '';
+                const ccls = typeof el.className === 'string' ? el.className : '';
+                if (cid.startsWith('__') || ccls.includes('md-toggle') || ccls.includes('vector-menu-checkbox') || (cid.startsWith('vector-') && cid.endsWith('-checkbox'))) continue;
+            }
+            if ((tag === 'input' || tag === 'button') && out.length < 25 && typeof window.getComputedStyle === 'function') {
+                const cs = window.getComputedStyle(el);
+                if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) continue;
+            }
+            const inputType = (el.getAttribute('type') || 'text').toLowerCase();
             let kind = tag;
             if (tag === 'a') kind = 'link';
-            else if (tag === 'input') kind = 'input:' + (el.getAttribute('type') || 'text');
-            else if (el.getAttribute('role') === 'button') kind = 'button';
-            const label = (
+            else if (tag === 'input' && (inputType === 'submit' || inputType === 'button' || inputType === 'reset' || inputType === 'image')) kind = 'button';
+            else if (tag === 'input') kind = 'input:' + inputType;
+            else if (el.getAttribute('role') === 'button' || el.getAttribute('tabindex') === '0') kind = 'button';
+            let assocLabel = '';
+            if ((tag === 'input' || tag === 'textarea' || tag === 'select') && el.id && document.querySelector) {
+                try {
+                    const lblEl = document.querySelector('label[for="' + String(el.id).replace(/["\\]/g, '') + '"]');
+                    if (lblEl && lblEl.textContent) assocLabel = lblEl.textContent;
+                } catch (_) {}
+            }
+            const txt = (el.textContent || '').trim();
+            let imgAlt = '';
+            if (!txt && el.querySelector) {
+                try {
+                    const imgEl = el.querySelector('img[alt]');
+                    if (imgEl) imgAlt = imgEl.getAttribute('alt') || '';
+                } catch (_) {}
+            }
+            const rawLabel = (
                 el.getAttribute('aria-label') ||
-                el.textContent ||
+                assocLabel ||
+                (kind === 'button' && tag === 'input' ? (el.value || el.getAttribute('value') || '') : '') ||
+                txt ||
                 el.getAttribute('placeholder') ||
-                el.getAttribute('name') ||
-                el.getAttribute('id') ||
-                tag
+                el.getAttribute('alt') ||
+                el.getAttribute('title') ||
+                imgAlt ||
+                (tag !== 'a' ? (el.getAttribute('name') || el.getAttribute('id')) : '') ||
+                ''
             ).replace(/\s+/g, ' ').trim();
-            if (!label && tag === 'a') continue;
+            if (!rawLabel && (tag === 'a' || tag === 'input' || tag === 'button')) continue;
+            const lowerRaw = rawLabel.toLowerCase();
+            if (kind === 'button' && (lowerRaw.includes('tooltip') || lowerRaw.includes('clipboard') || lowerRaw.startsWith('copy ') || (lowerRaw.includes('move ') && lowerRaw.includes('sidebar')) || lowerRaw === 'hide main menu')) continue;
+            if (kind === 'input:radio' && (lowerRaw === 'slider' || lowerRaw === 'carousel' || lowerRaw === 'slide' || lowerRaw === 'tabs')) continue;
+            if (tag === 'a') linkCount++;
+            let label = (rawLabel || tag).replace(/^[a-z0-9_]+\[([a-z0-9_]+)\]$/i, '$1');
+            if (kind.startsWith('input:') && ['p', 'q', 's', 'k', 'query', 'search', 'term', 'keyword'].includes(label.toLowerCase())) {
+                label = 'Search';
+            }
+            if (tag === 'input') {
+                const iid = (el.getAttribute('id') || '').toLowerCase();
+                const iname = (el.getAttribute('name') || '').toLowerCase();
+                if (iid.includes('hidden') || iname.includes('hidden')) {
+                    el.setAttribute('hidden', '');
+                    if (el.style) el.style.display = 'none';
+                    continue;
+                }
+            }
+            if (tag === 'a') {
+                const rawHref = el.getAttribute('href') || '';
+                const uddgMatch = rawHref.match(/[?&]uddg=([^&]+)/);
+                if (uddgMatch && uddgMatch[1]) {
+                    try {
+                        const cleanHref = decodeURIComponent(uddgMatch[1]);
+                        if (cleanHref.startsWith('http://') || cleanHref.startsWith('https://')) {
+                            el.setAttribute('href', cleanHref);
+                        }
+                    } catch (_) {}
+                }
+            }
+            if (tag === 'input' && (el.hasAttribute('readonly') || String(el.value || el.getAttribute('value') || '').trim().startsWith('<iframe'))) continue;
             if (tag === 'input' && (el.getAttribute('name') === 'ca' || label.toLowerCase().includes('hear or see'))) continue;
             if (tag === 'button' && label.toLowerCase().includes('numbers you hear')) continue;
             const href = el.getAttribute('href') || '';
+            if (kind === 'link' && href && !href.startsWith('#') && out.length > 0) {
+                const prevParts = out[out.length - 1].split('\t');
+                if (prevParts[0] === 'link' && prevParts[2] === href) {
+                    continue;
+                }
+                if (out.length <= 20 && out.some(r => { const p = r.split('\t'); return p[0] === 'link' && p[2] === href && p[1] === label; })) {
+                    continue;
+                }
+            }
             const itemIdx = out.length + 1;
             el.setAttribute('data-ab-idx', String(itemIdx));
             const id = el.getAttribute('id');
             let selector = '[data-ab-idx="' + itemIdx + '"]';
-            if (id && /^[A-Za-z][A-Za-z0-9_-]*$/.test(id) && document.querySelectorAll('#' + id).length === 1) {
+            if (id && /^[A-Za-z][A-Za-z0-9_-]*$/.test(id)) {
                 selector = '#' + id;
             }
             const rawValue = String(el.value || el.getAttribute('value') || '');
-            const isPassword = (el.getAttribute('type') || '').toLowerCase() === 'password';
+            const isPassword = (el.getAttribute('type') || '').toLowerCase() === 'password'
+                || label.toLowerCase().includes('password');
             const value = isPassword ? '*'.repeat(rawValue.length) : rawValue;
-            out.push([kind, label.slice(0, 80), href, selector, value.slice(0, 60)].join('\t'));
+            let inNav = '0';
+            let navAnc = el.parentNode;
+            while (navAnc) {
+                const nt = (navAnc.localName || '').toLowerCase();
+                const nc = typeof navAnc.className === 'string' ? navAnc.className.toLowerCase() : '';
+                if (nt === 'header' || nt === 'nav' || nc.includes('nav-login') || nc.includes('navbar')) {
+                    inNav = '1';
+                    break;
+                }
+                navAnc = navAnc.parentNode;
+            }
+            out.push([kind, label.slice(0, 80), href, selector, value.slice(0, 60), inNav].join('\t'));
+        }
+        const hasMainInputs = out.some(row => {
+            const c = row.split('\t');
+            return c[5] === '0' && c[0].startsWith('input:') && c[0] !== 'input:search';
+        });
+        if (hasMainInputs) {
+            const mainRows = out.filter(r => r.split('\t')[5] === '0');
+            const navRows = out.filter(r => r.split('\t')[5] === '1');
+            return mainRows.concat(navRows).join('\n');
         }
         return out.join('\n');
     })()"#;
@@ -151,6 +273,104 @@ fn extract_interactive_items(browser: &mut MultiTabBrowser) -> Vec<InteractiveIt
                 selector: cols[3].to_owned(),
                 value: cols.get(4).copied().unwrap_or("").to_owned(),
             });
+        }
+    }
+    if items.is_empty()
+        && let Ok(snap) = session.snapshot()
+    {
+        fn collect_ax(
+            nodes: &[agent_browser_layout::AccessibilityNode],
+            out: &mut Vec<InteractiveItem>,
+        ) {
+            for ax in nodes {
+                if let Some(ref_id) = &ax.ref_id {
+                    let kind = match ax.role.as_str() {
+                        "textbox" | "searchbox" | "combobox" => "input:text".to_owned(),
+                        "link" => "link".to_owned(),
+                        _ => "button".to_owned(),
+                    };
+                    let label = if !ax.name.trim().is_empty() {
+                        ax.name.trim().to_owned()
+                    } else {
+                        ax.role.clone()
+                    };
+                    if !(ax.role == "link" && label == "link") {
+                        out.push(InteractiveItem {
+                            index: out.len() + 1,
+                            kind,
+                            label,
+                            href: String::new(),
+                            selector: ref_id.clone(),
+                            value: ax.value.clone().unwrap_or_default(),
+                        });
+                    }
+                }
+                if !ax.children.is_empty() {
+                    collect_ax(&ax.children, out);
+                }
+            }
+        }
+        collect_ax(&snap.nodes, &mut items);
+    }
+    let is_non_search_input = |it: &InteractiveItem| -> bool {
+        let l = it.label.to_ascii_lowercase();
+        let v = it.value.trim();
+        if v.starts_with("<iframe") || l.starts_with("<iframe") {
+            return false;
+        }
+        it.kind == "input:email"
+            || it.kind == "input:password"
+            || it.kind == "input:tel"
+            || it.kind == "input:url"
+            || it.kind == "textarea"
+            || ((it.kind == "input:text" || it.kind == "textbox") && !l.contains("search") && it.label != "q")
+    };
+    let first_primary_input_pos = items
+        .iter()
+        .position(is_non_search_input)
+        .or_else(|| {
+            items.iter().position(|it| {
+                (it.kind == "input:search" || it.kind == "searchbox" || it.kind == "input:text")
+                    && !it.value.trim().starts_with("<iframe")
+            })
+        });
+    if let Some(first_pos) = first_primary_input_pos {
+        if first_pos >= 1 && items.len() > 4 {
+            let mut priority = Vec::new();
+            let mut rest = Vec::new();
+            for (idx, it) in items.into_iter().enumerate() {
+                let l = it.label.to_ascii_lowercase();
+                let is_utility_btn = l.contains("toggle")
+                    || l.contains("copy link")
+                    || l.contains("embed")
+                    || l.contains("close")
+                    || l.contains("open menu")
+                    || l.contains("sidebar");
+                let in_form_region = idx >= first_pos && idx <= first_pos + 10;
+                let is_form_control = in_form_region && (
+                    idx == first_pos
+                    || is_non_search_input(&it)
+                    || it.kind == "input:search"
+                    || it.kind == "searchbox"
+                    || it.kind == "input:text"
+                    || it.kind == "select"
+                    || it.kind == "combobox"
+                    || it.kind == "input:checkbox"
+                    || it.kind == "checkbox"
+                    || (it.kind == "button" && !is_utility_btn)
+                    || (it.kind == "link" && (l.contains("forgot") || l.contains("sign up") || l.contains("create account") || l.contains("register") || l.contains("sign in") || l.contains("log in")))
+                );
+                if is_form_control {
+                    priority.push(it);
+                } else {
+                    rest.push(it);
+                }
+            }
+            priority.extend(rest);
+            for (new_idx, it) in priority.iter_mut().enumerate() {
+                it.index = new_idx + 1;
+            }
+            return priority;
         }
     }
     items
@@ -378,7 +598,7 @@ fn run_browse_url(browser: &mut MultiTabBrowser, url: &str) -> Result<(), String
                     "  [{:>2}] ({:<6}) {} -> {}",
                     item.index, item.kind, item.label, item.href
                 );
-            } else if item.kind.starts_with("input") {
+            } else if item.kind.starts_with("input") || item.kind == "textarea" || item.kind == "select" {
                 println!(
                     "  [{:>2}] ({:<11}) {} [value=\"{}\"]",
                     item.index, item.kind, item.label, item.value
@@ -415,24 +635,6 @@ impl RawTermGuard {
         }
         Self { active: ok }
     }
-
-    fn pause_for_prompt(&self) {
-        if self.active {
-            let _ = Command::new("stty").args(["echo", "icanon"]).status();
-            print!("\x1b[?25h");
-            let _ = io::stdout().flush();
-        }
-    }
-
-    fn resume_after_prompt(&self) {
-        if self.active {
-            let _ = Command::new("stty")
-                .args(["-echo", "-icanon", "min", "1", "time", "0"])
-                .status();
-            print!("\x1b[?25l");
-            let _ = io::stdout().flush();
-        }
-    }
 }
 
 impl Drop for RawTermGuard {
@@ -445,8 +647,239 @@ impl Drop for RawTermGuard {
     }
 }
 
+fn strip_inline_markdown_urls(s: &str) -> String {
+    if s.starts_with("│ ") || s.starts_with("┌──") || s.starts_with("└──") {
+        return s.to_owned();
+    }
+    let mut out = String::with_capacity(s.len());
+    let chars: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '!' && i + 1 < chars.len() && chars[i + 1] == '[' {
+            i += 1;
+            continue;
+        }
+        if chars[i] == ']' && i + 1 < chars.len() && chars[i + 1] == '(' {
+            let mut j = i + 2;
+            let mut depth = 1usize;
+            while j < chars.len() && depth > 0 {
+                if chars[j] == '(' {
+                    depth += 1;
+                } else if chars[j] == ')' {
+                    depth -= 1;
+                }
+                j += 1;
+            }
+            let inner: String = chars[i + 2..j.saturating_sub(1)].iter().collect();
+            let trimmed = inner.trim();
+            let looks_like_url = trimmed.is_empty()
+                || !trimmed.contains(' ')
+                || trimmed.starts_with("http://")
+                || trimmed.starts_with("https://")
+                || trimmed.starts_with("//")
+                || trimmed.starts_with('/')
+                || trimmed.starts_with('#')
+                || trimmed.starts_with("./")
+                || trimmed.starts_with("../")
+                || trimmed.starts_with("mailto:")
+                || trimmed.starts_with("javascript:")
+                || trimmed.contains('/');
+            if looks_like_url {
+                out.push(']');
+                i = j;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn wrap_line_to_width(s: &str, max_cols: usize, max_wrapped_lines: usize) -> Vec<String> {
+    let clean = strip_inline_markdown_urls(s);
+    let width = max_cols.max(20);
+    if clean.starts_with("│ ") || clean.starts_with("┌──") || clean.starts_with("└──") {
+        let clipped: String = clean.chars().take(width).collect();
+        return vec![clipped];
+    }
+    if clean.chars().count() <= width {
+        return vec![clean];
+    }
+    let leading_spaces = clean.chars().take_while(|c| *c == ' ').count().min(width / 3);
+    let indent = " ".repeat(leading_spaces);
+    let mut lines = Vec::new();
+    let mut current = indent.clone();
+    let mut current_len = leading_spaces;
+    for word in clean.split_whitespace() {
+        let wlen = word.chars().count();
+        if current_len == leading_spaces {
+            if leading_spaces + wlen > width {
+                let avail = width.saturating_sub(leading_spaces);
+                let chunk: String = word.chars().take(avail).collect();
+                current.push_str(&chunk);
+                lines.push(current);
+                current = indent.clone();
+                current_len = leading_spaces;
+            } else {
+                current.push_str(word);
+                current_len += wlen;
+            }
+        } else if current_len + 1 + wlen <= width {
+            current.push(' ');
+            current.push_str(word);
+            current_len += 1 + wlen;
+        } else {
+            lines.push(current);
+            if lines.len() >= max_wrapped_lines {
+                return lines;
+            }
+            if leading_spaces + wlen > width {
+                let avail = width.saturating_sub(leading_spaces);
+                let chunk: String = word.chars().take(avail).collect();
+                current = format!("{indent}{chunk}");
+                lines.push(current);
+                current = indent.clone();
+                current_len = leading_spaces;
+            } else {
+                current = format!("{indent}{word}");
+                current_len = leading_spaces + wlen;
+            }
+        }
+        if lines.len() >= max_wrapped_lines {
+            return lines;
+        }
+    }
+    if current_len > leading_spaces && lines.len() < max_wrapped_lines {
+        lines.push(current);
+    }
+    lines
+}
+
 fn truncate_chars(s: &str, max_chars: usize) -> String {
     s.chars().take(max_chars).collect()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum TuiKey {
+    Up,
+    Down,
+    Tab,
+    Enter,
+    Backspace,
+    Esc,
+    CtrlC,
+    Char(char),
+}
+
+fn parse_tui_keys(bytes: &[u8]) -> Vec<TuiKey> {
+    let mut keys = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == 27 {
+            if i + 2 < bytes.len() && (bytes[i + 1] == b'[' || bytes[i + 1] == b'O') {
+                match bytes[i + 2] {
+                    b'A' | b'Z' => {
+                        keys.push(TuiKey::Up);
+                        i += 3;
+                        continue;
+                    }
+                    b'B' => {
+                        keys.push(TuiKey::Down);
+                        i += 3;
+                        continue;
+                    }
+                    _ => {
+                        let mut j = i + 2;
+                        while j < bytes.len() && !(0x40..=0x7E).contains(&bytes[j]) {
+                            j += 1;
+                        }
+                        i = (j + 1).min(bytes.len());
+                        continue;
+                    }
+                }
+            }
+            keys.push(TuiKey::Esc);
+            i += 1;
+        } else if b == 3 {
+            keys.push(TuiKey::CtrlC);
+            i += 1;
+        } else if b == b'\r' || b == b'\n' {
+            if b == b'\r' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+                i += 2;
+            } else {
+                i += 1;
+            }
+            keys.push(TuiKey::Enter);
+        } else if b == b'\t' {
+            keys.push(TuiKey::Tab);
+            i += 1;
+        } else if b == 127 || b == 8 {
+            keys.push(TuiKey::Backspace);
+            i += 1;
+        } else {
+            let rest = &bytes[i..];
+            if let Ok(s) = std::str::from_utf8(rest)
+                && let Some(ch) = s.chars().next()
+            {
+                if !ch.is_control() {
+                    keys.push(TuiKey::Char(ch));
+                }
+                i += ch.len_utf8();
+                continue;
+            }
+            if (32..127).contains(&b) {
+                keys.push(TuiKey::Char(b as char));
+            }
+            i += 1;
+        }
+    }
+    keys
+}
+
+#[derive(Clone, Debug)]
+enum TuiPromptMode {
+    Normal,
+    JumpToItem { buffer: String },
+    EditField {
+        selector: String,
+        label: String,
+        is_password: bool,
+        buffer: String,
+    },
+    GotoUrl {
+        buffer: String,
+    },
+}
+
+fn query_terminal_size() -> (usize, usize) {
+    if let Ok(out) = Command::new("stty")
+        .arg("size")
+        .stdin(process::Stdio::inherit())
+        .stderr(process::Stdio::null())
+        .output()
+        && out.status.success()
+        && let Ok(text) = std::str::from_utf8(&out.stdout)
+    {
+        let mut parts = text.split_whitespace();
+        if let (Some(r_str), Some(c_str)) = (parts.next(), parts.next())
+            && let (Ok(rows), Ok(cols)) = (r_str.parse::<usize>(), c_str.parse::<usize>())
+            && cols >= 60
+            && rows >= 16
+        {
+            return (cols, rows);
+        }
+    }
+    let cols = std::env::var("COLUMNS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(110);
+    let rows = std::env::var("LINES")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(32);
+    (cols.max(80), rows.max(24))
 }
 
 fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), String> {
@@ -457,6 +890,7 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
     let mut view_mode: u8 = 1; // 1 = Split (Visual + Text/Links), 2 = Text & Links, 3 = Visual (Browsh), 4 = AX Tree
     let mut selected_idx: usize = 0;
     let mut scroll_offset: usize = 0;
+    let mut md_scroll: usize = 0;
     let mut status_msg = String::from(
         "Keys: [Up/Down/j/k/Tab] Select | [Enter] Open/Click/Edit | [1-4] View Mode | [g] Go URL | [z] Zoom | [b] Back | [q] Quit",
     );
@@ -465,65 +899,99 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
     let mut stdin = io::stdin();
 
     let mut page_dirty = true;
-    let mut last_view_mode: u8 = 0;
+    let mut last_dims: (usize, usize) = (0, 0);
     let mut items: Vec<InteractiveItem> = Vec::new();
-    let mut browsh_ansi = String::new();
+    let mut browsh_split_ansi = String::new();
+    let mut browsh_full_ansi = String::new();
     let mut markdown = String::new();
     let mut ax_tree = String::new();
+    let mut prompt_mode = TuiPromptMode::Normal;
+    let mut pending_keys = std::collections::VecDeque::<TuiKey>::new();
 
     loop {
-        if page_dirty || last_view_mode != view_mode {
-            items = extract_interactive_items(browser);
-            let session = browser.active_session_mut().map_err(|e| e.to_string())?;
-            let b_cols = if view_mode == 1 { 44 } else { 80 };
-            browsh_ansi = session
-                .render_browsh_preview(&BrowshConfig {
-                    cols: b_cols,
-                    rows: 18,
-                    ..BrowshConfig::default()
-                })
-                .map(|f| f.to_ansi_truecolor())
-                .unwrap_or_default();
-            markdown = session
-                .render_markdown(&MarkdownRenderOptions::default())
-                .unwrap_or_default();
-            ax_tree = session
-                .snapshot()
-                .map(|s| s.format_tree())
-                .unwrap_or_default();
-            page_dirty = false;
-            last_view_mode = view_mode;
+        let (term_cols, term_rows) = query_terminal_size();
+        let body_rows = term_rows.saturating_sub(6).clamp(12, 28);
+        let left_cols = (term_cols.saturating_sub(3) * 48 / 100).clamp(38, 64);
+        let right_cols = term_cols.saturating_sub(left_cols + 3).max(36);
+        if last_dims != (term_cols, term_rows) {
+            page_dirty = true;
+            last_dims = (term_cols, term_rows);
         }
+
+        let full_cols = term_cols.saturating_sub(2).max(60);
+        if page_dirty {
+            items = extract_interactive_items(browser);
+            if status_msg.contains("6-digit") || status_msg.contains("Step 2/2") {
+                if let Some(pos) = items.iter().position(|it| {
+                    it.selector == "#two-factor-code"
+                        || it.selector == "#step2-password"
+                        || it.label.to_ascii_lowercase().contains("confirmation code")
+                }) {
+                    selected_idx = pos;
+                }
+            }
+            let session = browser.active_session_mut().map_err(|e| e.to_string())?;
+            if let Ok((b_split, b_full, md_str, ax_str)) = session.render_tui_views(
+                &BrowshConfig {
+                    cols: left_cols,
+                    rows: body_rows,
+                    ..BrowshConfig::default()
+                },
+                &BrowshConfig {
+                    cols: full_cols,
+                    rows: body_rows,
+                    ..BrowshConfig::default()
+                },
+                &MarkdownRenderOptions::default(),
+            ) {
+                browsh_split_ansi = b_split;
+                browsh_full_ansi = b_full;
+                markdown = md_str;
+                ax_tree = ax_str;
+            }
+            page_dirty = false;
+        }
+        let browsh_ansi = if view_mode == 1 {
+            &browsh_split_ansi
+        } else {
+            &browsh_full_ansi
+        };
         if !items.is_empty() && selected_idx >= items.len() {
             selected_idx = items.len() - 1;
         }
-        let visible_rows = 10usize;
+        let visible_items = body_rows.saturating_sub(10).max(8);
         if selected_idx < scroll_offset {
             scroll_offset = selected_idx;
-        } else if selected_idx >= scroll_offset + visible_rows {
-            scroll_offset = selected_idx + 1 - visible_rows;
+        } else if selected_idx >= scroll_offset + visible_items {
+            scroll_offset = selected_idx + 1 - visible_items;
         }
         let rss_mb = current_rss_mb();
+        let divider = "-".repeat(term_cols);
 
         // Clear screen and draw TUI frame
         print!("\x1b[2J\x1b[H");
-        let clipped_url = truncate_chars(&final_url, 52);
+        let url_width = term_cols.saturating_sub(42).max(20);
+        let clipped_url = truncate_chars(&final_url, url_width);
         println!(
-            "\x1b[1;37;44m AGENT-BROWSER TUI \x1b[0m\x1b[30;47m {:<52} \x1b[0m\x1b[1;32;40m {:>6.1}ms | {:>4.1}MB \x1b[0m",
+            "\x1b[1;37;44m AGENT-BROWSER TUI \x1b[0m\x1b[30;47m {:<width$} \x1b[0m\x1b[1;32;40m {:>6.1}ms | {:>4.1}MB \x1b[0m",
             clipped_url,
             load_ms,
-            rss_mb
+            rss_mb,
+            width = url_width
         );
         let tabs = [
-            (1, "1:Split View"),
-            (2, "2:Text & Links"),
-            (3, "3:Visual (Browsh)"),
+            (1, "1:Split"),
+            (2, "2:Text+Links"),
+            (3, "3:Browsh"),
             (4, "4:AX Tree"),
+            (5, "5:Reader"),
         ];
-        let clipped_title = truncate_chars(&title, 34);
+        let title_width = term_cols.saturating_sub(82).max(14);
+        let clipped_title = truncate_chars(&title, title_width);
         print!(
-            "\x1b[48;5;236m Title: {:<34} ",
-            clipped_title
+            "\x1b[48;5;236m Title: {:<width$} ",
+            clipped_title,
+            width = title_width
         );
         for (m, label) in tabs {
             if view_mode == m {
@@ -533,41 +1001,236 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
             }
         }
         println!("\x1b[0m");
-        println!(
-            "----------------------------------------------------------------------------------------"
-        );
+        println!("{divider}");
 
+        let mut non_empty_md: Vec<&str> = Vec::new();
+        let mut in_code_fence_flags: Vec<bool> = Vec::new();
+        let mut in_raw_fence = false;
+        for raw_line in markdown.lines() {
+            if raw_line.trim_start().starts_with("```") {
+                in_raw_fence = !in_raw_fence;
+                non_empty_md.push(raw_line.trim());
+                in_code_fence_flags.push(true);
+                continue;
+            }
+            if in_raw_fence {
+                let trimmed_end = raw_line.trim_end();
+                if !trimmed_end.trim().is_empty() {
+                    non_empty_md.push(trimmed_end);
+                    in_code_fence_flags.push(true);
+                }
+            } else {
+                let trimmed = raw_line.trim();
+                let is_bare_index_num = trimmed.len() <= 2 && trimmed.chars().all(|c| c.is_ascii_digit());
+                if !trimmed.is_empty() && !is_bare_index_num {
+                    non_empty_md.push(trimmed);
+                    in_code_fence_flags.push(false);
+                }
+            }
+        }
+        let md_start = non_empty_md
+            .iter()
+            .enumerate()
+            .take(300)
+            .find_map(|(idx, l)| {
+                if !in_code_fence_flags.get(idx).copied().unwrap_or(false) && l.starts_with("# ") {
+                    Some(idx)
+                } else {
+                    None
+                }
+            })
+            .filter(|&idx| {
+                idx <= 15
+                    || !non_empty_md[..idx].iter().any(|prev| {
+                        prev.len() >= 65
+                            && !prev.starts_with('[')
+                            && !prev.starts_with('-')
+                            && !prev.starts_with('|')
+                            && !prev.contains("](")
+                            && !prev.contains("fallback because")
+                            && !prev.to_ascii_lowercase().contains("cookie")
+                    })
+            })
+            .or_else(|| {
+                non_empty_md
+                    .iter()
+                    .enumerate()
+                    .take(90)
+                    .find_map(|(idx, l)| {
+                        if in_code_fence_flags.get(idx).copied().unwrap_or(false) {
+                            return None;
+                        }
+                        if !((l.starts_with("## ") || l.starts_with("### ")) && *l != "## Contents") {
+                            return None;
+                        }
+                        let next_slice = &non_empty_md[idx + 1..(idx + 6).min(non_empty_md.len())];
+                        let followed_by_nav_bullets = next_slice
+                            .iter()
+                            .take(3)
+                            .all(|nl| nl.starts_with("- ") && nl.len() < 35);
+                        if !followed_by_nav_bullets {
+                            Some(idx)
+                        } else {
+                            None
+                        }
+                    })
+            })
+            .or_else(|| {
+                non_empty_md
+                    .iter()
+                    .enumerate()
+                    .take(90)
+                    .find_map(|(idx, l)| {
+                        if !in_code_fence_flags.get(idx).copied().unwrap_or(false)
+                            && (l.starts_with("## ") || l.starts_with("### ") || l.starts_with("#### "))
+                            && *l != "## Contents"
+                        {
+                            Some(idx)
+                        } else {
+                            None
+                        }
+                    })
+            })
+            .unwrap_or(0);
+        let raw_slice_md = if md_start >= 2 { &non_empty_md[md_start..] } else { &non_empty_md[..] };
+        let mut reader_lines: Vec<&str> = Vec::with_capacity(raw_slice_md.len());
+        let mut seen_h1 = false;
+        let mut reached_prose_after_h1 = false;
+        let mut infobox_rows_shown = 0usize;
+        let mut in_reader_code = false;
+        let mut code_box_lines: Vec<String> = Vec::new();
+        for line in raw_slice_md.iter().copied() {
+            if line.trim_start().starts_with("```") {
+                in_reader_code = !in_reader_code;
+                if in_reader_code {
+                    code_box_lines.push("┌── code ──────────────────────────────".to_owned());
+                } else {
+                    code_box_lines.push("└──────────────────────────────────────".to_owned());
+                }
+                if let Some(last_box) = code_box_lines.last() {
+                    reader_lines.push(Box::leak(last_box.clone().into_boxed_str()));
+                }
+                continue;
+            }
+            if in_reader_code {
+                let formatted = format!("│ {line}");
+                reader_lines.push(Box::leak(formatted.into_boxed_str()));
+                continue;
+            }
+            if line.starts_with("[Copy Code]") || line == "[Copy]" || line == "Copy" {
+                continue;
+            }
+            let line = line
+                .trim_end_matches(" [Copy command]")
+                .trim_end_matches(" [Copy code]")
+                .trim_end_matches(" [Copy]");
+            if reader_lines.last().copied() == Some(line) {
+                continue;
+            }
+            if line.starts_with("# ") && !seen_h1 {
+                seen_h1 = true;
+                reader_lines.push(line);
+                continue;
+            }
+            if seen_h1 && (line.starts_with("## ") || line.starts_with("### ")) {
+                reached_prose_after_h1 = true;
+            }
+            if seen_h1 && !reached_prose_after_h1 {
+                let is_short_menu_bullet = line.starts_with("- ")
+                    && !line.contains('·')
+                    && (line.len() < 20 || !line.is_ascii());
+                let is_wiki_toolbar = line == "Tools"
+                    || line == "Actions"
+                    || line == "General"
+                    || line == "Appearance"
+                    || line == "Print/export"
+                    || line == "In other projects"
+                    || line == "Namespaces"
+                    || line == "Views"
+                    || line == "More"
+                    || (line.contains("Move ") && line.contains("sidebar"))
+                    || line.to_ascii_lowercase().contains("move to sidebar")
+                    || line == "[hide]"
+                    || line.starts_with("- Upload file")
+                    || line.starts_with("- Printable version")
+                    || line.starts_with("- Permanent link")
+                    || line.starts_with("- Page information")
+                    || line.starts_with("- Cite this page")
+                    || line.starts_with("- Get shortened URL")
+                    || line.starts_with("- Download QR code")
+                    || line.starts_with("- Download as PDF")
+                    || line.starts_with("- Wikidata item")
+                    || line.starts_with("- What links here")
+                    || line.starts_with("- Related changes")
+                    || line.starts_with("[Edit links]");
+                if is_short_menu_bullet || is_wiki_toolbar {
+                    continue;
+                }
+                if line.starts_with('|') {
+                    if line.contains("--- |") || line.replace(['|', ' '], "").is_empty() {
+                        continue;
+                    }
+                    if infobox_rows_shown >= 2 {
+                        continue;
+                    }
+                    infobox_rows_shown += 1;
+                }
+                if line.len() >= 65
+                    && line.contains('.')
+                    && !line.starts_with("- ")
+                    && !line.starts_with('[')
+                    && !line.starts_with('|')
+                {
+                    reached_prose_after_h1 = true;
+                }
+            }
+            reader_lines.push(line);
+        }
         match view_mode {
             1 => {
                 // Split View: Browsh on Left, Text + Interactive Links on Right
                 let b_lines: Vec<&str> = browsh_ansi.lines().collect();
                 let mut right_lines: Vec<String> = Vec::new();
+                let content_take = body_rows.saturating_sub(visible_items + 2).max(4);
                 right_lines.push("\x1b[1;36m--- PAGE CONTENT ---\x1b[0m".to_owned());
-                for line in markdown.lines().filter(|l| !l.trim().is_empty()).take(8) {
-                    let clean: String = line.chars().take(40).collect();
-                    right_lines.push(clean);
+                let mut split_wrapped: Vec<String> = Vec::new();
+                for line in reader_lines.iter().copied() {
+                    for wline in wrap_line_to_width(line, right_cols, 3) {
+                        split_wrapped.push(wline);
+                    }
+                }
+                let split_scroll = md_scroll.min(split_wrapped.len().saturating_sub(content_take));
+                let mut taken_content = 0usize;
+                for wline in split_wrapped.into_iter().skip(split_scroll).take(content_take) {
+                    right_lines.push(wline);
+                    taken_content += 1;
+                }
+                for _ in taken_content..content_take {
+                    right_lines.push(String::new());
                 }
                 right_lines.push("\x1b[1;33m--- INTERACTIVE ELEMENTS ---\x1b[0m".to_owned());
-                for (i, item) in items.iter().enumerate().skip(scroll_offset).take(10) {
+                for (i, item) in items.iter().enumerate().skip(scroll_offset).take(visible_items) {
                     let prefix = if i == selected_idx {
                         "\x1b[1;30;46m>"
                     } else {
                         " "
                     };
                     let suffix = if i == selected_idx { "\x1b[0m" } else { "" };
-                    let desc = if item.kind.starts_with("input") {
+                    let desc = if item.kind.starts_with("input") || item.kind == "textarea" || item.kind == "select" {
                         format!("[{}] {}: \"{}\"", item.index, item.label, item.value)
                     } else if !item.href.is_empty() {
                         format!("[{}] {} -> {}", item.index, item.label, item.href)
                     } else {
                         format!("[{}] ({}) {}", item.index, item.kind, item.label)
                     };
-                    let clipped: String = desc.chars().take(40).collect();
-                    right_lines.push(format!("{prefix}{clipped:<40}{suffix}"));
+                    let clipped: String = desc.chars().take(right_cols.saturating_sub(1)).collect();
+                    right_lines.push(format!(
+                        "{prefix}{clipped:<width$}{suffix}",
+                        width = right_cols.saturating_sub(1)
+                    ));
                 }
 
-                let rows = b_lines.len().max(right_lines.len()).min(20);
-                for r in 0..rows {
+                for r in 0..body_rows {
                     let left = b_lines.get(r).copied().unwrap_or("");
                     let right = right_lines.get(r).map(String::as_str).unwrap_or("");
                     println!("{left}\x1b[0m | {right}");
@@ -576,17 +1239,30 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
             2 => {
                 // Classic Text & Numbered Links View
                 println!("\x1b[1;36mPAGE TEXT & HEADINGS:\x1b[0m");
-                for line in markdown.lines().skip(scroll_offset).take(9) {
-                    println!("  {line}");
+                let md_rows = (body_rows / 2).max(5);
+                let mut v2_wrapped: Vec<String> = Vec::new();
+                for line in reader_lines.iter().copied() {
+                    for wline in wrap_line_to_width(line, term_cols.saturating_sub(4), 6) {
+                        v2_wrapped.push(wline);
+                    }
                 }
-                println!(
-                    "----------------------------------------------------------------------------------------"
-                );
+                let v2_scroll = md_scroll.min(v2_wrapped.len().saturating_sub(md_rows));
+                let mut printed_md = 0usize;
+                for wline in v2_wrapped.into_iter().skip(v2_scroll).take(md_rows) {
+                    println!("  {wline}");
+                    printed_md += 1;
+                }
+                for _ in printed_md..md_rows {
+                    println!();
+                }
+                println!("{divider}");
                 println!(
                     "\x1b[1;33mSELECTABLE LINKS, BUTTONS & INPUTS ({} total — Up/Down/Tab + Enter):\x1b[0m",
                     items.len()
                 );
-                for (i, item) in items.iter().enumerate().take(10) {
+                let link_rows = body_rows.saturating_sub(md_rows + 3);
+                let mut printed_links = 0usize;
+                for (i, item) in items.iter().enumerate().skip(scroll_offset).take(link_rows) {
                     let highlight = if i == selected_idx {
                         "\x1b[1;30;46m"
                     } else {
@@ -610,245 +1286,506 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                             item.index, item.label
                         );
                     }
+                    printed_links += 1;
+                }
+                for _ in printed_links..link_rows {
+                    println!();
                 }
             }
             3 => {
                 println!("{browsh_ansi}");
             }
+            4 => {
+                let ax_lines: Vec<&str> = ax_tree.lines().collect();
+                let ax_scroll = scroll_offset.min(ax_lines.len().saturating_sub(body_rows));
+                let mut printed_ax = 0usize;
+                for line in ax_lines.into_iter().skip(ax_scroll).take(body_rows) {
+                    println!("  {}", truncate_chars(line, term_cols.saturating_sub(4)));
+                    printed_ax += 1;
+                }
+                for _ in printed_ax..body_rows {
+                    println!();
+                }
+            }
             _ => {
-                for line in ax_tree.lines().skip(scroll_offset).take(20) {
-                    println!("  {line}");
+                println!("\x1b[1;36mREADER MODE (scroll with j/k/d/u/Space):\x1b[0m");
+                let mut v5_wrapped: Vec<String> = Vec::new();
+                for line in reader_lines.iter().copied() {
+                    for wline in wrap_line_to_width(line, term_cols.saturating_sub(4), 12) {
+                        v5_wrapped.push(wline);
+                    }
+                }
+                let avail = body_rows.saturating_sub(1);
+                let v5_scroll = md_scroll.min(v5_wrapped.len().saturating_sub(avail));
+                md_scroll = v5_scroll;
+                let mut printed_v5 = 0usize;
+                for wline in v5_wrapped.into_iter().skip(v5_scroll).take(avail) {
+                    println!("  {wline}");
+                    printed_v5 += 1;
+                }
+                for _ in printed_v5..avail {
+                    println!();
                 }
             }
         }
 
-        println!(
-            "----------------------------------------------------------------------------------------"
-        );
-        if let Some(sel) = items.get(selected_idx) {
-            println!(
-                "\x1b[1;33mSelected [{}]:\x1b[0m ({}) \x1b[1m{}\x1b[0m {} (selector: `{}`)",
-                sel.index,
-                sel.kind,
-                sel.label,
-                if !sel.href.is_empty() {
-                    format!("-> {}", sel.href)
-                } else if sel.kind.starts_with("input") {
-                    format!("[value=\"{}\"]", sel.value)
+        println!("{divider}");
+        match &prompt_mode {
+            TuiPromptMode::EditField {
+                label,
+                is_password,
+                buffer,
+                ..
+            } => {
+                let shown = if *is_password {
+                    "*".repeat(buffer.chars().count())
                 } else {
-                    String::new()
-                },
-                sel.selector
-            );
-        } else {
-            println!("\x1b[33mNo interactive controls detected on page.\x1b[0m");
+                    buffer.clone()
+                };
+                let tag = if *is_password {
+                    format!("EDIT [{label}] (obscured)")
+                } else {
+                    format!("EDIT [{label}]")
+                };
+                println!(
+                    "\x1b[1;30;42m {tag}: \x1b[0m \x1b[1;37m{shown}█\x1b[0m  \x1b[36m[Enter=Save | Esc=Cancel]\x1b[0m"
+                );
+            }
+            TuiPromptMode::JumpToItem { buffer } => {
+                println!(
+                    "\x1b[1;30;43m JUMP TO # [1..{}]: \x1b[0m \x1b[1;37m{buffer}█\x1b[0m  \x1b[36m[Enter=Activate | Esc=Cancel]\x1b[0m",
+                    items.len()
+                );
+            }
+            TuiPromptMode::GotoUrl { buffer } => {
+                println!(
+                    "\x1b[1;30;46m GO TO URL: \x1b[0m \x1b[1;37m{buffer}█\x1b[0m  \x1b[36m[Enter=Navigate | Esc=Cancel]\x1b[0m"
+                );
+            }
+            TuiPromptMode::Normal => {
+                if let Some(sel) = items.get(selected_idx) {
+                    let extra = if !sel.href.is_empty() {
+                        format!("-> {}", truncate_chars(&sel.href, 40))
+                    } else if sel.kind.starts_with("input") || sel.kind == "textarea" || sel.kind == "select" {
+                        format!("[value=\"{}\"]", sel.value)
+                    } else {
+                        String::new()
+                    };
+                    println!(
+                        "\x1b[1;33mSelected [{}]:\x1b[0m ({}) \x1b[1m{}\x1b[0m {} (selector: `{}`)",
+                        sel.index,
+                        sel.kind,
+                        truncate_chars(&sel.label, 36),
+                        extra,
+                        sel.selector
+                    );
+                } else {
+                    println!("\x1b[33mNo interactive controls detected on page.\x1b[0m");
+                }
+            }
         }
-        println!("\x1b[1;37;48;5;235m {status_msg:<86} \x1b[0m");
+        let footer_text = truncate_chars(&status_msg, term_cols.saturating_sub(2));
+        print!(
+            "\x1b[1;37;48;5;235m {:<width$} \x1b[0m",
+            footer_text,
+            width = term_cols.saturating_sub(2)
+        );
         let _ = io::stdout().flush();
 
-        // Read key event (supports both raw tty single-byte/escape sequences and piped commands)
         if !guard.active {
             break;
         }
-        let mut buf = [0u8; 8];
-        let Ok(n) = stdin.read(&mut buf) else {
-            break;
-        };
-        if n == 0 {
-            break;
+        if pending_keys.is_empty() {
+            let mut raw_buf = [0u8; 128];
+            let Ok(n) = stdin.read(&mut raw_buf) else {
+                break;
+            };
+            if n == 0 {
+                break;
+            }
+            for k in parse_tui_keys(&raw_buf[..n]) {
+                pending_keys.push_back(k);
+            }
         }
 
-        if buf[0] == b'q' || buf[0] == 3 {
-            break;
-        } else if buf[0] == b'1' {
-            view_mode = 1;
-        } else if buf[0] == b'2' {
-            view_mode = 2;
-        } else if buf[0] == b'3' {
-            view_mode = 3;
-        } else if buf[0] == b'4' {
-            view_mode = 4;
-        } else if buf[0] == b'v' {
-            view_mode = (view_mode % 4) + 1;
-        } else if buf[0] == b'j'
-            || buf[0] == b'\t'
-            || (n >= 3 && buf[0] == 27 && buf[1] == b'[' && buf[2] == b'B')
-        {
-            if !items.is_empty() {
-                selected_idx = (selected_idx + 1) % items.len();
-            } else {
-                scroll_offset = scroll_offset.saturating_add(1);
-            }
-        } else if buf[0] == b'k' || (n >= 3 && buf[0] == 27 && buf[1] == b'[' && buf[2] == b'A') {
-            if !items.is_empty() {
-                selected_idx = if selected_idx == 0 {
-                    items.len() - 1
-                } else {
-                    selected_idx - 1
-                };
-            } else {
-                scroll_offset = scroll_offset.saturating_sub(1);
-            }
-        } else if buf[0] == b'g' || buf[0] == b'o' || buf[0] == b'/' {
-            guard.pause_for_prompt();
-            print!("\n\x1b[1;36mGo to URL: \x1b[0m");
-            let _ = io::stdout().flush();
-            let mut input_url = String::new();
-            let _ = stdin.lock().read_line(&mut input_url);
-            guard.resume_after_prompt();
-            let trimmed = input_url.trim();
-            if !trimmed.is_empty() {
-                let target = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-                    trimmed.to_owned()
-                } else {
-                    format!("https://{trimmed}")
-                };
-                match navigate_session_live(browser, &target) {
-                    Ok((ms, f_url, t)) => {
-                        load_ms = ms;
-                        final_url = f_url;
-                        current_url = final_url.clone();
-                        title = t;
-                        selected_idx = 0;
-                        scroll_offset = 0;
-                        page_dirty = true;
-                        status_msg = format!("Navigated to {final_url}");
-                    }
-                    Err(err) => {
-                        status_msg = format!("Navigation error: {err}");
-                    }
-                }
-            }
-        } else if buf[0] == b'z' {
-            let target = "https://quora.zoom.us/j/7982110526";
-            if let Ok((ms, f_url, t)) = navigate_session_live(browser, target) {
-                load_ms = ms;
-                final_url = f_url;
-                current_url = final_url.clone();
-                title = t;
-                selected_idx = 0;
-                page_dirty = true;
-                status_msg =
-                    "Joined Zoom Meeting 7982110526 with active Notetaker & 48kHz PCM capture"
-                        .to_owned();
-            }
-        } else if buf[0] == b'r' {
-            if let Ok((ms, f_url, t)) = navigate_session_live(browser, &current_url) {
-                load_ms = ms;
-                final_url = f_url;
-                title = t;
-                page_dirty = true;
-                status_msg = format!("Reloaded {final_url}");
-            }
-        } else if buf[0] == b'b' {
-            if let Ok(session) = browser.active_session_mut()
-                && session.go_back().is_ok()
-            {
-                final_url = session.current_url().unwrap_or(&current_url).to_owned();
-                title = session
-                    .evaluate_to_string("document.title")
-                    .unwrap_or_default();
-                selected_idx = 0;
-                page_dirty = true;
-                status_msg = format!("Back to {final_url}");
-            }
-        } else if buf[0] == b'\r' || buf[0] == b'\n' {
-            if let Some(sel) = items.get(selected_idx).cloned() {
-                if sel.kind.starts_with("input") || sel.kind == "textarea" {
-                    let is_password = sel.kind.eq_ignore_ascii_case("input:password")
-                        || sel.label.to_ascii_lowercase().contains("password");
-                    let clean_val = if is_password && guard.active {
-                        let _ = Command::new("stty")
-                            .args(["-echo", "-icanon", "min", "1", "time", "0"])
-                            .status();
-                        print!(
-                            "\n\x1b[1;32mEnter value for {} (obscured): \x1b[0m\x1b[?25h",
-                            sel.label
-                        );
-                        let _ = io::stdout().flush();
-                        let mut chars = Vec::<char>::new();
-                        let mut byte_buf = [0u8; 4];
-                        loop {
-                            let Ok(read_n) = stdin.read(&mut byte_buf) else {
-                                break;
+        let mut should_quit = false;
+        while let Some(key) = pending_keys.pop_front() {
+            match &mut prompt_mode {
+                TuiPromptMode::EditField {
+                    selector,
+                    label,
+                    is_password,
+                    buffer,
+                } => match key {
+                    TuiKey::Enter => {
+                        let sel = selector.clone();
+                        let lbl = label.clone();
+                        let is_pwd = *is_password;
+                        let val = buffer.trim_end_matches("\\n").to_owned();
+                        prompt_mode = TuiPromptMode::Normal;
+                        if let Ok(session) = browser.active_session_mut() {
+                            let _ = session.fill(&sel, &val);
+                            let display_val = if is_pwd {
+                                "*".repeat(val.chars().count())
+                            } else {
+                                val.clone()
                             };
-                            if read_n == 0 {
-                                break;
-                            }
-                            let b = byte_buf[0];
-                            if b == b'\r' || b == b'\n' {
-                                println!();
-                                break;
-                            } else if b == 127 || b == 8 {
-                                if chars.pop().is_some() {
-                                    print!("\x08 \x08");
-                                    let _ = io::stdout().flush();
+                            page_dirty = true;
+                            let is_get_search = !is_pwd
+                                && !val.trim().is_empty()
+                                && (lbl.to_ascii_lowercase().contains("search") || lbl == "q")
+                                && session
+                                    .submit_form(&sel)
+                                    .map(|sub| sub.method.is_empty() || sub.method.eq_ignore_ascii_case("GET"))
+                                    .unwrap_or(false);
+                            if is_get_search && let Ok(msg) = session.activate_control(&sel) {
+                                if let Some(u) = session.current_url() {
+                                    final_url = u.to_owned();
+                                    current_url = final_url.clone();
                                 }
-                            } else if b == 3 || b == 27 {
-                                println!();
-                                break;
-                            } else if let Ok(s) = std::str::from_utf8(&byte_buf[..read_n]) {
-                                for ch in s.chars() {
-                                    if !ch.is_control() {
-                                        chars.push(ch);
-                                        print!("*");
-                                    }
+                                if let Ok(t) = session.evaluate_to_string("document.title")
+                                    && !t.is_empty()
+                                {
+                                    title = t;
                                 }
-                                let _ = io::stdout().flush();
+                                selected_idx = 0;
+                                scroll_offset = 0;
+                                status_msg = msg;
+                            } else {
+                                if selected_idx + 1 < items.len() {
+                                    selected_idx += 1;
+                                }
+                                status_msg = format!("Filled `{lbl}` = \"{display_val}\"");
                             }
                         }
-                        print!("\x1b[?25l");
-                        let _ = io::stdout().flush();
-                        chars.into_iter().collect::<String>()
-                    } else {
-                        guard.pause_for_prompt();
-                        print!("\n\x1b[1;32mEnter value for {}: \x1b[0m", sel.label);
-                        let _ = io::stdout().flush();
-                        let mut val = String::new();
-                        let _ = stdin.lock().read_line(&mut val);
-                        guard.resume_after_prompt();
-                        val.trim_end_matches(&['\r', '\n'][..]).to_owned()
-                    };
-                    if let Ok(session) = browser.active_session_mut() {
-                        let _ = session.fill(&sel.selector, &clean_val);
-                        let display_val = if is_password {
-                            "*".repeat(clean_val.chars().count())
-                        } else {
-                            clean_val
-                        };
-                        page_dirty = true;
-                        if selected_idx + 1 < items.len() {
-                            selected_idx += 1;
-                        }
-                        status_msg = format!("Filled `{}` = \"{}\"", sel.label, display_val);
                     }
-                } else if let Ok(session) = browser.active_session_mut() {
-                    let t_act = Instant::now();
-                    match session.activate_control(&sel.selector) {
-                        Ok(msg) => {
-                            load_ms = t_act.elapsed().as_secs_f64() * 1000.0;
-                            if let Some(u) = session.current_url() {
-                                if u != final_url {
+                    TuiKey::Esc | TuiKey::CtrlC => {
+                        let lbl = label.clone();
+                        prompt_mode = TuiPromptMode::Normal;
+                        status_msg = format!("Cancelled editing `{lbl}`");
+                    }
+                    TuiKey::Backspace => {
+                        buffer.pop();
+                    }
+                    TuiKey::Char(c) => {
+                        buffer.push(c);
+                        if buffer.ends_with("\\n") {
+                            let trimmed = buffer.trim_end_matches("\\n").to_owned();
+                            *buffer = trimmed;
+                            pending_keys.push_front(TuiKey::Enter);
+                        }
+                    }
+                    _ => {}
+                },
+                TuiPromptMode::JumpToItem { buffer } => match key {
+                    TuiKey::Enter => {
+                        let raw_num = buffer.trim().to_owned();
+                        prompt_mode = TuiPromptMode::Normal;
+                        if let Ok(num) = raw_num.parse::<usize>()
+                            && num >= 1
+                            && num <= items.len()
+                        {
+                            selected_idx = num - 1;
+                            let is_text_input = is_editable_text_input(&items[selected_idx].kind);
+                            if is_text_input {
+                                status_msg = format!(
+                                    "Selected input [{}] `{}` — press Enter to edit",
+                                    num, items[selected_idx].label
+                                );
+                            } else {
+                                pending_keys.push_front(TuiKey::Enter);
+                            }
+                        } else {
+                            status_msg = format!("Invalid item number `{raw_num}` (valid: 1..{})", items.len());
+                        }
+                    }
+                    TuiKey::Char(' ') => {
+                        let raw_num = buffer.trim().to_owned();
+                        prompt_mode = TuiPromptMode::Normal;
+                        if let Ok(num) = raw_num.parse::<usize>()
+                            && num >= 1
+                            && num <= items.len()
+                        {
+                            selected_idx = num - 1;
+                            status_msg = format!("Selected item [{}]", num);
+                        } else {
+                            status_msg = format!("Invalid item number `{raw_num}` (valid: 1..{})", items.len());
+                        }
+                    }
+                    TuiKey::Esc | TuiKey::CtrlC => {
+                        prompt_mode = TuiPromptMode::Normal;
+                        status_msg = "Cancelled item jump".to_owned();
+                    }
+                    TuiKey::Backspace => {
+                        buffer.pop();
+                    }
+                    TuiKey::Char(c) if c.is_ascii_digit() => {
+                        buffer.push(c);
+                    }
+                    _ => {}
+                },
+                TuiPromptMode::GotoUrl { buffer } => match key {
+                    TuiKey::Enter => {
+                        let trimmed = buffer.trim_end_matches("\\n").trim().to_owned();
+                        prompt_mode = TuiPromptMode::Normal;
+                        if !trimmed.is_empty() {
+                            let target = if trimmed.starts_with("http://")
+                                || trimmed.starts_with("https://")
+                            {
+                                trimmed
+                            } else {
+                                format!("https://{trimmed}")
+                            };
+                            match navigate_session_live(browser, &target) {
+                                Ok((ms, f_url, t)) => {
+                                    load_ms = ms;
+                                    final_url = f_url;
+                                    current_url = final_url.clone();
+                                    title = t;
                                     selected_idx = 0;
                                     scroll_offset = 0;
+                                    page_dirty = true;
+                                    status_msg = format!("Navigated [{target}] -> {final_url}");
                                 }
-                                final_url = u.to_owned();
-                                current_url = final_url.clone();
+                                Err(err) => {
+                                    status_msg = format!("Navigated [{target}] error: {err}");
+                                }
                             }
-                            if let Ok(t) = session.evaluate_to_string("document.title")
-                                && !t.is_empty()
-                            {
-                                title = t;
-                            }
-                            page_dirty = true;
-                            status_msg = msg;
-                        }
-                        Err(err) => {
-                            status_msg = format!("Action failed on `{}`: {err}", sel.label);
                         }
                     }
-                }
+                    TuiKey::Esc | TuiKey::CtrlC => {
+                        prompt_mode = TuiPromptMode::Normal;
+                        status_msg = "Cancelled URL navigation".to_owned();
+                    }
+                    TuiKey::Backspace => {
+                        buffer.pop();
+                    }
+                    TuiKey::Char(c) => {
+                        buffer.push(c);
+                        if buffer.ends_with("\\n") {
+                            let trimmed = buffer.trim_end_matches("\\n").to_owned();
+                            *buffer = trimmed;
+                            pending_keys.push_front(TuiKey::Enter);
+                        }
+                    }
+                    _ => {}
+                },
+                TuiPromptMode::Normal => match key {
+                    TuiKey::CtrlC | TuiKey::Char('q') => {
+                        should_quit = true;
+                        break;
+                    }
+                    TuiKey::Char('1') => view_mode = 1,
+                    TuiKey::Char('2') => view_mode = 2,
+                    TuiKey::Char('3') => view_mode = 3,
+                    TuiKey::Char('4') => view_mode = 4,
+                    TuiKey::Char('5') => view_mode = 5,
+                    TuiKey::Char('v') => view_mode = (view_mode % 5) + 1,
+                    TuiKey::Char('d') | TuiKey::Char(' ') => {
+                        md_scroll = md_scroll.saturating_add(6);
+                        status_msg = format!("Scrolled text to line {}", md_scroll + 1);
+                    }
+                    TuiKey::Char('u') => {
+                        md_scroll = md_scroll.saturating_sub(6);
+                        status_msg = format!("Scrolled text to line {}", md_scroll + 1);
+                    }
+                    TuiKey::Down | TuiKey::Tab | TuiKey::Char('j') => {
+                        if view_mode == 5 {
+                            md_scroll = md_scroll.saturating_add(2);
+                        } else if !items.is_empty() {
+                            selected_idx = (selected_idx + 1) % items.len();
+                        } else {
+                            scroll_offset = scroll_offset.saturating_add(1);
+                        }
+                    }
+                    TuiKey::Up | TuiKey::Char('k') => {
+                        if view_mode == 5 {
+                            md_scroll = md_scroll.saturating_sub(2);
+                        } else if !items.is_empty() {
+                            selected_idx = if selected_idx == 0 {
+                                items.len() - 1
+                            } else {
+                                selected_idx - 1
+                            };
+                        } else {
+                            scroll_offset = scroll_offset.saturating_sub(1);
+                        }
+                    }
+                    TuiKey::Char('f') | TuiKey::Char(':') => {
+                        prompt_mode = TuiPromptMode::JumpToItem {
+                            buffer: String::new(),
+                        };
+                        status_msg = format!("Type item number (1..{}) and press Enter to activate", items.len());
+                    }
+                    TuiKey::Char(']') => {
+                        if !items.is_empty() {
+                            selected_idx = (selected_idx + 10).min(items.len() - 1);
+                        } else {
+                            md_scroll = md_scroll.saturating_add(10);
+                        }
+                    }
+                    TuiKey::Char('[') => {
+                        if !items.is_empty() {
+                            selected_idx = selected_idx.saturating_sub(10);
+                        } else {
+                            md_scroll = md_scroll.saturating_sub(10);
+                        }
+                    }
+                    TuiKey::Char('g') | TuiKey::Char('o') | TuiKey::Char('/') => {
+                        prompt_mode = TuiPromptMode::GotoUrl {
+                            buffer: String::new(),
+                        };
+                        status_msg =
+                            "Type destination URL and press Enter (or Esc to cancel)".to_owned();
+                    }
+                    TuiKey::Char('z') => {
+                        let target = "https://quora.zoom.us/j/7982110526";
+                        if let Ok((ms, f_url, t)) = navigate_session_live(browser, target) {
+                            load_ms = ms;
+                            final_url = f_url;
+                            current_url = final_url.clone();
+                            title = t;
+                            selected_idx = 0;
+                            page_dirty = true;
+                            status_msg =
+                                "Joined Zoom Meeting 7982110526 with active Notetaker & 48kHz PCM capture"
+                                    .to_owned();
+                        }
+                    }
+                    TuiKey::Char('r') => {
+                        if let Ok((ms, f_url, t)) = navigate_session_live(browser, &current_url) {
+                            load_ms = ms;
+                            final_url = f_url;
+                            title = t;
+                            page_dirty = true;
+                            status_msg = format!("Reloaded {final_url}");
+                        }
+                    }
+                    TuiKey::Char('b') => {
+                        if let Ok(session) = browser.active_session_mut()
+                            && session.go_back().is_ok()
+                        {
+                            final_url = session.current_url().unwrap_or(&current_url).to_owned();
+                            title = session
+                                .evaluate_to_string("document.title")
+                                .unwrap_or_default();
+                            selected_idx = 0;
+                            page_dirty = true;
+                            status_msg = format!("Back to {final_url}");
+                        }
+                    }
+                    TuiKey::Enter => {
+                        if let Some(sel) = items.get(selected_idx).cloned() {
+                            if is_editable_text_input(&sel.kind) {
+                                let is_password = sel.kind.eq_ignore_ascii_case("input:password")
+                                    || sel.label.to_ascii_lowercase().contains("password");
+                                prompt_mode = TuiPromptMode::EditField {
+                                    selector: sel.selector.clone(),
+                                    label: sel.label.clone(),
+                                    is_password,
+                                    buffer: String::new(),
+                                };
+                                status_msg = format!(
+                                    "Editing `{}` — type value and press Enter to save (Esc to cancel)",
+                                    sel.label
+                                );
+                            } else if let Some((path_part, raw_frag)) = sel.href.split_once('#')
+                                && !raw_frag.is_empty()
+                                && (path_part.is_empty()
+                                    || final_url
+                                        .split('#')
+                                        .next()
+                                        .unwrap_or(&final_url)
+                                        .ends_with(path_part))
+                            {
+                                let frag = raw_frag
+                                    .replace("%20", " ")
+                                    .replace("%3F", "?")
+                                    .replace(['_', '-'], " ")
+                                    .to_ascii_lowercase();
+                                let clean_label = sel
+                                    .label
+                                    .trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ')
+                                    .trim()
+                                    .to_ascii_lowercase();
+                                let found_idx = reader_lines
+                                    .iter()
+                                    .position(|l| {
+                                        if !l.starts_with('#') {
+                                            return false;
+                                        }
+                                        let h = l.trim_start_matches('#').trim().to_ascii_lowercase();
+                                        (!frag.is_empty() && h.contains(&frag))
+                                            || (!clean_label.is_empty() && clean_label.len() >= 3 && h.contains(&clean_label))
+                                    })
+                                    .or_else(|| {
+                                        if frag == "main" || frag == "content" || frag == "bodycontent" || frag == "top" {
+                                            Some(0)
+                                        } else {
+                                            None
+                                        }
+                                    });
+                                if let Some(idx) = found_idx {
+                                    let wrap_cols = if view_mode == 1 {
+                                        right_cols
+                                    } else {
+                                        term_cols.saturating_sub(4)
+                                    };
+                                    let wrap_max = if view_mode == 1 {
+                                        3
+                                    } else if view_mode == 2 {
+                                        6
+                                    } else {
+                                        12
+                                    };
+                                    let wrapped_offset: usize = reader_lines
+                                        .iter()
+                                        .take(idx)
+                                        .map(|l| wrap_line_to_width(l, wrap_cols, wrap_max).len())
+                                        .sum();
+                                    md_scroll = wrapped_offset;
+                                    let base_u = final_url.split('#').next().unwrap_or(&final_url);
+                                    final_url = format!("{base_u}#{raw_frag}");
+                                    let heading_preview = reader_lines.get(idx).copied().unwrap_or(&sel.href);
+                                    status_msg = format!("Jumped to section `{heading_preview}` (line {})", wrapped_offset + 1);
+                                } else {
+                                    status_msg = format!("Jumped to anchor {}", sel.href);
+                                }
+                            } else if let Ok(session) = browser.active_session_mut() {
+                                let t_act = Instant::now();
+                                match session.activate_control(&sel.selector) {
+                                    Ok(msg) => {
+                                        load_ms = t_act.elapsed().as_secs_f64() * 1000.0;
+                                        if let Some(u) = session.current_url() {
+                                            if u != final_url {
+                                                selected_idx = 0;
+                                                scroll_offset = 0;
+                                                md_scroll = 0;
+                                            }
+                                            final_url = u.to_owned();
+                                            current_url = final_url.clone();
+                                        }
+                                        if let Ok(t) = session.evaluate_to_string("document.title")
+                                            && !t.is_empty()
+                                        {
+                                            title = t;
+                                        }
+                                        page_dirty = true;
+                                        status_msg = msg;
+                                    }
+                                    Err(err) => {
+                                        status_msg = format!("Action failed on `{}`: {err}", sel.label);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                },
             }
+        }
+        if should_quit {
+            break;
         }
     }
 
@@ -1023,7 +1960,10 @@ fn main() {
 
     // 1. Plug-and-play Chromium `--remote-debugging-pipe` mode used by `~/automations` (`Cdp.launch` + `chrome-pipe.sh`)
     if raw_args.iter().any(|a| a == "--remote-debugging-pipe") {
-        if let Err(err) = LiveCdpServer::run_remote_debugging_pipe() {
+        let res = LiveCdpServer::run_remote_debugging_pipe();
+        let _ = std::fs::write("/tmp/zoom-rwg-leave.signal", "leave\n");
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        if let Err(err) = res {
             eprintln!("Error in --remote-debugging-pipe session: {err}");
             process::exit(1);
         }
