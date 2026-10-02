@@ -4,6 +4,26 @@ use agent_browser_page_runtime::RuntimeError;
 
 use crate::session::BrowserSession;
 
+static CAMERA_FRAME_SOURCE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn set_camera_frame_source(path: String) -> Result<(), String> {
+    if !std::path::Path::new(&path).is_absolute() || !std::path::Path::new(&path).is_file() {
+        return Err("Camera frame source must be an existing absolute file".to_owned());
+    }
+    *CAMERA_FRAME_SOURCE
+        .lock()
+        .map_err(|_| "Camera frame source lock failed")? = Some(path);
+    Ok(())
+}
+
+fn camera_frame_source() -> String {
+    CAMERA_FRAME_SOURCE
+        .lock()
+        .ok()
+        .and_then(|source| source.clone())
+        .unwrap_or_default()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ZoomObservationReason {
     NoActiveTile,
@@ -67754,6 +67774,7 @@ impl LiveWssWasmZoomMeetingEngine {
                                                 "--encrypt-key", &encrypt_key,
                                                 "--gateway-key", &gateway_key,
                                                 "--file-prefix", &file_prefix,
+                                                "--camera-frame", &camera_frame_source(),
                                             ])
                                             .stdin(std::process::Stdio::null())
                                             .stdout(std::process::Stdio::null())

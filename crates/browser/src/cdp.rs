@@ -1935,6 +1935,15 @@ fn handle_cdp_ws_rpc(
         "Browser.getVersion" => {
             r#"{"protocolVersion":"1.3","product":"Chrome/134.0.6998.88","revision":"@agent-browser-rust","userAgent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36","jsVersion":"QuickJS-NG-Rust"}"#.to_owned()
         }
+        "Browser.setCameraFrameSource" => {
+            match extract_json_string_field(payload_text, "path")
+                .ok_or_else(|| "Missing camera frame path".to_owned())
+                .and_then(crate::zoom::set_camera_frame_source)
+            {
+                Ok(()) => "{\"configured\":true}".to_owned(),
+                Err(error) => format!("{{\"configured\":false,\"error\":\"{}\"}}", escape_json(&error)),
+            }
+        }
         "Browser.setDownloadBehavior" => {
             let beh = extract_json_string_field(payload_text, "behavior")
                 .unwrap_or_else(|| state.download_behavior.clone());

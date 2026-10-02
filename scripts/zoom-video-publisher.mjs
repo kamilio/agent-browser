@@ -1,3 +1,4 @@
+import { readCameraFrame } from "./camera-frame-source.mjs";
 import { MediaPortRouter, mediaPortBootstrap } from "./zoom-media-ports.mjs";
 import { mediaWorkerBootstrap } from "./zoom-media-worker.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, renameSync } from "node:fs";
@@ -167,196 +168,7 @@ const WIDTH = 640;
 const HEIGHT = 360;
 const baseTemplate = new Uint8Array(WIDTH * HEIGHT * 4);
 
-function setPixel(buf, x, y, r, g, b, a = 255) {
-	if (x < 0 || x >= WIDTH || y < 0 || y >= HEIGHT) return;
-	const idx = (y * WIDTH + x) * 4;
-	buf[idx] = r;
-	buf[idx + 1] = g;
-	buf[idx + 2] = b;
-	buf[idx + 3] = a;
-}
-
-function fillRect(buf, x0, y0, w, h, r, g, b) {
-	for (let y = y0; y < y0 + h; y++) {
-		for (let x = x0; x < x0 + w; x++) {
-			setPixel(buf, x, y, r, g, b);
-		}
-	}
-}
-
-function fillCircle(buf, cx, cy, radius, r, g, b) {
-	const r2 = radius * radius;
-	for (let dy = -radius; dy <= radius; dy++) {
-		for (let dx = -radius; dx <= radius; dx++) {
-			if (dx * dx + dy * dy <= r2) {
-				setPixel(buf, cx + dx, cy + dy, r, g, b);
-			}
-		}
-	}
-}
-
-const FONT_5X7 = {
-	P: ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
-	O: ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
-	E: ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
-	T: ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
-	A: ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
-	M: ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
-	B: ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
-	L: ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
-	I: ["11111", "00100", "00100", "00100", "00100", "00100", "11111"],
-	V: ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
-	" ": ["00000", "00000", "00000", "00000", "00000", "00000", "00000"],
-};
-
-function drawText(buf, text, startX, startY, scale, r, g, b) {
-	let cursorX = startX;
-	for (const ch of text) {
-		const glyph = FONT_5X7[ch] || FONT_5X7[" "];
-		for (let row = 0; row < 7; row++) {
-			for (let col = 0; col < 5; col++) {
-				if (glyph[row][col] === "1") {
-					fillRect(buf, cursorX + col * scale, startY + row * scale, scale, scale, r, g, b);
-				}
-			}
-		}
-		cursorX += 6 * scale;
-	}
-}
-
-let currentSpeechRms = 0;
 let speechPrebufferReady = false;
-let latestSpokenPcm16Bytes = new Uint8Array(0);
-const emptyPcm16Bytes = new Uint8Array(0);
-let prevVisemeId = 0;
-let prevVisemeRms = 0;
-
-let cachedAvatarSelection = { animalId: "red-panda", backgroundId: "sunburst-gold" };
-let lastAvatarReadMs = 0;
-const ffiScratchRgba = new Uint8Array(WIDTH * HEIGHT * 4);
-const avatarFrameCache = new Map();
-
-function readSelectedAvatar() {
-	const now = Date.now();
-	if (now - lastAvatarReadMs < 2000) return cachedAvatarSelection;
-	lastAvatarReadMs = now;
-	try {
-		const raw = JSON.parse(readFileSync("/tmp/zoom-rwg-avatar-selection.json", "utf8"));
-		cachedAvatarSelection = {
-			animalId: raw.animalId || "red-panda",
-			backgroundId: raw.backgroundId || "sunburst-gold",
-		};
-	} catch {}
-	return cachedAvatarSelection;
-}
-
-const AVATAR_PACK_CACHE_DIR = "/tmp/zoom-avatar-pack-cache";
-// Neutral and blink poses keep the head steady; poses 1/2 are breathing motion.
-const AVATAR_HEAD_FRAMES = [0, 3, 4];
-const loadedAvatarPacks = new Set();
-
-function ensureAvatarPackLoaded(backgroundId, animalId) {
-	const packKey = `${backgroundId}:${animalId}`;
-	if (loadedAvatarPacks.has(packKey)) return;
-	try {
-		mkdirSync(AVATAR_PACK_CACHE_DIR, { recursive: true });
-		const safeBg = backgroundId.replace(/[^a-zA-Z0-9_-]/g, "_");
-		const safeAn = animalId.replace(/[^a-zA-Z0-9_-]/g, "_");
-		const packPath = `${AVATAR_PACK_CACHE_DIR}/${safeBg}__${safeAn}__neutral-blink.rgba`;
-		const frameSize = WIDTH * HEIGHT * 4;
-		const expectedBytes = AVATAR_HEAD_FRAMES.length * 9 * frameSize;
-		if (!existsSync(packPath) || readFileSync(packPath).byteLength !== expectedBytes) {
-			const genScript = `
-				import { compositeAvatarFrameRgbaRs } from "/home/kjopek/automations/packages/notetaker-avatar/src/rust-avatar-ffi.ts";
-				import { writeFileSync, renameSync } from "node:fs";
-				const frameSize = 640 * 360 * 4;
-				const out = new Uint8Array(27 * frameSize);
-				let idx = 0;
-				for (const h of ${JSON.stringify(AVATAR_HEAD_FRAMES)}) {
-					for (let v = 0; v < 9; v++) {
-						const sub = out.subarray(idx * frameSize, (idx + 1) * frameSize);
-						compositeAvatarFrameRgbaRs(${JSON.stringify(backgroundId)}, ${JSON.stringify(animalId)}, h, v, sub);
-						idx++;
-					}
-				}
-				const tmp = ${JSON.stringify(packPath + ".tmp")};
-				writeFileSync(tmp, out);
-				renameSync(tmp, ${JSON.stringify(packPath)});
-			`;
-			Bun.spawnSync(["bun", "-e", genScript]);
-		}
-		const buf = readFileSync(packPath);
-		if (buf.byteLength === expectedBytes) {
-			let idx = 0;
-			for (const h of AVATAR_HEAD_FRAMES) {
-				for (let v = 0; v < 9; v++) {
-					const slice = new Uint8Array(frameSize);
-					slice.set(buf.subarray(idx * frameSize, (idx + 1) * frameSize));
-					avatarFrameCache.set(`${backgroundId}:${animalId}:${h}:${v}`, slice);
-					idx++;
-				}
-			}
-			loadedAvatarPacks.add(packKey);
-			log(`[avatar] loaded 27 pre-baked RGBA frames for ${packKey}`);
-		}
-	} catch (err) {
-		log(`[avatar] pack load error: ${err?.message || err}`);
-	}
-}
-
-let visemeHoldTicks = 0;
-
-function renderAnimatedFrame(tick) {
-	try {
-		const { animalId, backgroundId } = readSelectedAvatar();
-		ensureAvatarPackLoaded(backgroundId, animalId);
-		const blinkTick = tick % 90;
-		const headFrame = blinkTick === 30 || blinkTick === 33 ? 3
-			: blinkTick === 31 || blinkTick === 32 ? 4 : 0;
-		let visemeId = 0;
-		if (isSpeakingNow && currentSpeechRms >= 0.008) {
-			const rms = prevVisemeRms * 0.35 + currentSpeechRms * 0.65;
-			prevVisemeRms = rms;
-			if (visemeHoldTicks > 0 && prevVisemeId > 0 && rms >= 0.012) {
-				visemeHoldTicks--;
-				visemeId = prevVisemeId;
-			} else {
-				let zcr = 0;
-				const pcm = latestSpokenPcm16Bytes;
-				if (pcm.byteLength >= 64) {
-					const dv = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
-					const samples = Math.min(240, pcm.byteLength >> 1);
-					let crossings = 0;
-					let prev = dv.getInt16(0, true);
-					for (let i = 1; i < samples; i++) {
-						const cur = dv.getInt16(i * 2, true);
-						if ((prev < 0 && cur >= 0) || (prev >= 0 && cur < 0)) crossings++;
-						prev = cur;
-					}
-					zcr = crossings / samples;
-				}
-				if (rms < 0.014) visemeId = 0;
-				else if (rms < 0.032) visemeId = 1;
-				else if (zcr > 0.22) visemeId = (tick & 1) ? 8 : 6;
-				else if (rms > 0.11) visemeId = (tick % 3 === 0) ? 4 : 2;
-				else {
-					const vowels = [3, 4, 5, 7, 2];
-					visemeId = vowels[Math.floor(tick / 2) % vowels.length];
-				}
-				prevVisemeId = visemeId;
-				visemeHoldTicks = 1;
-			}
-		} else {
-			prevVisemeId = 0;
-			prevVisemeRms = 0;
-			visemeHoldTicks = 0;
-		}
-		const key = `${backgroundId}:${animalId}:${headFrame}:${visemeId}`;
-		return avatarFrameCache.get(key) || avatarFrameCache.get(`${backgroundId}:${animalId}:0:0`) || ffiScratchRgba;
-	} catch {
-		return ffiScratchRgba;
-	}
-}
 
 async function main() {
 	const args = parseArgs(process.argv.slice(2));
@@ -392,13 +204,7 @@ const breakoutState = {
 		process.exit(1);
 	}
 
-	// Load the avatar before starting real-time media workers so disk/FFI work
-	// cannot block the audio feeder when the camera is first enabled.
-	const avatar = readSelectedAvatar();
-	ensureAvatarPackLoaded(avatar.backgroundId, avatar.animalId);
-	if (!loadedAvatarPacks.has(`${avatar.backgroundId}:${avatar.animalId}`)) {
-		throw new Error("Selected avatar frames could not be loaded");
-	}
+	const cameraFramePath = args["camera-frame"];
 
 	const netWasm = new Uint8Array(await ensureAsset("net.wasm"));
 	const videoWasm = new Uint8Array(await ensureAsset("video.decode.wasm"));
@@ -510,8 +316,8 @@ const breakoutState = {
 		setTimeout(sendKeysAndEncrypt, 1000);
 		if (!encodeLoopStarted) {
 			encodeLoopStarted = true;
-			let tick = 0;
 			let wasVideoOn = false;
+			let cameraError;
 			setInterval(() => {
 				let videoOn = wasVideoOn;
 				try {
@@ -519,6 +325,18 @@ const breakoutState = {
 					if (raw.includes('"videoOn":true')) videoOn = true;
 					else if (raw.includes('"videoOn":false')) videoOn = false;
 				} catch {}
+				let rgba;
+				if (videoOn) {
+					try {
+						if (!cameraFramePath) throw new Error("No external camera frame source configured");
+						rgba = readCameraFrame(cameraFramePath);
+						cameraError = undefined;
+					} catch (error) {
+						if (cameraError !== error.message) log(`[camera] ${error.message}`);
+						cameraError = error.message;
+						videoOn = false;
+					}
+				}
 				if (!videoOn) {
 					if (wasVideoOn) {
 						wasVideoOn = false;
@@ -547,7 +365,6 @@ const breakoutState = {
 						disableOriginalRatio: false,
 					});
 				}
-				const rgba = renderAnimatedFrame(tick++);
 				videoWorker.postMessage({
 					command: "encodeVideoFrame",
 					data: rgba,
@@ -745,7 +562,6 @@ const breakoutState = {
 						try { writeFileSync(`${filePrefix}-mute.signal`, "unmute\n"); } catch {}
 					} else {
 						isSpeakingNow = false;
-						currentSpeechRms = 0;
 						encodeAudioPort.postMessage({ command: 2, buffer: new Float32Array(480) });
 						return;
 					}
@@ -754,15 +570,6 @@ const breakoutState = {
 				if (chunk) {
 					silentTailTicks = 0;
 					isSpeakingNow = true;
-					let sumSq = 0;
-					const pcm16 = new Int16Array(chunk.length);
-					for (let i = 0; i < chunk.length; i++) {
-						const s = Math.max(-1, Math.min(1, chunk[i]));
-						pcm16[i] = s < 0 ? Math.round(s * 32768) : Math.round(s * 32767);
-						if ((i & 3) === 0) sumSq += s * s;
-					}
-					latestSpokenPcm16Bytes = new Uint8Array(pcm16.buffer);
-					currentSpeechRms = Math.sqrt(sumSq / (chunk.length / 4));
 					encodeAudioPort.postMessage({ command: 2, buffer: chunk });
 				} else {
 					silentTailTicks++;
@@ -770,7 +577,6 @@ const breakoutState = {
 						speechPrebufferReady = false;
 						if (isSpeakingNow) {
 							isSpeakingNow = false;
-							currentSpeechRms = 0;
 							let keepUnmuted = false;
 							try {
 								keepUnmuted = readFileSync(`${filePrefix}-video-state.json`, "utf8").includes('"videoOn":true');
@@ -950,7 +756,6 @@ const breakoutState = {
 						speechFloat32Chunks.length = 0;
 						speechPrebufferReady = false;
 						isSpeakingNow = false;
-						currentSpeechRms = 0;
 					} else if (speechFloat32Chunks.length > 0) {
 						log(`[speech-clear] preserving ${speechFloat32Chunks.length} trailing frames (no human barge-in)`);
 					}
