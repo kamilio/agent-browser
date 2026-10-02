@@ -13,12 +13,13 @@
 
 ## Current status
 
-- Avatar frames now come from Automations' independent Rust camera via
-  `Browser.setCameraFrameSource`. The media publisher no longer animates or
-  analyzes speech for the avatar; missing or stale frames stop video encoding
-  without stopping audio. Frame validation and an isolated native CDP integration
-  pass. Live camera acceptance remains open; Chromium's device transport also
-  needs the installed V4L2 loopback driver enabled on the host.
+- Avatar frames come from Automations' independent Rust camera via
+  `Browser.setCameraFrameSource`. The native media publisher only consumes and
+  encodes frames; missing or stale frames stop video without stopping audio.
+  Frame validation and isolated native CDP integration pass. Chromium's adapter
+  now imports the same frames directly into a video track over a private local
+  stream; real Chromium/WebRTC camera and speech checks pass without a kernel
+  camera driver. Live Zoom camera acceptance remains open.
 - Live Voice transport: fixed the packet-25 diagnostics exception, the audio
   worker's delayed encryption-key reinstallation, and a native Bun 1.3.8
   MessagePort queue crash. A 95-second local codec replay sustained five audio
