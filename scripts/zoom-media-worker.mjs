@@ -28,6 +28,7 @@ globalThis.WebSocket = class extends __NativeWS {
 				"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 			}
 		});
+		try { postMessage({ status: 35, data: "WS_MODE=" + new URL(url).searchParams.get("mode") }); } catch {}
 		this.addEventListener("close", ev => {
 			postMessage({ status: 35, data: "WS_CLOSE code=" + ev.code + " reason=" + ev.reason });
 		});
@@ -40,7 +41,7 @@ globalThis.WebSocket = class extends __NativeWS {
 			const u8 = ev.data instanceof ArrayBuffer ? new Uint8Array(ev.data) : (ev.data instanceof Uint8Array ? ev.data : null);
 			const head = u8 ? Array.from(u8.subarray(0, 64)).map(b => b.toString(16).padStart(2, "0")).join("") : ("type=" + typeof ev.data + " ctor=" + (ev.data?.constructor?.name) + " str=" + (typeof ev.data === "string" ? ev.data.slice(0, 60) : ""));
 			if (__wsRecvCount <= 25 || __wsRecvCount % 50 === 0) {
-				postMessage({ status: 35, data: "WS_RECV#" + __wsRecvCount + " len=" + len + " head=" + head });
+				postMessage({ status: 35, data: "WS_RECV#" + __wsRecvCount + " len=" + len + " kind=" + head.slice(0, 8) });
 			}
 			if (String(url).includes("type=v") && (head.startsWith("66000001") || head.startsWith("88000000") || head.startsWith("1000000001000000"))) {
 				const hexToBuf = h => {
@@ -86,7 +87,7 @@ globalThis.WebSocket = class extends __NativeWS {
 			const u8 = data instanceof ArrayBuffer ? new Uint8Array(data) : (ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null);
 			const head = u8 ? Array.from(u8.subarray(0, 64)).map(b => b.toString(16).padStart(2, "0")).join("") : "";
 			if (__wsSentCount <= 25 || __wsSentCount % 250 === 0 || (String(this.url).includes("type=a") && len > 92 && __wsSentCount % 20 === 0)) {
-				postMessage({ status: 35, data: "WS_SEND#" + __wsSentCount + " len=" + len + " head=" + head });
+				postMessage({ status: 35, data: "WS_SEND#" + __wsSentCount + " len=" + len + " kind=" + head.slice(0, 8) });
 			}
 		} catch {}
 		return result;

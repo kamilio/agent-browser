@@ -2042,7 +2042,7 @@ fn main() {
     // 1. Plug-and-play Chromium `--remote-debugging-pipe` mode used by `~/automations` (`Cdp.launch` + `chrome-pipe.sh`)
     if raw_args.iter().any(|a| a == "--remote-debugging-pipe") {
         let res = LiveCdpServer::run_remote_debugging_pipe();
-        let _ = std::fs::write("/tmp/zoom-rwg-leave.signal", "leave\n");
+        let _ = std::fs::write(agent_browser::zoom::live_zoom_media_path("leave.signal"), "leave\n");
         std::thread::sleep(std::time::Duration::from_millis(250));
         if let Err(err) = res {
             eprintln!("Error in --remote-debugging-pipe session: {err}");

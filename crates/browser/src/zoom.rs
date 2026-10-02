@@ -4,6 +4,16 @@ use agent_browser_page_runtime::RuntimeError;
 
 use crate::session::BrowserSession;
 
+/// Each browser process owns its media IPC; concurrent browsers cannot mix PCM
+/// or overwrite each other's camera, mute, roster, and shutdown controls.
+pub fn live_zoom_media_prefix() -> String {
+    format!("/tmp/agent-browser-zoom-{}", std::process::id())
+}
+
+pub fn live_zoom_media_path(suffix: &str) -> String {
+    format!("{}-{suffix}", live_zoom_media_prefix())
+}
+
 static CAMERA_FRAME_SOURCE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 pub fn set_camera_frame_source(path: String) -> Result<(), String> {
@@ -67219,10 +67229,10 @@ impl LiveWssWasmZoomMeetingEngine {
                 agent_browser_net::LiveSocketTransport::new(std::time::Duration::from_secs(15));
             let is_primary_bot = name_owned == "PoeTeamBot" || name_owned == "Agent Notetaker";
             let file_prefix = if is_primary_bot {
-                "/tmp/zoom-rwg".to_owned()
+                live_zoom_media_prefix()
             } else {
                 let slug: String = name_owned.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
-                format!("/tmp/zoom-rwg-sim-{slug}")
+                format!("{}-sim-{slug}", live_zoom_media_prefix())
             };
             let _ = std::fs::write(format!("{file_prefix}-video-state.json"), r#"{"videoOn":false,"mouth":0,"visemeId":0,"headFrame":0}"#);
             let _ = std::fs::write(format!("{file_prefix}-speech-24k.pcm"), b"");
@@ -67394,8 +67404,10 @@ impl LiveWssWasmZoomMeetingEngine {
             let zm_cid_suffix: u64 = (std::process::id() as u64) ^ (name_owned.bytes().fold(0u64, |acc, b| acc.wrapping_mul(131).wrapping_add(b as u64)));
             let mtk_guid = guest_cookies.get("_zm_mtk_guid").cloned().unwrap_or_default();
             let islch = if has_post_mc { "1" } else { "0" };
+            // Our media publisher uses Zoom's WASM audio transport. Advertising
+            // useABAudio selects the incompatible WebRTC Audio Bridge upstream.
             let ws_url = format!(
-                "wss://{rwg_host}/webclient/{}?islch={islch}&dn2={}&wccv=21.6.26&auth={}&browser=Chrome131%20SAB&trackAuth={}&mid={}&tid={}&lang=en&ts={}&ZM-CID=34b647a4-8a29-4363-a107-{zm_cid_suffix:012x}&_ZM_MTG_TRACK_ID={}&cfs=0&rwcAuth={}&as_type=2&useABAudio=1&clientCaps=267378555&clientCapsEx=846898170&clientCaps3=109&useWBVideo=0&isCamera=1&clientOS=win&audioFeature=36&supportPS=1&zak={}&ZM-CID2={}",
+                "wss://{rwg_host}/webclient/{}?islch={islch}&dn2={}&wccv=21.6.26&auth={}&browser=Chrome131%20SAB&trackAuth={}&mid={}&tid={}&lang=en&ts={}&ZM-CID=34b647a4-8a29-4363-a107-{zm_cid_suffix:012x}&_ZM_MTG_TRACK_ID={}&cfs=0&rwcAuth={}&as_type=2&clientCaps=267378555&clientCapsEx=846898170&clientCaps3=109&useWBVideo=0&isCamera=1&clientOS=win&audioFeature=36&supportPS=1&zak={}&ZM-CID2={}",
                 route.meeting_number,
                 Self::url_encode_component(&dn2),
                 Self::url_encode_component(&auth),
@@ -67426,10 +67438,10 @@ impl LiveWssWasmZoomMeetingEngine {
                 let _ = std::fs::write(format!("{file_prefix}-leave.signal"), "");
                 let _ = std::fs::write(format!("{file_prefix}-mute.signal"), "");
                 if is_primary_bot {
-                    let _ = std::fs::write("/tmp/zoom-rwg-breakout-control.json", "");
-                    let _ = std::fs::write("/tmp/zoom-rwg-breakout-actions.jsonl", "");
+                    let _ = std::fs::write(live_zoom_media_path("breakout-control.json"), "");
+                    let _ = std::fs::write(live_zoom_media_path("breakout-actions.jsonl"), "");
                     let _ = std::fs::write(
-                        "/tmp/zoom-rwg-dom-state.json",
+                        live_zoom_media_path("dom-state.json"),
                         r#"{"participants":[{"id":"user-self","nodeId":0,"name":"PoeTeamBot","muted":true,"isSelf":true}],"activeSpeaker":null,"breakout":{"available":false,"active":false,"invited":false,"closing":false,"inRoom":false,"roomName":"Breakout Room 1"},"notice":false}"#,
                     );
                 }
@@ -67485,8 +67497,8 @@ impl LiveWssWasmZoomMeetingEngine {
                                     let _ = ws_sender.send_text(&frame_str);
                                 }
                             }
-                            if fp_bg == "/tmp/zoom-rwg"
-                                && let Ok(bo_act) = std::fs::read_to_string("/tmp/zoom-rwg-breakout-actions.jsonl")
+                            if is_primary_bot
+                                && let Ok(bo_act) = std::fs::read_to_string(live_zoom_media_path("breakout-actions.jsonl"))
                             {
                                 let nid = node_bg.load(std::sync::atomic::Ordering::Relaxed);
                                 if nid > 0 {
@@ -67559,6 +67571,10 @@ impl LiveWssWasmZoomMeetingEngine {
                 let mut encrypt_key = String::new();
                 let mut gateway_key = String::new();
                 let mut video_ssrc: u32 = 0;
+                let mut audio_ssrc: u32 = 0;
+                let mut e2e_encrypt = false;
+                let mut audio_key_type = None;
+                let mut audio_encrypt_key = String::new();
                 let mut con_id = String::new();
                 let mut _media_sockets: Vec<agent_browser_net::LiveTcpWebSocket> = Vec::new();
                 let mut seq = 3u64;
@@ -67577,6 +67593,18 @@ impl LiveWssWasmZoomMeetingEngine {
                         Ok(frame) => {
                             if frame.opcode == agent_browser_net::WebSocketOpcode::Text {
                                 let txt = String::from_utf8_lossy(&frame.payload).into_owned();
+                                if let Some(pos) = txt.find("\"e2eEncrypt\":") {
+                                    let value = txt[pos + 13..].trim_start();
+                                    e2e_encrypt = value.starts_with("true");
+                                    log(&format!("meeting e2e_encrypt={e2e_encrypt}"));
+                                }
+                                if Self::extract_json_u32_field(&txt, "evt") == Some(12039) {
+                                    audio_key_type =
+                                        Self::extract_json_u32_field(&txt, "additionalType");
+                                    audio_encrypt_key =
+                                        Self::extract_json_string_field(&txt, "encryptKey")
+                                            .unwrap_or_default();
+                                }
                                 if con_id.is_empty()
                                     && let Some(cid) = Self::extract_json_string_field(&txt, "conID")
                                 {
@@ -67591,6 +67619,13 @@ impl LiveWssWasmZoomMeetingEngine {
                                     && !gk.is_empty()
                                 {
                                     gateway_key = gk;
+                                }
+                                if Self::extract_json_u32_field(&txt, "evt") == Some(12035)
+                                    && let Some(ssrc) = Self::extract_json_u32_field(&txt, "ssrc")
+                                    && ssrc > 0
+                                {
+                                    audio_ssrc = ssrc;
+                                    log(&format!("assigned audio_ssrc={audio_ssrc} for my_node_id={my_node_id}"));
                                 }
                                 if txt.contains(r#""evt":16131"#)
                                     && let Some(ssrc) = Self::extract_json_u32_field(&txt, "ssrc")
@@ -67735,6 +67770,9 @@ impl LiveWssWasmZoomMeetingEngine {
                                     log(&format!("activated voip+video(desired_video_on={desired_video_on}) for node_id={my_node_id}"));
                                 }
                                 if my_node_id > 0
+                                    && audio_ssrc > 0
+                                    && audio_key_type.is_some()
+                                    && !audio_encrypt_key.is_empty()
                                     && !con_id.is_empty()
                                     && !encrypt_key.is_empty()
                                     && !my_zoom_id.is_empty()
@@ -67769,11 +67807,17 @@ impl LiveWssWasmZoomMeetingEngine {
                                                 "--ws-url", &v_ws_url,
                                                 "--node-id", &my_node_id.to_string(),
                                                 "--ssrc", &ssrc_to_use.to_string(),
+                                                "--audio-ssrc", &audio_ssrc.to_string(),
+                                                "--audio-key-type", &audio_key_type.unwrap().to_string(),
+                                                "--audio-encrypt-key", &audio_encrypt_key,
+                                                "--e2e-encrypt", if e2e_encrypt { "true" } else { "false" },
                                                 "--meeting-number", &route.meeting_number,
                                                 "--zoom-id", &my_zoom_id,
                                                 "--encrypt-key", &encrypt_key,
                                                 "--gateway-key", &gateway_key,
                                                 "--file-prefix", &file_prefix,
+                                                "--parent-pid", &std::process::id().to_string(),
+                                                "--primary", if is_primary_bot { "true" } else { "false" },
                                                 "--camera-frame", &camera_frame_source(),
                                             ])
                                             .stdin(std::process::Stdio::null())

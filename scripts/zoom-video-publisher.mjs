@@ -1,3 +1,7 @@
+import { watchParent } from "./parent-lifetime.mjs";
+import { startMediaClock } from "./media-clock.mjs";
+import { AppendedPcmSource } from "./appended-pcm-source.mjs";
+import { audioKeyPdu } from "./zoom-media-protocol.mjs";
 import { readCameraFrame } from "./camera-frame-source.mjs";
 import { MediaPortRouter, mediaPortBootstrap } from "./zoom-media-ports.mjs";
 import { mediaWorkerBootstrap } from "./zoom-media-worker.mjs";
@@ -164,19 +168,20 @@ async function ensureAsset(filename) {
 	return buf;
 }
 
+const VIDEO_FPS = 30;
 const WIDTH = 640;
 const HEIGHT = 360;
-const baseTemplate = new Uint8Array(WIDTH * HEIGHT * 4);
 
 let speechPrebufferReady = false;
 
 async function main() {
 	const args = parseArgs(process.argv.slice(2));
-const filePrefix = String(args["file-prefix"] || "/tmp/zoom-rwg");
+	watchParent(Number(args["parent-pid"]), () => { log("browser parent exited; closing publisher"); process.exit(0); });
+const filePrefix = String(args["file-prefix"]);
+if (!filePrefix.startsWith("/tmp/agent-browser-zoom-")) throw new Error("Missing browser media namespace");
 const rosterState = new Map();
 let activeSpeakerNodeId = 0;
 let activeSpeakerUntil = 0;
-let speechPcmOffset = 0;
 let processedRosterLines = 0;
 let processedBreakoutActionLines = 0;
 let lastBreakoutControlSeq = 0;
@@ -196,6 +201,8 @@ const breakoutState = {
 	const meetingNumber = String(args["meeting-number"] || "");
 	const zoomIdBytes = decodeBase64Flexible(args["zoom-id"] || "");
 	const encryptKeyBytes = decodeBase64Flexible(args["encrypt-key"] || "");
+	const e2eEncrypt = args["e2e-encrypt"] === "true";
+	const audioKey = audioKeyPdu(decodeBase64Flexible(args["audio-encrypt-key"] || ""), Number(args["audio-key-type"]));
 	const gatewayKey = args["gateway-key"] || "";
 
 	log(`starting publisher nodeId=${nodeId} ssrc=${ssrc} zoomIdLen=${zoomIdBytes.length} kkLen=${encryptKeyBytes.length}`);
@@ -308,7 +315,7 @@ const breakoutState = {
 			if (userNodeList.length > 0) {
 				videoWorker.postMessage({ command: 129, data: { userNodeList } });
 			}
-			videoWorker.postMessage({ command: "ENCRYPT", encrypt: true });
+			videoWorker.postMessage({ command: "ENCRYPT", encrypt: e2eEncrypt });
 		};
 		sendKeysAndEncrypt();
 		setTimeout(sendKeysAndEncrypt, 50);
@@ -356,7 +363,7 @@ const breakoutState = {
 						command: "startVideoEncode",
 						width: WIDTH,
 						height: HEIGHT,
-						fps: 15,
+						fps: VIDEO_FPS,
 						ssid: ssrc,
 						mtu_size: 1070,
 						isSupportMediaStreamTrackProcessor: false,
@@ -374,8 +381,8 @@ const breakoutState = {
 					frame_width: WIDTH,
 					frame_height: HEIGHT,
 					rotation: 0,
-				});
-			}, 66);
+				}, [rgba.buffer]);
+			}, Math.round(1000 / VIDEO_FPS));
 		}
 	}
 
@@ -431,7 +438,8 @@ const breakoutState = {
 	const audioRaw = (await ensureAsset("js_audio_process.min.js")).toString("utf8");
 	try {
 		const audioWsUrl = wsUrl.replace("type=v", "type=a");
-		const audioSsrc = nodeId + 1;
+		const audioSsrc = Number(args["audio-ssrc"] || 0);
+		if (!audioSsrc) throw new Error("Zoom has not assigned an audio SSRC");
 		const audioNetWorker = ports.attach(new Worker(
 			URL.createObjectURL(new Blob([wrapWorkerCode(netRaw, "/tmp/net.wasm")], { type: "application/javascript" })),
 		));
@@ -459,6 +467,15 @@ const breakoutState = {
 		audioWorker.onerror = ignoreWorkerErr("audioWorker");
 		audioDecodeWorker.onerror = ignoreWorkerErr("audioDecodeWorker");
 
+		const logAudioWorker = (name, data) => {
+			const message = typeof data?.data === "string" ? data.data : data?.errorMessage;
+			if (message && !/WSURL|wss?:|https?:|key|token|encrypt/i.test(message)) {
+				log(`[${name}] status=${data.status} ${message.slice(0, 250)}`);
+			} else if (typeof data?.status === "number" && data.status < 0) {
+				log(`[${name}] error status=${data.status}`);
+			}
+		};
+
 		let audioEncReady = false;
 		let audioDecReady = false;
 		let audioEncodeStarted = false;
@@ -466,9 +483,16 @@ const breakoutState = {
 		let encodeAudioPort;
 		let decodeAudioPort;
 
+		let decodedFrames = 0, decodedPeak = 0;
 		const receiveDecodedAudio = ev => {
 			if (ev.data?.status === 0 && ev.data.data instanceof Float32Array) {
 				const f32 = ev.data.data;
+				decodedFrames++;
+				for (const sample of f32) decodedPeak = Math.max(decodedPeak, Math.abs(sample));
+				if (decodedFrames % 500 === 0) {
+					log(`[audio-decode] frames=${decodedFrames} samples=${f32.length} sampleHz=${ev.data.sampleHz} peak=${decodedPeak}`);
+					decodedPeak = 0;
+				}
 				const outLen = Math.floor(f32.length / 3);
 				if (outLen > 0) {
 					const pcm16 = new Int16Array(outLen);
@@ -522,21 +546,15 @@ const breakoutState = {
 			try {
 				const userNodeList = buildCurrentUserNodeList();
 				if (encryptKeyBytes.length === 32) {
-					const gcmKey = new Uint8Array(44);
-					gcmKey[0] = 102;
-					gcmKey[4] = 2;
-					gcmKey[8] = 32;
-					gcmKey.set(encryptKeyBytes, 12);
+					// Apply the signaling server's negotiated key to both codec workers.
+					// The combined media socket does not forward its key to both handles.
 					audioWorker.postMessage({ command: 156, data: { KK: encryptKeyBytes } });
-					audioWorker.postMessage({ command: 1147, data: new Uint8Array([0x92, 0, 0, 0, 0x2f, 0, 0, 0]) });
-					// Use the worker's key event so its readiness state is updated too.
-					// Raw command 1147 leaves a delayed key reset armed, stopping audio at 10s.
-					audioWorker.postMessage({ command: 133, data: { content_type: "PDU", master: false, cmd: Buffer.from(gcmKey).toString("base64") } });
+					audioWorker.postMessage({ command: 133, data: { content_type: "PDU", type: 1, master: false, cmd: Buffer.from(audioKey).toString("base64") } });
 				}
 				if (userNodeList.length > 0) {
 					audioWorker.postMessage({ command: 129, data: { userNodeList } });
 				}
-				audioWorker.postMessage({ command: "ENCRYPT", encrypt: true });
+				audioWorker.postMessage({ command: "ENCRYPT", encrypt: e2eEncrypt });
 				audioWorker.postMessage({ command: "mute", bOn: 1, sharing: false });
 			} catch {}
 		};
@@ -549,12 +567,14 @@ const breakoutState = {
 			audioEncodeStarted = true;
 			encodeAudioPort = ports.open(audioWorker, { command: "encodeAudioPort" });
 			audioWorker.postMessage({ command: "startAudioEncode", ssid: audioSsrc, audioMode: 1 });
+			// The source is generated PCM; microphone noise suppression can erase tones and speech.
+			audioWorker.postMessage({ command: "original_sound_switch", enable: true, highfidelity: false, stereo: false });
 			syncAudioEncodeKeysAndUnmute();
 			setTimeout(syncAudioEncodeKeysAndUnmute, 100);
 			setTimeout(syncAudioEncodeKeysAndUnmute, 500);
 			setTimeout(syncAudioEncodeKeysAndUnmute, 1500);
 			let silentTailTicks = 0;
-			setInterval(() => {
+			startMediaClock(() => {
 				if (!speechPrebufferReady) {
 					if (speechFloat32Chunks.length >= 4) {
 						speechPrebufferReady = true;
@@ -595,19 +615,15 @@ const breakoutState = {
 			try {
 				const userNodeList = buildCurrentUserNodeList();
 				if (encryptKeyBytes.length === 32) {
-					const gcmKey = new Uint8Array(44);
-					gcmKey[0] = 102;
-					gcmKey[4] = 2;
-					gcmKey[8] = 32;
-					gcmKey.set(encryptKeyBytes, 12);
+					// Apply the signaling server's negotiated key to both codec workers.
+					// The combined media socket does not forward its key to both handles.
 					audioDecodeWorker.postMessage({ command: 156, data: { KK: encryptKeyBytes } });
-					audioDecodeWorker.postMessage({ command: 1147, data: new Uint8Array([0x92, 0, 0, 0, 0x2f, 0, 0, 0]) });
-					audioDecodeWorker.postMessage({ command: 133, data: { content_type: "PDU", master: false, cmd: Buffer.from(gcmKey).toString("base64") } });
+					audioDecodeWorker.postMessage({ command: 133, data: { content_type: "PDU", type: 1, master: false, cmd: Buffer.from(audioKey).toString("base64") } });
 				}
 				if (userNodeList.length > 0) {
 					audioDecodeWorker.postMessage({ command: 129, data: { userNodeList } });
 				}
-				audioDecodeWorker.postMessage({ command: "ENCRYPT", encrypt: true });
+				audioDecodeWorker.postMessage({ command: "ENCRYPT", encrypt: e2eEncrypt });
 			} catch {}
 		};
 
@@ -623,12 +639,13 @@ const breakoutState = {
 			setTimeout(syncAudioDecodeKeys, 100);
 			setTimeout(syncAudioDecodeKeys, 500);
 			setTimeout(syncAudioDecodeKeys, 1500);
-			setInterval(() => {
+			startMediaClock(() => {
 				decodeAudioPort.postMessage({ status: 1 });
 			}, 10);
 		};
 
 		audioWorker.onmessage = e => {
+			logAudioWorker("audioWorker", e.data);
 			if (e.data?.status === 30) {
 				audioWorker.postMessage({ command: "DOWNLOAD_WASM_FROM_MAIN_THREAD_OK", data: audioWasm });
 			} else if (e.data?.status === 1 || e.data?.status === 7) {
@@ -666,6 +683,7 @@ const breakoutState = {
 		};
 
 		audioDecodeWorker.onmessage = e => {
+			logAudioWorker("audioDecodeWorker", e.data);
 			if (e.data?.status === 30) {
 				audioDecodeWorker.postMessage({ command: "DOWNLOAD_WASM_FROM_MAIN_THREAD_OK", data: audioWasm });
 			} else if (e.data?.status === 1 || e.data?.status === 7) {
@@ -735,14 +753,8 @@ const breakoutState = {
 	
 
 
-	let speech24kOffset = (() => {
-		try {
-			const p = `${filePrefix}-speech-24k.pcm`;
-			return existsSync(p) ? readFileSync(p).length & ~1 : 0;
-		} catch {
-			return 0;
-		}
-	})();
+	const speech24k = new AppendedPcmSource(`${filePrefix}-speech-24k.pcm`, 480, { skipExisting: true });
+	const speech16k = new AppendedPcmSource(`${filePrefix}-speech-in.pcm`, 320);
 	setInterval(() => {
 		try {
 			const clearPath = `${filePrefix}-speech-clear.signal`;
@@ -761,63 +773,17 @@ const breakoutState = {
 					}
 				}
 			}
-			const speech24kPath = `${filePrefix}-speech-24k.pcm`;
-			if (existsSync(speech24kPath)) {
-				const buf = readFileSync(speech24kPath);
-				if (buf.length < speech24kOffset) speech24kOffset = 0;
-				const avail = (buf.length - speech24kOffset) & ~1;
-				if (avail >= 480) {
-					const samples24k = avail / 2;
-					const out48k = new Float32Array(samples24k * 2);
-					for (let i = 0; i < samples24k; i++) {
-						const s0 = buf.readInt16LE(speech24kOffset + i * 2) / 32768.0;
-						const s1 = (i + 1 < samples24k ? buf.readInt16LE(speech24kOffset + (i + 1) * 2) : buf.readInt16LE(speech24kOffset + i * 2)) / 32768.0;
-						out48k[i * 2] = s0;
-						out48k[i * 2 + 1] = 0.5 * (s0 + s1);
-					}
-					if (filePrefix !== "/tmp/zoom-rwg") {
-						// Also downsample 24kHz -> 16kHz and tee into primary bot /tmp/zoom-rwg-pcm-in.raw for multi-bot Live API testing
-						const samples16k = Math.floor((samples24k * 2) / 3);
-						const pcm16k = new Int16Array(samples16k);
-						for (let k = 0; k < samples16k; k++) {
-							const srcIdx = Math.min(out48k.length - 1, k * 3);
-							const v = Math.max(-1, Math.min(1, out48k[srcIdx]));
-							pcm16k[k] = Math.round(v * (v < 0 ? 32768 : 32767));
-						}
-						try { appendFileSync("/tmp/zoom-rwg-pcm-in.raw", Buffer.from(pcm16k.buffer)); } catch {}
-					}
-					speech24kOffset += avail;
-					let added = 0;
-					for (let j = 0; j + 480 <= out48k.length; j += 480) {
-						speechFloat32Chunks.push(out48k.slice(j, j + 480));
-						added++;
-					}
-					log(`[speech-24k] queued ${added} frames (total=${speechFloat32Chunks.length})`);
+			for (const [source, upsample] of [[speech24k, 2], [speech16k, 3]]) {
+				const pcm = source.read();
+				if (!pcm) continue;
+				const samples = pcm.length / 2;
+				const out48k = new Float32Array(samples * upsample);
+				for (let i = 0; i < samples; i++) {
+					const a = pcm.readInt16LE(i * 2) / 32768;
+					const b = pcm.readInt16LE(Math.min(i + 1, samples - 1) * 2) / 32768;
+					for (let phase = 0; phase < upsample; phase++) out48k[i * upsample + phase] = a + (b - a) * phase / upsample;
 				}
-			}
-			const speechInPath = `${filePrefix}-speech-in.pcm`;
-			if (existsSync(speechInPath)) {
-				const buf = readFileSync(speechInPath);
-				if (buf.length < speechPcmOffset) speechPcmOffset = 0;
-				const avail = (buf.length - speechPcmOffset) & ~1;
-				if (avail >= 320) {
-					const samples16k = avail / 2;
-					const out48k = new Float32Array(samples16k * 3);
-					for (let i = 0; i < samples16k; i++) {
-						const s0 = buf.readInt16LE(speechPcmOffset + i * 2) / 32768.0;
-						const s1 = (i + 1 < samples16k ? buf.readInt16LE(speechPcmOffset + (i + 1) * 2) : buf.readInt16LE(speechPcmOffset + i * 2)) / 32768.0;
-						out48k[i * 3] = s0;
-						out48k[i * 3 + 1] = (2 * s0 + s1) / 3;
-						out48k[i * 3 + 2] = (s0 + 2 * s1) / 3;
-					}
-					if (filePrefix !== "/tmp/zoom-rwg") {
-						try { appendFileSync("/tmp/zoom-rwg-pcm-in.raw", buf.subarray(speechPcmOffset, speechPcmOffset + avail)); } catch {}
-					}
-					speechPcmOffset += avail;
-					for (let j = 0; j + 480 <= out48k.length; j += 480) {
-						speechFloat32Chunks.push(out48k.subarray(j, j + 480));
-					}
-				}
+				for (let i = 0; i < out48k.length; i += 480) speechFloat32Chunks.push(out48k.subarray(i, i + 480));
 			}
 		} catch {}
 	}, 20);
@@ -926,10 +892,10 @@ const breakoutState = {
 					}
 				}
 			}
-		if (filePrefix === "/tmp/zoom-rwg") {
+		if (args.primary === "true") {
 				try {
-					if (existsSync("/tmp/zoom-rwg-breakout-control.json")) {
-						const ctrl = JSON.parse(readFileSync("/tmp/zoom-rwg-breakout-control.json", "utf8"));
+					if (existsSync(`${filePrefix}-breakout-control.json`)) {
+						const ctrl = JSON.parse(readFileSync(`${filePrefix}-breakout-control.json`, "utf8"));
 						if (ctrl && ctrl.seq && ctrl.seq !== lastBreakoutControlSeq) {
 							lastBreakoutControlSeq = ctrl.seq;
 							if (ctrl.command === "invite") {
@@ -958,8 +924,8 @@ const breakoutState = {
 					}
 				} catch {}
 				try {
-					if (existsSync("/tmp/zoom-rwg-breakout-actions.jsonl")) {
-						const aLines = readFileSync("/tmp/zoom-rwg-breakout-actions.jsonl", "utf8").split("\n").filter(Boolean);
+					if (existsSync(`${filePrefix}-breakout-actions.jsonl`)) {
+						const aLines = readFileSync(`${filePrefix}-breakout-actions.jsonl`, "utf8").split("\n").filter(Boolean);
 						if (aLines.length < processedBreakoutActionLines) processedBreakoutActionLines = 0;
 						while (processedBreakoutActionLines < aLines.length) {
 							const act = JSON.parse(aLines[processedBreakoutActionLines++]);
@@ -1008,7 +974,7 @@ const breakoutState = {
 						}
 					}
 				}
-				const domTmp = "/tmp/zoom-rwg-dom-state.json.tmp";
+				const domTmp = `${filePrefix}-dom-state.json.tmp`;
 				writeFileSync(domTmp, JSON.stringify({
 					participants,
 					activeSpeaker,
@@ -1022,7 +988,7 @@ const breakoutState = {
 					},
 					notice: breakoutState.notice,
 				}));
-				renameSync(domTmp, "/tmp/zoom-rwg-dom-state.json");
+				renameSync(domTmp, `${filePrefix}-dom-state.json`);
 			}
 			// Fast 20ms speech feeder runs in dedicated interval below
 		} catch (err) {

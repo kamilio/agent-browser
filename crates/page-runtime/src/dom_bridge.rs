@@ -7859,11 +7859,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                         }
                     }
                 }
-                const isLiveRwg = Boolean(globalThis.__isLiveZoomRwg);
                 const delaySec = Math.max(0, (Number(when) || 0) - ctx.currentTime);
                 const durSec = (node.buffer && Number(node.buffer.duration) > 0) ? Number(node.buffer.duration) : 0.05;
-                const scaledDur = isLiveRwg ? durSec : (durSec > 8 ? durSec : (durSec > 4 ? 0.35 : durSec * 0.45));
-                const totalMs = Math.max(30, Math.round((delaySec * (isLiveRwg ? 1.0 : 0.45) + scaledDur) * 1000));
+                // Completion follows the audio clock for every document, including
+                // the meeting source and its separate recording target.
+                const totalMs = Math.max(1, Math.round((delaySec + durSec) * 1000));
                 node._endTimer = globalThis.setTimeout(() => {
                     node._endTimer = null;
                     if (!node._stopped) {
@@ -11102,8 +11102,34 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                 }
             };
             this._captureClockSec = 0.0;
+            this._liveArchive = new Int16Array(16000);
+            this._liveArchiveOffset = 0;
             this._emitInitialCaptureChunk = (isFinalTail = false) => {
                 if (this._stopped) return;
+                if (globalThis.__isLiveZoomRwg && Array.isArray(globalThis.__zoomLivePcmQueue)) {
+                    // Real received PCM has its own sample clock. Never pad a
+                    // partially received sentence with a synthetic second of silence.
+                    const queue = globalThis.__zoomLivePcmQueue;
+                    while (queue.length >= 1600 || (isFinalTail && queue.length)) {
+                        const count = Math.min(1600, queue.length, 16000 - this._liveArchiveOffset);
+                        const pcm = Int16Array.from(queue.splice(0, count));
+                        if (this._liveAudio) this._emitPortData({ live: true, offset: this._liveArchiveOffset, pcm: pcm.buffer });
+                        this._liveArchive.set(pcm, this._liveArchiveOffset);
+                        this._liveArchiveOffset += count;
+                        this._captureClockSec += count / 16000;
+                        if (this._liveArchiveOffset === 16000) {
+                            this._emitPortData({ clock: this._captureClockSec });
+                            this._emitPortData(this._liveArchive.slice().buffer);
+                            this._liveArchiveOffset = 0;
+                        }
+                    }
+                    if (isFinalTail && this._liveArchiveOffset) {
+                        this._emitPortData({ clock: this._captureClockSec });
+                        this._emitPortData(this._liveArchive.slice(0, this._liveArchiveOffset).buffer);
+                        this._liveArchiveOffset = 0;
+                    }
+                    return;
+                }
                 const upstream = getUpstreamTones(this);
                 const isPerTrack = upstream.foundStreamDest;
                 const localTones = (typeof globalThis.__getActiveWebAudioTones === 'function') ? globalThis.__getActiveWebAudioTones() : null;
@@ -11177,6 +11203,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                     return;
                 }
                 if (msg && typeof msg === 'object' && 'paused' in msg && 'id' in msg) {
+                    // Audio received during a recording pause must not replay on resume.
+                    if (globalThis.__isLiveZoomRwg && Array.isArray(globalThis.__zoomLivePcmQueue)) globalThis.__zoomLivePcmQueue.length = 0;
                     this._paused = Boolean(msg.paused);
                     this._emitPortData({ control: msg.id, paused: this._paused });
                     if (!this._paused && !this._stopped) {

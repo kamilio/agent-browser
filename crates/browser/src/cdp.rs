@@ -1268,50 +1268,33 @@ fn feed_live_zoom_pcm_into_target(target: &mut CdpTargetEntry, has_live_zoom_tab
     if !has_live_zoom_tab && !target.url.contains("7982110526") && !target.url.contains("zoom.us/wc/") && !target.url.contains("zoom.us/j/") {
         return true;
     }
-    if target.url.contains("7982110526") || target.url.contains("quora.zoom.us") {
-        let _ = target.session.evaluate("globalThis.__isLiveZoomRwg = true;");
+    use std::io::{Read, Seek, SeekFrom};
+    // Feed Live Voice in 100 ms blocks. One-second bursts made the remote
+    // real-time session insert silence between portions of the same sentence.
+    let _ = target.session.evaluate("globalThis.__isLiveZoomRwg = true; if (!Array.isArray(globalThis.__zoomLivePcmQueue)) globalThis.__zoomLivePcmQueue = [];");
+    let Ok(mut file) = std::fs::File::open(crate::zoom::live_zoom_media_path("pcm-in.raw")) else { return false; };
+    let Ok(metadata) = file.metadata() else { return false; };
+    let length = metadata.len() as usize;
+    if length < target.pcm_in_offset { target.pcm_in_offset = 0; }
+    if target.pcm_in_offset == 0 && length > 384_000 {
+        target.pcm_in_offset = (length - 3200) & !1usize;
     }
-    let _ = target.session.evaluate("if (!Array.isArray(globalThis.__zoomLivePcmQueue)) globalThis.__zoomLivePcmQueue = [];");
-    if let Ok(bytes) = std::fs::read("/tmp/zoom-rwg-pcm-in.raw") {
-        if bytes.len() < target.pcm_in_offset {
-            target.pcm_in_offset = 0;
-        }
-        if target.pcm_in_offset == 0 && bytes.len() > 384_000 {
-            target.pcm_in_offset = (bytes.len() - 32000) & !1usize;
-        }
-        let mut avail = bytes.len().saturating_sub(target.pcm_in_offset);
-        if avail > 384_000 {
-            target.pcm_in_offset = (bytes.len() - 64000) & !1usize;
-            avail = bytes.len().saturating_sub(target.pcm_in_offset);
-        }
-        // If a speaker is actively streaming and we have >0 but <32000 bytes (<1.0s) and the file was modified <250ms ago,
-        // wait briefly (~100ms) for the rest of the 1-second chunk so we never splice zero-padding mid-sentence.
-        if avail > 0 && avail < 32000 && target.last_pcm_tick.elapsed() < Duration::from_millis(1150) {
-            if let Ok(meta) = std::fs::metadata("/tmp/zoom-rwg-pcm-in.raw")
-                && let Ok(modified) = meta.modified()
-                && modified.elapsed().unwrap_or(Duration::from_secs(10)) < Duration::from_millis(250)
-            {
-                return false;
-            }
-        }
-        if avail >= 2 {
-            let take_bytes = avail.min(64000) & !1usize;
-            let slice = &bytes[target.pcm_in_offset..target.pcm_in_offset + take_bytes];
-            target.pcm_in_offset += take_bytes;
-            let mut vals = String::with_capacity(slice.len() * 3);
-            for chunk in slice.chunks_exact(2) {
-                let sample = i16::from_le_bytes([chunk[0], chunk[1]]);
-                if !vals.is_empty() {
-                    vals.push(',');
-                }
-                vals.push_str(&sample.to_string());
-            }
-            let js = format!(
-                "if (!Array.isArray(globalThis.__zoomLivePcmQueue)) globalThis.__zoomLivePcmQueue = []; if (globalThis.__zoomLivePcmQueue.length < 160000) globalThis.__zoomLivePcmQueue.push({vals});"
-            );
-            let _ = target.session.evaluate(&js);
-        }
+    let available = length.saturating_sub(target.pcm_in_offset);
+    // A late host poll must drain the frames that arrived meanwhile, otherwise
+    // a few milliseconds of scheduler overhead accumulate into seconds of lag.
+    let take = (available.min(16_000) / 3200) * 3200;
+    if take == 0 { return false; }
+    let mut bytes = vec![0u8; take];
+    if file.seek(SeekFrom::Start(target.pcm_in_offset as u64)).is_err()
+        || file.read_exact(&mut bytes).is_err() { return false; }
+    target.pcm_in_offset += bytes.len();
+    let mut vals = String::with_capacity(bytes.len() * 3);
+    for chunk in bytes.chunks_exact(2) {
+        if !vals.is_empty() { vals.push(','); }
+        vals.push_str(&i16::from_le_bytes([chunk[0], chunk[1]]).to_string());
     }
+    let js = format!("if (globalThis.__zoomLivePcmQueue.length < 160000) globalThis.__zoomLivePcmQueue.push({vals});");
+    let _ = target.session.evaluate(&js);
     true
 }
 
@@ -1321,7 +1304,7 @@ fn mirror_live_speech_to_zoom_rwg(expr: &str, has_live_zoom_tab: bool, was_playi
     }
     if expr.contains("stopSpeech(") && was_playing_speech {
         use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/zoom-rwg-speech-clear.signal") {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::zoom::live_zoom_media_path("speech-clear.signal")) {
             let _ = writeln!(f, "clear");
         }
     }
@@ -1337,7 +1320,7 @@ fn mirror_live_speech_to_zoom_rwg(expr: &str, has_live_zoom_tab: bool, was_playi
                 let decoded = base64_decode(b64);
                 if !decoded.is_empty() {
                     use std::io::Write;
-                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/zoom-rwg-speech-24k.pcm") {
+                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::zoom::live_zoom_media_path("speech-24k.pcm")) {
                         let _ = f.write_all(&decoded);
                     }
                 }
@@ -1355,9 +1338,9 @@ fn sync_zoom_rwg_video_state(state: &mut CdpEngineState) {
             "(() => { const btn = typeof document !== 'undefined' && document.getElementById('video-btn'); if (!btn) return ''; const label = btn.getAttribute('aria-label') || btn.textContent || ''; const av = typeof globalThis.__notetakerCamera?.avatarDetails === 'function' ? globalThis.__notetakerCamera.avatarDetails() : (typeof globalThis.__notetakerCamera?.avatarState === 'function' ? globalThis.__notetakerCamera.avatarState() : null); const videoOn = /stop video/i.test(label); const mouth = av && typeof av.mouth === 'number' ? av.mouth : 0; const visemeId = av && typeof av.visemeId === 'number' ? av.visemeId : 0; const headFrame = av && typeof av.headFrame === 'number' ? av.headFrame : 0; return JSON.stringify({ videoOn, mouth, visemeId, headFrame }); })()",
         ) {
             if json_str.starts_with('{') && json_str.ends_with('}') {
-                let tmp_path = "/tmp/zoom-rwg-video-state.json.tmp";
-                if std::fs::write(tmp_path, &json_str).is_ok() {
-                    let _ = std::fs::rename(tmp_path, "/tmp/zoom-rwg-video-state.json");
+                let tmp_path = crate::zoom::live_zoom_media_path("video-state.json.tmp");
+                if std::fs::write(&tmp_path, &json_str).is_ok() {
+                    let _ = std::fs::rename(tmp_path, crate::zoom::live_zoom_media_path("video-state.json"));
                 }
                 break;
             }
@@ -1569,7 +1552,7 @@ impl LiveCdpServer {
                 fn signal(sig: i32, handler: usize) -> usize;
             }
             extern "C" fn handle_term_signal(_sig: i32) {
-                let _ = std::fs::write("/tmp/zoom-rwg-leave.signal", "leave\n");
+                let _ = std::fs::write(crate::zoom::live_zoom_media_path("leave.signal"), "leave\n");
                 std::thread::sleep(std::time::Duration::from_millis(250));
                 std::process::exit(0);
             }
@@ -1679,7 +1662,7 @@ impl LiveCdpServer {
                         }
                         let sid = format!("cdp-session-{tid}");
                         if target.bindings.iter().any(|b| b == "__zoomPcm")
-                            && target.last_pcm_tick.elapsed() >= Duration::from_millis(985)
+                            && target.last_pcm_tick.elapsed() >= Duration::from_millis(if has_live_zoom_tab { 95 } else { 985 })
                         {
                             if feed_live_zoom_pcm_into_target(target, has_live_zoom_tab) {
                                 target.last_pcm_tick = std::time::Instant::now();
@@ -2987,7 +2970,7 @@ fn handle_cdp_ws_rpc(
             if let Some(target) = state.targets.get_mut(&target_id_from_path)
                 && target.url.contains("zoom.us/")
             {
-                if let Ok(dom_state) = std::fs::read_to_string("/tmp/zoom-rwg-dom-state.json")
+                if let Ok(dom_state) = std::fs::read_to_string(crate::zoom::live_zoom_media_path("dom-state.json"))
                     && !dom_state.trim().is_empty()
                 {
                     let js_sync = format!(
@@ -2996,7 +2979,7 @@ fn handle_cdp_ws_rpc(
                     );
                     let _ = target.session.evaluate(&js_sync);
                 }
-                if let Ok(in_chat) = std::fs::read_to_string("/tmp/zoom-rwg-chat-in.jsonl") {
+                if let Ok(in_chat) = std::fs::read_to_string(crate::zoom::live_zoom_media_path("chat-in.jsonl")) {
                     for line in in_chat.lines().filter(|l| !l.trim().is_empty()) {
                         let id = extract_json_string_field(line, "id").unwrap_or_default();
                         let sender = extract_json_string_field(line, "sender").unwrap_or_else(|| "Participant".to_owned());
@@ -3018,7 +3001,7 @@ fn handle_cdp_ws_rpc(
                     && !bo_drained.trim().is_empty()
                 {
                     use std::io::Write;
-                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/zoom-rwg-breakout-actions.jsonl") {
+                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::zoom::live_zoom_media_path("breakout-actions.jsonl")) {
                         for line in bo_drained.lines().map(str::trim).filter(|l| !l.is_empty()) {
                             let _ = writeln!(f, "{line}");
                         }
@@ -3028,7 +3011,7 @@ fn handle_cdp_ws_rpc(
                     && !drained.trim().is_empty()
                 {
                     use std::io::Write;
-                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/zoom-rwg-chat-out-plain.jsonl") {
+                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::zoom::live_zoom_media_path("chat-out-plain.jsonl")) {
                         for msg in drained.split("\n<<<ZOOM_MSG>>>\n").map(str::trim).filter(|m| !m.is_empty()) {
                             let _ = writeln!(f, r#"{{"text":"{}"}}"#, escape_json(msg));
                         }
@@ -3757,7 +3740,7 @@ fn handle_cdp_ws_rpc(
                         && !drained.trim().is_empty()
                     {
                         use std::io::Write;
-                        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/zoom-rwg-chat-out-plain.jsonl") {
+                        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::zoom::live_zoom_media_path("chat-out-plain.jsonl")) {
                             for msg in drained.split("\n<<<ZOOM_MSG>>>\n").map(str::trim).filter(|m| !m.is_empty()) {
                                 let _ = writeln!(f, r#"{{"text":"{}"}}"#, escape_json(msg));
                             }
@@ -4176,9 +4159,9 @@ fn handle_cdp_ws_rpc(
     let has_live_zoom_tab = state.targets.values().any(|t| t.url.contains("7982110526") || t.url.contains("zoom.us/wc/") || t.url.contains("zoom.us/j/"));
     for (tid, target) in state.targets.iter_mut() {
         if target.bindings.iter().any(|b| b == "__zoomPcm")
-            && (force_speech_tick || target.last_pcm_tick.elapsed() >= Duration::from_millis(985))
+            && ((force_speech_tick && !has_live_zoom_tab) || target.last_pcm_tick.elapsed() >= Duration::from_millis(if has_live_zoom_tab { 95 } else { 985 }))
         {
-            if feed_live_zoom_pcm_into_target(target, has_live_zoom_tab) || force_speech_tick {
+            if feed_live_zoom_pcm_into_target(target, has_live_zoom_tab) || (force_speech_tick && !has_live_zoom_tab) {
                 target.last_pcm_tick = std::time::Instant::now();
                 let _ = target.session.evaluate(
                     "if (typeof globalThis.__notetakerTickCapture === 'function') globalThis.__notetakerTickCapture();",
