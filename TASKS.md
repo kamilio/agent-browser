@@ -19,11 +19,12 @@
   during pauses before the next word. Control-file reads and writes run
   asynchronously, with one poll and one latest pending mute state at a time.
   Automations trace and audit persistence also stay off the media event loop.
-  Independent transcription now confirms complete counting, recall and interruption
-  in the received speech. The updated publisher passes received-tone continuity,
-  idle recovery and camera cycling with zero underruns or late encoder ticks and
-  30 fps video. The final combined speech/timing rerun is pending: other
-  bots in the authorized dummy room prevented an isolated spoken probe.
+  The installed build passes the complete authorized Zoom receiver check: both
+  counting replies, memory/recall after idle, interruption and concurrent video.
+  Local and independent transcription confirm all expected speech. Received tones,
+  idle recovery and camera cycling also pass, with no audible underruns or encoder
+  ticks at least 20 ms late, exact sample accounting and 30 fps video. The receiver
+  check remains required for future changes.
 - The normal Cargo media gate covers pipe fragmentation/backpressure, speech
   continuity, video timing and stalled control storage. It passes. A clean-source
   workspace run passed 2,551 tests and failed three unchanged terminal-preview,
