@@ -50,6 +50,10 @@ const SCRIPTS: &[(&str, &str)] = &[
         include_str!("../../../scripts/media-log.mjs"),
     ),
     (
+        "media-files.mjs",
+        include_str!("../../../scripts/media-files.mjs"),
+    ),
+    (
         "zoom-media-protocol.mjs",
         include_str!("../../../scripts/zoom-media-protocol.mjs"),
     ),

@@ -13,6 +13,7 @@ fn zoom_encoder_audio_continuity() {
             "scripts/media-clock.test.mjs",
             "scripts/video-clock.test.mjs",
             "scripts/media-log.test.mjs",
+            "scripts/media-files.test.mjs",
             "scripts/zoom-speech-source.test.mjs",
             "scripts/media-ipc.test.mjs",
             "scripts/camera-frame-source.test.mjs",

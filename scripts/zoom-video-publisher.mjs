@@ -4,13 +4,15 @@ import { startVideoClock } from "./video-clock.mjs";
 import { PcmPlayout } from "./pcm-playout.mjs";
 import { createZoomSpeechSource } from "./zoom-speech-source.mjs";
 import { cleanupMediaNamespace, validateMediaPrefix } from "./media-ipc.mjs";
+import { readOptionalText, latestTextFile, startAsyncPoll } from "./media-files.mjs";
+import { appendFile, writeFile, rename } from "node:fs/promises";
 import { mediaLog } from "./media-log.mjs";
 import { MediaDecoder, MediaMessage, mediaWriter, applySpeechCommand } from "./media-pipe.mjs";
 import { audioKeyPdu } from "./zoom-media-protocol.mjs";
 import { cameraFrameSource } from "./camera-frame-source.mjs";
 import { MediaPortRouter, mediaPortBootstrap } from "./zoom-media-ports.mjs";
 import { mediaWorkerBootstrap } from "./zoom-media-worker.mjs";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { homedir } from "node:os";
 
@@ -186,6 +188,7 @@ watchParent(parentPid, () => {
 	cleanupMediaNamespace(filePrefix, parentPid);
 	process.exit(0);
 });
+const muteSignal = latestTextFile(`${filePrefix}-mute.signal`);
 const speechProtocol = args["speech-protocol"] ?? "raw-v0";
 let pipeVideoState = { videoOn: false };
 const pipeOutput = speechProtocol === "pipe-v1" ? mediaWriter(process.stdout) : null;
@@ -359,12 +362,7 @@ const breakoutState = {
 			let cameraError;
 			let lastFrame, lastFrameAt;
 			const encodeFrame = ({ lateMs = 0, skipped = 0 } = {}) => {
-				let videoOn = wasVideoOn;
-				try {
-					const raw = pipeOutput ? JSON.stringify(pipeVideoState) : readFileSync(`${filePrefix}-video-state.json`, "utf8");
-					if (raw.includes('"videoOn":true')) videoOn = true;
-					else if (raw.includes('"videoOn":false')) videoOn = false;
-				} catch {}
+				let videoOn = pipeVideoState.videoOn;
 				let rgba;
 				if (videoOn) {
 					try {
@@ -401,7 +399,7 @@ const breakoutState = {
 					wasVideoOn = true;
 					log("[video] starting video encode (videoOn=true)");
 					sendKeysAndEncrypt();
-					try { writeFileSync(`${filePrefix}-mute.signal`, "unmute\n"); } catch {}
+					muteSignal.set("unmute\n");
 					videoWorker.postMessage({
 						command: "startVideoEncode",
 						width: WIDTH,
@@ -637,14 +635,12 @@ const breakoutState = {
 					silentTailTicks = 0;
 					if (!isSpeakingNow) {
 						try { audioWorker.postMessage({ command: "mute", bOn: 1, sharing: false }); } catch {}
-						try { writeFileSync(`${filePrefix}-mute.signal`, "unmute\n"); } catch {}
+						muteSignal.set("unmute\n");
 					}
 					isSpeakingNow = true;
 				} else if (frame.kind === "idle" && ++silentTailTicks > 18 && isSpeakingNow) {
 					isSpeakingNow = false;
-					let keepUnmuted = false;
-					try { keepUnmuted = pipeOutput ? pipeVideoState.videoOn : readFileSync(`${filePrefix}-video-state.json`, "utf8").includes('"videoOn":true'); } catch {}
-					if (!keepUnmuted) { try { writeFileSync(`${filePrefix}-mute.signal`, "mute\n"); } catch {} }
+					if (!pipeVideoState.videoOn) muteSignal.set("mute\n");
 				}
 				if (encodeAudioPort.closed) throw new Error("PCM encoder port closed");
 				encodeAudioPort.postMessage({ command: 2, buffer: frame.samples });
@@ -777,15 +773,9 @@ const breakoutState = {
 	let processedRawInLines = 0;
 	let processedPlainOutLines = 0;
 	try {
-		if (existsSync(`${filePrefix}-chat-out-encrypted.jsonl`) && readFileSync(`${filePrefix}-chat-out-encrypted.jsonl`, "utf8").trim().length > 0) {
-			isRespawn = true;
-		}
-		if (existsSync(`${filePrefix}-raw-in.jsonl`)) {
-			processedRawInLines = readFileSync(`${filePrefix}-raw-in.jsonl`, "utf8").split("\n").filter(Boolean).length;
-		}
-		if (existsSync(`${filePrefix}-chat-out-plain.jsonl`)) {
-			processedPlainOutLines = readFileSync(`${filePrefix}-chat-out-plain.jsonl`, "utf8").split("\n").filter(Boolean).length;
-		}
+		isRespawn = (await readOptionalText(`${filePrefix}-chat-out-encrypted.jsonl`)).trim().length > 0;
+		processedRawInLines = (await readOptionalText(`${filePrefix}-raw-in.jsonl`)).split("\n").filter(Boolean).length;
+		processedPlainOutLines = (await readOptionalText(`${filePrefix}-chat-out-plain.jsonl`)).split("\n").filter(Boolean).length;
 	} catch {}
 
 	const queueOutgoingPlainChat = (text) => {
@@ -803,7 +793,7 @@ const breakoutState = {
 		catch { log("[audio-playout] PCM command stream failed; speech output stopped"); }
 	}, 10);
 	let previousFaults = "", lastFaultLog = 0, diagnosticWriteFailed = false;
-	setInterval(() => {
+	startAsyncPoll(async () => {
 		const stats = { ...speechPlayout.snapshot(), at: Date.now(), protocol: speechProtocol,
 			inferredBoundaries: speechCommands.inferredBoundaries ?? false, sourceFailed: speechCommands.failed,
 			video: { ...videoStats, enabled: pipeOutput ? pipeVideoState.videoOn : false,
@@ -812,8 +802,8 @@ const breakoutState = {
             if (pipeOutput) pipeOutput(MediaMessage.STATS, JSON.stringify(stats));
             else {
                 const path = `${filePrefix}-audio-playout.json`;
-                writeFileSync(`${path}.tmp`, JSON.stringify(stats), { mode: 0o600 });
-                renameSync(`${path}.tmp`, path);
+                await writeFile(`${path}.tmp`, JSON.stringify(stats), { mode: 0o600 });
+                await rename(`${path}.tmp`, path);
             }
 			diagnosticWriteFailed = false;
 		} catch {
@@ -828,10 +818,18 @@ const breakoutState = {
 		}
 	}, 250);
 
-	setInterval(async () => {
+	startAsyncPoll(async () => {
 		try {
-			if (existsSync(`${filePrefix}-roster.jsonl`)) {
-				const rLines = readFileSync(`${filePrefix}-roster.jsonl`, "utf8").split("\n").filter(Boolean);
+			if (!pipeOutput) {
+				const state = await readOptionalText(`${filePrefix}-video-state.json`);
+				if (state) {
+					const value = JSON.parse(state);
+					if (typeof value?.videoOn === "boolean") pipeVideoState = value;
+				}
+			}
+			const rosterText = await readOptionalText(`${filePrefix}-roster.jsonl`);
+			if (rosterText) {
+				const rLines = rosterText.split("\n").filter(Boolean);
 				if (rLines.length < processedRosterLines) processedRosterLines = 0;
 				while (processedRosterLines < rLines.length) {
 					const rl = rLines[processedRosterLines++];
@@ -900,8 +898,9 @@ const breakoutState = {
 					} catch {}
 				}
 			}
-			if (existsSync(`${filePrefix}-raw-in.jsonl`) && encryptKeyBytes.length === 32) {
-				const inLines = readFileSync(`${filePrefix}-raw-in.jsonl`, "utf8").split("\n").filter(Boolean);
+			const incomingText = await readOptionalText(`${filePrefix}-raw-in.jsonl`);
+			if (incomingText && encryptKeyBytes.length === 32) {
+				const inLines = incomingText.split("\n").filter(Boolean);
 				while (processedRawInLines < inLines.length) {
 					const rawLine = inLines[processedRawInLines++];
 					const parsed = JSON.parse(rawLine);
@@ -915,27 +914,29 @@ const breakoutState = {
 						const plain = await decryptZoomChat(body.text, encryptKeyBytes, senderSnBytes);
 						const msgId = body.msgID || `rwg-${Date.now()}-${processedRawInLines}`;
 						log(`[chat-in] ${senderName}: ${plain}`);
-						appendFileSync(`${filePrefix}-chat-in.jsonl`, JSON.stringify({ id: msgId, sender: senderName, receiver: "Everyone", text: plain }) + "\n");
+						await appendFile(`${filePrefix}-chat-in.jsonl`, JSON.stringify({ id: msgId, sender: senderName, receiver: "Everyone", text: plain }) + "\n");
 						
 					}
 				}
 			}
-			if (existsSync(`${filePrefix}-chat-out-plain.jsonl`) && encryptKeyBytes.length === 32 && (zoomIdBytes.length === 16 || zoomIdBytes.length === 32)) {
-				const outLines = readFileSync(`${filePrefix}-chat-out-plain.jsonl`, "utf8").split("\n").filter(Boolean);
+			const outgoingText = await readOptionalText(`${filePrefix}-chat-out-plain.jsonl`);
+			if (outgoingText && encryptKeyBytes.length === 32 && (zoomIdBytes.length === 16 || zoomIdBytes.length === 32)) {
+				const outLines = outgoingText.split("\n").filter(Boolean);
 				while (processedPlainOutLines < outLines.length) {
 					const item = JSON.parse(outLines[processedPlainOutLines++]);
 					if (item?.text) {
 						const encText = await encryptZoomChat(item.text, encryptKeyBytes, zoomIdBytes);
 						const payload = JSON.stringify({ text: encText, destNodeID: 0, sn: myZoomIdStr });
-						appendFileSync(`${filePrefix}-chat-out-encrypted.jsonl`, payload + "\n");
+						await appendFile(`${filePrefix}-chat-out-encrypted.jsonl`, payload + "\n");
 						log(`[chat-out] encrypted and queued: ${item.text}`);
 					}
 				}
 			}
 		if (args.primary === "true") {
 				try {
-					if (existsSync(`${filePrefix}-breakout-control.json`)) {
-						const ctrl = JSON.parse(readFileSync(`${filePrefix}-breakout-control.json`, "utf8"));
+					const breakoutControl = await readOptionalText(`${filePrefix}-breakout-control.json`);
+					if (breakoutControl) {
+						const ctrl = JSON.parse(breakoutControl);
 						if (ctrl && ctrl.seq && ctrl.seq !== lastBreakoutControlSeq) {
 							lastBreakoutControlSeq = ctrl.seq;
 							if (ctrl.command === "invite") {
@@ -964,8 +965,9 @@ const breakoutState = {
 					}
 				} catch {}
 				try {
-					if (existsSync(`${filePrefix}-breakout-actions.jsonl`)) {
-						const aLines = readFileSync(`${filePrefix}-breakout-actions.jsonl`, "utf8").split("\n").filter(Boolean);
+					const breakoutActions = await readOptionalText(`${filePrefix}-breakout-actions.jsonl`);
+					if (breakoutActions) {
+						const aLines = breakoutActions.split("\n").filter(Boolean);
 						if (aLines.length < processedBreakoutActionLines) processedBreakoutActionLines = 0;
 						while (processedBreakoutActionLines < aLines.length) {
 							const act = JSON.parse(aLines[processedBreakoutActionLines++]);
@@ -1015,7 +1017,7 @@ const breakoutState = {
 					}
 				}
 				const domTmp = `${filePrefix}-dom-state.json.tmp`;
-				writeFileSync(domTmp, JSON.stringify({
+				await writeFile(domTmp, JSON.stringify({
 					participants,
 					activeSpeaker,
 					breakout: {
@@ -1028,7 +1030,7 @@ const breakoutState = {
 					},
 					notice: breakoutState.notice,
 				}));
-				renameSync(domTmp, `${filePrefix}-dom-state.json`);
+				await rename(domTmp, `${filePrefix}-dom-state.json`);
 			}
 			// Speech arrives asynchronously over the browser media pipe.
 		} catch (err) {

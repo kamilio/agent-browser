@@ -13,22 +13,22 @@
 
 ## Current status
 
-- Audio/video continuity hardening uses 400 ms PCM playout,
-  explicit reply boundaries, bounded asynchronous logs, bounded stdin/stdout
-  pipes and video encoding driven by incoming frames. Publisher scripts are
-  bundled with the browser binary to prevent mixed-protocol deployments.
-  Playout restores its margin during pauses before starting the next word.
-  `Zoom.getAudioPlayoutStats` exposes encoder handoff, video liveness and frame rate.
-  Dummy-room media timing, continuous tones, idle recovery and camera toggles pass
-  with no audible underruns or lost accepted samples. Full speech-content acceptance
-  still fails intermittently: counting words are absent from incoming GPT-Live PCM.
-  This also reproduces with a standalone standard WebSocket client without Zoom;
-  raw source and received-audio transcripts distinguish it from transport loss.
-  The receiver check remains required for future media changes.
-- The Cargo media gate covers pipe fragmentation/backpressure, speech continuity,
-  and video timing. The current workspace passes all 2,562 tests with four test
-  threads. The default-concurrency run exposed an unrelated intermittent tokamak
-  demo assertion, which passed on its focused rerun.
+- Audio/video continuity uses 400 ms PCM playout, explicit reply boundaries,
+  bounded stdin/stdout pipes and video encoding driven by incoming frames.
+  Publisher scripts are bundled with the binary. Playout restores its margin
+  during pauses before the next word. Control-file reads and writes run
+  asynchronously, with one poll and one latest pending mute state at a time.
+  Automations trace and audit persistence also stay off the media event loop.
+  Independent transcription now confirms complete counting, recall and interruption
+  in the received speech. The updated publisher passes received-tone continuity,
+  idle recovery and camera cycling with zero underruns or late encoder ticks and
+  30 fps video. The final combined speech/timing rerun is pending: other
+  bots in the authorized dummy room prevented an isolated spoken probe.
+- The normal Cargo media gate covers pipe fragmentation/backpressure, speech
+  continuity, video timing and stalled control storage. It passes. A clean-source
+  workspace run passed 2,551 tests and failed three unchanged terminal-preview,
+  iframe-message and browser-identity conformance assertions. Existing unrelated
+  worktree edits remain separate from these media fixes.
 - Avatar frames come from Automations' independent Rust camera through
   `Browser.setCameraFrameSource`. Rendering and encoding run at 30 Hz; complete
   RGBA frames arrive through the renderer stdout pipe and local WebSocket stream. Missing

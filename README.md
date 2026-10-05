@@ -148,6 +148,11 @@ over active encoding intervals, excluding time with the camera off. These measur
 not prove what another Zoom participant hears or sees; fresh live acceptance
 must verify received audio and video before declaring the regression fixed.
 
+The publisher reads legacy roster/chat/control files asynchronously, with only
+one poll in flight. Audio and video timers use cached control state; mute signals
+retain only the latest pending value if their asynchronous writer stalls. This
+keeps control-file I/O out of the PCM clock without building an unbounded queue.
+
 See `CLI.md` for service usage and `TASKS.md` for current priorities. Preserve
 existing source changes, keep validation artifacts temporary, and do not accumulate
 run logs, research inventories or per-change documents.
