@@ -7,7 +7,7 @@ use crate::session::BrowserSession;
 /// Each browser process owns its media IPC; concurrent browsers cannot mix PCM
 /// or overwrite each other's camera, mute, roster, and shutdown controls.
 pub fn live_zoom_media_prefix() -> String {
-    format!("/tmp/agent-browser-zoom-{}", std::process::id())
+    crate::zoom_media_ipc::prefix()
 }
 
 pub fn live_zoom_media_path(suffix: &str) -> String {
@@ -17,8 +17,12 @@ pub fn live_zoom_media_path(suffix: &str) -> String {
 static CAMERA_FRAME_SOURCE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 pub fn set_camera_frame_source(path: String) -> Result<(), String> {
-    if !std::path::Path::new(&path).is_absolute() || !std::path::Path::new(&path).is_file() {
-        return Err("Camera frame source must be an existing absolute file".to_owned());
+    let loopback_stream = path.strip_prefix("ws://127.0.0.1:").is_some_and(|tail| {
+        tail.split_once('/').is_some_and(|(port, capability)| port.parse::<u16>().is_ok_and(|port| port > 0)
+            && !capability.is_empty() && capability.bytes().all(|b| b.is_ascii_hexdigit()))
+    });
+    if !loopback_stream && (!std::path::Path::new(&path).is_absolute() || !std::path::Path::new(&path).is_file()) {
+        return Err("Camera source must be a loopback stream or an existing absolute file".to_owned());
     }
     *CAMERA_FRAME_SOURCE
         .lock()
@@ -67796,14 +67800,9 @@ impl LiveWssWasmZoomMeetingEngine {
                                             route.meeting_number,
                                             Self::url_encode_component(&con_id)
                                         );
-                                        if last_spawned_sig.is_empty() {
-                                            let _ = std::fs::write(format!("{file_prefix}-pcm-in.raw"), b"");
-                                            let _ = std::fs::write(format!("{file_prefix}-speech-in.pcm"), b"");
-                                            let _ = std::fs::write(format!("{file_prefix}-speech-24k.pcm"), b"");
-                                        }
-                                        if let Ok(child) = std::process::Command::new("bun")
+                                        if let Ok(mut child) = std::process::Command::new("bun")
                                             .args([
-                                                "/home/kjopek/project/agent-browser/scripts/zoom-video-publisher.mjs",
+                                                crate::zoom_media_ipc::publisher_script().to_str().expect("UTF-8 publisher path"),
                                                 "--ws-url", &v_ws_url,
                                                 "--node-id", &my_node_id.to_string(),
                                                 "--ssrc", &ssrc_to_use.to_string(),
@@ -67816,15 +67815,21 @@ impl LiveWssWasmZoomMeetingEngine {
                                                 "--encrypt-key", &encrypt_key,
                                                 "--gateway-key", &gateway_key,
                                                 "--file-prefix", &file_prefix,
+                                                "--speech-protocol", "pipe-v1",
                                                 "--parent-pid", &std::process::id().to_string(),
                                                 "--primary", if is_primary_bot { "true" } else { "false" },
                                                 "--camera-frame", &camera_frame_source(),
                                             ])
-                                            .stdin(std::process::Stdio::null())
-                                            .stdout(std::process::Stdio::null())
+                                            .stdin(std::process::Stdio::piped())
+                                            .stdout(std::process::Stdio::piped())
                                             .stderr(std::process::Stdio::null())
                                             .spawn()
                                         {
+                                            if crate::zoom_media_pipe::attach(&mut child).is_err() {
+                                                let _ = child.kill(); let _ = child.wait();
+                                                log("Zoom media pipes could not be attached");
+                                                continue;
+                                            }
                                             log(&format!(
                                                 "spawned zoom-video-publisher pid={} ssrc={ssrc_to_use} zoom_id_len={} kk_len={}",
                                                 child.id(),

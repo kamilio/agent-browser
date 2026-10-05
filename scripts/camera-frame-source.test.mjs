@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { mkdtempSync, writeFileSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readCameraFrame } from "./camera-frame-source.mjs";
+import { cameraFrameSource, readCameraFrame } from "./camera-frame-source.mjs";
 
 test("accepts whole Rust frames and rejects truncated, stale or incompatible input", () => {
     const dir = mkdtempSync(join(tmpdir(), "camera-reader-"));
@@ -43,4 +43,36 @@ test("Rust frame storage transfers to a real worker without another RGBA copy", 
         expect(frame.byteLength).toBe(0);
         expect(await received).toEqual({length:640*360*4,first:127,last:127});
     } finally { worker.terminate(); URL.revokeObjectURL(url); rmSync(dir, {recursive:true,force:true}); }
+});
+
+test("streamed frames survive encoder transfers and a corrupt frame stops the source", async () => {
+    let peer;
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0,
+        fetch(request, server) { return server.upgrade(request) ? undefined : new Response(null, { status: 400 }); },
+        websocket: { open(socket) { peer = socket; }, message() {} },
+    });
+    const source = cameraFrameSource(`ws://127.0.0.1:${server.port}/camera`);
+    try {
+        const deadline = Date.now() + 2000;
+        while (!peer) { if (Date.now() > deadline) throw Error("Camera test connection timed out"); await Bun.sleep(5); }
+        const frame = Buffer.alloc(32 + 640 * 360 * 4, 127);
+        frame.write("POECAM01"); frame.writeUInt32LE(640, 8); frame.writeUInt32LE(360, 12);
+        frame.writeBigUInt64LE(1n, 16); frame.writeBigUInt64LE(BigInt(Date.now()), 24);
+        peer.sendBinary(frame);
+        let sample;
+        while (!sample) {
+            try { sample = source.read(); } catch { if (Date.now() > deadline) throw Error("Camera test frame timed out"); await Bun.sleep(5); }
+        }
+        const transferred = structuredClone(sample.rgba, { transfer: [sample.rgba.buffer] });
+        expect(sample.rgba.byteLength).toBe(0);
+        expect(transferred[0]).toBe(127);
+        expect(source.read().rgba[0]).toBe(127);
+        peer.sendBinary(Buffer.from("bad frame"));
+        let failed = false;
+        while (!failed) {
+            try { source.read(); } catch (error) { expect(error.message).toContain("Invalid camera stream frame"); failed = true; }
+            if (Date.now() > deadline) throw Error("Camera did not reject corrupt frame");
+            await Bun.sleep(5);
+        }
+    } finally { source.close(); await server.stop(true); }
 });

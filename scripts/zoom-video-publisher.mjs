@@ -1,22 +1,24 @@
 import { watchParent } from "./parent-lifetime.mjs";
 import { startMediaClock } from "./media-clock.mjs";
-import { AppendedPcmSource } from "./appended-pcm-source.mjs";
+import { startVideoClock } from "./video-clock.mjs";
+import { PcmPlayout } from "./pcm-playout.mjs";
+import { createZoomSpeechSource } from "./zoom-speech-source.mjs";
+import { cleanupMediaNamespace, validateMediaPrefix } from "./media-ipc.mjs";
+import { mediaLog } from "./media-log.mjs";
+import { MediaDecoder, MediaMessage, mediaWriter, applySpeechCommand } from "./media-pipe.mjs";
 import { audioKeyPdu } from "./zoom-media-protocol.mjs";
-import { readCameraFrame } from "./camera-frame-source.mjs";
+import { cameraFrameSource } from "./camera-frame-source.mjs";
 import { MediaPortRouter, mediaPortBootstrap } from "./zoom-media-ports.mjs";
 import { mediaWorkerBootstrap } from "./zoom-media-worker.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, renameSync } from "node:fs";
 import { resolve } from "node:path";
+import { homedir } from "node:os";
 
 const CDN_BASE = "https://st1.zoom.us/web-media/ufb8n9u";
-const CACHE_DIR = resolve(import.meta.dir, "../tmp/zoom-media-cache");
+const CACHE_DIR = resolve(homedir(), ".cache/agent-browser/zoom-media");
 const LOG_PATH = "/tmp/zoom-video-publisher.log";
 
-function log(msg) {
-	try {
-		appendFileSync(LOG_PATH, `[${new Date().toISOString()}] ${msg}\n`);
-	} catch {}
-}
+const log = mediaLog(LOG_PATH);
 
 function parseArgs(argv) {
 	const out = {};
@@ -92,7 +94,9 @@ async function decryptZoomChat(b64Text, encryptKeyBytes, senderZoomIdBytes) {
 	return new TextDecoder().decode(plainBuf);
 }
 
-const speechFloat32Chunks = [];
+const speechPlayout = new PcmPlayout();
+const videoStats = { frames: 0, skippedTicks: 0, repeatedFrames: 0, maxLateMs: 0,
+	maxSourceAgeMs: 0, maxFrameGapMs: 0 };
 let isSpeakingNow = false;
 
 function loadOpenAiKey() {
@@ -107,21 +111,22 @@ function loadOpenAiKey() {
 
 async function speakTextInZoom(text) {
 	if (!existsSync("/tmp/zoom-rwg-live-voice-enabled")) {
-		speechFloat32Chunks.length = 0;
+		speechPlayout.cancel();
 		return;
 	}
 	try {
 		const apiKey = loadOpenAiKey();
 		if (!apiKey) {
 			log("[speech] no OPENAI_API_KEY found, using synthesized chime");
+			const chime = new Float32Array(80 * 480);
 			for (let f = 0; f < 80; f++) {
-				const chunk = new Float32Array(480);
+				const chunk = chime.subarray(f * 480, (f + 1) * 480);
 				const freq = f < 40 ? 440 : 554.37;
 				for (let i = 0; i < 480; i++) {
 					chunk[i] = Math.sin(((f * 480 + i) / 48000) * 2 * Math.PI * freq) * 0.25;
 				}
-				speechFloat32Chunks.push(chunk);
 			}
+			speechPlayout.enqueue(chime);
 			return;
 		}
 		const res = await fetch("https://api.openai.com/v1/audio/speech", {
@@ -146,10 +151,8 @@ async function speakTextInZoom(text) {
 			float48k[i * 2] = s;
 			float48k[i * 2 + 1] = (s + next) * 0.5;
 		}
-		for (let offset = 0; offset + 480 <= float48k.length; offset += 480) {
-			speechFloat32Chunks.push(float48k.subarray(offset, offset + 480));
-		}
-		log(`[speech] queued ${pcm24k.byteLength} bytes of 24kHz PCM (${speechFloat32Chunks.length} 10ms frames) for: "${text}"`);
+		speechPlayout.enqueue(float48k);
+		log(`[speech] queued ${pcm24k.byteLength} bytes of 24kHz PCM`);
 	} catch (err) {
 		log(`[speech] error: ${err?.message || err}`);
 	}
@@ -172,13 +175,40 @@ const VIDEO_FPS = 30;
 const WIDTH = 640;
 const HEIGHT = 360;
 
-let speechPrebufferReady = false;
 
 async function main() {
 	const args = parseArgs(process.argv.slice(2));
-	watchParent(Number(args["parent-pid"]), () => { log("browser parent exited; closing publisher"); process.exit(0); });
 const filePrefix = String(args["file-prefix"]);
-if (!filePrefix.startsWith("/tmp/agent-browser-zoom-")) throw new Error("Missing browser media namespace");
+const parentPid = Number(args["parent-pid"]);
+validateMediaPrefix(filePrefix, parentPid);
+watchParent(parentPid, () => {
+	cleanupMediaNamespace(filePrefix, parentPid);
+	process.exit(0);
+});
+const speechProtocol = args["speech-protocol"] ?? "raw-v0";
+let pipeVideoState = { videoOn: false };
+const pipeOutput = speechProtocol === "pipe-v1" ? mediaWriter(process.stdout) : null;
+const speechCommands = pipeOutput ? { failed: false } : createZoomSpeechSource(filePrefix, speechPlayout, {
+	protocol: speechProtocol,
+	offset: args["speech-offset"] === undefined ? undefined : Number(args["speech-offset"]),
+	humanAudible: () => Date.now() - lastRwgAudibleAt < 2500,
+});
+if (pipeOutput) {
+    const failPipe = () => { speechCommands.failed = true; speechPlayout.cancel(); process.exit(1); };
+    const decoder = new MediaDecoder((kind, data) => {
+        if (kind === MediaMessage.SPEECH) applySpeechCommand(speechPlayout, data);
+        else if (kind === MediaMessage.VIDEO_STATE && data.length <= 1024) {
+            const value = JSON.parse(data.toString());
+            if (typeof value.videoOn !== "boolean") throw Error("Invalid video state");
+            pipeVideoState = value;
+        } else throw Error("Unknown media message");
+    });
+    process.stdin.on("data", bytes => { try { decoder.push(bytes); } catch { failPipe(); } });
+    process.stdin.on("end", failPipe);
+    process.stdin.on("error", failPipe);
+    process.stdout.on("error", failPipe);
+    pipeOutput(MediaMessage.READY, "pipe-v1");
+}
 const rosterState = new Map();
 let activeSpeakerNodeId = 0;
 let activeSpeakerUntil = 0;
@@ -212,6 +242,7 @@ const breakoutState = {
 	}
 
 	const cameraFramePath = args["camera-frame"];
+	const cameraSource = cameraFramePath ? cameraFrameSource(cameraFramePath) : null;
 
 	const netWasm = new Uint8Array(await ensureAsset("net.wasm"));
 	const videoWasm = new Uint8Array(await ensureAsset("video.decode.wasm"));
@@ -325,10 +356,11 @@ const breakoutState = {
 			encodeLoopStarted = true;
 			let wasVideoOn = false;
 			let cameraError;
-			setInterval(() => {
+			let lastFrame, lastFrameAt;
+			startVideoClock(({ lateMs, skipped }) => {
 				let videoOn = wasVideoOn;
 				try {
-					const raw = readFileSync(`${filePrefix}-video-state.json`, "utf8");
+					const raw = pipeOutput ? JSON.stringify(pipeVideoState) : readFileSync(`${filePrefix}-video-state.json`, "utf8");
 					if (raw.includes('"videoOn":true')) videoOn = true;
 					else if (raw.includes('"videoOn":false')) videoOn = false;
 				} catch {}
@@ -336,7 +368,13 @@ const breakoutState = {
 				if (videoOn) {
 					try {
 						if (!cameraFramePath) throw new Error("No external camera frame source configured");
-						rgba = readCameraFrame(cameraFramePath);
+						const sample = cameraSource.read();
+						videoStats.skippedTicks += skipped;
+						videoStats.maxLateMs = Math.max(videoStats.maxLateMs, lateMs);
+						videoStats.maxSourceAgeMs = Math.max(videoStats.maxSourceAgeMs, sample.ageMs);
+						if (sample.sequence === lastFrame) { videoStats.repeatedFrames++; return; }
+						lastFrame = sample.sequence;
+						rgba = sample.rgba;
 						cameraError = undefined;
 					} catch (error) {
 						if (cameraError !== error.message) log(`[camera] ${error.message}`);
@@ -347,6 +385,8 @@ const breakoutState = {
 				if (!videoOn) {
 					if (wasVideoOn) {
 						wasVideoOn = false;
+						lastFrameAt = undefined;
+						lastFrame = undefined;
 						log("[video] stopping video encode (videoOn=false)");
 						try {
 							videoWorker.postMessage({ command: "stopVideoEncode", ssid: ssrc });
@@ -382,7 +422,11 @@ const breakoutState = {
 					frame_height: HEIGHT,
 					rotation: 0,
 				}, [rgba.buffer]);
-			}, Math.round(1000 / VIDEO_FPS));
+				const sentAt = performance.now();
+				if (lastFrameAt !== undefined) videoStats.maxFrameGapMs = Math.max(videoStats.maxFrameGapMs, sentAt - lastFrameAt);
+				lastFrameAt = sentAt;
+				videoStats.frames++;
+			}, VIDEO_FPS);
 		}
 	}
 
@@ -506,7 +550,9 @@ const breakoutState = {
 					if (sumAbs / outLen > 25) {
 						lastRwgAudibleAt = Date.now();
 					}
-					appendFileSync(`${filePrefix}-pcm-in.raw`, Buffer.from(pcm16.buffer, pcm16.byteOffset, pcm16.byteLength));
+					const bytes = Buffer.from(pcm16.buffer, pcm16.byteOffset, pcm16.byteLength);
+                    if (pipeOutput) pipeOutput(MediaMessage.PCM, bytes);
+                    else appendFileSync(`${filePrefix}-pcm-in.raw`, bytes);
 					if (sumAbs / outLen > 120) {
 						activeSpeakerUntil = Date.now() + 6000;
 						for (const [uid, info] of rosterState.entries()) {
@@ -516,7 +562,7 @@ const breakoutState = {
 							}
 						}
 					}
-					} catch {}
+					} catch { if (pipeOutput) { speechCommands.failed = true; process.exit(1); } }
 				}
 			}
 		};
@@ -574,39 +620,27 @@ const breakoutState = {
 			setTimeout(syncAudioEncodeKeysAndUnmute, 500);
 			setTimeout(syncAudioEncodeKeysAndUnmute, 1500);
 			let silentTailTicks = 0;
-			startMediaClock(() => {
-				if (!speechPrebufferReady) {
-					if (speechFloat32Chunks.length >= 4) {
-						speechPrebufferReady = true;
+			const stopAudioClock = startMediaClock(lateMs => {
+				try { speechPlayout.tick(lateMs, frame => {
+				if (frame.kind === "speech") {
+					silentTailTicks = 0;
+					if (!isSpeakingNow) {
 						try { audioWorker.postMessage({ command: "mute", bOn: 1, sharing: false }); } catch {}
 						try { writeFileSync(`${filePrefix}-mute.signal`, "unmute\n"); } catch {}
-					} else {
-						isSpeakingNow = false;
-						encodeAudioPort.postMessage({ command: 2, buffer: new Float32Array(480) });
-						return;
 					}
-				}
-				const chunk = speechFloat32Chunks.shift();
-				if (chunk) {
-					silentTailTicks = 0;
 					isSpeakingNow = true;
-					encodeAudioPort.postMessage({ command: 2, buffer: chunk });
-				} else {
-					silentTailTicks++;
-					if (silentTailTicks > 18) {
-						speechPrebufferReady = false;
-						if (isSpeakingNow) {
-							isSpeakingNow = false;
-							let keepUnmuted = false;
-							try {
-								keepUnmuted = readFileSync(`${filePrefix}-video-state.json`, "utf8").includes('"videoOn":true');
-							} catch {}
-							if (!keepUnmuted) {
-								try { writeFileSync(`${filePrefix}-mute.signal`, "mute\n"); } catch {}
-							}
-						}
-					}
-					encodeAudioPort.postMessage({ command: 2, buffer: new Float32Array(480) });
+				} else if (frame.kind === "idle" && ++silentTailTicks > 18 && isSpeakingNow) {
+					isSpeakingNow = false;
+					let keepUnmuted = false;
+					try { keepUnmuted = pipeOutput ? pipeVideoState.videoOn : readFileSync(`${filePrefix}-video-state.json`, "utf8").includes('"videoOn":true'); } catch {}
+					if (!keepUnmuted) { try { writeFileSync(`${filePrefix}-mute.signal`, "mute\n"); } catch {} }
+				}
+				if (encodeAudioPort.closed) throw new Error("PCM encoder port closed");
+				encodeAudioPort.postMessage({ command: 2, buffer: frame.samples });
+				}); } catch {
+					speechCommands.failed = true;
+					stopAudioClock();
+					log("[audio-playout] PCM encoder handoff failed; speech output stopped");
 				}
 			}, 10);
 		};
@@ -753,40 +787,34 @@ const breakoutState = {
 	
 
 
-	const speech24k = new AppendedPcmSource(`${filePrefix}-speech-24k.pcm`, 480, { skipExisting: true });
-	const speech16k = new AppendedPcmSource(`${filePrefix}-speech-in.pcm`, 320);
 	setInterval(() => {
+		try { speechCommands.poll?.(); }
+		catch { log("[audio-playout] PCM command stream failed; speech output stopped"); }
+	}, 10);
+	let previousFaults = "", lastFaultLog = 0, diagnosticWriteFailed = false;
+	setInterval(() => {
+		const stats = { ...speechPlayout.snapshot(), at: Date.now(), protocol: speechProtocol,
+			inferredBoundaries: speechCommands.inferredBoundaries ?? false, sourceFailed: speechCommands.failed,
+			video: videoStats };
 		try {
-			const clearPath = `${filePrefix}-speech-clear.signal`;
-			if (existsSync(clearPath)) {
-				const sig = readFileSync(clearPath, "utf8").trim();
-				if (sig.length > 0) {
-					writeFileSync(clearPath, "");
-					const humanBargeIn = (Date.now() - lastRwgAudibleAt) < 2500;
-					if (humanBargeIn && speechFloat32Chunks.length > 0) {
-						log(`[speech-clear] barge-in cleared ${speechFloat32Chunks.length} queued frames`);
-						speechFloat32Chunks.length = 0;
-						speechPrebufferReady = false;
-						isSpeakingNow = false;
-					} else if (speechFloat32Chunks.length > 0) {
-						log(`[speech-clear] preserving ${speechFloat32Chunks.length} trailing frames (no human barge-in)`);
-					}
-				}
-			}
-			for (const [source, upsample] of [[speech24k, 2], [speech16k, 3]]) {
-				const pcm = source.read();
-				if (!pcm) continue;
-				const samples = pcm.length / 2;
-				const out48k = new Float32Array(samples * upsample);
-				for (let i = 0; i < samples; i++) {
-					const a = pcm.readInt16LE(i * 2) / 32768;
-					const b = pcm.readInt16LE(Math.min(i + 1, samples - 1) * 2) / 32768;
-					for (let phase = 0; phase < upsample; phase++) out48k[i * upsample + phase] = a + (b - a) * phase / upsample;
-				}
-				for (let i = 0; i < out48k.length; i += 480) speechFloat32Chunks.push(out48k.subarray(i, i + 480));
-			}
-		} catch {}
-	}, 20);
+            if (pipeOutput) pipeOutput(MediaMessage.STATS, JSON.stringify(stats));
+            else {
+                const path = `${filePrefix}-audio-playout.json`;
+                writeFileSync(`${path}.tmp`, JSON.stringify(stats), { mode: 0o600 });
+                renameSync(`${path}.tmp`, path);
+            }
+			diagnosticWriteFailed = false;
+		} catch {
+			if (!diagnosticWriteFailed) log("[audio-playout] diagnostic write failed");
+			diagnosticWriteFailed = true;
+		}
+		const faults = JSON.stringify([stats.underruns, stats.lateTicks, stats.errors]);
+		if (faults !== previousFaults && (stats.underruns || stats.lateTicks || stats.errors) && Date.now() - lastFaultLog >= 2000) {
+			log(`[audio-playout] ${JSON.stringify(stats)}`);
+			previousFaults = faults;
+			lastFaultLog = Date.now();
+		}
+	}, 250);
 
 	setInterval(async () => {
 		try {
@@ -990,7 +1018,7 @@ const breakoutState = {
 				}));
 				renameSync(domTmp, `${filePrefix}-dom-state.json`);
 			}
-			// Fast 20ms speech feeder runs in dedicated interval below
+			// Speech arrives asynchronously over the browser media pipe.
 		} catch (err) {
 			log(`[chat-bridge] err: ${err?.message || err}`);
 		}

@@ -13,15 +13,26 @@
 
 ## Current status
 
+- Audio/video continuity hardening passed the authorized dummy-room acceptance: 200 ms PCM playout,
+  explicit reply boundaries, bounded asynchronous logs, bounded stdin/stdout
+  pipes and a video clock which skips obsolete frames. Publisher scripts are
+  bundled with the browser binary to prevent mixed-protocol deployments.
+  `Zoom.getAudioPlayoutStats` exposes encoder handoff and video timing. Five received
+  spoken exchanges, continuous tones, idle recovery and camera toggles passed;
+  no audible underruns or missing samples were observed. The receiver check
+  remains required for future media changes.
+- The Cargo media gate covers pipe fragmentation/backpressure, speech continuity,
+  and video timing. The workspace run has three baseline failures (existing ANSI preview,
+  cursor, and FCP conformance assertions). It is not fully green.
 - Avatar frames come from Automations' independent Rust camera through
   `Browser.setCameraFrameSource`. Rendering and encoding run at 30 Hz; complete
-  RGBA buffers transfer to the codec worker without a second frame copy. Missing
+  RGBA frames arrive through the renderer stdout pipe and local WebSocket stream. Missing
   or stale frames stop video without stopping audio. Chromium imports the same
   Rust frames directly into a video track without a kernel camera driver.
 - Real Zoom audio now uses the WASM transport with the server-assigned audio SSRC,
-  key type, and encryption state. Monotonic PCM clocks, incremental file reads,
+  key type, and encryption state. Monotonic PCM clocks, bounded pipe buffers,
   and capture catch-up preserve full speech duration without accumulating lag.
-  Each browser owns separate media/control files; publishers exit with their
+  Each browser owns its media pipes and signaling state; publishers exit with their
   browser, including abrupt parent death.
 - Live acceptance passed five spoken exchanges: Chromium microphone -> Zoom ->
   native capture -> production LiveVoiceClient -> Zoom -> Chromium recording ->
@@ -29,10 +40,6 @@
   and interruption passed with only one responding bot. Audio also survived
   delayed camera starts and repeated on/off cycles. Automations selects
   agent-browser explicitly in code, without an environment override or fallback.
-- Focused media tests pass (15 JavaScript and 3 Rust audio-clock tests). The full
-  workspace run reports 2541 passed and 4 failures; the SGM fixture passes in
-  isolation. Existing ANSI-preview, cursor, and FCP conformance failures remain
-  outside this media change. Do not treat that suite as fully green.
 
 - Complete 8-crate Rust browser monorepo (`cargo test --workspace --locked`,
   `cargo fmt --all -- --check`, and `cargo clippy --workspace --all-targets --locked -- -D warnings`

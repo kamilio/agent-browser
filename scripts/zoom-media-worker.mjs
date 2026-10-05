@@ -1,4 +1,7 @@
 export const mediaWorkerBootstrap = `
+// stdout belongs to the browser's binary media pipe. Codec console output must
+// stay on stderr, including log/info/debug captured during WASM initialization.
+console.log = console.info = console.debug = console.warn = (...args) => console.error(...args);
 self.addEventListener("error", ev => { try { ev.preventDefault(); } catch {} });
 const __origST = globalThis.setTimeout;
 globalThis.setTimeout = (fn, ms, ...args) => __origST(() => { try { if (typeof fn === "function") fn(...args); } catch {} }, ms);

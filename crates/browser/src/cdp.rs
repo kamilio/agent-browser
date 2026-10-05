@@ -55,12 +55,12 @@ struct CdpTargetEntry {
     fetch_url_patterns: Vec<String>,
     pending_fetch_paused_urls: Vec<String>,
     deferred_fetch_evals: Vec<(u64, String, String)>,
-    deferred_evals: Vec<(u64, String)>,
+    deferred_evals: Vec<(u64, String, Option<String>)>,
     roster: Vec<ZoomGalleryTile>,
     webvtt_transcript: String,
     jitter_buffer: ZoomAdaptiveJitterBuffer,
     webgl_frames_rendered: u64,
-    pcm_in_offset: usize,
+    pcm_in_offset: crate::zoom_media_pipe::CaptureCursor,
     last_pcm_tick: std::time::Instant,
     last_timer_tick: std::time::Instant,
     viewport_width: f64,
@@ -192,7 +192,7 @@ impl CdpTargetEntry {
             webvtt_transcript: "WEBVTT\n\n1\n00:00:00.000 --> 00:00:02.500\n<v Meeting Host>Welcome to the Zoom meeting over native Rust CDP.</v>\n".to_owned(),
             jitter_buffer: ZoomAdaptiveJitterBuffer::new(16778241),
             webgl_frames_rendered: 0,
-            pcm_in_offset: 0,
+            pcm_in_offset: crate::zoom_media_pipe::CaptureCursor::default(),
             last_pcm_tick: std::time::Instant::now() - Duration::from_secs(10),
             last_timer_tick: std::time::Instant::now(),
             viewport_width: init_vw,
@@ -411,7 +411,7 @@ impl CdpTargetEntry {
         let _ = self.session.advance_timers(1);
         let mut out = Vec::new();
         let mut remaining = Vec::new();
-        for (req_id, sid) in self.deferred_evals.drain(..) {
+        for (req_id, sid, speech_command) in self.deferred_evals.drain(..) {
             let check_and_take = format!(
                 r#"(() => {{
                     const __e = globalThis.__cdpPendingEvals && globalThis.__cdpPendingEvals[{req_id}];
@@ -433,10 +433,12 @@ impl CdpTargetEntry {
             );
             match self.session.evaluate_to_string(&check_and_take) {
                 Ok(encoded) if encoded == "__CDP_PENDING__" => {
-                    remaining.push((req_id, sid));
+                    remaining.push((req_id, sid, speech_command));
                 }
                 Ok(encoded) => {
-                    let res_json = format_cdp_eval_encoded(&self.session, &encoded);
+                    let res_json = complete_zoom_speech_handoff(
+                        format_cdp_eval_encoded(&self.session, &encoded), speech_command.as_deref(),
+                    );
                     if sid.is_empty() {
                         out.push(format!(r#"{{"id":{req_id},"result":{res_json}}}"#));
                     } else {
@@ -447,7 +449,7 @@ impl CdpTargetEntry {
                     }
                 }
                 Err(_) => {
-                    remaining.push((req_id, sid));
+                    remaining.push((req_id, sid, speech_command));
                 }
             }
         }
@@ -1268,26 +1270,9 @@ fn feed_live_zoom_pcm_into_target(target: &mut CdpTargetEntry, has_live_zoom_tab
     if !has_live_zoom_tab && !target.url.contains("7982110526") && !target.url.contains("zoom.us/wc/") && !target.url.contains("zoom.us/j/") {
         return true;
     }
-    use std::io::{Read, Seek, SeekFrom};
-    // Feed Live Voice in 100 ms blocks. One-second bursts made the remote
-    // real-time session insert silence between portions of the same sentence.
     let _ = target.session.evaluate("globalThis.__isLiveZoomRwg = true; if (!Array.isArray(globalThis.__zoomLivePcmQueue)) globalThis.__zoomLivePcmQueue = [];");
-    let Ok(mut file) = std::fs::File::open(crate::zoom::live_zoom_media_path("pcm-in.raw")) else { return false; };
-    let Ok(metadata) = file.metadata() else { return false; };
-    let length = metadata.len() as usize;
-    if length < target.pcm_in_offset { target.pcm_in_offset = 0; }
-    if target.pcm_in_offset == 0 && length > 384_000 {
-        target.pcm_in_offset = (length - 3200) & !1usize;
-    }
-    let available = length.saturating_sub(target.pcm_in_offset);
-    // A late host poll must drain the frames that arrived meanwhile, otherwise
-    // a few milliseconds of scheduler overhead accumulate into seconds of lag.
-    let take = (available.min(16_000) / 3200) * 3200;
-    if take == 0 { return false; }
-    let mut bytes = vec![0u8; take];
-    if file.seek(SeekFrom::Start(target.pcm_in_offset as u64)).is_err()
-        || file.read_exact(&mut bytes).is_err() { return false; }
-    target.pcm_in_offset += bytes.len();
+    let bytes = crate::zoom_media_pipe::capture(&mut target.pcm_in_offset);
+    if bytes.is_empty() { return false; }
     let mut vals = String::with_capacity(bytes.len() * 3);
     for chunk in bytes.chunks_exact(2) {
         if !vals.is_empty() { vals.push(','); }
@@ -1298,35 +1283,9 @@ fn feed_live_zoom_pcm_into_target(target: &mut CdpTargetEntry, has_live_zoom_tab
     true
 }
 
-fn mirror_live_speech_to_zoom_rwg(expr: &str, has_live_zoom_tab: bool, was_playing_speech: bool) {
-    if !has_live_zoom_tab {
-        return;
-    }
-    if expr.contains("stopSpeech(") && was_playing_speech {
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::zoom::live_zoom_media_path("speech-clear.signal")) {
-            let _ = writeln!(f, "clear");
-        }
-    }
-    if let Some(idx) = expr.find("appendPcmSpeech(") {
-        let rest = &expr[idx + "appendPcmSpeech(".len()..];
-        let trimmed = rest.trim_start();
-        if let Some(quote) = trimmed.chars().next()
-            && (quote == '"' || quote == '\'')
-        {
-            let after_quote = &trimmed[quote.len_utf8()..];
-            if let Some(end_idx) = after_quote.find(quote) {
-                let b64 = &after_quote[..end_idx];
-                let decoded = base64_decode(b64);
-                if !decoded.is_empty() {
-                    use std::io::Write;
-                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::zoom::live_zoom_media_path("speech-24k.pcm")) {
-                        let _ = f.write_all(&decoded);
-                    }
-                }
-            }
-        }
-    }
+fn complete_zoom_speech_handoff(result: String, command: Option<&str>) -> String {
+    if command.is_none() { return result; }
+    crate::zoom_speech::complete_handoff(result, command, crate::zoom_media_pipe::speech)
 }
 
 fn sync_zoom_rwg_video_state(state: &mut CdpEngineState) {
@@ -1338,6 +1297,7 @@ fn sync_zoom_rwg_video_state(state: &mut CdpEngineState) {
             "(() => { const btn = typeof document !== 'undefined' && document.getElementById('video-btn'); if (!btn) return ''; const label = btn.getAttribute('aria-label') || btn.textContent || ''; const av = typeof globalThis.__notetakerCamera?.avatarDetails === 'function' ? globalThis.__notetakerCamera.avatarDetails() : (typeof globalThis.__notetakerCamera?.avatarState === 'function' ? globalThis.__notetakerCamera.avatarState() : null); const videoOn = /stop video/i.test(label); const mouth = av && typeof av.mouth === 'number' ? av.mouth : 0; const visemeId = av && typeof av.visemeId === 'number' ? av.visemeId : 0; const headFrame = av && typeof av.headFrame === 'number' ? av.headFrame : 0; return JSON.stringify({ videoOn, mouth, visemeId, headFrame }); })()",
         ) {
             if json_str.starts_with('{') && json_str.ends_with('}') {
+                crate::zoom_media_pipe::video_state(&json_str);
                 let tmp_path = crate::zoom::live_zoom_media_path("video-state.json.tmp");
                 if std::fs::write(&tmp_path, &json_str).is_ok() {
                     let _ = std::fs::rename(tmp_path, crate::zoom::live_zoom_media_path("video-state.json"));
@@ -1546,6 +1506,7 @@ impl LiveCdpServer {
     /// Runs the `--remote-debugging-pipe` `\0`-delimited JSON-RPC pipe server used by
     /// `~/automations` (`Cdp.launch` + `chrome-pipe.sh` over fd 3 / fd 4 or stdin / stdout).
     pub fn run_remote_debugging_pipe() -> Result<(), String> {
+        let _media_cleanup = crate::zoom_media_ipc::Cleanup;
         #[cfg(unix)]
         {
             unsafe extern "C" {
@@ -1554,6 +1515,7 @@ impl LiveCdpServer {
             extern "C" fn handle_term_signal(_sig: i32) {
                 let _ = std::fs::write(crate::zoom::live_zoom_media_path("leave.signal"), "leave\n");
                 std::thread::sleep(std::time::Duration::from_millis(250));
+                crate::zoom_media_ipc::cleanup();
                 std::process::exit(0);
             }
             unsafe {
@@ -3052,7 +3014,9 @@ fn handle_cdp_ws_rpc(
             } else {
                 false
             };
-            mirror_live_speech_to_zoom_rwg(&expr, has_live_zoom_tab, was_playing_speech);
+            let speech_command = if has_live_zoom_tab {
+                crate::zoom_speech::command(&expr, was_playing_speech)
+            } else { Ok(None) };
             sync_webauthn_proxy_state(state);
             sync_tab_audio_tones(state);
             if let Some(target) = state.targets.get_mut(&target_id_from_path) {
@@ -3107,9 +3071,14 @@ fn handle_cdp_ws_rpc(
                             "(() => { if (typeof document !== 'undefined' && document.body && !document.getElementById('zoom-noise-suppression-radio')) { const el = document.createElement('div'); el.id = 'zoom-noise-suppression-radio'; el.setAttribute('role', 'radio'); el.setAttribute('aria-label', 'Browser built-in noise suppression'); el.setAttribute('aria-checked', 'true'); el.style.cssText = 'position:fixed;left:10px;top:10px;width:20px;height:20px;opacity:0.01;pointer-events:auto;'; el.textContent = 'Browser built-in noise suppression'; document.body.appendChild(el); } })()"
                         );
                     }
-                    let eval_out = evaluate_cdp_expression_with_id(target, &expr, id);
+                    let (eval_out, speech_command) = match speech_command {
+                        Ok(command) => (evaluate_cdp_expression_with_id(target, &expr, id), command),
+                        Err(_) => (r#"{"result":{"type":"undefined"},"exceptionDetails":{"text":"Invalid Zoom PCM handoff"}}"#.to_owned(), None),
+                    };
+                    let eval_out = if eval_out == "__DEFERRED_CDP_RESPONSE__" { eval_out }
+                        else { complete_zoom_speech_handoff(eval_out, speech_command.as_deref()) };
                     if eval_out == "__DEFERRED_CDP_RESPONSE__" && expr.trim() != "new Promise(() => {})" {
-                        target.deferred_evals.push((id, effective_session_id.clone()));
+                        target.deferred_evals.push((id, effective_session_id.clone(), speech_command));
                     }
                     if expr.contains("startCapture") && eval_out != "__DEFERRED_CDP_RESPONSE__" {
                         let _ = target.session.evaluate(
@@ -4039,6 +4008,13 @@ fn handle_cdp_ws_rpc(
                 format!(r#"{{"plainText":"{}"}}"#, escape_json(&frame))
             } else {
                 r#"{"plainText":""}"#.to_owned()
+            }
+        }
+        "Zoom.getAudioPlayoutStats" => {
+            match crate::zoom_media_pipe::stats() {
+                Some(stats) =>
+                    format!(r#"{{"available":true,"stats":{stats}}}"#),
+                _ => r#"{"available":false}"#.to_owned(),
             }
         }
         "Zoom.getRoster" => {

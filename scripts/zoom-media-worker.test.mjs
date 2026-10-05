@@ -54,3 +54,18 @@ test("a closed media socket is not sent new packets", () => {
 	socket.send(new Uint8Array(120));
 	assert.equal(packets.length, 0);
 });
+
+test("third-party worker logs cannot corrupt the binary stdout pipe", () => {
+	const stdout = [], stderr = [];
+	const context = vm.createContext({
+		console: {
+			log: (...args) => stdout.push(args), info: (...args) => stdout.push(args),
+			debug: (...args) => stdout.push(args), warn: (...args) => stdout.push(args),
+			error: (...args) => stderr.push(args),
+		},
+		self: new EventTarget(), WebSocket: class {}, setTimeout() {}, setInterval() {},
+	});
+	vm.runInContext(mediaWorkerBootstrap + `\nfor (const method of ['log','info','debug','warn','error']) console[method]('codec initialized');`, context);
+	assert.equal(stdout.length, 0);
+	assert.equal(stderr.length, 5);
+});

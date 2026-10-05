@@ -10,6 +10,9 @@ pub mod trace_review;
 pub mod upload;
 pub mod web_control;
 pub mod zoom;
+mod zoom_media_ipc;
+mod zoom_media_pipe;
+mod zoom_speech;
 
 pub use agent_browser_browsh::{
     BrowshCell, BrowshColorMode, BrowshConfig, BrowshFrame, BrowshHotspot, render_browsh_preview,

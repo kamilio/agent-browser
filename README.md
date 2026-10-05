@@ -5,18 +5,11 @@ QuickJS-NG through `rquickjs`. The native engine is independent of Chromium,
 Firefox and remote browsers. The existing TypeScript/SafeJS browser remains the
 behavior reference during the port.
 
-The Rust workspace currently provides isolated classic-script execution, Promise
-job checkpoints, engine memory/stack limits, deadlines and cancellation. It does
-not yet provide a browser CLI, DOM, networking, modules, workers, WebAssembly or
-media. Unhandled Promise rejection events and process isolation remain open;
-engine limits do not account for Rust-owned browser data. Run its offline checks
-with `cargo test --workspace --locked` and
-`cargo clippy --workspace --all-targets --locked -- -D warnings`.
+The Rust workspace includes the browser CLI, CDP adapter, DOM, networking,
+WebAssembly workers and Zoom media transport. Compatibility remains partial;
+see `TASKS.md` for current acceptance results and outstanding limitations.
 
-The TypeScript browser provides structured navigation, document snapshots, element references,
-extraction, forms and shared sessions. Browser compatibility and scripting remain
-partial. Zoom initialization currently times out; joining, audio and notetaking
-are not yet working.
+The following API notes describe the historical TypeScript implementation.
 
 The TypeScript extension page runtime can opt into bounded WebAssembly with
 `runtimeOptions.webAssembly: "bounded-v1"`. Pages and classic Workers share
@@ -98,12 +91,56 @@ This graph does not establish working Zoom microphone audio.
 ## Development
 
 ```bash
-npm run build
-npm run typecheck
+cargo build --release --locked -p agent-browser --bin agent-browser
+cargo test --workspace --locked
 ```
 
-Use the explicit test membership in `native-tests.json` for native validation.
+The Zoom media gate also runs as part of Cargo tests and requires Bun:
+
+```bash
+cargo test --locked -p agent-browser --lib --test zoom_audio_gate
+```
+
+It exercises delayed PCM packets, exact sample continuity, partial replies,
+interruption, delayed stream completion, pipe fragmentation/backpressure, video timer stalls,
+blocked diagnostic writes, worker transport and the bundled Rust/JS handoff.
+The old 40 ms audio buffer is a fault-injection control which must reproduce gaps.
 Live websites, SafeJS, sockets and TTY/PTY checks are separate acceptance gates.
+
+## Zoom media operation
+
+The release binary bundles its matching publisher scripts. Source checkout edits
+cannot alter a running release's speech protocol; rebuild the binary to apply
+media changes. On Linux, each browser uses a private directory under `/dev/shm`
+for bundled scripts and low-frequency signaling state. Live PCM, video state and
+playout statistics use anonymous stdin/stdout pipes with bounded buffers; they
+do not read, append, or poll media files. Normal shutdown and the publisher's parent watch
+remove it. Zoom's public codec assets are cached in `~/.cache/agent-browser/zoom-media`.
+
+PCM streams carry explicit start, sample rate, volume, finish and cancellation
+commands after page evaluation succeeds. The encoder prebuffers 200 ms and
+re-buffers on starvation. Streaming backlog is bounded to six seconds; complete
+standalone replies are limited to five minutes. Video uses a monotonic 30 fps
+clock and skips obsolete frames after stalls. Disk diagnostic writes are
+asynchronous and bounded. Older browser binaries are accepted through the raw
+PCM adapter, whose reply boundaries are inferred and less precise. Camera frames
+arrive over the existing local WebSocket stream from the renderer stdout pipe;
+a single latest frame replaces obsolete video. Absolute frame-file sources
+remain supported for older callers.
+
+`Zoom.getAudioPlayoutStats` returns `{available, stats}`. Check `stats.at` for
+freshness (normally updated every 250 ms), `protocol`, `sourceFailed`, `errors`,
+`underruns`, `gapMs`, `lateTicks`, sample accounting and queued duration. Raw
+underruns include deliberately suppressed source silence. `audibleUnderruns`
+and `audibleGapMs` count gaps without at least 100 ms below 0.002 RMS preceding
+them; use the received-audio gate as well, since quiet speech can fall below that
+threshold. The `video` counters report frames, skipped ticks, repeated source frames, maximum
+frame gap and source age. `transportFailed` reports broken pipes or queue overflow;
+`captureOverrunSamples` reports a capture consumer falling behind the six-second
+ring buffer. `pendingGapMs` is provisional until PCM resumes; `trailingWaitMs`
+counts quiet time discarded when the reply finishes. These measure handoff to the codec workers. They do
+not prove what another Zoom participant hears or sees; fresh live acceptance
+must verify received audio and video before declaring the regression fixed.
 
 See `CLI.md` for service usage and `TASKS.md` for current priorities. Preserve
 existing source changes, keep validation artifacts temporary, and do not accumulate
