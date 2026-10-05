@@ -96,7 +96,8 @@ async function decryptZoomChat(b64Text, encryptKeyBytes, senderZoomIdBytes) {
 
 const speechPlayout = new PcmPlayout();
 const videoStats = { frames: 0, skippedTicks: 0, repeatedFrames: 0, maxLateMs: 0,
-	maxSourceAgeMs: 0, maxFrameGapMs: 0 };
+	maxSourceAgeMs: 0, maxFrameGapMs: 0, sourceFailed: false, lastFrameAt: 0,
+	intervals: 0, activeMs: 0 };
 let isSpeakingNow = false;
 
 function loadOpenAiKey() {
@@ -357,7 +358,7 @@ const breakoutState = {
 			let wasVideoOn = false;
 			let cameraError;
 			let lastFrame, lastFrameAt;
-			startVideoClock(({ lateMs, skipped }) => {
+			const encodeFrame = ({ lateMs = 0, skipped = 0 } = {}) => {
 				let videoOn = wasVideoOn;
 				try {
 					const raw = pipeOutput ? JSON.stringify(pipeVideoState) : readFileSync(`${filePrefix}-video-state.json`, "utf8");
@@ -375,8 +376,10 @@ const breakoutState = {
 						if (sample.sequence === lastFrame) { videoStats.repeatedFrames++; return; }
 						lastFrame = sample.sequence;
 						rgba = sample.rgba;
+						videoStats.sourceFailed = false;
 						cameraError = undefined;
 					} catch (error) {
+						videoStats.sourceFailed = true;
 						if (cameraError !== error.message) log(`[camera] ${error.message}`);
 						cameraError = error.message;
 						videoOn = false;
@@ -423,10 +426,18 @@ const breakoutState = {
 					rotation: 0,
 				}, [rgba.buffer]);
 				const sentAt = performance.now();
-				if (lastFrameAt !== undefined) videoStats.maxFrameGapMs = Math.max(videoStats.maxFrameGapMs, sentAt - lastFrameAt);
+				if (lastFrameAt !== undefined) {
+					const interval = sentAt - lastFrameAt;
+					videoStats.maxFrameGapMs = Math.max(videoStats.maxFrameGapMs, interval);
+					videoStats.activeMs += interval;
+					videoStats.intervals++;
+				}
 				lastFrameAt = sentAt;
+				videoStats.lastFrameAt = Date.now();
 				videoStats.frames++;
-			}, VIDEO_FPS);
+			};
+			if (cameraSource?.watch) cameraSource.watch(() => encodeFrame());
+			else startVideoClock(encodeFrame, VIDEO_FPS);
 		}
 	}
 
@@ -795,7 +806,8 @@ const breakoutState = {
 	setInterval(() => {
 		const stats = { ...speechPlayout.snapshot(), at: Date.now(), protocol: speechProtocol,
 			inferredBoundaries: speechCommands.inferredBoundaries ?? false, sourceFailed: speechCommands.failed,
-			video: videoStats };
+			video: { ...videoStats, enabled: pipeOutput ? pipeVideoState.videoOn : false,
+				frameRate: videoStats.activeMs > 0 ? videoStats.intervals * 1000 / videoStats.activeMs : 0 } };
 		try {
             if (pipeOutput) pipeOutput(MediaMessage.STATS, JSON.stringify(stats));
             else {

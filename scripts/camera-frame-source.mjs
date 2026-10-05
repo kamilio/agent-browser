@@ -28,17 +28,21 @@ export function cameraFrameSource(source) {
     if (url.hostname !== "127.0.0.1" || url.username || url.password) throw Error("Camera stream must be loopback");
     const socket = new WebSocket(source, { headers: { origin: "https://app.zoom.us" } });
     socket.binaryType = "arraybuffer";
-    let latest, failure;
+    let latest, failure, listener;
     socket.onmessage = event => {
         try {
             latest = Buffer.from(event.data);
             decodeCameraSample(latest);
+            listener?.();
             socket.send("next");
         } catch { failure = "Invalid camera stream frame"; socket.close(); }
     };
-    socket.onerror = () => { failure = "Camera stream failed"; };
-    socket.onclose = () => { failure ??= "Camera stream disconnected"; };
+    socket.onerror = () => { failure = "Camera stream failed"; listener?.(); };
+    socket.onclose = () => { failure ??= "Camera stream disconnected"; listener?.(); };
     return {
+        // The producer owns the frame clock. A second 30 Hz sampler can repeat
+        // or skip good frames simply because the two timer phases drift.
+        watch(callback) { listener = callback; if (latest) callback(); return () => { listener = undefined; }; },
         read() {
             if (failure) throw Error(failure);
             if (!latest) throw Error("Camera stream awaiting first frame");
@@ -46,6 +50,6 @@ export function cameraFrameSource(source) {
             // Retain our latest frame and transfer a bounded copy.
             return decodeCameraSample(Buffer.from(latest));
         },
-        close() { socket.close(); latest = undefined; },
+        close() { listener = undefined; socket.close(); latest = undefined; },
     };
 }

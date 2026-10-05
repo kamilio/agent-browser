@@ -4,7 +4,9 @@ const FRAME = 480;
 /** The queue immediately before Zoom's encoder. Keep stream boundaries so
  * ordinary silence after a reply cannot hide a mid-reply underrun. */
 export class PcmPlayout {
-	constructor({ bufferMs = 200, maxQueueMs = 6000 } = {}) {
+	// Source packets contain 100 ms of speech. Four packets provide 300 ms of
+	// arrival margin, covering the measured 298 ms interval plus handoff jitter.
+	constructor({ bufferMs = 400, maxQueueMs = 6000 } = {}) {
 		if (!Number.isInteger(bufferMs) || bufferMs < 10 || bufferMs > 1000 ||
 			!Number.isInteger(maxQueueMs) || maxQueueMs < bufferMs || maxQueueMs > 30000)
 			throw new Error("Invalid PCM playout limits");
@@ -17,7 +19,7 @@ export class PcmPlayout {
 		this.stats = { acceptedSamples: 0, emittedSamples: 0, cancelledSamples: 0,
 			underruns: 0, gapMs: 0, maxGapMs: 0, lateTicks: 0, maxLateMs: 0,
 			audibleUnderruns: 0, audibleGapMs: 0, maxAudibleGapMs: 0,
-			completedStreams: 0, cancelledStreams: 0, trailingWaitMs: 0, errors: 0 };
+			completedStreams: 0, cancelledStreams: 0, trailingWaitMs: 0, silenceRebuffers: 0, errors: 0 };
 	}
 	begin(sampleRate, volume = 1) {
 		if (this.input || this.queue.length >= 32 || !Number.isInteger(sampleRate) || sampleRate < 8000 ||
@@ -137,6 +139,21 @@ export class PcmPlayout {
 			stream.playing = true;
 		if (stream.playing && !stream.frames.length) this.flushTail(stream);
 		if (stream.playing && stream.frames.length) {
+			const frame = stream.frames[0];
+			let sum = 0;
+			for (let i = 0; i < frame.valid; i++) sum += frame.samples[i] ** 2;
+			const quiet = sum / frame.valid < 0.002 ** 2;
+			// The producer suppresses long silence. That spends the jitter margin
+			// without ending the stream. Refill during a >=200 ms pause, before
+			// starting the next word; otherwise its first packet can play just as
+			// the queue empties and turn a tiny arrival delay into a broken word.
+			if (!quiet && !stream.closed && stream.quietFrames >= 20 &&
+				available < this.bufferFrames * FRAME) {
+				stream.playing = false;
+				stream.gapMs += 10;
+				this.stats.silenceRebuffers++;
+				return { samples: new Float32Array(FRAME), kind: "waiting", valid: 0 };
+			}
 			if (stream.gapMs) {
 				this.recentGaps.push({ at: Date.now(), gapMs: stream.gapMs, quietFrames: stream.quietFrames,
 					emittedSamples: this.stats.emittedSamples });
@@ -155,10 +172,8 @@ export class PcmPlayout {
 				}
 			}
 			stream.gapMs = 0;
-			const frame = stream.frames.shift();
-			let sum = 0;
-			for (let i = 0; i < frame.valid; i++) sum += frame.samples[i] ** 2;
-			stream.quietFrames = sum / frame.valid < 0.002 ** 2 ? stream.quietFrames + 1 : 0;
+			stream.frames.shift();
+			stream.quietFrames = quiet ? stream.quietFrames + 1 : 0;
 			return { ...frame, kind: "speech" };
 		}
 		if (stream.playing || stream.gapMs) {

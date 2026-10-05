@@ -47,8 +47,68 @@ test("the regression check detects the previous 40 ms encoder buffer", () => {
 	expect(output.snapshot().underruns).toBeGreaterThan(0);
 });
 
+test("covers the observed speech-producer stall without inserting silence into a word", () => {
+	// Relative arrivals from the failed live speech handoff: a 242 ms interval
+	// between 100 ms packets. Browser calls took only 3-7 ms during this stall.
+	const arrivals = [0, 87, 187, 288, 387, 487, 729, 829, 929, 1029];
+	const replay = options => {
+		const output = new PcmPlayout(options);
+		output.begin(24000);
+		let next = 0;
+		for (let time = 0; time < 2000; time += 10) {
+			while (next < arrivals.length && arrivals[next] <= time) {
+				output.append(pcm(2400));
+				if (++next === arrivals.length) output.finish();
+			}
+			output.tick();
+		}
+		return output.snapshot();
+	};
+	expect(replay({ bufferMs: 200 }).audibleUnderruns).toBe(1);
+	expect(replay()).toMatchObject({ audibleUnderruns: 0, gapMs: 0,
+		acceptedSamples: 48000, emittedSamples: 48000, cancelledSamples: 0, queuedMs: 0 });
+});
+
+test("keeps a full packet of margin when a 298 ms producer pause coincides with handoff jitter", () => {
+	const arrivals = Array.from({ length: 32 }, (_, i) =>
+		(i === 0 ? 11 : i * 100 - 1) + (i >= 22 ? 200 : 0) + (i === 22 ? 20 : 0));
+	const replay = bufferMs => {
+		const output = new PcmPlayout(bufferMs ? { bufferMs } : undefined);
+		output.begin(24000);
+		let next = 0;
+		for (let time = 0; time < 4200; time += 10) {
+			while (next < arrivals.length && arrivals[next] <= time) {
+				output.append(pcm(2400));
+				if (++next === arrivals.length) output.finish();
+			}
+			output.tick();
+		}
+		return output.snapshot();
+	};
+	expect(replay(300).audibleUnderruns).toBe(1);
+	expect(replay()).toMatchObject({ audibleUnderruns: 0, gapMs: 0,
+		acceptedSamples: 153600, emittedSamples: 153600, queuedMs: 0 });
+});
+
+test("restores jitter margin during suppressed silence before the next word starts", () => {
+	const output = new PcmPlayout(); output.begin(24000);
+	// 400 ms speech, 500 ms quiet, omitted source silence, then another word.
+	// Its first packet arrives just before the previous quiet tail drains.
+	const arrivals = [0, 100, 200, 300, 400, 500, 600, 700, 800, 1190, 1310, 1390, 1490, 1590, 1690];
+	let next = 0;
+	for (let time = 0; time < 2600; time += 10) {
+		while (next < arrivals.length && arrivals[next] <= time) {
+			output.append(next >= 4 && next < 9 ? Buffer.alloc(4800) : pcm(2400));
+			if (++next === arrivals.length) output.finish();
+		}
+		output.tick();
+	}
+	expect(output.snapshot()).toMatchObject({ silenceRebuffers: 1, audibleUnderruns: 0,
+		acceptedSamples: 72000, emittedSamples: 72000, cancelledSamples: 0, queuedMs: 0 });
+});
+
 test("genuine starvation is reported, rebuffered, and never drops accepted speech", () => {
-	const output = new PcmPlayout();
+	const output = new PcmPlayout({ bufferMs: 200 });
 	output.begin(24000);
 	output.append(pcm(7200));
 	for (let i = 0; i < 50; i++) output.tick();
@@ -71,7 +131,7 @@ test("suppressed source silence remains visible without classifying it as broken
 });
 
 test("a delayed finish never detaches the last frame or reports trailing silence as a dropout", () => {
-	const output = new PcmPlayout();
+	const output = new PcmPlayout({ bufferMs: 200 });
 	output.begin(24000); output.append(pcm(7200));
 	let lastSpeech = -1;
 	for (let tick = 0; tick < 100; tick++) {
@@ -151,7 +211,7 @@ test("cancellation accounts for discarded samples and the next reply starts clea
 });
 
 test("idle silence is healthy; late encoder ticks and excessive backlog are visible", () => {
-	const output = new PcmPlayout({ maxQueueMs: 300 });
+	const output = new PcmPlayout({ bufferMs: 200, maxQueueMs: 300 });
 	for (let i = 0; i < 100; i++) output.tick(50);
 	expect(output.snapshot()).toMatchObject({ underruns: 0, lateTicks: 0 });
 	output.begin(24000);

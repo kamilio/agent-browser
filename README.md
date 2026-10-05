@@ -118,10 +118,13 @@ do not read, append, or poll media files. Normal shutdown and the publisher's pa
 remove it. Zoom's public codec assets are cached in `~/.cache/agent-browser/zoom-media`.
 
 PCM streams carry explicit start, sample rate, volume, finish and cancellation
-commands after page evaluation succeeds. The encoder prebuffers 200 ms and
-re-buffers on starvation. Streaming backlog is bounded to six seconds; complete
-standalone replies are limited to five minutes. Video uses a monotonic 30 fps
-clock and skips obsolete frames after stalls. Disk diagnostic writes are
+commands after page evaluation succeeds. The encoder prebuffers 400 ms and
+restores that margin during sustained silence before beginning the next word.
+This accommodates the producer's omitted silence without stopping mid-word to
+refill. Genuine starvation remains a reported fault. Streaming backlog is bounded to six seconds; complete
+standalone replies are limited to five minutes. Streaming camera frames drive
+video encoding directly from the producer's clock; legacy frame files use a
+monotonic 30 fps sampler that skips obsolete frames after stalls. Disk diagnostic writes are
 asynchronous and bounded. Older browser binaries are accepted through the raw
 PCM adapter, whose reply boundaries are inferred and less precise. Camera frames
 arrive over the existing local WebSocket stream from the renderer stdout pipe;
@@ -138,7 +141,10 @@ threshold. The `video` counters report frames, skipped ticks, repeated source fr
 frame gap and source age. `transportFailed` reports broken pipes or queue overflow;
 `captureOverrunSamples` reports a capture consumer falling behind the six-second
 ring buffer. `pendingGapMs` is provisional until PCM resumes; `trailingWaitMs`
-counts quiet time discarded when the reply finishes. These measure handoff to the codec workers. They do
+counts quiet time discarded when the reply finishes. `silenceRebuffers` records
+margin restored during existing pauses. Video `sourceFailed` and `lastFrameAt`
+expose a disconnected or stalled frame stream; `frameRate` measures frame delivery
+over active encoding intervals, excluding time with the camera off. These measure handoff to the codec workers. They do
 not prove what another Zoom participant hears or sees; fresh live acceptance
 must verify received audio and video before declaring the regression fixed.
 

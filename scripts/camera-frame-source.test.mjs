@@ -52,6 +52,10 @@ test("streamed frames survive encoder transfers and a corrupt frame stops the so
         websocket: { open(socket) { peer = socket; }, message() {} },
     });
     const source = cameraFrameSource(`ws://127.0.0.1:${server.port}/camera`);
+    const delivered = [], failures = [];
+    source.watch(() => {
+        try { delivered.push(source.read().sequence); } catch (error) { failures.push(error.message); }
+    });
     try {
         const deadline = Date.now() + 2000;
         while (!peer) { if (Date.now() > deadline) throw Error("Camera test connection timed out"); await Bun.sleep(5); }
@@ -67,6 +71,16 @@ test("streamed frames survive encoder transfers and a corrupt frame stops the so
         expect(sample.rgba.byteLength).toBe(0);
         expect(transferred[0]).toBe(127);
         expect(source.read().rgba[0]).toBe(127);
+        expect(delivered).toEqual([1n]);
+        await Bun.sleep(50);
+        expect(delivered).toEqual([1n]);
+        frame.writeBigUInt64LE(2n, 16);
+        peer.sendBinary(frame);
+        while (delivered.length < 2) {
+            if (Date.now() > deadline) throw Error("Camera did not push its next frame");
+            await Bun.sleep(5);
+        }
+        expect(delivered).toEqual([1n, 2n]);
         peer.sendBinary(Buffer.from("bad frame"));
         let failed = false;
         while (!failed) {
@@ -74,5 +88,6 @@ test("streamed frames survive encoder transfers and a corrupt frame stops the so
             if (Date.now() > deadline) throw Error("Camera did not reject corrupt frame");
             await Bun.sleep(5);
         }
+        expect(failures.length).toBeGreaterThan(0);
     } finally { source.close(); await server.stop(true); }
 });
