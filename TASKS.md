@@ -13,6 +13,15 @@
 
 ## Current status
 
+- Audio encode/decode sample clocks now run beside their codecs, using local
+  MessageChannels. Publisher stalls cannot interrupt buffered PCM or decoder
+  requests. Command acknowledgments bound pending input, and closed codec ports
+  fail explicitly. Local tests block the publisher for 600 ms while preserving
+  all samples. Live first speech, mute, camera toggles and idle recovery pass.
+  A WebRTC-reference soak still failed after 12 cycles: both directions lost
+  about 570 ms while native clocks, PCM accounting and video stayed healthy.
+  TCP counters confirm the receive pause without retransmissions or a native
+  scheduling stall. Reference transport sampling is investigating the cause.
 - Script fingerprint telemetry now retains at most 4,096 distinct scripts.
   Incoming live PCM produces changing script text; its formerly unlimited
   fingerprint set grew outside the JavaScript heap limit. The regression failed

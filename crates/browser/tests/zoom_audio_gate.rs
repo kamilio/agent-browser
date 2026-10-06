@@ -22,6 +22,7 @@ fn zoom_encoder_audio_continuity() {
             "scripts/zoom-media-ports.test.mjs",
             "scripts/zoom-media-worker.test.mjs",
             "scripts/worker-video-input.test.mjs",
+            "scripts/worker-audio-clock.test.mjs",
         ])
         .output()
         .expect("Bun is required to validate the production Zoom media worker");

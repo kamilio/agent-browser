@@ -7,10 +7,11 @@ import { cleanupMediaNamespace, validateMediaPrefix } from "./media-ipc.mjs";
 import { readOptionalText, latestTextFile, startAsyncPoll } from "./media-files.mjs";
 import { appendFile, writeFile, rename } from "node:fs/promises";
 import { mediaLog } from "./media-log.mjs";
-import { MediaDecoder, MediaMessage, mediaWriter, applySpeechCommand } from "./media-pipe.mjs";
+import { MediaDecoder, MediaMessage, mediaWriter } from "./media-pipe.mjs";
 import { audioKeyPdu } from "./zoom-media-protocol.mjs";
 import { MediaPortRouter, mediaPortBootstrap } from "./zoom-media-ports.mjs";
 import { mediaWorkerBootstrap } from "./zoom-media-worker.mjs";
+import { workerAudioCommands } from "./worker-audio-clock.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { homedir } from "node:os";
@@ -192,6 +193,7 @@ const muteSignal = latestTextFile(`${filePrefix}-mute.signal`);
 const speechProtocol = args["speech-protocol"] ?? "raw-v0";
 let pipeVideoState = { videoOn: false };
 let videoInputControl;
+let audioInputCommand, audioInputStats;
 const pipeOutput = speechProtocol === "pipe-v1" ? mediaWriter(process.stdout) : null;
 const audioState = audioReadiness(() => {
 	ports.snapshot(true);
@@ -206,7 +208,10 @@ const speechCommands = pipeOutput ? { failed: false } : createZoomSpeechSource(f
 if (pipeOutput) {
     const failPipe = () => { speechCommands.failed = true; speechPlayout.cancel(); process.exit(1); };
     const decoder = new MediaDecoder((kind, data) => {
-        if (kind === MediaMessage.SPEECH) applySpeechCommand(speechPlayout, data);
+        if (kind === MediaMessage.SPEECH) {
+            if (!audioInputCommand) throw Error("Audio worker not initialized");
+            audioInputCommand(data);
+        }
         else if (kind === MediaMessage.VIDEO_STATE && data.length <= 1024) {
             const value = JSON.parse(data.toString());
             if (typeof value.videoOn !== "boolean") throw Error("Invalid video state");
@@ -457,12 +462,14 @@ const breakoutState = {
 				}
 			}
 		};
+		const audioClockModule = `import { installWorkerAudioClock } from ${JSON.stringify(new URL("./worker-audio-clock.mjs", import.meta.url).href)};\ninstallWorkerAudioClock();\n`;
 		const audioWorker = ports.attach(new Worker(
-			URL.createObjectURL(new Blob([wrapWorkerCode(audioRaw, "/tmp/audio.encode.wasm")], { type: "application/javascript" })),
+			URL.createObjectURL(new Blob([audioClockModule, wrapWorkerCode(audioRaw, "/tmp/audio.encode.wasm")], { type: "application/javascript" })),
 		), "audio-encode");
 		const audioDecodeWorker = ports.attach(new Worker(
-			URL.createObjectURL(new Blob([wrapWorkerCode(audioRaw, "/tmp/audio.encode.wasm")], { type: "application/javascript" })),
+			URL.createObjectURL(new Blob([audioClockModule, wrapWorkerCode(audioRaw, "/tmp/audio.encode.wasm")], { type: "application/javascript" })),
 		), "audio-decode");
+		if (pipeOutput) audioInputCommand = workerAudioCommands(audioWorker);
 		audioWorker.onerror = ignoreWorkerErr("audioWorker");
 		audioDecodeWorker.onerror = ignoreWorkerErr("audioDecodeWorker");
 
@@ -569,15 +576,19 @@ const breakoutState = {
 				return;
 			}
 			audioEncodeStarted = true;
-			encodeAudioPort = ports.open(audioWorker, { command: "encodeAudioPort" });
+			if (!pipeOutput) encodeAudioPort = ports.open(audioWorker, { command: "encodeAudioPort" });
 			audioWorker.postMessage({ command: "startAudioEncode", ssid: audioSsrc, audioMode: 1 });
 			// The source is generated PCM; microphone noise suppression can erase tones and speech.
 			audioWorker.postMessage({ command: "original_sound_switch", enable: true, highfidelity: false, stereo: false });
 			syncAudioEncodeKeysAndUnmute();
-			audioState.encoderStarted();
 			setTimeout(syncAudioEncodeKeysAndUnmute, 100);
 			setTimeout(syncAudioEncodeKeysAndUnmute, 500);
 			setTimeout(syncAudioEncodeKeysAndUnmute, 1500);
+			if (pipeOutput) {
+				audioWorker.postMessage({ __agentBrowserAudioClock: { mode: "encode" } });
+				return;
+			}
+			audioState.encoderStarted();
 			let silentTailTicks = 0;
 			const stopAudioClock = startMediaClock(lateMs => {
 				try { speechPlayout.tick(lateMs, frame => {
@@ -624,18 +635,27 @@ const breakoutState = {
 				return;
 			}
 			audioDecodeStarted = true;
-			decodeAudioPort = ports.open(audioDecodeWorker, { command: "decodeAudioPort" });
-			decodeAudioPort.onmessage = receiveDecodedAudio;
+			if (!pipeOutput) {
+				decodeAudioPort = ports.open(audioDecodeWorker, { command: "decodeAudioPort" });
+				decodeAudioPort.onmessage = receiveDecodedAudio;
+			}
 			syncAudioDecodeKeys();
 			setTimeout(syncAudioDecodeKeys, 100);
 			setTimeout(syncAudioDecodeKeys, 500);
 			setTimeout(syncAudioDecodeKeys, 1500);
+			if (pipeOutput) {
+				audioDecodeWorker.postMessage({ __agentBrowserAudioClock: { mode: "decode" } });
+				return;
+			}
 			startMediaClock(() => {
 				decodeAudioPort.postMessage({ status: 1 });
 			}, 10);
 		};
 
 		audioWorker.onmessage = e => {
+			if (e.data?.__agentBrowserAudioClockReady === "encode") { audioState.encoderStarted(); return; }
+			if (e.data?.__agentBrowserAudioClockStats) { audioInputStats = e.data.__agentBrowserAudioClockStats; return; }
+			if (e.data?.__agentBrowserAudioClockError) { speechCommands.failed = true; log("[audio-playout] worker clock failed"); process.exit(1); }
 			logAudioWorker("audioWorker", e.data);
 			if (e.data?.status === 30) {
 				audioWorker.postMessage({ command: "DOWNLOAD_WASM_FROM_MAIN_THREAD_OK", data: audioWasm });
@@ -674,6 +694,8 @@ const breakoutState = {
 		};
 
 		audioDecodeWorker.onmessage = e => {
+			if (e.data?.__agentBrowserDecodedAudio) { receiveDecodedAudio({ data: e.data.__agentBrowserDecodedAudio }); return; }
+			if (e.data?.__agentBrowserAudioClockError) { speechCommands.failed = true; log("[audio-decode] worker clock failed"); process.exit(1); }
 			logAudioWorker("audioDecodeWorker", e.data);
 			if (e.data?.status === 30) {
 				audioDecodeWorker.postMessage({ command: "DOWNLOAD_WASM_FROM_MAIN_THREAD_OK", data: audioWasm });
@@ -744,10 +766,11 @@ const breakoutState = {
 	}, 10);
 	let previousFaults = "", lastFaultLog = 0, diagnosticWriteFailed = false;
 	startAsyncPoll(async () => {
-		const stats = { ...speechPlayout.snapshot(), at: Date.now(), protocol: speechProtocol,
+		const stats = { ...(audioInputStats ?? speechPlayout.snapshot()), at: Date.now(), protocol: speechProtocol,
 			workerTransport: ports.nativeBridges ? "message-channel" : "publisher-relay",
 			workerHandoffs: ports.snapshot(),
-			inferredBoundaries: speechCommands.inferredBoundaries ?? false, sourceFailed: speechCommands.failed,
+			inferredBoundaries: speechCommands.inferredBoundaries ?? false,
+			sourceFailed: speechCommands.failed || audioInputStats?.sourceFailed === true,
 			video: { ...videoStats, enabled: pipeOutput ? pipeVideoState.videoOn : false,
 				frameRate: videoStats.activeMs > 0 ? videoStats.intervals * 1000 / videoStats.activeMs : 0 } };
 		try {
