@@ -24,6 +24,11 @@
   The next run failed on a 130 ms incoming audio gap coinciding with a measured
   156 ms Linux scheduler wait on the audio-network thread. Bounded interval
   counters now distinguish SDK cadence from callback work and clear with timers.
+  SDK capture timers run at 30.1 Hz, so timer drift is not supported as the cause
+  of 27 encoded fps. Capture and outbound encoder counters now trace the stages
+  separately. A 27-cycle run passed audio but failed on a 102 ms camera-input
+  gap: source interval 49 ms plus an increase in source age of 53 ms. No
+  30-minute endurance run has passed.
 
 - Audio encode/decode sample clocks now run beside their codecs, using local
   MessageChannels. Publisher stalls cannot interrupt buffered PCM or decoder

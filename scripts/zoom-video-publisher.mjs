@@ -10,7 +10,7 @@ import { mediaLog } from "./media-log.mjs";
 import { MediaDecoder, MediaMessage, mediaWriter } from "./media-pipe.mjs";
 import { audioKeyPdu } from "./zoom-media-protocol.mjs";
 import { MediaPortRouter, mediaPortBootstrap } from "./zoom-media-ports.mjs";
-import { mediaWorkerBootstrap, readVideoQos } from "./zoom-media-worker.mjs";
+import { mediaWorkerBootstrap, readVideoQos, readVideoEncoderStats, readVideoCaptureStats } from "./zoom-media-worker.mjs";
 import { workerAudioCommands } from "./worker-audio-clock.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -287,7 +287,7 @@ const breakoutState = {
 	let netReady = false;
 	let videoReady = false;
 	let encodeLoopStarted = false;
-	let videoQos;
+	let videoQos, videoEncoderStats, videoCaptureStats;
 
 	function startMediaSession() {
 		if (!netReady || !videoReady) return;
@@ -378,6 +378,7 @@ const breakoutState = {
 		if (!encodeLoopStarted) {
 			encodeLoopStarted = true;
 			videoWorker.postMessage({ command: 11, data: { enable: true, pollingInterval: 1000 } });
+			videoWorker.postMessage({ command: 160, data: { isVideo: true, enable: true } });
 			videoWorker.postMessage({ __agentBrowserVideoInput: {
 				source: cameraFramePath, enabled: pipeVideoState.videoOn,
 				configuration: { width: WIDTH, height: HEIGHT, fps: VIDEO_FPS, ssid: ssrc,
@@ -405,6 +406,10 @@ const breakoutState = {
 	};
 
 	videoWorker.onmessage = e => {
+		const capture = readVideoCaptureStats(e.data);
+		if (capture) { videoCaptureStats = capture; return; }
+		const encoder = readVideoEncoderStats(e.data);
+		if (encoder) { videoEncoderStats = encoder; return; }
 		const qos = readVideoQos(e.data);
 		if (qos) { videoQos = qos; return; }
 		if (e.data?.__agentBrowserVideoInputStats) {
@@ -775,7 +780,7 @@ const breakoutState = {
 			workerHandoffs: ports.snapshot(),
 			inferredBoundaries: speechCommands.inferredBoundaries ?? false,
 			sourceFailed: speechCommands.failed || audioInputStats?.sourceFailed === true,
-			video: { ...videoStats, qos: videoQos, enabled: pipeOutput ? pipeVideoState.videoOn : false,
+			video: { ...videoStats, qos: videoQos, encoder: videoEncoderStats, capture: videoCaptureStats, enabled: pipeOutput ? pipeVideoState.videoOn : false,
 				frameRate: videoStats.activeMs > 0 ? videoStats.intervals * 1000 / videoStats.activeMs : 0 } };
 		try {
             if (pipeOutput) { if (audioState.ready) pipeOutput(MediaMessage.STATS, JSON.stringify(stats)); }

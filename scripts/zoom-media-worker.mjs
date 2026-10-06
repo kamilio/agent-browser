@@ -10,12 +10,14 @@ const __intervalHealth = new Map();
 globalThis.setInterval = (fn, ms, ...args) => {
 	// Bound diagnostics independently of SDK timer lifetime. Retain only cadence
 	// and work duration, never callback names or arguments.
-	const row = { periodMs: Number(ms), calls: 0, intervals: 0, elapsedMs: 0, maxGapMs: 0, taskMs: 0, lastAt: undefined };
+	const row = { periodMs: Number(ms), calls: 0, intervals: 0, elapsedMs: 0, maxGapMs: 0, minGapMs: null, gapsUnder20Ms: 0, taskMs: 0, lastAt: undefined };
 	const timer = __origSI(() => {
 		const at = __healthClock();
 		if (row.lastAt !== undefined) {
 			const gap = at - row.lastAt;
 			row.intervals++; row.elapsedMs += gap; row.maxGapMs = Math.max(row.maxGapMs, gap);
+			row.minGapMs = row.minGapMs === null ? gap : Math.min(row.minGapMs, gap);
+			if (gap < 20) row.gapsUnder20Ms++;
 		}
 		row.lastAt = at; row.calls++;
 		__runTimedTask(fn, args);
@@ -56,7 +58,7 @@ self.addEventListener("message", event => {
 	__healthMaxLateAt = __healthLongestTask = null;
 	__healthTickAt = __healthClock();
 	for (const row of __intervalHealth.values()) Object.assign(row,
-		{ calls: 0, intervals: 0, elapsedMs: 0, maxGapMs: 0, taskMs: 0, lastAt: undefined });
+		{ calls: 0, intervals: 0, elapsedMs: 0, maxGapMs: 0, minGapMs: null, gapsUnder20Ms: 0, taskMs: 0, lastAt: undefined });
 	for (const row of __socketHealth) {
 		row.sent = row.received = row.sendGapMs = row.receiveGapMs = row.bufferedBytes = 0;
 		row.mediaReceived = row.mediaReceiveGapMs = 0;
@@ -208,4 +210,29 @@ export function readVideoQos(message, now = Date.now()) {
 		result[field] = value;
 	}
 	return result;
+}
+
+/** Standard RTP-style codec counters exposed by the SDK statistics command. */
+export function readVideoEncoderStats(message, now = Date.now()) {
+	if (message?.status !== 202 || message.kind !== "video" || message.type !== "outbound-rtp") return undefined;
+	const result = { at: now };
+	for (const field of ["timestamp", "roundTripTime", "jitter", "frameWidthInput", "frameHeightInput",
+		"frameWidthSent", "frameHeightSent", "frameRateInput", "framesPerSecond", "bytesSent",
+		"packetsSent", "totalPacketSendDelay", "totalEncodeTime", "framesEncoded"]) {
+		const value = message[field];
+		if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return undefined;
+		result[field] = value;
+	}
+	return result;
+}
+
+/** The SDK capture report precedes its native encoder's frame filtering. */
+export function readVideoCaptureStats(message, now = Date.now()) {
+	if (message?.status !== 21 || typeof message.data !== "string" || message.data.length > 1024) return undefined;
+	const match = /^WCL_M,VCAPTURE:(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-((?:\d+(?:\|\d+)*)?)$/.exec(message.data);
+	if (!match) return undefined;
+	const fields = match.slice(1, 6).map(Number);
+	const history = match[6] ? match[6].split("|").map(Number) : [];
+	if (history.length !== fields[4] || history.length > 120 || ![...fields, ...history].every(Number.isSafeInteger)) return undefined;
+	return { at: now, reportedAt: fields[0], timerCalls: fields[1], capturedFrames: fields[2], framesPerSecond: history };
 }

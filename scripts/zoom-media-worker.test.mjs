@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { mediaWorkerBootstrap, readVideoQos } from "./zoom-media-worker.mjs";
+import { mediaWorkerBootstrap, readVideoQos, readVideoEncoderStats, readVideoCaptureStats } from "./zoom-media-worker.mjs";
 
 function transport({ failDiagnostics = false, threadCpu = true } = {}) {
 	const packets = [];
@@ -171,9 +171,14 @@ test("worker cadence distinguishes timer progress from codec work and forgets cl
 	probe.fire(timer, 33); probe.fire(timer, 33); probe.fire(timer, 33);
 	probe.advance(260);
 	const health = () => probe.diagnostics.filter(row => row.__agentBrowserWorkerHealth).at(-1).__agentBrowserWorkerHealth;
-	assert.deepEqual(JSON.parse(JSON.stringify(health().intervals)), [{ periodMs: 33, calls: 3, intervals: 2, elapsedMs: 74, maxGapMs: 37, taskMs: 12 }]);
+	assert.deepEqual(JSON.parse(JSON.stringify(health().intervals)), [{ periodMs: 33, calls: 3, intervals: 2, elapsedMs: 74, maxGapMs: 37, minGapMs: 37, gapsUnder20Ms: 0, taskMs: 12 }]);
 	probe.reset(); probe.fire(timer, 33); probe.advance(260);
-	assert.deepEqual(JSON.parse(JSON.stringify(health().intervals)), [{ periodMs: 33, calls: 1, intervals: 0, elapsedMs: 0, maxGapMs: 0, taskMs: 4 }]);
+	assert.deepEqual(JSON.parse(JSON.stringify(health().intervals)), [{ periodMs: 33, calls: 1, intervals: 0, elapsedMs: 0, maxGapMs: 0, minGapMs: null, gapsUnder20Ms: 0, taskMs: 4 }]);
+	probe.fire(timer, 5); probe.advance(260);
+	assert.equal(health().intervals[0].minGapMs, 269);
+	probe.fire(timer, 5); probe.fire(timer, 5); probe.advance(260);
+	assert.equal(health().intervals[0].minGapMs, 9);
+	assert.equal(health().intervals[0].gapsUnder20Ms, 1);
 	probe.clearInterval(timer); probe.advance(260);
 	assert.deepEqual(JSON.parse(JSON.stringify(health().intervals)), []);
 	for (let i = 0; i < 100; i++) probe.interval(10 + i);
@@ -182,4 +187,22 @@ test("worker cadence distinguishes timer progress from codec work and forgets cl
 	const other = transport(), sharedId = other.interval(30);
 	other.clearTimeout(sharedId); other.advance(260);
 	assert.deepEqual(JSON.parse(JSON.stringify(other.diagnostics.at(-1).__agentBrowserWorkerHealth.intervals)), []);
+});
+
+test("video encoder counters distinguish input and output without retaining participant identity", () => {
+	const data = { timestamp: 1000, roundTripTime: 30, jitter: 2, frameWidthInput: 640,
+		frameHeightInput: 360, frameWidthSent: 640, frameHeightSent: 360, frameRateInput: 30,
+		framesPerSecond: 27, bytesSent: 120000, packetsSent: 130, totalPacketSendDelay: 2,
+		totalEncodeTime: 3, framesEncoded: 27 };
+	const envelope = { status: 202, kind: "video", type: "outbound-rtp", nodeId: 123 };
+	assert.deepEqual(readVideoEncoderStats({ ...data, ...envelope }, 99), { at: 99, ...data });
+	assert.equal(readVideoEncoderStats({ ...data, ...envelope, kind: "audio" }), undefined);
+	assert.equal(readVideoEncoderStats({ ...data, ...envelope, totalEncodeTime: Infinity }), undefined);
+});
+
+test("SDK capture reports expose only their numeric frame history", () => {
+	assert.deepEqual(readVideoCaptureStats({ status: 21, data: "WCL_M,VCAPTURE:1000-94-90-0-3-30|29|31" }, 1001),
+		{ at: 1001, reportedAt: 1000, timerCalls: 94, capturedFrames: 90, framesPerSecond: [30,29,31] });
+	for (const data of ["WCL_M,VCAPTURE:1000-94-90-0-2-30|29|31", "WCL_M,VCAPTURE:1000-94-90-0-1-private", "WCL_M,VCAPTURE:1000-94-90-0-3-30||31", "other report"])
+		assert.equal(readVideoCaptureStats({ status: 21, data }), undefined);
 });
