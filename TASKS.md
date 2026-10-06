@@ -16,13 +16,21 @@
 - Audio contexts no longer keep an unused strong-reference list of every buffer
   source. Completed and cancelled speech previously exhausted a 16 MiB page
   limit; both lifecycle regressions now process over 80 MiB within that limit.
-  Long live validation of the combined memory fixes is still pending.
+  With both memory fixes, native RSS stayed near 21 MiB through nine live cycles,
+  compared with earlier growth of 2–3 MiB per cycle. That run still failed audio
+  continuity: both directions lost about 650 ms while source PCM stayed whole.
+  No 30-minute endurance run has passed.
 - Unchanged Zoom roster synchronization now reuses participant/speaker nodes
   and unchanged text. The local regression formerly allocated 18,000 detached
   nodes in 1,000 updates; it now retains the original node count, with rename,
   membership changes, active-speaker changes and breakout expiry still working.
-  Combined live validation remains pending. Worker health counters now separate
-  event-loop stalls from WebSocket send/receive gaps and buffered output.
+  Worker health counters separate event-loop stalls from WebSocket send/receive
+  gaps and buffered output. Media receive gaps now exclude SDK keepalives and
+  include timestamps; keepalives can continue while audio delivery pauses.
+  Expanded diagnostics use the existing 32 KiB pipe bound, preventing the old
+  4 KiB stats limit from disconnecting otherwise healthy PCM. Full validation
+  passed 2,557 tests with the same three baseline failures. Protocol/UI fixtures
+  no longer join the real Zoom room during workspace tests.
 - Explicit microphone controls now own Zoom mute signaling in pipe mode.
   The UI intent crosses to signaling in memory; speech and camera activity no
   longer override it. A live four-second mute during a 20-second tone previously

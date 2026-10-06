@@ -20,7 +20,9 @@ self.addEventListener("message", event => {
 	__healthTickAt = __healthClock();
 	for (const row of __socketHealth) {
 		row.sent = row.received = row.sendGapMs = row.receiveGapMs = row.bufferedBytes = 0;
-		row.lastSent = row.lastReceived = undefined;
+		row.mediaReceived = row.mediaReceiveGapMs = 0;
+		row.mediaReceiveGapAt = null;
+		row.lastSent = row.lastReceived = row.lastMediaReceived = undefined;
 	}
 });
 __origSI(() => {
@@ -31,9 +33,10 @@ __origSI(() => {
 	__healthReportAt = now;
 	try { postMessage({ __agentBrowserWorkerHealth: {
 		at: Date.now(), ticks: __healthTicks, maxTimerLateMs: __healthMaxLate,
-		sockets: [...__socketHealth].slice(0, 4).map(({ lastSent, lastReceived, ...row }) => ({ ...row,
+		sockets: [...__socketHealth].slice(0, 4).map(({ lastSent, lastReceived, lastMediaReceived, ...row }) => ({ ...row,
 			lastSendAgeMs: lastSent === undefined ? null : now - lastSent,
-			lastReceiveAgeMs: lastReceived === undefined ? null : now - lastReceived })),
+			lastReceiveAgeMs: lastReceived === undefined ? null : now - lastReceived,
+			lastMediaReceiveAgeMs: lastMediaReceived === undefined ? null : now - lastMediaReceived })),
 	} }); } catch {}
 }, 20);
 self.addEventListener("unhandledrejection", ev => { try { ev.preventDefault(); } catch {} });
@@ -62,7 +65,8 @@ globalThis.WebSocket = class extends __NativeWS {
 		});
 		const mode = new URL(url).searchParams.get("mode");
 		this.__health = { mode: /^[0-9]{1,2}$/.test(mode || "") ? Number(mode) : null,
-			sent: 0, received: 0, sendGapMs: 0, receiveGapMs: 0, bufferedBytes: 0 };
+			sent: 0, received: 0, sendGapMs: 0, receiveGapMs: 0, bufferedBytes: 0,
+			mediaReceived: 0, mediaReceiveGapMs: 0, mediaReceiveGapAt: null };
 		__socketHealth.add(this.__health);
 		try { postMessage({ status: 35, data: "WS_MODE=" + new URL(url).searchParams.get("mode") }); } catch {}
 		this.addEventListener("close", ev => {
@@ -80,6 +84,16 @@ globalThis.WebSocket = class extends __NativeWS {
 			__wsRecvCount++;
 			const len = ev.data?.byteLength ?? ev.data?.length ?? 0;
 			const u8 = ev.data instanceof ArrayBuffer ? new Uint8Array(ev.data) : (ev.data instanceof Uint8Array ? ev.data : null);
+			// The SDK echoes packets beginning with zero as keepalives. Those
+			// can remain healthy while actual media delivery pauses.
+			if (u8?.length && u8[0] !== 0) {
+				row.mediaReceived++;
+				if (row.lastMediaReceived !== undefined && now - row.lastMediaReceived > row.mediaReceiveGapMs) {
+					row.mediaReceiveGapMs = now - row.lastMediaReceived;
+					row.mediaReceiveGapAt = Date.now();
+				}
+				row.lastMediaReceived = now;
+			}
 			const head = u8 ? Array.from(u8.subarray(0, 64)).map(b => b.toString(16).padStart(2, "0")).join("") : ("type=" + typeof ev.data + " ctor=" + (ev.data?.constructor?.name) + " str=" + (typeof ev.data === "string" ? ev.data.slice(0, 60) : ""));
 			if (__wsRecvCount <= 25 || __wsRecvCount % 50 === 0) {
 				postMessage({ status: 35, data: "WS_RECV#" + __wsRecvCount + " len=" + len + " kind=" + head.slice(0, 8) });

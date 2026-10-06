@@ -22,6 +22,7 @@ function transport({ failDiagnostics = false } = {}) {
 		setTimeout() {},
 		setInterval(callback, ms) { if (ms === 20) timers.push(callback); },
 		performance: { now: () => now },
+		Date: { now: () => 1000 + now },
 		Uint8Array, ArrayBuffer, MessageEvent, URL,
 		postMessage(message) {
 			if (failDiagnostics) throw new Error("diagnostics unavailable");
@@ -59,6 +60,28 @@ test("worker health distinguishes timer stalls, socket gaps, and buffered sends 
 	assert.equal(reset.maxTimerLateMs, 0);
 	assert.equal(reset.sockets[0].sent, 1);
 	assert.equal(reset.sockets[0].sendGapMs, 0);
+});
+
+test("keepalives do not conceal a media delivery pause", () => {
+	const probe = transport(), media = new Uint8Array([1, 2, 3]), heartbeat = new Uint8Array([0, 0]);
+	const receive = data => probe.socket.dispatchEvent(new MessageEvent("message", { data }));
+	receive(media);
+	for (let i = 0; i < 30; i++) { probe.advance(20); receive(heartbeat); }
+	receive(media);
+	for (let i = 0; i < 15; i++) { probe.advance(20); receive(heartbeat); }
+	const health = probe.diagnostics.filter(row => row.__agentBrowserWorkerHealth).at(-1).__agentBrowserWorkerHealth;
+	assert.equal(health.maxTimerLateMs, 0);
+	assert.equal(health.sockets[0].receiveGapMs, 20);
+	assert.equal(health.sockets[0].mediaReceived, 2);
+	assert.equal(health.sockets[0].mediaReceiveGapMs, 600);
+	assert.equal(health.sockets[0].mediaReceiveGapAt, 1600);
+	assert.ok(health.sockets[0].lastMediaReceiveAgeMs >= 180);
+	probe.reset();
+	for (let i = 0; i < 15; i++) probe.advance(20);
+	const reset = probe.diagnostics.filter(row => row.__agentBrowserWorkerHealth).at(-1).__agentBrowserWorkerHealth;
+	assert.equal(reset.sockets[0].mediaReceived, 0);
+	assert.equal(reset.sockets[0].mediaReceiveGapAt, null);
+	assert.equal(reset.sockets[0].lastMediaReceiveAgeMs, null);
 });
 
 test("audio and keepalive packets continue past the diagnostic sampling boundary", () => {

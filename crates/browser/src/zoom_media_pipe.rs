@@ -79,7 +79,9 @@ fn receive(input: &mut impl Read, state: &Mutex<Received>) -> io::Result<()> {
                 state.pcm.drain(..discard);
                 state.pcm.extend(data);
             }
-            STATS if state.ready && length <= 4096 => {
+            // Worker/socket diagnostics share the protocol's bounded payload
+            // limit. Growing counters must not disconnect subsequent PCM.
+            STATS if state.ready => {
                 let text = String::from_utf8(data).map_err(|_| failure())?;
                 if !text.starts_with('{') || !text.ends_with('}') {
                     return Err(failure());
@@ -233,6 +235,29 @@ pub(crate) fn stats() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expanded_worker_diagnostics_do_not_disconnect_following_audio() {
+        let socket = r#"{"mode":7,"sent":123456,"received":123456,"sendGapMs":60.123456789,"receiveGapMs":780.123456789,"bufferedBytes":0,"mediaReceived":123456,"mediaReceiveGapMs":780.123456789,"mediaReceiveGapAt":1791265552000,"lastSendAgeMs":20.123456789,"lastReceiveAgeMs":20.123456789,"lastMediaReceiveAgeMs":20.123456789}"#;
+        let sockets = vec![socket; 4].join(",");
+        let worker = format!(
+            r#"{{"worker":"audio-network","health":{{"ticks":123456,"maxTimerLateMs":12.123456789,"sockets":[{sockets}]}}}}"#
+        );
+        let diagnostics = format!(r#"{{"workerHandoffs":[{}]}}"#, vec![worker; 5].join(","));
+        assert!(diagnostics.len() > 4096 && diagnostics.len() < MAX_MESSAGE);
+        let mut bytes = packet(READY, b"pipe-v1").unwrap();
+        bytes.extend(packet(STATS, diagnostics.as_bytes()).unwrap());
+        bytes.extend(packet(PCM, &[1, 0, 2, 0]).unwrap());
+        let state = Mutex::new(Received::default());
+        assert_eq!(
+            receive(&mut bytes.as_slice(), &state).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        let state = state.lock().unwrap();
+        assert_eq!(state.stats.as_deref(), Some(diagnostics.as_str()));
+        assert_eq!(state.pcm.iter().copied().collect::<Vec<_>>(), [1, 0, 2, 0]);
+        assert!(!state.failed);
+    }
 
     #[test]
     fn duplicate_video_polls_do_not_flood_pipes_and_stalled_speech_writers_fail_without_blocking_cdp()
