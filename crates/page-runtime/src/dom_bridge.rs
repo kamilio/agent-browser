@@ -7598,6 +7598,21 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     }
 
     const activeAudioContexts = new Set();
+    function recentBufferTones(owner, key, nowMs) {
+        const entries = Array.isArray(owner[key]) ? owner[key] : [];
+        return owner[key] = entries.filter(tone => tone && nowMs < tone.until);
+    }
+    function rememberBufferTone(owner, key, frequency, nowMs) {
+        const entries = recentBufferTones(owner, key, nowMs);
+        const existing = entries.find(tone => tone.freq === frequency);
+        if (existing) {
+            existing.until = nowMs + 8000;
+        } else {
+            // Detection produces integer frequencies from 100 to 4000 Hz.
+            // Coalescing repeats bounds even a burst of started buffers.
+            entries.push({ freq: frequency, amp: 0.25, until: nowMs + 8000 });
+        }
+    }
     globalThis.__getActiveWebAudioTones = function() {
         const tones = [];
         let hasAnyOscillator = false;
@@ -7648,7 +7663,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             }
             if (Array.isArray(ctx._recentBufferTones)) {
                 const nowMs = Date.now();
-                for (const bt of ctx._recentBufferTones) {
+                for (const bt of recentBufferTones(ctx, '_recentBufferTones', nowMs)) {
                     if (bt && nowMs < bt.until && !tones.some(t => Math.abs(t.freq - bt.freq) < 5)) {
                         tones.push({ freq: bt.freq, amp: bt.amp });
                         hasAnyOscillator = true;
@@ -7658,7 +7673,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         }
         if (Array.isArray(globalThis.__recentPageBufferTones)) {
             const nowMs = Date.now();
-            for (const bt of globalThis.__recentPageBufferTones) {
+            for (const bt of recentBufferTones(globalThis, '__recentPageBufferTones', nowMs)) {
                 if (bt && nowMs < bt.until && !tones.some(t => Math.abs(t.freq - bt.freq) < 5)) {
                     tones.push({ freq: bt.freq, amp: bt.amp });
                     hasAnyOscillator = true;
@@ -7851,10 +7866,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                             }
                         }
                         if (estFreq >= 100 && estFreq <= 4000) {
-                            if (!ctx._recentBufferTones) ctx._recentBufferTones = [];
-                            ctx._recentBufferTones.push({ freq: estFreq, amp: 0.25, until: Date.now() + 8000 });
-                            if (!globalThis.__recentPageBufferTones) globalThis.__recentPageBufferTones = [];
-                            globalThis.__recentPageBufferTones.push({ freq: estFreq, amp: 0.25, until: Date.now() + 8000 });
+                            const nowMs = Date.now();
+                            rememberBufferTone(ctx, '_recentBufferTones', estFreq, nowMs);
+                            rememberBufferTone(globalThis, '__recentPageBufferTones', estFreq, nowMs);
                         }
                     }
                 }

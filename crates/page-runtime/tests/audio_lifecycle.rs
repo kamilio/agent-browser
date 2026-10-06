@@ -65,3 +65,70 @@ fn cancelled_audio_buffers_do_not_accumulate_in_the_context() {
     )
     .unwrap();
 }
+
+#[test]
+fn detected_tone_history_coalesces_refreshes_and_expires() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        globalThis.wallClock = 100000;
+        Date.now = () => wallClock;
+        globalThis.context = new AudioContext({sampleRate:16000});
+        const buffer = context.createBuffer(1,64,16000);
+        const samples = buffer.getChannelData(0);
+        globalThis.playTone = (frequency = 1000) => {
+            for (let i=0; i<samples.length; i++) samples[i] = Math.sin(2*Math.PI*frequency*i/16000);
+            const source = context.createBufferSource();
+            source.buffer = buffer;
+            source.start(); source.stop(); source.disconnect();
+        };
+        for (let i=0; i<2000; i++) playTone();
+    "#,
+        "tone-history.js",
+        Duration::from_secs(3),
+    )
+    .unwrap();
+    let counts = "JSON.stringify([context._recentBufferTones.length, globalThis.__recentPageBufferTones.length, __getActiveWebAudioTones().length])";
+    assert_eq!(
+        page.evaluate_to_string(counts, "counts.js", Duration::from_secs(1))
+            .unwrap(),
+        "[1,1,1]"
+    );
+    page.evaluate(
+        "wallClock += 7000; playTone(); wallClock += 2000;",
+        "refresh.js",
+        Duration::from_secs(1),
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string(counts, "refreshed.js", Duration::from_secs(1))
+            .unwrap(),
+        "[1,1,1]"
+    );
+    assert_eq!(
+        page.evaluate_to_string(
+            "playTone(2000); JSON.stringify(__getActiveWebAudioTones().map(t => t.freq).sort((a,b) => a-b))",
+            "distinct.js",
+            Duration::from_secs(1),
+        ).unwrap(),
+        "[1000,2000]"
+    );
+    assert_eq!(
+        page.evaluate_to_string(
+            &("wallClock += 6001; __getActiveWebAudioTones(); ".to_owned() + counts),
+            "expired.js",
+            Duration::from_secs(1)
+        )
+        .unwrap(),
+        "[1,1,1]"
+    );
+    assert_eq!(
+        page.evaluate_to_string(
+            &("wallClock += 2000; __getActiveWebAudioTones(); ".to_owned() + counts),
+            "all-expired.js",
+            Duration::from_secs(1)
+        )
+        .unwrap(),
+        "[0,0,0]"
+    );
+}
