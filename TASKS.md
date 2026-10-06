@@ -13,6 +13,10 @@
 
 ## Current status
 
+- Camera signaling no longer changes microphone mute state. The live regression
+  toggles video off for four seconds during a 20-second tone: before the fix the
+  receiver lost 3.93 seconds; afterward it received 20.01 seconds with no gap.
+  Longer continuity under load remains an open acceptance gate.
 - Zoom audio join now waits for the encoder and first decoded frame instead of
   treating an open IPC pipe as working audio. Normal tab/browser close sends the
   leave message and waits for the signaling thread. Live checks receive the first

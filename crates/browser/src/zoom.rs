@@ -67543,11 +67543,8 @@ impl LiveWssWasmZoomMeetingEngine {
                                     last_video_on = Some(desired_video_on);
                                     let cam_cap_on = desired_video_on;
                                     let vid_mute_on = !desired_video_on;
-                                    let want_mute = !desired_video_on;
-                                    let sq0 = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                                    let _ = ws_sender.send_text(&format!(r#"{{"evt":8203,"body":{{"bOn":true,"mute":{want_mute}}},"seq":{sq0}}}"#));
-                                    let sq0b = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                                    let _ = ws_sender.send_text(&format!(r#"{{"evt":8193,"body":{{"bMute":{want_mute},"id":{nid_v}}},"seq":{sq0b}}}"#));
+                                    // Camera changes must not override the independent
+                                    // microphone/speech state, including mid-utterance.
                                     let sq1 = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                                     let _ = ws_sender.send_text(&format!(r#"{{"evt":12307,"body":{{"id":{nid_v},"bOn":{cam_cap_on}}},"seq":{sq1}}}"#));
                                     let sq2 = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
