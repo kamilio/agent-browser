@@ -3,11 +3,11 @@ import test from "node:test";
 import vm from "node:vm";
 import { mediaWorkerBootstrap } from "./zoom-media-worker.mjs";
 
-function transport({ failDiagnostics = false } = {}) {
+function transport({ failDiagnostics = false, threadCpu = true } = {}) {
 	const packets = [];
 	const diagnostics = [];
-	let now = 0;
-	const timers = [];
+	let now = 0, cpu = 0;
+	const timers = [], timeouts = [];
 	class Socket extends EventTarget {
 		constructor(url) {
 			super();
@@ -19,10 +19,11 @@ function transport({ failDiagnostics = false } = {}) {
 	const context = vm.createContext({
 		WebSocket: Socket,
 		self: new EventTarget(),
-		setTimeout() {},
+		setTimeout(callback) { timeouts.push(callback); },
 		setInterval(callback, ms) { if (ms === 20) timers.push(callback); },
 		performance: { now: () => now },
 		Date: { now: () => 1000 + now },
+		process: threadCpu ? { threadCpuUsage: () => ({ user: cpu * 1000, system: 0 }) } : {},
 		Uint8Array, ArrayBuffer, MessageEvent, URL,
 		postMessage(message) {
 			if (failDiagnostics) throw new Error("diagnostics unavailable");
@@ -31,6 +32,7 @@ function transport({ failDiagnostics = false } = {}) {
 	});
 	vm.runInContext(mediaWorkerBootstrap, context);
 	return { socket: new context.WebSocket("wss://example.test/media?type=a"), packets, diagnostics,
+		runTask(ms, cpuMs) { context.setTimeout(() => { now += ms; cpu += cpuMs; }, 0); timeouts.shift()(); },
 		advance(ms) { now += ms; for (const callback of timers) callback(); },
 		reset() { context.self.dispatchEvent(new MessageEvent("message", { data: { __agentBrowserResetWorkerHealth: true } })); } };
 }
@@ -60,6 +62,24 @@ test("worker health distinguishes timer stalls, socket gaps, and buffered sends 
 	assert.equal(reset.maxTimerLateMs, 0);
 	assert.equal(reset.sockets[0].sent, 1);
 	assert.equal(reset.sockets[0].sendGapMs, 0);
+});
+
+test("worker task timing separates elapsed time from CPU work and resets after startup", () => {
+	for (const threadCpu of [true, false]) {
+		const probe = transport({ threadCpu });
+		probe.runTask(120, 7);
+		probe.advance(260);
+		const health = probe.diagnostics.filter(row => row.__agentBrowserWorkerHealth).at(-1).__agentBrowserWorkerHealth;
+		assert.equal(health.longestTask.durationMs, 120);
+		assert.equal(health.longestTask.cpuMs, threadCpu ? 7 : null);
+		assert.equal(health.longestTask.at, 1120);
+		assert.equal(health.maxTimerLateAt, 1380);
+		probe.reset();
+		for (let i = 0; i < 15; i++) probe.advance(20);
+		const reset = probe.diagnostics.filter(row => row.__agentBrowserWorkerHealth).at(-1).__agentBrowserWorkerHealth;
+		assert.equal(reset.longestTask, null);
+		assert.equal(reset.maxTimerLateAt, null);
+	}
 });
 
 test("keepalives do not conceal a media delivery pause", () => {

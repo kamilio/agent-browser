@@ -43,7 +43,9 @@
   nodes in 1,000 updates; it now retains the original node count, with rename,
   membership changes, active-speaker changes and breakout expiry still working.
   Worker health counters separate event-loop stalls from WebSocket send/receive
-  gaps and buffered output. Media receive gaps now exclude SDK keepalives and
+  gaps and buffered output. Timed SDK callbacks report elapsed time and thread
+  CPU time, with timestamps for the longest callback and timer delay. These
+  distinguish codec work from time spent waiting to run. Media receive gaps exclude SDK keepalives and
   include timestamps; keepalives can continue while audio delivery pauses.
   Expanded diagnostics use the existing 32 KiB pipe bound, preventing the old
   4 KiB stats limit from disconnecting otherwise healthy PCM. Full validation

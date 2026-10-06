@@ -4,19 +4,37 @@ export const mediaWorkerBootstrap = `
 console.log = console.info = console.debug = console.warn = (...args) => console.error(...args);
 self.addEventListener("error", ev => { try { ev.preventDefault(); } catch {} });
 const __origST = globalThis.setTimeout;
-globalThis.setTimeout = (fn, ms, ...args) => __origST(() => { try { if (typeof fn === "function") fn(...args); } catch {} }, ms);
+globalThis.setTimeout = (fn, ms, ...args) => __origST(() => __runTimedTask(fn, args), ms);
 const __origSI = globalThis.setInterval;
-globalThis.setInterval = (fn, ms, ...args) => __origSI(() => { try { if (typeof fn === "function") fn(...args); } catch {} }, ms);
+globalThis.setInterval = (fn, ms, ...args) => __origSI(() => __runTimedTask(fn, args), ms);
 // Measure the worker itself, including direct codec/network channels that do
 // not pass through the publisher. Never include socket URLs or packet content.
 const __healthClock = () => typeof performance === "object" ? performance.now() : Date.now();
 const __socketHealth = new Set();
 let __healthTickAt = __healthClock(), __healthReportAt = __healthTickAt;
-let __healthMaxLate = 0, __healthTicks = 0;
+let __healthMaxLate = 0, __healthTicks = 0, __healthMaxLateAt = null, __healthLongestTask = null;
+const __threadCpu = () => {
+	try {
+		const usage = globalThis.process?.threadCpuUsage?.();
+		return usage ? (usage.user + usage.system) / 1000 : null;
+	} catch { return null; }
+};
+function __runTimedTask(fn, args) {
+	const started = __healthClock(), cpu = __threadCpu();
+	try { if (typeof fn === "function") fn(...args); } catch {}
+	finally {
+		const durationMs = __healthClock() - started;
+		if (!__healthLongestTask || durationMs > __healthLongestTask.durationMs) {
+			const endedCpu = __threadCpu();
+			__healthLongestTask = { durationMs, cpuMs: cpu === null || endedCpu === null ? null : endedCpu - cpu, at: Date.now() };
+		}
+	}
+}
 self.addEventListener("message", event => {
 	if (!event.data?.__agentBrowserResetWorkerHealth) return;
 	event.stopImmediatePropagation();
 	__healthMaxLate = __healthTicks = 0;
+	__healthMaxLateAt = __healthLongestTask = null;
 	__healthTickAt = __healthClock();
 	for (const row of __socketHealth) {
 		row.sent = row.received = row.sendGapMs = row.receiveGapMs = row.bufferedBytes = 0;
@@ -27,12 +45,14 @@ self.addEventListener("message", event => {
 });
 __origSI(() => {
 	const now = __healthClock();
-	__healthMaxLate = Math.max(__healthMaxLate, now - __healthTickAt - 20);
+	const lateMs = now - __healthTickAt - 20;
+	if (lateMs > __healthMaxLate) { __healthMaxLate = lateMs; __healthMaxLateAt = Date.now(); }
 	__healthTickAt = now; __healthTicks++;
 	if (now - __healthReportAt < 250) return;
 	__healthReportAt = now;
 	try { postMessage({ __agentBrowserWorkerHealth: {
 		at: Date.now(), ticks: __healthTicks, maxTimerLateMs: __healthMaxLate,
+		maxTimerLateAt: __healthMaxLateAt, longestTask: __healthLongestTask,
 		sockets: [...__socketHealth].slice(0, 4).map(({ lastSent, lastReceived, lastMediaReceived, ...row }) => ({ ...row,
 			lastSendAgeMs: lastSent === undefined ? null : now - lastSent,
 			lastReceiveAgeMs: lastReceived === undefined ? null : now - lastReceived,
