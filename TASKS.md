@@ -13,6 +13,10 @@
 
 ## Current status
 
+- Audio contexts no longer keep an unused strong-reference list of every buffer
+  source. Completed and cancelled speech previously exhausted a 16 MiB page
+  limit; both lifecycle regressions now process over 80 MiB within that limit.
+  Long live validation of the combined memory fixes is still pending.
 - Unchanged Zoom roster synchronization now reuses participant/speaker nodes
   and unchanged text. The local regression formerly allocated 18,000 detached
   nodes in 1,000 updates; it now retains the original node count, with rename,

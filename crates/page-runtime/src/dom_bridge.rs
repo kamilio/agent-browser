@@ -7680,7 +7680,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             this._captureWorklet = null;
             this._captureWorklets = new Set();
             this._oscillators = [];
-            this._bufferSources = [];
             activeAudioContexts.add(this);
         }
         get currentTime() {
@@ -7881,7 +7880,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                     node._endTimer = null;
                 }
             };
-            this._bufferSources.push(node);
+            // Active graph connections and the completion timer own playback.
+            // Retaining every source on the context leaks ended/cancelled PCM.
             return node;
         }
         decodeAudioData(arrayBuffer) {
