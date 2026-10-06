@@ -66,6 +66,10 @@ const SCRIPTS: &[(&str, &str)] = &[
         include_str!("../../../scripts/camera-frame-source.mjs"),
     ),
     (
+        "worker-video-input.mjs",
+        include_str!("../../../scripts/worker-video-input.mjs"),
+    ),
+    (
         "zoom-media-ports.mjs",
         include_str!("../../../scripts/zoom-media-ports.mjs"),
     ),

@@ -15,9 +15,13 @@
 
 - Codec/network worker traffic uses direct MessageChannels on Bun 1.4.2 or newer;
   older runtimes retain the compatibility relay for their known port queue race.
-  Concurrent packet, blocked-publisher and shutdown regressions pass. Live audio
-  and camera toggles pass, but camera frames still cross the publisher loop: a
-  120 ms source-delivery gap remains above the current 100 ms acceptance limit.
+  Concurrent packet, blocked-publisher and shutdown regressions pass.
+  Camera stream receipt and encoder submission also run inside the video codec
+  worker. RGBA buffers stay there; publisher stalls cannot pause their delivery.
+  Local stall tests and live camera/microphone toggles pass. A sustained live run
+  kept video near 30 fps through a recording-database stall in Automations, but
+  the upstream PCM producer starved during that stall. Full audio/video endurance
+  remains open while the orchestration/storage boundary is corrected.
 - Camera signaling no longer changes microphone mute state. The live regression
   toggles video off for four seconds during a 20-second tone: before the fix the
   receiver lost 3.93 seconds; afterward it received 20.01 seconds with no gap.

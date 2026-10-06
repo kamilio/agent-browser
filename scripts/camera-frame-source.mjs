@@ -43,12 +43,14 @@ export function cameraFrameSource(source) {
         // The producer owns the frame clock. A second 30 Hz sampler can repeat
         // or skip good frames simply because the two timer phases drift.
         watch(callback) { listener = callback; if (latest) callback(); return () => { listener = undefined; }; },
-        read() {
+        read({ consume = false } = {}) {
             if (failure) throw Error(failure);
             if (!latest) throw Error("Camera stream awaiting first frame");
-            // The encoder transfers the frame's ArrayBuffer to its worker.
-            // Retain our latest frame and transfer a bounded copy.
-            return decodeCameraSample(Buffer.from(latest));
+            // A consumer in the codec worker owns the complete incoming buffer.
+            // Other callers can retain the latest sample while transferring a copy.
+            const sample = decodeCameraSample(consume ? latest : Buffer.from(latest));
+            if (consume) latest = undefined;
+            return sample;
         },
         close() { listener = undefined; socket.close(); latest = undefined; },
     };

@@ -1,7 +1,6 @@
 import { watchParent } from "./parent-lifetime.mjs";
 import { startMediaClock } from "./media-clock.mjs";
 import { audioReadiness } from "./audio-readiness.mjs";
-import { startVideoClock } from "./video-clock.mjs";
 import { PcmPlayout } from "./pcm-playout.mjs";
 import { createZoomSpeechSource } from "./zoom-speech-source.mjs";
 import { cleanupMediaNamespace, validateMediaPrefix } from "./media-ipc.mjs";
@@ -10,7 +9,6 @@ import { appendFile, writeFile, rename } from "node:fs/promises";
 import { mediaLog } from "./media-log.mjs";
 import { MediaDecoder, MediaMessage, mediaWriter, applySpeechCommand } from "./media-pipe.mjs";
 import { audioKeyPdu } from "./zoom-media-protocol.mjs";
-import { cameraFrameSource } from "./camera-frame-source.mjs";
 import { MediaPortRouter, mediaPortBootstrap } from "./zoom-media-ports.mjs";
 import { mediaWorkerBootstrap } from "./zoom-media-worker.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
@@ -193,6 +191,7 @@ watchParent(parentPid, () => {
 const muteSignal = latestTextFile(`${filePrefix}-mute.signal`);
 const speechProtocol = args["speech-protocol"] ?? "raw-v0";
 let pipeVideoState = { videoOn: false };
+let videoInputControl;
 const pipeOutput = speechProtocol === "pipe-v1" ? mediaWriter(process.stdout) : null;
 const audioState = audioReadiness(() => {
 	ports.snapshot(true);
@@ -212,6 +211,7 @@ if (pipeOutput) {
             const value = JSON.parse(data.toString());
             if (typeof value.videoOn !== "boolean") throw Error("Invalid video state");
             pipeVideoState = value;
+            videoInputControl?.(value.videoOn);
         } else throw Error("Unknown media message");
     });
     process.stdin.on("data", bytes => { try { decoder.push(bytes); } catch { failPipe(); } });
@@ -252,7 +252,7 @@ const breakoutState = {
 	}
 
 	const cameraFramePath = args["camera-frame"];
-	const cameraSource = cameraFramePath ? cameraFrameSource(cameraFramePath) : null;
+	let refreshVideoKeys;
 
 	const netWasm = new Uint8Array(await ensureAsset("net.wasm"));
 	const videoWasm = new Uint8Array(await ensureAsset("video.decode.wasm"));
@@ -269,9 +269,15 @@ const breakoutState = {
 	const netWorker = ports.attach(new Worker(
 		URL.createObjectURL(new Blob([wrapWorkerCode(netRaw, "/tmp/net.wasm")], { type: "application/javascript" })),
 	), "video-network");
+	const videoInputModule = `import { installWorkerVideoInput } from ${JSON.stringify(new URL("./worker-video-input.mjs", import.meta.url).href)};\ninstallWorkerVideoInput();\n`;
 	const videoWorker = ports.attach(new Worker(
-		URL.createObjectURL(new Blob([wrapWorkerCode(videoRaw, "/tmp/video.decode.wasm")], { type: "application/javascript" })),
+		URL.createObjectURL(new Blob([videoInputModule, wrapWorkerCode(videoRaw, "/tmp/video.decode.wasm")], { type: "application/javascript" })),
 	), "video-codec");
+	videoInputControl = enabled => {
+		if (enabled) refreshVideoKeys?.();
+		videoWorker.postMessage({ __agentBrowserVideoInput: { enabled } });
+	};
+	videoInputControl(pipeVideoState.videoOn);
 
 	let netReady = false;
 	let videoReady = false;
@@ -358,89 +364,20 @@ const breakoutState = {
 			}
 			videoWorker.postMessage({ command: "ENCRYPT", encrypt: e2eEncrypt });
 		};
+		refreshVideoKeys = sendKeysAndEncrypt;
 		sendKeysAndEncrypt();
 		setTimeout(sendKeysAndEncrypt, 50);
 		setTimeout(sendKeysAndEncrypt, 250);
 		setTimeout(sendKeysAndEncrypt, 1000);
 		if (!encodeLoopStarted) {
 			encodeLoopStarted = true;
-			let wasVideoOn = false;
-			let cameraError;
-			let lastFrame, lastFrameAt;
-			const encodeFrame = ({ lateMs = 0, skipped = 0 } = {}) => {
-				let videoOn = pipeVideoState.videoOn;
-				let rgba;
-				if (videoOn) {
-					try {
-						if (!cameraFramePath) throw new Error("No external camera frame source configured");
-						const sample = cameraSource.read();
-						videoStats.skippedTicks += skipped;
-						videoStats.maxLateMs = Math.max(videoStats.maxLateMs, lateMs);
-						videoStats.maxSourceAgeMs = Math.max(videoStats.maxSourceAgeMs, sample.ageMs);
-						if (sample.sequence === lastFrame) { videoStats.repeatedFrames++; return; }
-						lastFrame = sample.sequence;
-						rgba = sample.rgba;
-						videoStats.sourceFailed = false;
-						cameraError = undefined;
-					} catch (error) {
-						videoStats.sourceFailed = true;
-						if (cameraError !== error.message) log(`[camera] ${error.message}`);
-						cameraError = error.message;
-						videoOn = false;
-					}
-				}
-				if (!videoOn) {
-					if (wasVideoOn) {
-						wasVideoOn = false;
-						lastFrameAt = undefined;
-						lastFrame = undefined;
-						log("[video] stopping video encode (videoOn=false)");
-						try {
-							videoWorker.postMessage({ command: "stopVideoEncode", ssid: ssrc });
-						} catch {}
-					}
-					return;
-				}
-				if (!wasVideoOn) {
-					wasVideoOn = true;
-					log("[video] starting video encode (videoOn=true)");
-					sendKeysAndEncrypt();
-					videoWorker.postMessage({
-						command: "startVideoEncode",
-						width: WIDTH,
-						height: HEIGHT,
-						fps: VIDEO_FPS,
-						ssid: ssrc,
-						mtu_size: 1070,
-						isSupportMediaStreamTrackProcessor: false,
-						isSupportVideoFrame: false,
-						isSupport2DCanvasDrawFrame: false,
-						disableOriginalRatio: false,
-					});
-				}
-				videoWorker.postMessage({
-					command: "encodeVideoFrame",
-					data: rgba,
-					stride: WIDTH,
-					x: 0,
-					y: 0,
-					frame_width: WIDTH,
-					frame_height: HEIGHT,
-					rotation: 0,
-				}, [rgba.buffer]);
-				const sentAt = performance.now();
-				if (lastFrameAt !== undefined) {
-					const interval = sentAt - lastFrameAt;
-					videoStats.maxFrameGapMs = Math.max(videoStats.maxFrameGapMs, interval);
-					videoStats.activeMs += interval;
-					videoStats.intervals++;
-				}
-				lastFrameAt = sentAt;
-				videoStats.lastFrameAt = Date.now();
-				videoStats.frames++;
-			};
-			if (cameraSource?.watch) cameraSource.watch(() => encodeFrame());
-			else startVideoClock(encodeFrame, VIDEO_FPS);
+			videoWorker.postMessage({ __agentBrowserVideoInput: {
+				source: cameraFramePath, enabled: pipeVideoState.videoOn,
+				configuration: { width: WIDTH, height: HEIGHT, fps: VIDEO_FPS, ssid: ssrc,
+					mtu_size: 1070, isSupportMediaStreamTrackProcessor: false,
+					isSupportVideoFrame: false, isSupport2DCanvasDrawFrame: false,
+					disableOriginalRatio: false },
+			} });
 		}
 	}
 
@@ -461,7 +398,11 @@ const breakoutState = {
 	};
 
 	videoWorker.onmessage = e => {
-		if (e.data?.status === 30) {
+		if (e.data?.__agentBrowserVideoInputStats) {
+			Object.assign(videoStats, e.data.__agentBrowserVideoInputStats);
+		} else if (e.data?.__agentBrowserVideoInputError) {
+			log(`[camera] ${e.data.__agentBrowserVideoInputError}`);
+		} else if (e.data?.status === 30) {
 			videoWorker.postMessage({ command: "DOWNLOAD_WASM_FROM_MAIN_THREAD_OK", data: videoWasm });
 		} else if (e.data?.status === 7) {
 			videoReady = true;
@@ -835,7 +776,9 @@ const breakoutState = {
 				const state = await readOptionalText(`${filePrefix}-video-state.json`);
 				if (state) {
 					const value = JSON.parse(state);
-					if (typeof value?.videoOn === "boolean") pipeVideoState = value;
+					if (typeof value?.videoOn === "boolean" && value.videoOn !== pipeVideoState.videoOn) {
+						pipeVideoState = value; videoInputControl?.(value.videoOn);
+					}
 				}
 			}
 			const rosterText = await readOptionalText(`${filePrefix}-roster.jsonl`);
