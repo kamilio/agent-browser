@@ -27,7 +27,7 @@ use rquickjs::{
 };
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     fmt::{self, Display},
     rc::Rc,
     sync::{
@@ -126,6 +126,7 @@ struct Engine {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ScriptExecutionMetrics {
     pub scripts_evaluated: u64,
+    /// Repeated fingerprints among the most recent 4,096 distinct scripts.
     pub script_cache_hits: u64,
     pub total_eval_micros: u64,
 }
@@ -139,6 +140,34 @@ fn fnv1a_hash_64(bytes: &[u8]) -> u64 {
     hash
 }
 
+#[cfg(test)]
+mod script_metrics_tests {
+    use super::*;
+
+    #[test]
+    fn continuously_changing_audio_scripts_do_not_grow_metrics_without_bound() {
+        let page = PageRuntime::new(Limits {
+            memory_bytes: 16 * 1024 * 1024,
+            stack_bytes: 512 * 1024,
+            source_bytes: 1024 * 1024,
+        })
+        .unwrap();
+        page.evaluate_script("globalThis.pcm = []").unwrap();
+        for sample in 0..20_000 {
+            page.evaluate_script(&format!("pcm.push({sample}); pcm.length = 0"))
+                .unwrap();
+        }
+        assert!(page.seen_script_hashes.borrow().len() <= 4096);
+        let before = page.script_metrics();
+        // Repetition still contributes to the counter after a long session.
+        page.evaluate_script("pcm.length").unwrap();
+        page.evaluate_script("pcm.length").unwrap();
+        let after = page.script_metrics();
+        assert_eq!(after.scripts_evaluated - before.scripts_evaluated, 2);
+        assert_eq!(after.script_cache_hits - before.script_cache_hits, 1);
+    }
+}
+
 /// A single-thread-owned page. Only its cancellation handle crosses threads.
 pub struct PageRuntime {
     engine: Option<Engine>,
@@ -149,6 +178,7 @@ pub struct PageRuntime {
     deadline: Rc<Cell<Option<Instant>>>,
     metrics: RefCell<ScriptExecutionMetrics>,
     seen_script_hashes: RefCell<std::collections::BTreeSet<u64>>,
+    script_hash_order: RefCell<VecDeque<u64>>,
 }
 
 fn is_non_essential_tracker_script(src: &str) -> bool {
@@ -216,6 +246,7 @@ impl PageRuntime {
             deadline,
             metrics: RefCell::new(ScriptExecutionMetrics::default()),
             seen_script_hashes: RefCell::new(std::collections::BTreeSet::new()),
+            script_hash_order: RefCell::new(VecDeque::new()),
         })
     }
 
@@ -1260,6 +1291,25 @@ impl PageRuntime {
         *self.metrics.borrow()
     }
 
+    fn record_script_fingerprint(&self, source: &str) {
+        let digest = fnv1a_hash_64(source.as_bytes());
+        let mut metrics = self.metrics.borrow_mut();
+        metrics.scripts_evaluated += 1;
+        let mut seen = self.seen_script_hashes.borrow_mut();
+        if seen.contains(&digest) {
+            metrics.script_cache_hits += 1;
+            return;
+        }
+        // Live PCM injection changes source text continuously. Performance
+        // bookkeeping must not retain an unlimited history outside the JS heap.
+        let mut order = self.script_hash_order.borrow_mut();
+        if order.len() == 4096 {
+            seen.remove(&order.pop_front().unwrap());
+        }
+        seen.insert(digest);
+        order.push_back(digest);
+    }
+
     pub fn evaluate_script(&self, source: &str) -> Result<String, RuntimeError> {
         self.execute_to_string(source, "inline.js")
     }
@@ -1269,14 +1319,7 @@ impl PageRuntime {
             return Err(error);
         }
         let start_t = Instant::now();
-        let digest = fnv1a_hash_64(source.as_bytes());
-        {
-            let mut m = self.metrics.borrow_mut();
-            m.scripts_evaluated += 1;
-            if !self.seen_script_hashes.borrow_mut().insert(digest) {
-                m.script_cache_hits += 1;
-            }
-        }
+        self.record_script_fingerprint(source);
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
         let script_result: Result<String, RuntimeError> = engine.context.with(|ctx| {
             let mut options = EvalOptions::default();
@@ -1324,14 +1367,7 @@ impl PageRuntime {
             return Err(error);
         }
         let start_t = Instant::now();
-        let digest = fnv1a_hash_64(source.as_bytes());
-        {
-            let mut m = self.metrics.borrow_mut();
-            m.scripts_evaluated += 1;
-            if !self.seen_script_hashes.borrow_mut().insert(digest) {
-                m.script_cache_hits += 1;
-            }
-        }
+        self.record_script_fingerprint(source);
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
         let script_result = engine.context.with(|ctx| {
             let mut options = EvalOptions::default();

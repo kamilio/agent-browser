@@ -13,13 +13,22 @@
 
 ## Current status
 
+- Script fingerprint telemetry now retains at most 4,096 distinct scripts.
+  Incoming live PCM produces changing script text; its formerly unlimited
+  fingerprint set grew outside the JavaScript heap limit. The regression failed
+  before the bound and passes after 20,000 changing evaluations. Full workspace
+  validation passed 2,558 tests with the same three baseline failures. Live
+  memory verification of this additional fix is pending.
 - Audio contexts no longer keep an unused strong-reference list of every buffer
   source. Completed and cancelled speech previously exhausted a 16 MiB page
   limit; both lifecycle regressions now process over 80 MiB within that limit.
   With both memory fixes, native RSS stayed near 21 MiB through nine live cycles,
   compared with earlier growth of 2–3 MiB per cycle. That run still failed audio
   continuity: both directions lost about 650 ms while source PCM stayed whole.
-  No 30-minute endurance run has passed.
+  A WASM-reference comparison passed audio for 20 minutes, then failed the video
+  gate: a 152 ms frame gap coincided with a 108 ms codec-worker timer stall.
+  Cleanup verified both browsers exited and no bot remained. No 30-minute
+  endurance run has passed.
 - Unchanged Zoom roster synchronization now reuses participant/speaker nodes
   and unchanged text. The local regression formerly allocated 18,000 detached
   nodes in 1,000 updates; it now retains the original node count, with rename,
