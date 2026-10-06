@@ -1320,6 +1320,67 @@ fn sync_zoom_rwg_video_state(state: &mut CdpEngineState) {
 }
 
 #[cfg(test)]
+mod roster_sync_tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_zoom_roster_does_not_allocate_detached_nodes() {
+        let mut state = CdpEngineState::default();
+        let target = state.targets.get_mut("page-1").unwrap();
+        // Fetch interception disables live Zoom presence for this local DOM test.
+        target.fetch_enabled = true;
+        navigate_cdp_target(target, "https://zoom.us/roster-fixture", None).unwrap();
+        target.session.evaluate(r#"
+            window.__customSelfDisplayName = 'PoeTeamBot';
+            window.rosterFixture = {
+                participants: [
+                    { id: 'self', name: 'PoeTeamBot', isSelf: true },
+                    { id: 'other', name: 'Meeting guest', isSelf: false }
+                ],
+                activeSpeaker: { id: 'other', name: 'Meeting guest' },
+                breakout: { available: false, active: false, invited: false, closing: false, inRoom: false },
+                notice: false
+            };
+            window.__syncZoomRosterDom(window.rosterFixture);
+            window.originalRosterRow = document.getElementById('self-participant-row');
+        "#).unwrap();
+        let before = target.session.page().unwrap().with_tree(|tree| tree.node_count()).unwrap();
+        target.session.evaluate(
+            "for (let i = 0; i < 1000; i++) window.__syncZoomRosterDom(window.rosterFixture);",
+        ).unwrap();
+        let after = target.session.page().unwrap().with_tree(|tree| tree.node_count()).unwrap();
+        assert_eq!(after, before, "Unchanged roster allocated detached nodes");
+        assert_eq!(target.session.evaluate_to_string(
+            "window.originalRosterRow === document.getElementById('self-participant-row')",
+        ).unwrap(), "true");
+        target.session.evaluate(r#"
+            window.__customSelfDisplayName = 'Renamed bot';
+            window.rosterFixture.participants.push({ id: 'late', name: 'Late guest' });
+            window.__syncZoomRosterDom(window.rosterFixture);
+        "#).unwrap();
+        assert_eq!(target.session.evaluate_to_string(
+            "document.getElementById('self-participant-row').textContent.includes('Renamed bot') && document.getElementById('participants-btn').textContent === 'Participants (3)'",
+        ).unwrap(), "true");
+        target.session.evaluate(r#"
+            window.rosterFixture.participants.pop();
+            window.rosterFixture.activeSpeaker = { id: 'self', name: 'Renamed bot' };
+            window.__localBreakoutState = { inRoom: true, invited: false, closing: false, roomName: 'Local room', updatedAt: Date.now() };
+            window.__syncZoomRosterDom(window.rosterFixture);
+        "#).unwrap();
+        assert_eq!(target.session.evaluate_to_string(
+            "document.getElementById('leave-btn').getAttribute('aria-label')",
+        ).unwrap(), "Leave Breakout Room");
+        target.session.evaluate(r#"
+            window.__localBreakoutState.updatedAt -= 3000;
+            window.__syncZoomRosterDom(window.rosterFixture);
+        "#).unwrap();
+        assert_eq!(target.session.evaluate_to_string(
+            "document.getElementById('participants-btn').textContent === 'Participants (2)' && document.getElementById('leave-btn').getAttribute('aria-label') === 'Leave' && document.querySelector('.speaker-active-container__video-frame .video-avatar__avatar-footer span').textContent === 'Renamed bot'",
+        ).unwrap(), "true");
+    }
+}
+
+#[cfg(test)]
 mod microphone_control_tests {
     use super::*;
 
@@ -4745,6 +4806,9 @@ fn navigate_cdp_target(
                   if (selfRenameDlg) selfRenameDlg.style.display = "none";
                 });
               }
+              const setRosterText = (element, text) => {
+                if (element && element.textContent !== text) element.textContent = text;
+              };
               window.__syncZoomRosterDom = (state) => {
                 if (!state || typeof state !== "object") return;
                 if (state.breakout && typeof state.breakout === "object") {
@@ -4759,20 +4823,20 @@ fn navigate_cdp_target(
                   const rName = (useLocal && local.roomName) || bo.roomName || "Breakout Room 1";
                   if (boInviteDlg) {
                     const invTxt = document.getElementById("breakout-invite-text");
-                    if (invTxt) invTxt.textContent = "You have been invited to join Breakout Room: " + rName;
+                    setRosterText(invTxt, "You have been invited to join Breakout Room: " + rName);
                     boInviteDlg.style.display = invited ? "block" : "none";
                   }
                   if (boReturnDlg) boReturnDlg.style.display = closing ? "block" : "none";
                   if (boBadge) {
                     boBadge.setAttribute("data-breakout-room-name", inRoom ? rName : "");
-                    boBadge.textContent = inRoom ? rName : "";
+                    setRosterText(boBadge, inRoom ? rName : "");
                     boBadge.style.display = inRoom ? "block" : "none";
                   }
                   if (boBanner) boBanner.style.display = active ? "block" : "none";
                   if (boFooterBtn) boFooterBtn.style.display = available ? "inline-block" : "none";
                   if (leaveBtn) {
                     leaveBtn.setAttribute("aria-label", inRoom ? "Leave Breakout Room" : "Leave");
-                    leaveBtn.textContent = inRoom ? "Leave Room" : "Leave";
+                    setRosterText(leaveBtn, inRoom ? "Leave Room" : "Leave");
                   }
                 }
                 if (typeof state.notice === "boolean" && recNoticeDlg) {
@@ -4780,7 +4844,10 @@ fn navigate_cdp_target(
                   recNoticeDlg.style.display = (state.notice && !dismissedRecently) ? "block" : "none";
                 }
                 const ul = document.getElementById("participants-ul");
-                if (ul && Array.isArray(state.participants) && state.participants.length > 0 && window.__customSelfDisplayName !== "Agent Notetaker") {
+                const participantsKey = Array.isArray(state.participants) ? JSON.stringify(state.participants.map(p => [p.id, p.nodeId, p.name, p.isSelf])) : null;
+                const rosterKey = JSON.stringify([participantsKey, window.__customSelfDisplayName]);
+                if (ul && participantsKey !== null && state.participants.length > 0 && window.__customSelfDisplayName !== "Agent Notetaker" && ul.__zoomRosterKey !== rosterKey) {
+                  ul.__zoomRosterKey = rosterKey;
                   ul.innerHTML = "";
                   for (const p of state.participants) {
                     const li = document.createElement("li");
@@ -4820,7 +4887,8 @@ fn navigate_cdp_target(
                   }
                 }
                 const bar = document.getElementById("speaker-bar-container");
-                if (bar && Array.isArray(state.participants)) {
+                if (bar && participantsKey !== null && bar.__zoomRosterKey !== participantsKey) {
+                  bar.__zoomRosterKey = participantsKey;
                   bar.innerHTML = "";
                   for (const p of state.participants) {
                     if (p.isSelf) continue;
@@ -4853,11 +4921,11 @@ fn navigate_cdp_target(
                       spSpan.style.display = "inline-block";
                       spSpan.style.width = "200px";
                       spSpan.style.height = "20px";
-                      spSpan.textContent = state.activeSpeaker.name;
+                      setRosterText(spSpan, state.activeSpeaker.name);
                     }
                   } else {
                     activeFrame.setAttribute("data-user-id", "");
-                    if (spSpan) spSpan.textContent = "";
+                    setRosterText(spSpan, "");
                   }
                 }
               };
