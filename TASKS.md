@@ -13,48 +13,38 @@
 
 ## Current status
 
-- Video diagnostics now include Zoom's numeric encoder QoS and the source
-  timestamp/sequence at the longest input gap. Receiver frame markers show
-  about 27 fresh images per second despite 30 input/render submissions; codec
-  QoS is being checked to locate that difference. Marker latency was usually
-  225–238 ms, with larger intermittent receiver pauses. The latest marked WASM
-  run failed after nine cycles with a 60 ms audio gap and 123 ms input gap.
-  Both browsers exited and the reference verified no remaining bot.
-  Zoom's own QoS confirms 27 encoded fps with 30 source fps and no packet loss.
-  The next run failed on a 130 ms incoming audio gap coinciding with a measured
-  156 ms Linux scheduler wait on the audio-network thread. Bounded interval
-  counters now distinguish SDK cadence from callback work and clear with timers.
-  SDK capture timers run at 30.1 Hz, so timer drift is not supported as the cause
-  of 27 encoded fps. Capture and outbound encoder counters now trace the stages
-  separately. A 27-cycle run passed audio but failed on a 102 ms camera-input
-  gap: source interval 49 ms plus an increase in source age of 53 ms. No
-  30-minute endurance run has passed.
-
-- Audio encode/decode sample clocks now run beside their codecs, using local
-  MessageChannels. Publisher stalls cannot interrupt buffered PCM or decoder
-  requests. Command acknowledgments bound pending input, and closed codec ports
-  fail explicitly. Local tests block the publisher for 600 ms while preserving
-  all samples. Live first speech, mute, camera toggles and idle recovery pass.
-  A WebRTC-reference soak still failed after 12 cycles: both directions lost
-  about 570 ms while native clocks, PCM accounting and video stayed healthy.
-  TCP counters confirm the receive pause without retransmissions or a native
-  scheduling stall. Reference transport sampling is investigating the cause.
-- Script fingerprint telemetry now retains at most 4,096 distinct scripts.
-  Incoming live PCM produces changing script text; its formerly unlimited
-  fingerprint set grew outside the JavaScript heap limit. The regression failed
-  before the bound and passes after 20,000 changing evaluations. Full workspace
-  validation passed 2,558 tests with the same three baseline failures. Live
-  memory verification of this additional fix is pending.
-- Audio contexts no longer keep an unused strong-reference list of every buffer
-  source. Completed and cancelled speech previously exhausted a 16 MiB page
-  limit; both lifecycle regressions now process over 80 MiB within that limit.
-  With both memory fixes, native RSS stayed near 21 MiB through nine live cycles,
-  compared with earlier growth of 2–3 MiB per cycle. That run still failed audio
-  continuity: both directions lost about 650 ms while source PCM stayed whole.
-  A WASM-reference comparison passed audio for 20 minutes, then failed the video
-  gate: a 152 ms frame gap coincided with a 108 ms codec-worker timer stall.
-  Cleanup verified both browsers exited and no bot remained. No 30-minute
-  endurance run has passed.
+- The installed media build includes codec-owned audio clocks and bounded
+  buffer-source, script-fingerprint and tone-detection histories. Automations'
+  renderer now skips transparent sampling and opaque blending work; alternating
+  release benchmarks reduced mean frame rendering time by 18% with identical
+  pixels. The remaining performance acceptance gates below are still open.
+- No 30-minute native endurance run has passed. A run with a 1 ms normal-priority
+  scheduling slice across the whole probe passed audio for 40 cycles / 18 minutes,
+  then failed on a 140 ms video-input gap. Source frames were 135 ms apart;
+  renderer and codec scheduler waits coincided with the gap. Both browsers
+  exited and the receiver verified the bot departed. A temporary scope with
+  higher CPU weight is being tested; scheduling experiments are not installed
+  production policy. Keep all timing and receiver-audio gates unchanged.
+- Source and SDK capture remain near 30 fps, while both agent-browser and an
+  independently instrumented Chromium WASM control encode about 27 fps. The
+  control's steady cumulative encoder rate was 26.85–26.92 fps. This difference
+  is not unique to agent-browser. Bounded source timestamps, sequence deltas,
+  worker CPU/callback times, SDK counters and receiver markers distinguish
+  producer stalls, encoder behavior and transport/renderer delays.
+- Audio clocks beside the codecs preserve buffered PCM through a 600 ms
+  publisher stall in regression tests. Live mute, camera toggles and idle
+  recovery pass, but earlier WebRTC-reference runs had bidirectional receive
+  pauses without native PCM loss or TCP retransmissions. Real speech still needs
+  received-audio transcription; source audio is also checked when expected
+  words are missing, and later timing failures no longer hide those transcripts.
+- Completed/cancelled audio buffers fit within a 16 MiB page limit, script
+  fingerprints retain at most 4,096 entries, and repeated tone detections now
+  refresh one entry rather than growing forever. The new regression reproduced
+  2,000 retained entries in each of two tone histories, and now checks coalescing,
+  distinct frequencies, refresh and expiry. The current live memory check stays
+  near 20 MiB after twelve minutes; longer verification continues. Workspace
+  validation had 2,558 passes, the three known baseline failures and an unrelated
+  compiler-dashboard transition failure that passed its isolated rerun.
 - Unchanged Zoom roster synchronization now reuses participant/speaker nodes
   and unchanged text. The local regression formerly allocated 18,000 detached
   nodes in 1,000 updates; it now retains the original node count, with rename,
@@ -106,7 +96,7 @@
   during pauses before the next word. Control-file reads and writes run
   asynchronously, with one poll and one latest pending mute state at a time.
   Automations trace and audit persistence also stay off the media event loop.
-  The installed build passes the complete authorized Zoom receiver check: both
+  A prior installed build passed the complete authorized Zoom receiver check: both
   counting replies, memory/recall after idle, interruption and concurrent video.
   Local and independent transcription confirm all expected speech. Received tones,
   idle recovery and camera cycling also pass, with no audible underruns or encoder
