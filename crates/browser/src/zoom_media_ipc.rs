@@ -14,6 +14,10 @@ const SCRIPTS: &[(&str, &str)] = &[
         include_str!("../../../scripts/zoom-video-publisher.mjs"),
     ),
     (
+        "audio-readiness.mjs",
+        include_str!("../../../scripts/audio-readiness.mjs"),
+    ),
+    (
         "parent-lifetime.mjs",
         include_str!("../../../scripts/parent-lifetime.mjs"),
     ),
@@ -120,6 +124,32 @@ pub(crate) fn cleanup() {
     }
 }
 
+/// Normal CDP shutdown must deliver the same leave message as SIGTERM. Merely
+/// closing the TCP socket leaves a ghost participant until Zoom's timeout.
+pub(crate) fn leave() {
+    if let Some(directory) = DIRECTORY.get() {
+        leave_signal(
+            &directory.join("media-leave.signal"),
+            std::time::Duration::from_millis(750),
+        );
+    }
+}
+
+fn leave_signal(path: &std::path::Path, timeout: std::time::Duration) {
+    if !path.exists() || std::fs::write(path, "leave\n").is_err() {
+        return;
+    }
+    let deadline = std::time::Instant::now() + timeout;
+    // The independent signaling thread clears this only after sending evt 4103.
+    while std::time::Instant::now() < deadline {
+        match std::fs::read_to_string(path) {
+            Ok(value) if !value.trim().is_empty() => {}
+            _ => return,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 pub(crate) struct Cleanup;
 impl Drop for Cleanup {
     fn drop(&mut self) {
@@ -129,6 +159,33 @@ impl Drop for Cleanup {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn normal_close_waits_for_signaling_and_bounds_an_unresponsive_sender() {
+        let directory =
+            std::env::temp_dir().join(format!("zoom-leave-test-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("leave.signal");
+        std::fs::write(&path, "").unwrap();
+        let reader_path = path.clone();
+        let worker = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while std::fs::read_to_string(&reader_path).unwrap() != "leave\n" {
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            std::fs::write(&reader_path, "").unwrap();
+        });
+        super::leave_signal(&path, std::time::Duration::from_secs(1));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
+        worker.join().unwrap();
+        let start = std::time::Instant::now();
+        super::leave_signal(&path, std::time::Duration::from_millis(30));
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "leave\n");
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
     #[test]
     fn media_handoff_uses_a_private_memory_directory_on_linux() {
         let prefix = super::prefix();

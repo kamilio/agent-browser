@@ -155,6 +155,17 @@ fn send(kind: u8, bytes: &[u8], require_ready: bool) -> io::Result<()> {
 pub(crate) fn speech(command: &str) -> io::Result<()> {
     send(SPEECH, command.as_bytes(), true)
 }
+pub(crate) fn audio_ready() -> bool {
+    let Ok(current) = CURRENT.lock() else {
+        return false;
+    };
+    let Some(pipe) = current.as_ref() else {
+        return false;
+    };
+    pipe.received
+        .lock()
+        .is_ok_and(|state| state.ready && !state.failed)
+}
 pub(crate) fn video_state(json: &str) {
     // CDP polls page state much faster than the video clock. Repeating an
     // unchanged state can fill even a healthy pipe during codec startup.
@@ -237,6 +248,7 @@ mod tests {
                 assert!(std::time::Instant::now() < deadline);
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
+            assert!(audio_ready());
             for _ in 0..10000 {
                 video_state(r#"{"videoOn":false}"#);
             }
@@ -250,6 +262,7 @@ mod tests {
                 }
             }
             assert!(overloaded);
+            assert!(!audio_ready());
             assert!(stats().unwrap().contains("command_backpressure"));
         });
         let _ = child.kill();

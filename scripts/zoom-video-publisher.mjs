@@ -1,5 +1,6 @@
 import { watchParent } from "./parent-lifetime.mjs";
 import { startMediaClock } from "./media-clock.mjs";
+import { audioReadiness } from "./audio-readiness.mjs";
 import { startVideoClock } from "./video-clock.mjs";
 import { PcmPlayout } from "./pcm-playout.mjs";
 import { createZoomSpeechSource } from "./zoom-speech-source.mjs";
@@ -20,7 +21,8 @@ const CDN_BASE = "https://st1.zoom.us/web-media/ufb8n9u";
 const CACHE_DIR = resolve(homedir(), ".cache/agent-browser/zoom-media");
 const LOG_PATH = "/tmp/zoom-video-publisher.log";
 
-const log = mediaLog(LOG_PATH);
+const writeLog = mediaLog(LOG_PATH);
+const log = message => writeLog(`[pid=${process.pid}] ${message}`);
 
 function parseArgs(argv) {
 	const out = {};
@@ -192,6 +194,10 @@ const muteSignal = latestTextFile(`${filePrefix}-mute.signal`);
 const speechProtocol = args["speech-protocol"] ?? "raw-v0";
 let pipeVideoState = { videoOn: false };
 const pipeOutput = speechProtocol === "pipe-v1" ? mediaWriter(process.stdout) : null;
+const audioState = audioReadiness(() => {
+	pipeOutput?.(MediaMessage.READY, "pipe-v1");
+	log("audio encoder and decoder ready");
+});
 const speechCommands = pipeOutput ? { failed: false } : createZoomSpeechSource(filePrefix, speechPlayout, {
 	protocol: speechProtocol,
 	offset: args["speech-offset"] === undefined ? undefined : Number(args["speech-offset"]),
@@ -211,7 +217,6 @@ if (pipeOutput) {
     process.stdin.on("end", failPipe);
     process.stdin.on("error", failPipe);
     process.stdout.on("error", failPipe);
-    pipeOutput(MediaMessage.READY, "pipe-v1");
 }
 const rosterState = new Map();
 let activeSpeakerNodeId = 0;
@@ -521,6 +526,7 @@ const breakoutState = {
 		audioDecodeWorker.onerror = ignoreWorkerErr("audioDecodeWorker");
 
 		const logAudioWorker = (name, data) => {
+			if ([1, 2, 7, 8].includes(data?.status)) log(`[${name}] lifecycle status=${data.status}`);
 			const message = typeof data?.data === "string" ? data.data : data?.errorMessage;
 			if (message && !/WSURL|wss?:|https?:|key|token|encrypt/i.test(message)) {
 				log(`[${name}] status=${data.status} ${message.slice(0, 250)}`);
@@ -539,6 +545,8 @@ const breakoutState = {
 		let decodedFrames = 0, decodedPeak = 0;
 		const receiveDecodedAudio = ev => {
 			if (ev.data?.status === 0 && ev.data.data instanceof Float32Array) {
+				audioState.decodedFrame();
+				if (!audioState.ready) return;
 				const f32 = ev.data.data;
 				decodedFrames++;
 				for (const sample of f32) decodedPeak = Math.max(decodedPeak, Math.abs(sample));
@@ -625,6 +633,7 @@ const breakoutState = {
 			// The source is generated PCM; microphone noise suppression can erase tones and speech.
 			audioWorker.postMessage({ command: "original_sound_switch", enable: true, highfidelity: false, stereo: false });
 			syncAudioEncodeKeysAndUnmute();
+			audioState.encoderStarted();
 			setTimeout(syncAudioEncodeKeysAndUnmute, 100);
 			setTimeout(syncAudioEncodeKeysAndUnmute, 500);
 			setTimeout(syncAudioEncodeKeysAndUnmute, 1500);
@@ -799,7 +808,7 @@ const breakoutState = {
 			video: { ...videoStats, enabled: pipeOutput ? pipeVideoState.videoOn : false,
 				frameRate: videoStats.activeMs > 0 ? videoStats.intervals * 1000 / videoStats.activeMs : 0 } };
 		try {
-            if (pipeOutput) pipeOutput(MediaMessage.STATS, JSON.stringify(stats));
+            if (pipeOutput) { if (audioState.ready) pipeOutput(MediaMessage.STATS, JSON.stringify(stats)); }
             else {
                 const path = `${filePrefix}-audio-playout.json`;
                 await writeFile(`${path}.tmp`, JSON.stringify(stats), { mode: 0o600 });

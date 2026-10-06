@@ -13,6 +13,13 @@
 
 ## Current status
 
+- Zoom audio join now waits for the encoder and first decoded frame instead of
+  treating an open IPC pipe as working audio. Normal tab/browser close sends the
+  leave message and waits for the signaling thread. Live checks receive the first
+  complete tone and confirm the bot disappears from the independent receiver's roster.
+  The endurance investigation remains active: Automations' camera relay now runs
+  outside its orchestration loop; longer receiver timing and buffering checks are
+  still in progress. A short passing run does not establish long-term continuity.
 - Audio/video continuity uses 400 ms PCM playout, explicit reply boundaries,
   bounded stdin/stdout pipes and video encoding driven by incoming frames.
   Publisher scripts are bundled with the binary. Playout restores its margin
@@ -27,7 +34,7 @@
   check remains required for future changes.
 - The normal Cargo media gate covers pipe fragmentation/backpressure, speech
   continuity, video timing and stalled control storage. It passes. A clean-source
-  workspace run passed 2,551 tests and failed three unchanged terminal-preview,
+  workspace run passed 2,552 tests and failed three unchanged terminal-preview,
   iframe-message and browser-identity conformance assertions. Existing unrelated
   worktree edits remain separate from these media fixes.
 - Avatar frames come from Automations' independent Rust camera through

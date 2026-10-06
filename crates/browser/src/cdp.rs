@@ -1289,10 +1289,12 @@ fn complete_zoom_speech_handoff(result: String, command: Option<&str>) -> String
 }
 
 fn sync_zoom_rwg_video_state(state: &mut CdpEngineState) {
+    let audio_ready = crate::zoom_media_pipe::audio_ready();
     for target in state.targets.values_mut() {
         if !target.url.contains("zoom.us") {
             continue;
         }
+        let _ = target.session.evaluate(&format!("globalThis.__zoomLiveAudioReady = {audio_ready};"));
         if let Ok(json_str) = target.session.evaluate_to_string(
             "(() => { const btn = typeof document !== 'undefined' && document.getElementById('video-btn'); if (!btn) return ''; const label = btn.getAttribute('aria-label') || btn.textContent || ''; const av = typeof globalThis.__notetakerCamera?.avatarDetails === 'function' ? globalThis.__notetakerCamera.avatarDetails() : (typeof globalThis.__notetakerCamera?.avatarState === 'function' ? globalThis.__notetakerCamera.avatarState() : null); const videoOn = /stop video/i.test(label); const mouth = av && typeof av.mouth === 'number' ? av.mouth : 0; const visemeId = av && typeof av.visemeId === 'number' ? av.visemeId : 0; const headFrame = av && typeof av.headFrame === 'number' ? av.headFrame : 0; return JSON.stringify({ videoOn, mouth, visemeId, headFrame }); })()",
         ) {
@@ -1919,7 +1921,10 @@ fn handle_cdp_ws_rpc(
             }
             "{}".to_owned()
         }
-        "Browser.close" => "{}".to_owned(),
+        "Browser.close" => {
+            crate::zoom_media_ipc::leave();
+            "{}".to_owned()
+        },
         "Browser.cancelDownload" => {
             if let Some(cancel_guid) = extract_json_string_field(payload_text, "guid") {
                 let mut remaining = Vec::new();
@@ -2215,6 +2220,9 @@ fn handle_cdp_ws_rpc(
         "Target.closeTarget" => {
             let tid = extract_json_string_field(payload_text, "targetId")
                 .unwrap_or(target_id_from_path.clone());
+            if state.targets.get(&tid).is_some_and(|target| target.url.contains("zoom.us/")) {
+                crate::zoom_media_ipc::leave();
+            }
             let removed = if state.targets.len() > 1 {
                 state.targets.remove(&tid).is_some()
             } else {
@@ -4467,7 +4475,8 @@ fn navigate_cdp_target(
             });
         }
     } else if url.contains("zoom.us/") {
-        if !target.fetch_enabled || url.contains("7982110526") {
+        let live_audio = !target.fetch_enabled || url.contains("7982110526");
+        if live_audio {
             let display_name = std::env::var("ZOOM_DISPLAY_NAME").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "PoeTeamBot".to_owned());
             LiveWssWasmZoomMeetingEngine::spawn_persistent_rwg_presence(url, &display_name);
         }
@@ -4585,6 +4594,7 @@ fn navigate_cdp_target(
               }
               if (joinAudioBtn) {
                 joinAudioBtn.addEventListener("click", () => {
+                  if (globalThis.__zoomAwaitLiveAudio && !globalThis.__zoomLiveAudioReady) return;
                   joinAudioBtn.style.display = "none";
                   if (muteAudioBtn) muteAudioBtn.style.display = "inline-block";
                 });
@@ -4834,7 +4844,8 @@ fn navigate_cdp_target(
             })();
           </script>
         </body></html>"#;
-        let html_with_init = prepend_cdp_init_scripts(target, zoom_html);
+        let zoom_html = zoom_html.replace("<script>", &format!("<script>globalThis.__zoomAwaitLiveAudio = {live_audio};"));
+        let html_with_init = prepend_cdp_init_scripts(target, &zoom_html);
         target
             .session
             .navigate_html(url, &html_with_init)

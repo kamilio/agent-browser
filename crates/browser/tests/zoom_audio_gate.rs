@@ -11,6 +11,7 @@ fn zoom_encoder_audio_continuity() {
             "scripts/pcm-playout.test.mjs",
             "scripts/media-pipe.test.mjs",
             "scripts/media-clock.test.mjs",
+            "scripts/audio-readiness.test.mjs",
             "scripts/video-clock.test.mjs",
             "scripts/media-log.test.mjs",
             "scripts/media-files.test.mjs",
