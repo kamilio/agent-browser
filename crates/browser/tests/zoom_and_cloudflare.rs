@@ -64653,7 +64653,9 @@ fn automations_notetaker_plug_and_play_remote_debugging_pipe_and_tab_capture() {
         r#"{"id":6,"method":"Target.attachToTarget","params":{"targetId":"page-2","flatten":true}}"#,
         r#"{"id":7,"method":"Page.addScriptToEvaluateOnNewDocument","params":{"source":"globalThis.__notetakerInitRan = true;"},"sessionId":"cdp-session-page-2"}"#,
         r#"{"id":8,"method":"Runtime.addBinding","params":{"name":"__zoomPcm"},"sessionId":"cdp-session-page-2"}"#,
-        r#"{"id":9,"method":"Page.navigate","params":{"url":"https://app.zoom.us/wc/7982110526/join"},"sessionId":"cdp-session-page-2"}"#,
+        // Intercept the fixture navigation so protocol tests never join a real meeting.
+        r#"{"id":108,"method":"Fetch.enable","params":{},"sessionId":"cdp-session-page-2"}"#,
+        r#"{"id":9,"method":"Page.navigate","params":{"url":"https://app.zoom.us/wc/offline-fixture/join"},"sessionId":"cdp-session-page-2"}"#,
         r#"{"id":10,"method":"Runtime.evaluate","params":{"expression":"(async () => { const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { suppressLocalAudioPlayback: true, echoCancellation: false, autoGainControl: false, noiseSuppression: false } }); const vSet = s.getVideoTracks()[0].getSettings(); const aSet = s.getAudioTracks()[0].getSettings(); const ctx = new AudioContext({ sampleRate: 16000 }); await ctx.audioWorklet.addModule('/worklet.js'); const w = new AudioWorkletNode(ctx, 'capture-pcm', { numberOfInputs: 2, processorOptions: { liveAudio: true } }); w.port.onmessage = (ev) => { if (ev.data && ev.data.clock) { __zoomPcm(JSON.stringify({ startupStage: 'PCM', clock: ev.data.clock })); } }; await ctx.resume(); return { initRan: Boolean(globalThis.__notetakerInitRan), sampleRate: ctx.sampleRate, displaySurface: vSet.displaySurface, echoCancellation: aSet.echoCancellation, suppressLocal: aSet.suppressLocalAudioPlayback }; })()","returnByValue":true,"awaitPromise":true},"sessionId":"cdp-session-page-2"}"#,
         r#"{"id":11,"method":"Browser.close","params":{}}"#,
     ];
@@ -64749,12 +64751,17 @@ fn automations_zoom_meeting_page_full_lifecycle_and_performance() {
         )
         .expect("register displayName init script");
 
+    // Use the existing intercepted Zoom DOM fixture. The lifecycle assertions
+    // below exercise local UI behavior, not live meeting admission or media.
+    client
+        .send("Fetch.enable", Some("{}"))
+        .expect("intercept fixture navigation");
     client
         .send(
             "Page.navigate",
-            Some(r#"{"url":"https://app.zoom.us/wc/7982110526/join"}"#),
+            Some(r#"{"url":"https://app.zoom.us/wc/offline-fixture/join"}"#),
         )
-        .expect("navigate to Zoom Web Client join URL");
+        .expect("navigate to Zoom Web Client fixture");
 
     // 1. Prejoin snapshot check
     let t0 = Instant::now();
