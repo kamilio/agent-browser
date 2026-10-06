@@ -91,6 +91,11 @@ export class MediaPortRouter {
 		const timing = { worker: label, messages: 0, maxFromWorkerMs: 0, maxToWorkerMs: 0 };
 		this.#timings.add({ reference: new WeakRef(worker), timing });
 		worker.addEventListener("message", event => {
+			if (event.data?.__agentBrowserWorkerHealth) {
+				event.stopImmediatePropagation();
+				timing.health = event.data.__agentBrowserWorkerHealth;
+				return;
+			}
 			const packet = event.data?.[TAG];
 			if (!packet) return;
 			event.stopImmediatePropagation();
@@ -114,7 +119,11 @@ export class MediaPortRouter {
 			if (!entry.reference.deref()) { this.#timings.delete(entry); continue; }
 			const { timing } = entry;
 			const result = { ...timing };
-			if (reset) timing.messages = timing.maxFromWorkerMs = timing.maxToWorkerMs = 0;
+			if (reset) {
+				timing.messages = timing.maxFromWorkerMs = timing.maxToWorkerMs = 0;
+				delete timing.health;
+				try { entry.reference.deref()?.postMessage({ __agentBrowserResetWorkerHealth: true }); } catch {}
+			}
 			rows.push(result);
 		}
 		return rows;

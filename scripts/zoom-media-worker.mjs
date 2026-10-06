@@ -7,6 +7,35 @@ const __origST = globalThis.setTimeout;
 globalThis.setTimeout = (fn, ms, ...args) => __origST(() => { try { if (typeof fn === "function") fn(...args); } catch {} }, ms);
 const __origSI = globalThis.setInterval;
 globalThis.setInterval = (fn, ms, ...args) => __origSI(() => { try { if (typeof fn === "function") fn(...args); } catch {} }, ms);
+// Measure the worker itself, including direct codec/network channels that do
+// not pass through the publisher. Never include socket URLs or packet content.
+const __healthClock = () => typeof performance === "object" ? performance.now() : Date.now();
+const __socketHealth = new Set();
+let __healthTickAt = __healthClock(), __healthReportAt = __healthTickAt;
+let __healthMaxLate = 0, __healthTicks = 0;
+self.addEventListener("message", event => {
+	if (!event.data?.__agentBrowserResetWorkerHealth) return;
+	event.stopImmediatePropagation();
+	__healthMaxLate = __healthTicks = 0;
+	__healthTickAt = __healthClock();
+	for (const row of __socketHealth) {
+		row.sent = row.received = row.sendGapMs = row.receiveGapMs = row.bufferedBytes = 0;
+		row.lastSent = row.lastReceived = undefined;
+	}
+});
+__origSI(() => {
+	const now = __healthClock();
+	__healthMaxLate = Math.max(__healthMaxLate, now - __healthTickAt - 20);
+	__healthTickAt = now; __healthTicks++;
+	if (now - __healthReportAt < 250) return;
+	__healthReportAt = now;
+	try { postMessage({ __agentBrowserWorkerHealth: {
+		at: Date.now(), ticks: __healthTicks, maxTimerLateMs: __healthMaxLate,
+		sockets: [...__socketHealth].slice(0, 4).map(({ lastSent, lastReceived, ...row }) => ({ ...row,
+			lastSendAgeMs: lastSent === undefined ? null : now - lastSent,
+			lastReceiveAgeMs: lastReceived === undefined ? null : now - lastReceived })),
+	} }); } catch {}
+}, 20);
 self.addEventListener("unhandledrejection", ev => { try { ev.preventDefault(); } catch {} });
 globalThis.caches = globalThis.caches || {
 	open: async () => ({
@@ -31,14 +60,23 @@ globalThis.WebSocket = class extends __NativeWS {
 				"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 			}
 		});
+		const mode = new URL(url).searchParams.get("mode");
+		this.__health = { mode: /^[0-9]{1,2}$/.test(mode || "") ? Number(mode) : null,
+			sent: 0, received: 0, sendGapMs: 0, receiveGapMs: 0, bufferedBytes: 0 };
+		__socketHealth.add(this.__health);
 		try { postMessage({ status: 35, data: "WS_MODE=" + new URL(url).searchParams.get("mode") }); } catch {}
 		this.addEventListener("close", ev => {
+			__socketHealth.delete(this.__health);
 			postMessage({ status: 35, data: "WS_CLOSE code=" + ev.code + " reason=" + ev.reason });
 		});
 		this.addEventListener("error", () => {
 			postMessage({ status: 35, data: "WS_ERROR" });
 		});
 		this.addEventListener("message", ev => {
+			const row = this.__health, now = __healthClock();
+			row.received++;
+			if (row.lastReceived !== undefined) row.receiveGapMs = Math.max(row.receiveGapMs, now - row.lastReceived);
+			row.lastReceived = now;
 			__wsRecvCount++;
 			const len = ev.data?.byteLength ?? ev.data?.length ?? 0;
 			const u8 = ev.data instanceof ArrayBuffer ? new Uint8Array(ev.data) : (ev.data instanceof Uint8Array ? ev.data : null);
@@ -85,6 +123,11 @@ globalThis.WebSocket = class extends __NativeWS {
 		// Diagnostics must never stop media packets or keepalive replies.
 		const result = super.send(data);
 		try {
+			const row = this.__health, now = __healthClock();
+			row.sent++;
+			if (row.lastSent !== undefined) row.sendGapMs = Math.max(row.sendGapMs, now - row.lastSent);
+			row.lastSent = now;
+			row.bufferedBytes = Math.max(row.bufferedBytes, Number(this.bufferedAmount) || 0);
 			__wsSentCount++;
 			const len = data?.byteLength ?? data?.length ?? 0;
 			const u8 = data instanceof ArrayBuffer ? new Uint8Array(data) : (ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null);

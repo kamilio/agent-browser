@@ -6,6 +6,8 @@ import { mediaWorkerBootstrap } from "./zoom-media-worker.mjs";
 function transport({ failDiagnostics = false } = {}) {
 	const packets = [];
 	const diagnostics = [];
+	let now = 0;
+	const timers = [];
 	class Socket extends EventTarget {
 		constructor(url) {
 			super();
@@ -18,16 +20,46 @@ function transport({ failDiagnostics = false } = {}) {
 		WebSocket: Socket,
 		self: new EventTarget(),
 		setTimeout() {},
-		setInterval() {},
-		Uint8Array, ArrayBuffer, MessageEvent,
+		setInterval(callback, ms) { if (ms === 20) timers.push(callback); },
+		performance: { now: () => now },
+		Uint8Array, ArrayBuffer, MessageEvent, URL,
 		postMessage(message) {
 			if (failDiagnostics) throw new Error("diagnostics unavailable");
 			diagnostics.push(message);
 		},
 	});
 	vm.runInContext(mediaWorkerBootstrap, context);
-	return { socket: new context.WebSocket("wss://example.test/media?type=a"), packets, diagnostics };
+	return { socket: new context.WebSocket("wss://example.test/media?type=a"), packets, diagnostics,
+		advance(ms) { now += ms; for (const callback of timers) callback(); },
+		reset() { context.self.dispatchEvent(new MessageEvent("message", { data: { __agentBrowserResetWorkerHealth: true } })); } };
 }
+
+test("worker health distinguishes timer stalls, socket gaps, and buffered sends without exposing endpoints", () => {
+	const probe = transport(), packet = new Uint8Array(120);
+	probe.advance(20);
+	probe.socket.send(packet);
+	probe.socket.dispatchEvent(new MessageEvent("message", { data: packet }));
+	probe.advance(40);
+	probe.socket.bufferedAmount = 512;
+	probe.socket.send(packet);
+	probe.socket.dispatchEvent(new MessageEvent("message", { data: packet }));
+	probe.advance(300);
+	const health = probe.diagnostics.filter(row => row.__agentBrowserWorkerHealth).at(-1).__agentBrowserWorkerHealth;
+	assert.equal(health.maxTimerLateMs, 280);
+	assert.equal(health.sockets[0].sent, 2);
+	assert.equal(health.sockets[0].received, 2);
+	assert.equal(health.sockets[0].sendGapMs, 40);
+	assert.equal(health.sockets[0].receiveGapMs, 40);
+	assert.equal(health.sockets[0].bufferedBytes, 512);
+	assert.equal(JSON.stringify(health).includes("example.test"), false);
+	probe.reset();
+	probe.socket.send(packet);
+	for (let i = 0; i < 15; i++) probe.advance(20);
+	const reset = probe.diagnostics.filter(row => row.__agentBrowserWorkerHealth).at(-1).__agentBrowserWorkerHealth;
+	assert.equal(reset.maxTimerLateMs, 0);
+	assert.equal(reset.sockets[0].sent, 1);
+	assert.equal(reset.sockets[0].sendGapMs, 0);
+});
 
 test("audio and keepalive packets continue past the diagnostic sampling boundary", () => {
 	const { socket, packets, diagnostics } = transport();

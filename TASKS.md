@@ -13,6 +13,12 @@
 
 ## Current status
 
+- Unchanged Zoom roster synchronization now reuses participant/speaker nodes
+  and unchanged text. The local regression formerly allocated 18,000 detached
+  nodes in 1,000 updates; it now retains the original node count, with rename,
+  membership changes, active-speaker changes and breakout expiry still working.
+  Combined live validation remains pending. Worker health counters now separate
+  event-loop stalls from WebSocket send/receive gaps and buffered output.
 - Explicit microphone controls now own Zoom mute signaling in pipe mode.
   The UI intent crosses to signaling in memory; speech and camera activity no
   longer override it. A live four-second mute during a 20-second tone previously
@@ -28,8 +34,10 @@
   worker. RGBA buffers stay there; publisher stalls cannot pause their delivery.
   Local stall tests and live camera/microphone toggles pass. A sustained live run
   kept video near 30 fps through a recording-database stall in Automations, but
-  the upstream PCM producer starved during that stall. Full audio/video endurance
-  remains open while the orchestration/storage boundary is corrected.
+  the upstream PCM producer starved during that stall. Automations now moves
+  recording persistence off its media loop. Full endurance remains open: the
+  combined microphone/camera/storage build passed nine soak cycles before a
+  bidirectional audio dropout despite continuous sources and smooth video.
 - Camera signaling no longer changes microphone mute state. The live regression
   toggles video off for four seconds during a 20-second tone: before the fix the
   receiver lost 3.93 seconds; afterward it received 20.01 seconds with no gap.

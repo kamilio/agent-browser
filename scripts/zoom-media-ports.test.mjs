@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { MediaPortRouter, mediaPortBootstrap, nativeMediaBridgesAvailable } from "./zoom-media-ports.mjs";
+import { mediaWorkerBootstrap } from "./zoom-media-worker.mjs";
 
 function worker(source) {
 	const url = URL.createObjectURL(new Blob([mediaPortBootstrap + source], { type: "application/javascript" }));
@@ -15,6 +16,29 @@ self.addEventListener("message", event => {
  const port = event.data.port || event.ports[0];
  port.onmessage = message => port.postMessage(message.data);
 });`;
+
+test("reports codec worker stalls even when no packets use the publisher relay", async () => {
+	const router = new MediaPortRouter();
+	const instance = worker(mediaWorkerBootstrap + `
+self.addEventListener('message', event => {
+ if (!event.data.block) return;
+ const until=performance.now()+100; while(performance.now()<until) {}
+});`);
+	try {
+		router.attach(instance, "independent-codec");
+		await Bun.sleep(300);
+		router.snapshot(true);
+		instance.postMessage({ block: true });
+		await Bun.sleep(350);
+		const timing = router.snapshot()[0];
+		expect(timing.messages).toBe(0);
+		expect(timing.health.maxTimerLateMs).toBeGreaterThan(60);
+		expect(timing.health.sockets).toEqual([]);
+		router.snapshot(true);
+		await Bun.sleep(300);
+		expect(router.snapshot()[0].health.maxTimerLateMs).toBeLessThan(60);
+	} finally { instance.terminate(); }
+}, 5000);
 
 test("routes concurrent ordered PCM packets without native MessagePorts", async () => {
 	const router = new MediaPortRouter();
