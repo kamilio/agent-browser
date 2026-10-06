@@ -22,29 +22,26 @@
   drains encoded silence before restoring mute; a four-second tone previously
   arrived as 4.20 seconds and now arrives as 4.00–4.01 seconds. The remaining
   performance acceptance gates below are still open.
-- No 30-minute native endurance run has passed. A WebRTC-reference run
-  reached 32 cycles / 14.5 minutes, then failed on a 60 ms received-audio gap.
-  Native audio had no late ticks or underruns, video-input gaps stayed below
-  96 ms, and WebRTC had no new packet loss or concealment. Its separate playout
-  counters reported 60 ms of synthesized silence; the receiver audio-output
-  thread waited 65 ms to run. Both browsers exited and remote departure was
-  verified. Reducing the reference's software-renderer threads cut its CPU use
-  by 13%, but did not eliminate the failure. A WASM receiver and per-thread
-  scheduling/CPU-affinity trials still hit 104–121 ms video-input gaps with
-  matching encoder scheduling waits. A separate-core trial timed out during
-  admission. A final run under normal scheduling passed all five received-speech
-  transcripts with exact PCM accounting and no underruns, but still failed on a
-  181 ms video-input gap: the codec callback took 153 ms wall time and 6 ms CPU.
-  Remote departure and both browser exits were verified. A direct-launch trial
-  with only the five media workers pinned to separate CPUs reached 58 cycles /
-  26.4 minutes: received gaps stayed at or below 30 ms, video-input gaps at or
-  below 93.31 ms, and all 58,368,000 accepted audio samples were emitted without
-  underruns. It still failed the unchanged 40 ms audio deadline with 55.13 ms
-  lateness. The encoder callback took 61.02 ms wall time and 0.03 ms CPU; its
-  Linux thread accumulated 60.97 ms runnable-queue wait on its assigned CPU.
-  Both browsers exited and the receiver confirmed zero remaining bots. CPU
-  affinity alone is therefore insufficient. No scheduling experiments are
-  installed production policy. Keep all acceptance limits unchanged.
+- No 30-minute native endurance run has passed. The latest normal-scheduling
+  verification passed bidirectional tones, microphone/camera controls and idle
+  recovery, then failed after 4.5 minutes of the five-minute continuous test.
+  Video had a 179.37 ms input gap (37 ms source interval, 144 ms source age);
+  the codec callback took 142.35 ms wall time and 36.17 ms CPU. Incoming tone
+  duration was 20.16 seconds, above the 20.15-second limit. Received audio gaps
+  stayed at or below 20 ms, all 13,881,600 samples were emitted without underruns,
+  and maximum audio lateness was 37.30 ms. Four of five received speech replies
+  matched; the short memory reply failed ASR on both source and receiver audio.
+  The first attempt disconnected from live voice before generating any reply.
+  Both attempts exited their browsers and verified remote departure.
+- Scheduling experiments are not installed production policy. A prior
+  separate-CPU worker trial reached 26.4 minutes with received gaps at most
+  30 ms and video-input gaps at most 93.31 ms, but failed with 55.13 ms audio
+  lateness: Linux recorded 60.97 ms runnable-queue wait for the encoder. A
+  WebRTC reference also exhibited receiver-side scheduling starvation without
+  new packet loss or concealment. CPU affinity alone is insufficient. Further
+  application work must operate without administrator privileges; preserve the
+  timing limits and verify actual received speech/audio/video before claiming
+  success.
 - Source and SDK capture remain near 30 fps, while both agent-browser and an
   independently instrumented Chromium WASM control encode about 27 fps. The
   control's steady cumulative encoder rate was 26.85–26.92 fps. This difference
