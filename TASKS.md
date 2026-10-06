@@ -17,14 +17,23 @@
   buffer-source, script-fingerprint and tone-detection histories. Automations'
   renderer now skips transparent sampling and opaque blending work; alternating
   release benchmarks reduced mean frame rendering time by 18% with identical
-  pixels. The remaining performance acceptance gates below are still open.
-- No 30-minute native endurance run has passed. A run with a 1 ms normal-priority
-  scheduling slice across the whole probe passed audio for 40 cycles / 18 minutes,
-  then failed on a 140 ms video-input gap. Source frames were 135 ms apart;
-  renderer and codec scheduler waits coincided with the gap. Both browsers
-  exited and the receiver verified the bot departed. A temporary scope with
-  higher CPU weight is being tested; scheduling experiments are not installed
-  production policy. Keep all timing and receiver-audio gates unchanged.
+  pixels. A bounded frame-sized stdout socket buffer also reduces camera transfer
+  wakeups by about 63%, without accumulating a frame backlog. Muted playback now
+  drains encoded silence before restoring mute; a four-second tone previously
+  arrived as 4.20 seconds and now arrives as 4.00–4.01 seconds. The remaining
+  performance acceptance gates below are still open.
+- No 30-minute native endurance run has passed. A WebRTC-reference run
+  reached 32 cycles / 14.5 minutes, then failed on a 60 ms received-audio gap.
+  Native audio had no late ticks or underruns, video-input gaps stayed below
+  96 ms, and WebRTC had no new packet loss or concealment. Its separate playout
+  counters reported 60 ms of synthesized silence; the receiver audio-output
+  thread waited 65 ms to run. Both browsers exited and remote departure was
+  verified. Reducing the reference's software-renderer threads cut its CPU use
+  by 13%, but did not eliminate the failure. A WASM receiver and per-thread
+  scheduling/CPU-affinity trials still hit 104–121 ms video-input gaps with
+  matching encoder scheduling waits. A separate-core trial timed out during
+  admission. None of these scheduling experiments are installed production
+  policy. Keep all acceptance limits unchanged.
 - Source and SDK capture remain near 30 fps, while both agent-browser and an
   independently instrumented Chromium WASM control encode about 27 fps. The
   control's steady cumulative encoder rate was 26.85–26.92 fps. This difference
