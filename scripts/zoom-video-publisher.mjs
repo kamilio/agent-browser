@@ -404,7 +404,6 @@ const breakoutState = {
 					wasVideoOn = true;
 					log("[video] starting video encode (videoOn=true)");
 					sendKeysAndEncrypt();
-					muteSignal.set("unmute\n");
 					videoWorker.postMessage({
 						command: "startVideoEncode",
 						width: WIDTH,
