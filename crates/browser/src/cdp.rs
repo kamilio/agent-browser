@@ -1272,7 +1272,16 @@ fn feed_live_zoom_pcm_into_target(target: &mut CdpTargetEntry, has_live_zoom_tab
     }
     let _ = target.session.evaluate("globalThis.__isLiveZoomRwg = true; if (!Array.isArray(globalThis.__zoomLivePcmQueue)) globalThis.__zoomLivePcmQueue = [];");
     let bytes = crate::zoom_media_pipe::capture(&mut target.pcm_in_offset);
-    if bytes.is_empty() { return false; }
+    if bytes.is_empty() {
+        if let Some(reason) = crate::zoom_media_pipe::capture_failure(&mut target.pcm_in_offset) {
+            let payload = format!(r#"{{"failed":true,"reason":"{reason}"}}"#);
+            let _ = target.session.evaluate(&format!(
+                "globalThis.__zoomPcm?.(\"{}\");", escape_json(&payload)
+            ));
+            return true;
+        }
+        return false;
+    }
     let mut vals = String::with_capacity(bytes.len() * 3);
     for chunk in bytes.chunks_exact(2) {
         if !vals.is_empty() { vals.push(','); }

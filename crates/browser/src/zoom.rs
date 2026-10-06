@@ -67895,6 +67895,12 @@ impl LiveWssWasmZoomMeetingEngine {
                         }
                     }
                 }
+                if alive_shared.load(std::sync::atomic::Ordering::Relaxed) {
+                    // A peer/socket failure is different from a requested
+                    // departure. Publish it before terminating media so capture
+                    // retains the cause instead of timing out as a stall.
+                    crate::zoom_media_pipe::signaling_disconnected();
+                }
                 alive_shared.store(false, std::sync::atomic::Ordering::Relaxed);
                 if let Some(mut child) = video_publisher_child {
                     let _ = child.kill();

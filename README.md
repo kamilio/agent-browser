@@ -117,6 +117,12 @@ playout statistics use anonymous stdin/stdout pipes with bounded buffers; they
 do not read, append, or poll media files. Normal shutdown and the publisher's parent watch
 remove it. Zoom's public codec assets are cached in `~/.cache/agent-browser/zoom-media`.
 
+The WebSocket transport answers server keepalive pings with masked pongs before
+returning control to callers. Unexpected Zoom signaling or media-publisher loss
+is reported through the capture binding after buffered PCM drains, including
+the last partial block. These failures preserve their transport cause instead
+of waiting for the consumer's generic capture-stall timeout.
+
 PCM streams carry explicit start, sample rate, volume, finish and cancellation
 commands after page evaluation succeeds. The encoder prebuffers 400 ms and
 restores that margin during sustained silence before beginning the next word.

@@ -31,6 +31,7 @@ pub(crate) struct CaptureCursor {
     generation: u64,
     position: usize,
     initialized: bool,
+    failure_reported: bool,
 }
 
 struct Pipe {
@@ -193,6 +194,10 @@ pub(crate) fn capture(cursor: &mut CaptureCursor) -> Vec<u8> {
     let Some(pipe) = current.as_ref() else {
         return Vec::new();
     };
+    capture_from(pipe, cursor)
+}
+
+fn capture_from(pipe: &Pipe, cursor: &mut CaptureCursor) -> Vec<u8> {
     let Ok(mut state) = pipe.received.lock() else {
         return Vec::new();
     };
@@ -201,6 +206,7 @@ pub(crate) fn capture(cursor: &mut CaptureCursor) -> Vec<u8> {
         cursor.generation = pipe.generation;
         cursor.position = start;
         cursor.initialized = false;
+        cursor.failure_reported = false;
     }
     if cursor.position < start {
         if cursor.initialized {
@@ -210,10 +216,51 @@ pub(crate) fn capture(cursor: &mut CaptureCursor) -> Vec<u8> {
     }
     cursor.initialized = true;
     let offset = cursor.position - start;
-    let count = ((state.pcm.len() - offset).min(16000) / 3200) * 3200;
+    let available = (state.pcm.len() - offset).min(16000);
+    // A dead producer cannot finish the final 100ms block. Preserve its tail.
+    let count = if state.failed {
+        available
+    } else {
+        (available / 3200) * 3200
+    };
     let bytes = state.pcm.iter().skip(offset).take(count).copied().collect();
     cursor.position += count;
     bytes
+}
+
+/// Do not make consumers wait for a PCM timeout after the producer is known
+/// dead. Report once per producer generation, after its buffered PCM drains.
+pub(crate) fn capture_failure(cursor: &mut CaptureCursor) -> Option<&'static str> {
+    let current = CURRENT.lock().ok()?;
+    let pipe = current.as_ref()?;
+    capture_failure_from(pipe, cursor)
+}
+
+fn capture_failure_from(pipe: &Pipe, cursor: &mut CaptureCursor) -> Option<&'static str> {
+    let state = pipe.received.lock().ok()?;
+    if !state.failed
+        || cursor.failure_reported
+        || cursor.generation != pipe.generation
+        || cursor.position < state.capture_end
+    {
+        return None;
+    }
+    cursor.failure_reported = true;
+    Some(match state.failure_kind {
+        Some("signaling_disconnected") => "ZOOM_SIGNALING_DISCONNECTED",
+        Some("publisher_disconnected") => "MEDIA_PUBLISHER_DISCONNECTED",
+        _ => "MEDIA_PIPE_FAILED",
+    })
+}
+
+pub(crate) fn signaling_disconnected() {
+    if let Ok(current) = CURRENT.lock()
+        && let Some(pipe) = current.as_ref()
+        && let Ok(mut state) = pipe.received.lock()
+    {
+        state.failed = true;
+        state.failure_kind.get_or_insert("signaling_disconnected");
+    }
 }
 
 pub(crate) fn stats() -> Option<String> {
@@ -235,6 +282,66 @@ pub(crate) fn stats() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disconnect_drains_pcm_tail_and_reports_once_per_producer() {
+        let (sender, _receiver) = mpsc::sync_channel(1);
+        let mut pipe = Pipe {
+            generation: 1,
+            sender,
+            received: Arc::new(Mutex::new(Received {
+                ready: true,
+                pcm: vec![7; 3300].into(),
+                capture_end: 3300,
+                ..Received::default()
+            })),
+            last_video: String::new(),
+        };
+        let mut cursor = CaptureCursor::default();
+        assert_eq!(capture_from(&pipe, &mut cursor), vec![7; 3200]);
+        assert_eq!(capture_failure_from(&pipe, &mut cursor), None);
+        assert!(capture_from(&pipe, &mut cursor).is_empty());
+        {
+            let mut state = pipe.received.lock().unwrap();
+            state.failed = true;
+            state.failure_kind = Some("signaling_disconnected");
+        }
+        // Failure must not discard the partial block still in memory.
+        assert_eq!(capture_failure_from(&pipe, &mut cursor), None);
+        assert_eq!(capture_from(&pipe, &mut cursor), vec![7; 100]);
+        assert_eq!(
+            capture_failure_from(&pipe, &mut cursor),
+            Some("ZOOM_SIGNALING_DISCONNECTED")
+        );
+        assert_eq!(capture_failure_from(&pipe, &mut cursor), None);
+
+        pipe.generation = 2;
+        *pipe.received.lock().unwrap() = Received {
+            ready: true,
+            ..Received::default()
+        };
+        assert!(capture_from(&pipe, &mut cursor).is_empty());
+        assert_eq!(capture_failure_from(&pipe, &mut cursor), None);
+        {
+            let mut state = pipe.received.lock().unwrap();
+            state.failed = true;
+            state.failure_kind = Some("publisher_disconnected");
+        }
+        assert_eq!(
+            capture_failure_from(&pipe, &mut cursor),
+            Some("MEDIA_PUBLISHER_DISCONNECTED")
+        );
+        assert_eq!(capture_failure_from(&pipe, &mut cursor), None);
+
+        pipe.generation = 3;
+        pipe.received.lock().unwrap().failure_kind = Some("pipe_write_failed");
+        assert_eq!(capture_failure_from(&pipe, &mut cursor), None);
+        assert!(capture_from(&pipe, &mut cursor).is_empty());
+        assert_eq!(
+            capture_failure_from(&pipe, &mut cursor),
+            Some("MEDIA_PIPE_FAILED")
+        );
+    }
 
     #[test]
     fn expanded_worker_diagnostics_do_not_disconnect_following_audio() {

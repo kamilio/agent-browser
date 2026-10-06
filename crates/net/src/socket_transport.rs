@@ -1203,6 +1203,55 @@ impl LiveTcpWebSocket {
     }
 
     pub fn receive_frame(&mut self) -> Result<WebSocketFrame, NetError> {
+        let frame = self.read_frame()?;
+        // RFC 6455 keepalive belongs to the transport. Application loops (such
+        // as Zoom signaling) may only consume text and close frames.
+        if frame.opcode == WebSocketOpcode::Ping {
+            self.mask_seed = self
+                .mask_seed
+                .wrapping_mul(1_664_525)
+                .wrapping_add(1_013_904_223);
+            let reply = encode_client_frame(
+                &WebSocketFrame {
+                    fin: true,
+                    opcode: WebSocketOpcode::Pong,
+                    payload: frame.payload.clone(),
+                },
+                self.mask_seed.to_be_bytes(),
+                125,
+            )?;
+            match &mut self.backend {
+                WebSocketBackend::Tcp(stream) => {
+                    stream.write_all(&reply).map_err(|err| {
+                        NetError::InvalidUrl(format!("WebSocket pong write: {err}"))
+                    })?;
+                    stream.flush().map_err(|err| {
+                        NetError::InvalidUrl(format!("WebSocket pong flush: {err}"))
+                    })?;
+                }
+                WebSocketBackend::Tls { stdin, .. } => {
+                    let mut guard = stdin.lock().map_err(|_| {
+                        NetError::InvalidUrl("WSS pong writer unavailable".to_owned())
+                    })?;
+                    guard
+                        .write_all(&reply)
+                        .map_err(|err| NetError::InvalidUrl(format!("WSS pong write: {err}")))?;
+                    guard
+                        .flush()
+                        .map_err(|err| NetError::InvalidUrl(format!("WSS pong flush: {err}")))?;
+                }
+                WebSocketBackend::Loopback {
+                    req,
+                    ws_handler,
+                    rx_queue,
+                } => {
+                    rx_queue.extend(ws_handler(req, &reply));
+                }
+            }
+        }
+        Ok(frame)
+    }
+    fn read_frame(&mut self) -> Result<WebSocketFrame, NetError> {
         match &mut self.backend {
             WebSocketBackend::Tcp(stream) => {
                 let mut head = [0u8; 2];
