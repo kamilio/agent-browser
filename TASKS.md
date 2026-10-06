@@ -20,6 +20,10 @@
   225–238 ms, with larger intermittent receiver pauses. The latest marked WASM
   run failed after nine cycles with a 60 ms audio gap and 123 ms input gap.
   Both browsers exited and the reference verified no remaining bot.
+  Zoom's own QoS confirms 27 encoded fps with 30 source fps and no packet loss.
+  The next run failed on a 130 ms incoming audio gap coinciding with a measured
+  156 ms Linux scheduler wait on the audio-network thread. Bounded interval
+  counters now distinguish SDK cadence from callback work and clear with timers.
 
 - Audio encode/decode sample clocks now run beside their codecs, using local
   MessageChannels. Publisher stalls cannot interrupt buffered PCM or decoder

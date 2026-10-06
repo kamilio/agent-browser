@@ -3,10 +3,29 @@ export const mediaWorkerBootstrap = `
 // stay on stderr, including log/info/debug captured during WASM initialization.
 console.log = console.info = console.debug = console.warn = (...args) => console.error(...args);
 self.addEventListener("error", ev => { try { ev.preventDefault(); } catch {} });
-const __origST = globalThis.setTimeout;
+const __origST = globalThis.setTimeout, __origCT = globalThis.clearTimeout;
 globalThis.setTimeout = (fn, ms, ...args) => __origST(() => __runTimedTask(fn, args), ms);
-const __origSI = globalThis.setInterval;
-globalThis.setInterval = (fn, ms, ...args) => __origSI(() => __runTimedTask(fn, args), ms);
+const __origSI = globalThis.setInterval, __origCI = globalThis.clearInterval;
+const __intervalHealth = new Map();
+globalThis.setInterval = (fn, ms, ...args) => {
+	// Bound diagnostics independently of SDK timer lifetime. Retain only cadence
+	// and work duration, never callback names or arguments.
+	const row = { periodMs: Number(ms), calls: 0, intervals: 0, elapsedMs: 0, maxGapMs: 0, taskMs: 0, lastAt: undefined };
+	const timer = __origSI(() => {
+		const at = __healthClock();
+		if (row.lastAt !== undefined) {
+			const gap = at - row.lastAt;
+			row.intervals++; row.elapsedMs += gap; row.maxGapMs = Math.max(row.maxGapMs, gap);
+		}
+		row.lastAt = at; row.calls++;
+		__runTimedTask(fn, args);
+		row.taskMs += __healthClock() - at;
+	}, ms);
+	if (__intervalHealth.size < 16 && Number.isFinite(row.periodMs)) __intervalHealth.set(timer, row);
+	return timer;
+};
+globalThis.clearTimeout = timer => { __intervalHealth.delete(timer); return __origCT(timer); };
+globalThis.clearInterval = timer => { __intervalHealth.delete(timer); return __origCI(timer); };
 // Measure the worker itself, including direct codec/network channels that do
 // not pass through the publisher. Never include socket URLs or packet content.
 const __healthClock = () => typeof performance === "object" ? performance.now() : Date.now();
@@ -36,6 +55,8 @@ self.addEventListener("message", event => {
 	__healthMaxLate = __healthTicks = 0;
 	__healthMaxLateAt = __healthLongestTask = null;
 	__healthTickAt = __healthClock();
+	for (const row of __intervalHealth.values()) Object.assign(row,
+		{ calls: 0, intervals: 0, elapsedMs: 0, maxGapMs: 0, taskMs: 0, lastAt: undefined });
 	for (const row of __socketHealth) {
 		row.sent = row.received = row.sendGapMs = row.receiveGapMs = row.bufferedBytes = 0;
 		row.mediaReceived = row.mediaReceiveGapMs = 0;
@@ -53,6 +74,7 @@ __origSI(() => {
 	try { postMessage({ __agentBrowserWorkerHealth: {
 		at: Date.now(), ticks: __healthTicks, maxTimerLateMs: __healthMaxLate,
 		maxTimerLateAt: __healthMaxLateAt, longestTask: __healthLongestTask,
+		intervals: [...__intervalHealth.values()].map(({ lastAt, ...row }) => row),
 		sockets: [...__socketHealth].slice(0, 4).map(({ lastSent, lastReceived, lastMediaReceived, ...row }) => ({ ...row,
 			lastSendAgeMs: lastSent === undefined ? null : now - lastSent,
 			lastReceiveAgeMs: lastReceived === undefined ? null : now - lastReceived,

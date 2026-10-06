@@ -8,6 +8,7 @@ function transport({ failDiagnostics = false, threadCpu = true } = {}) {
 	const diagnostics = [];
 	let now = 0, cpu = 0;
 	const timers = [], timeouts = [];
+	const intervals = new Map(); let timerId = 0;
 	class Socket extends EventTarget {
 		constructor(url) {
 			super();
@@ -20,7 +21,12 @@ function transport({ failDiagnostics = false, threadCpu = true } = {}) {
 		WebSocket: Socket,
 		self: new EventTarget(),
 		setTimeout(callback) { timeouts.push(callback); },
-		setInterval(callback, ms) { if (ms === 20) timers.push(callback); },
+		setInterval(callback, ms) {
+			if (ms === 20) timers.push(callback);
+			intervals.set(++timerId, callback); return timerId;
+		},
+		clearInterval(id) { intervals.delete(id); },
+		clearTimeout(id) { intervals.delete(id); },
 		performance: { now: () => now },
 		Date: { now: () => 1000 + now },
 		process: threadCpu ? { threadCpuUsage: () => ({ user: cpu * 1000, system: 0 }) } : {},
@@ -32,6 +38,10 @@ function transport({ failDiagnostics = false, threadCpu = true } = {}) {
 	});
 	vm.runInContext(mediaWorkerBootstrap, context);
 	return { socket: new context.WebSocket("wss://example.test/media?type=a"), packets, diagnostics,
+		interval(period, workMs = 0) { return context.setInterval(() => { now += workMs; }, period); },
+		fire(id, elapsed) { now += elapsed; intervals.get(id)(); },
+		clearInterval(id) { context.clearInterval(id); },
+		clearTimeout(id) { context.clearTimeout(id); },
 		runTask(ms, cpuMs) { context.setTimeout(() => { now += ms; cpu += cpuMs; }, 0); timeouts.shift()(); },
 		advance(ms) { now += ms; for (const callback of timers) callback(); },
 		reset() { context.self.dispatchEvent(new MessageEvent("message", { data: { __agentBrowserResetWorkerHealth: true } })); } };
@@ -153,4 +163,23 @@ test("video QoS accepts only the SDK status and finite numerical counters", () =
 	for (const value of [NaN, Infinity, -1, "27", null, undefined]) {
 		assert.equal(readVideoQos({ status: "VIDEO_QOS_DATA", data: { ...data, fps: value } }), undefined);
 	}
+});
+
+test("worker cadence distinguishes timer progress from codec work and forgets cleared intervals", () => {
+	const probe = transport();
+	const timer = probe.interval(33, 4);
+	probe.fire(timer, 33); probe.fire(timer, 33); probe.fire(timer, 33);
+	probe.advance(260);
+	const health = () => probe.diagnostics.filter(row => row.__agentBrowserWorkerHealth).at(-1).__agentBrowserWorkerHealth;
+	assert.deepEqual(JSON.parse(JSON.stringify(health().intervals)), [{ periodMs: 33, calls: 3, intervals: 2, elapsedMs: 74, maxGapMs: 37, taskMs: 12 }]);
+	probe.reset(); probe.fire(timer, 33); probe.advance(260);
+	assert.deepEqual(JSON.parse(JSON.stringify(health().intervals)), [{ periodMs: 33, calls: 1, intervals: 0, elapsedMs: 0, maxGapMs: 0, taskMs: 4 }]);
+	probe.clearInterval(timer); probe.advance(260);
+	assert.deepEqual(JSON.parse(JSON.stringify(health().intervals)), []);
+	for (let i = 0; i < 100; i++) probe.interval(10 + i);
+	probe.advance(260);
+	assert.equal(health().intervals.length, 16);
+	const other = transport(), sharedId = other.interval(30);
+	other.clearTimeout(sharedId); other.advance(260);
+	assert.deepEqual(JSON.parse(JSON.stringify(other.diagnostics.at(-1).__agentBrowserWorkerHealth.intervals)), []);
 });
