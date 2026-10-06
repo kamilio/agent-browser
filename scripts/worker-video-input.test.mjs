@@ -82,6 +82,11 @@ test("camera frames survive publisher stalls without forwarding or returning RGB
 		expect(latest.frames).toBeGreaterThan(40);
 		expect(latest.maxFrameGapMs).toBeLessThan(150);
 		expect(latest.maxSourceAgeMs).toBeLessThan(100);
+		expect(latest.longestFrameGap.durationMs).toBe(latest.maxFrameGapMs);
+		expect(latest.longestFrameGap.sourceSequenceDelta).toBeGreaterThan(0);
+		expect(latest.longestFrameGap.sourceIntervalMs).toBeGreaterThan(0);
+		expect(Math.abs(latest.longestFrameGap.durationMs - latest.longestFrameGap.sourceIntervalMs
+			- latest.longestFrameGap.sourceAgeMs + latest.longestFrameGap.previousSourceAgeMs)).toBeLessThan(10);
 		expect(latest.sourceFailed).toBe(false);
 		expect(latest.releasedBuffers).toBe(latest.frames);
 		expect(rawBuffers).toBe(0);

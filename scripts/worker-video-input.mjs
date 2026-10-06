@@ -8,14 +8,14 @@ export function installWorkerVideoInput() {
 	const ownedBuffers = new WeakSet();
 	const dispatch = data => self.dispatchEvent(new MessageEvent("message", { data }));
 	const stats = { frames: 0, skippedTicks: 0, repeatedFrames: 0, maxLateMs: 0,
-		maxSourceAgeMs: 0, maxFrameGapMs: 0, sourceFailed: false, lastFrameAt: 0,
+		maxSourceAgeMs: 0, maxFrameGapMs: 0, longestFrameGap: null, sourceFailed: false, lastFrameAt: 0,
 		intervals: 0, activeMs: 0, releasedBuffers: 0 };
-	let source, stopClock, configuration, enabled = false, encoding = false, lastFrame, lastFrameAt, lastError;
+	let source, stopClock, configuration, enabled = false, encoding = false, lastFrame, lastSample, lastFrameAt, lastError;
 	const publish = () => emit({ __agentBrowserVideoInputStats: { ...stats, enabled } });
 	const stopEncoding = (resetClock = true) => {
 		if (encoding) dispatch({ command: "stopVideoEncode", ssid: configuration.ssid });
 		encoding = false; lastFrame = undefined;
-		if (resetClock) lastFrameAt = undefined;
+		if (resetClock) { lastFrameAt = undefined; lastSample = undefined; }
 	};
 	const pump = ({ lateMs = 0, skipped = 0 } = {}) => {
 		if (!enabled || !configuration) return;
@@ -40,9 +40,16 @@ export function installWorkerVideoInput() {
 			const now = performance.now();
 			if (lastFrameAt !== undefined) {
 				const interval = now - lastFrameAt;
-				stats.maxFrameGapMs = Math.max(stats.maxFrameGapMs, interval);
+				if (interval > stats.maxFrameGapMs) {
+					stats.maxFrameGapMs = interval;
+					stats.longestFrameGap = { at: Date.now(), durationMs: interval,
+						sourceIntervalMs: sample.at - lastSample.at,
+						sourceSequenceDelta: Number(sample.sequence - lastSample.sequence),
+						sourceAgeMs: sample.ageMs, previousSourceAgeMs: lastSample.ageMs };
+				}
 				stats.activeMs += interval; stats.intervals++;
 			}
+			lastSample = { at: sample.at, sequence: sample.sequence, ageMs: sample.ageMs };
 			lastFrameAt = now; stats.lastFrameAt = Date.now(); stats.frames++;
 		} catch (error) {
 			if (error.message === "Camera stream awaiting first frame") { publish(); return; }

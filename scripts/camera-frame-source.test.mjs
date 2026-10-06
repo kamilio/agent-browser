@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { mkdtempSync, writeFileSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cameraFrameSource, readCameraFrame } from "./camera-frame-source.mjs";
+import { cameraFrameSource, readCameraFrame, readCameraSample } from "./camera-frame-source.mjs";
 
 test("accepts whole Rust frames and rejects truncated, stale or incompatible input", () => {
     const dir = mkdtempSync(join(tmpdir(), "camera-reader-"));
@@ -13,6 +13,8 @@ test("accepts whole Rust frames and rejects truncated, stale or incompatible inp
     bytes.writeBigUInt64LE(1n, 16); bytes.writeBigUInt64LE(10000n, 24);
     try {
         writeFileSync(path, bytes);
+        const sample = readCameraSample(path, 10017);
+        expect({ at: sample.at, ageMs: sample.ageMs, sequence: sample.sequence }).toEqual({ at: 10000, ageMs: 17, sequence: 1n });
         expect(readCameraFrame(path, 10000).length).toBe(640 * 360 * 4);
         expect(() => readCameraFrame(path, 13000)).toThrow("stale");
         expect(() => readCameraFrame(path, 8000)).toThrow("stale");

@@ -174,3 +174,16 @@ globalThis.WebSocket = class extends __NativeWS {
 	}
 };
 `;
+
+/** The SDK monitor-panel message contains codec QoS, not camera input cadence.
+ * Keep only the documented numerical fields; arbitrary SDK content is private. */
+export function readVideoQos(message, now = Date.now()) {
+	if (message?.status !== "VIDEO_QOS_DATA" || !message.data) return undefined;
+	const result = { at: now };
+	for (const field of ["width", "height", "fps", "rtt", "jitter", "avg_loss", "max_loss", "bandwidth", "rate"]) {
+		const value = message.data[field];
+		if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return undefined;
+		result[field] = value;
+	}
+	return result;
+}

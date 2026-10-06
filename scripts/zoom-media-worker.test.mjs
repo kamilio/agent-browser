@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { mediaWorkerBootstrap } from "./zoom-media-worker.mjs";
+import { mediaWorkerBootstrap, readVideoQos } from "./zoom-media-worker.mjs";
 
 function transport({ failDiagnostics = false, threadCpu = true } = {}) {
 	const packets = [];
@@ -143,4 +143,14 @@ test("third-party worker logs cannot corrupt the binary stdout pipe", () => {
 	vm.runInContext(mediaWorkerBootstrap + `\nfor (const method of ['log','info','debug','warn','error']) console[method]('codec initialized');`, context);
 	assert.equal(stdout.length, 0);
 	assert.equal(stderr.length, 5);
+});
+
+test("video QoS accepts only the SDK status and finite numerical counters", () => {
+	const data = { width: 640, height: 360, fps: 27, rtt: 30, jitter: 5,
+		avg_loss: 0, max_loss: 0, bandwidth: 500, rate: 300 };
+	assert.deepEqual(readVideoQos({ status: "VIDEO_QOS_DATA", data: { ...data, token: "private" } }, 123), { at: 123, ...data });
+	assert.equal(readVideoQos({ status: 7, data }), undefined);
+	for (const value of [NaN, Infinity, -1, "27", null, undefined]) {
+		assert.equal(readVideoQos({ status: "VIDEO_QOS_DATA", data: { ...data, fps: value } }), undefined);
+	}
 });

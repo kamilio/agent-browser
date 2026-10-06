@@ -13,6 +13,14 @@
 
 ## Current status
 
+- Video diagnostics now include Zoom's numeric encoder QoS and the source
+  timestamp/sequence at the longest input gap. Receiver frame markers show
+  about 27 fresh images per second despite 30 input/render submissions; codec
+  QoS is being checked to locate that difference. Marker latency was usually
+  225–238 ms, with larger intermittent receiver pauses. The latest marked WASM
+  run failed after nine cycles with a 60 ms audio gap and 123 ms input gap.
+  Both browsers exited and the reference verified no remaining bot.
+
 - Audio encode/decode sample clocks now run beside their codecs, using local
   MessageChannels. Publisher stalls cannot interrupt buffered PCM or decoder
   requests. Command acknowledgments bound pending input, and closed codec ports

@@ -17,7 +17,7 @@ export function decodeCameraSample(data, now = Date.now()) {
     const at = Number(data.readBigUInt64LE(24));
     if (!Number.isSafeInteger(at) || now - at > 2000 || at > now + 1000) throw new Error("External camera frame is stale");
     return { rgba: new Uint8Array(data.buffer, data.byteOffset + 32, data.length - 32),
-        sequence: data.readBigUInt64LE(16), ageMs: now - at };
+        sequence: data.readBigUInt64LE(16), at, ageMs: now - at };
 }
 
 /** The renderer streams over an ordinary stdout pipe, relayed by the existing
