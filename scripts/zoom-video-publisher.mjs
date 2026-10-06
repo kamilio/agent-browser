@@ -195,6 +195,7 @@ const speechProtocol = args["speech-protocol"] ?? "raw-v0";
 let pipeVideoState = { videoOn: false };
 const pipeOutput = speechProtocol === "pipe-v1" ? mediaWriter(process.stdout) : null;
 const audioState = audioReadiness(() => {
+	ports.snapshot(true);
 	pipeOutput?.(MediaMessage.READY, "pipe-v1");
 	log("audio encoder and decoder ready");
 });
@@ -267,10 +268,10 @@ const breakoutState = {
 
 	const netWorker = ports.attach(new Worker(
 		URL.createObjectURL(new Blob([wrapWorkerCode(netRaw, "/tmp/net.wasm")], { type: "application/javascript" })),
-	));
+	), "video-network");
 	const videoWorker = ports.attach(new Worker(
 		URL.createObjectURL(new Blob([wrapWorkerCode(videoRaw, "/tmp/video.decode.wasm")], { type: "application/javascript" })),
-	));
+	), "video-codec");
 
 	let netReady = false;
 	let videoReady = false;
@@ -499,7 +500,7 @@ const breakoutState = {
 		if (!audioSsrc) throw new Error("Zoom has not assigned an audio SSRC");
 		const audioNetWorker = ports.attach(new Worker(
 			URL.createObjectURL(new Blob([wrapWorkerCode(netRaw, "/tmp/net.wasm")], { type: "application/javascript" })),
-		));
+		), "audio-network");
 		let audioNetReady = false;
 		audioNetWorker.onmessage = e => {
 			if (e.data?.status === 30) {
@@ -517,10 +518,10 @@ const breakoutState = {
 		};
 		const audioWorker = ports.attach(new Worker(
 			URL.createObjectURL(new Blob([wrapWorkerCode(audioRaw, "/tmp/audio.encode.wasm")], { type: "application/javascript" })),
-		));
+		), "audio-encode");
 		const audioDecodeWorker = ports.attach(new Worker(
 			URL.createObjectURL(new Blob([wrapWorkerCode(audioRaw, "/tmp/audio.encode.wasm")], { type: "application/javascript" })),
-		));
+		), "audio-decode");
 		audioWorker.onerror = ignoreWorkerErr("audioWorker");
 		audioDecodeWorker.onerror = ignoreWorkerErr("audioDecodeWorker");
 
@@ -803,6 +804,7 @@ const breakoutState = {
 	let previousFaults = "", lastFaultLog = 0, diagnosticWriteFailed = false;
 	startAsyncPoll(async () => {
 		const stats = { ...speechPlayout.snapshot(), at: Date.now(), protocol: speechProtocol,
+			workerHandoffs: ports.snapshot(),
 			inferredBoundaries: speechCommands.inferredBoundaries ?? false, sourceFailed: speechCommands.failed,
 			video: { ...videoStats, enabled: pipeOutput ? pipeVideoState.videoOn : false,
 				frameRate: videoStats.activeMs > 0 ? videoStats.intervals * 1000 / videoStats.activeMs : 0 } };

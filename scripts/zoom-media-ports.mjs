@@ -6,6 +6,8 @@ const TAG = "__agentBrowserMediaPort";
 function installMediaPorts() {
 	const tag = "__agentBrowserMediaPort";
 	const ports = new Map();
+	const clock = () => performance.timeOrigin + performance.now();
+	let receiveDelayMs = 0;
 	class MediaPort extends EventTarget {
 		constructor(id) {
 			super();
@@ -18,7 +20,10 @@ function installMediaPorts() {
 		set onmessage(handler) { this.handler = handler; if (handler) this.start(); }
 		get onmessage() { return this.handler; }
 		postMessage(data) {
-			if (!this.closed) self.postMessage({ [tag]: { id: this.id, data } });
+			if (!this.closed) {
+				self.postMessage({ [tag]: { id: this.id, data, sentAt: clock(), receiveDelayMs } });
+				receiveDelayMs = 0;
+			}
 		}
 		start() {
 			if (this.closed) return;
@@ -44,6 +49,7 @@ function installMediaPorts() {
 		const packet = event.data?.[tag];
 		if (!packet) return;
 		event.stopImmediatePropagation();
+		if (Number.isFinite(packet.sentAt)) receiveDelayMs = Math.max(receiveDelayMs, clock() - packet.sentAt);
 		if (packet.bind) {
 			const port = new MediaPort(packet.id);
 			ports.set(packet.id, port);
@@ -65,14 +71,21 @@ export const mediaPortBootstrap = `(${installMediaPorts.toString()})();\n`;
 export class MediaPortRouter {
 	#nextId = 0;
 	#workers = new WeakMap();
-	attach(worker) {
+	#timings = new Set();
+	attach(worker, label = `worker-${this.#timings.size + 1}`) {
 		if (this.#workers.has(worker)) return worker;
 		const ports = new Map();
 		this.#workers.set(worker, ports);
+		const timing = { worker: label, messages: 0, maxFromWorkerMs: 0, maxToWorkerMs: 0 };
+		this.#timings.add({ reference: new WeakRef(worker), timing });
 		worker.addEventListener("message", event => {
 			const packet = event.data?.[TAG];
 			if (!packet) return;
 			event.stopImmediatePropagation();
+			timing.messages++;
+			if (Number.isFinite(packet.sentAt)) timing.maxFromWorkerMs = Math.max(timing.maxFromWorkerMs,
+				performance.timeOrigin + performance.now() - packet.sentAt);
+			if (Number.isFinite(packet.receiveDelayMs)) timing.maxToWorkerMs = Math.max(timing.maxToWorkerMs, packet.receiveDelayMs);
 			const port = ports.get(packet.id);
 			if (port && !port.closed) {
 				if (packet.close) port.close();
@@ -80,6 +93,19 @@ export class MediaPortRouter {
 			}
 		});
 		return worker;
+	}
+	/** Handoff delays across actual worker queues. Reset after codec startup so
+	 * initialization does not hide a later stall during speech. */
+	snapshot(reset = false) {
+		const rows = [];
+		for (const entry of this.#timings) {
+			if (!entry.reference.deref()) { this.#timings.delete(entry); continue; }
+			const { timing } = entry;
+			const result = { ...timing };
+			if (reset) timing.messages = timing.maxFromWorkerMs = timing.maxToWorkerMs = 0;
+			rows.push(result);
+		}
+		return rows;
 	}
 	open(worker, message, field) {
 		this.attach(worker);
@@ -90,7 +116,7 @@ export class MediaPortRouter {
 			onclose: null,
 			closed: false,
 			postMessage(data) {
-				if (!port.closed) worker.postMessage({ [TAG]: { id, data } });
+				if (!port.closed) worker.postMessage({ [TAG]: { id, data, sentAt: performance.timeOrigin + performance.now() } });
 			},
 			close() {
 				if (port.closed) return;

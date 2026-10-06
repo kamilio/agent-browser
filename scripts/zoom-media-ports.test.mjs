@@ -94,3 +94,47 @@ self.addEventListener("message", event => {
 		expect(received).toBe(0);
 	} finally { instance.terminate(); }
 }, 10000);
+
+test("attributes task-queue stalls to the worker or router without changing PCM", async () => {
+	const router = new MediaPortRouter();
+	const instance = worker(`
+let port;
+self.addEventListener("message", event => {
+ if(event.data.command === "echo") {
+  port=event.ports[0]; port.onmessage=message=>port.postMessage(message.data);
+ } else if(event.data.block) {
+  const until=performance.now()+80; while(performance.now()<until) {}
+ } else if(event.data.sendLater) {
+  self.postMessage({scheduled:true});
+  setTimeout(()=>port.postMessage(new Float32Array([3,4])),10);
+ }
+});`);
+	try {
+		router.attach(instance, "probe-codec");
+		const port = router.open(instance, { command: "echo" });
+		const receive = () => new Promise(resolve => { port.onmessage = event => resolve(event.data); });
+		let received = receive();
+		port.postMessage(new Float32Array([1, 2]));
+		await received;
+		router.snapshot(true);
+		received = receive();
+		instance.postMessage({ block: true });
+		port.postMessage(new Float32Array([1, 2]));
+		expect(await received).toEqual(new Float32Array([1, 2]));
+		const workerStall = router.snapshot(true)[0];
+		expect(workerStall.worker).toBe("probe-codec");
+		expect(workerStall.maxToWorkerMs).toBeGreaterThan(60);
+		expect(router.snapshot()[0].messages).toBe(0);
+		received = receive();
+		const scheduled = new Promise(resolve => {
+			instance.onmessage = event => { if (event.data.scheduled) resolve(); };
+		});
+		instance.postMessage({ sendLater: true });
+		await scheduled;
+		const until = performance.now() + 100;
+		while (performance.now() < until) {}
+		expect(await received).toEqual(new Float32Array([3, 4]));
+		expect(router.snapshot()[0].maxFromWorkerMs).toBeGreaterThan(60);
+		port.close();
+	} finally { instance.terminate(); }
+}, 10000);
