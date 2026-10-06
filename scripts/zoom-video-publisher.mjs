@@ -583,14 +583,14 @@ const breakoutState = {
 				try { speechPlayout.tick(lateMs, frame => {
 				if (frame.kind === "speech") {
 					silentTailTicks = 0;
-					if (!isSpeakingNow) {
+					if (!isSpeakingNow && !pipeOutput) {
 						try { audioWorker.postMessage({ command: "mute", bOn: 1, sharing: false }); } catch {}
 						muteSignal.set("unmute\n");
 					}
 					isSpeakingNow = true;
 				} else if (frame.kind === "idle" && ++silentTailTicks > 18 && isSpeakingNow) {
 					isSpeakingNow = false;
-					if (!pipeVideoState.videoOn) muteSignal.set("mute\n");
+					if (!pipeOutput && !pipeVideoState.videoOn) muteSignal.set("mute\n");
 				}
 				if (encodeAudioPort.closed) throw new Error("PCM encoder port closed");
 				encodeAudioPort.postMessage({ command: 2, buffer: frame.samples });

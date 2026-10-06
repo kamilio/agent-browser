@@ -1295,6 +1295,15 @@ fn sync_zoom_rwg_video_state(state: &mut CdpEngineState) {
             continue;
         }
         let _ = target.session.evaluate(&format!("globalThis.__zoomLiveAudioReady = {audio_ready};"));
+        if let Ok(muted) = target.session.evaluate_to_string(
+            "(() => { const mic = typeof document !== 'undefined' && document.getElementById('mute-audio-btn'); if (!mic) return ''; const label = mic.getAttribute('aria-label') || mic.textContent || ''; return /^unmute$/i.test(label.trim()) ? 'true' : /^mute$/i.test(label.trim()) ? 'false' : ''; })()",
+        ) {
+            match muted.as_str() {
+                "true" => crate::zoom::set_live_microphone_muted(true),
+                "false" => crate::zoom::set_live_microphone_muted(false),
+                _ => {}
+            }
+        }
         if let Ok(json_str) = target.session.evaluate_to_string(
             "(() => { const btn = typeof document !== 'undefined' && document.getElementById('video-btn'); if (!btn) return ''; const label = btn.getAttribute('aria-label') || btn.textContent || ''; const av = typeof globalThis.__notetakerCamera?.avatarDetails === 'function' ? globalThis.__notetakerCamera.avatarDetails() : (typeof globalThis.__notetakerCamera?.avatarState === 'function' ? globalThis.__notetakerCamera.avatarState() : null); const videoOn = /stop video/i.test(label); const mouth = av && typeof av.mouth === 'number' ? av.mouth : 0; const visemeId = av && typeof av.visemeId === 'number' ? av.visemeId : 0; const headFrame = av && typeof av.headFrame === 'number' ? av.headFrame : 0; return JSON.stringify({ videoOn, mouth, visemeId, headFrame }); })()",
         ) {
@@ -1307,6 +1316,38 @@ fn sync_zoom_rwg_video_state(state: &mut CdpEngineState) {
                 break;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod microphone_control_tests {
+    use super::*;
+
+    #[test]
+    fn live_microphone_intent_follows_the_button_independently_of_video() {
+        let mut state = CdpEngineState::default();
+        let target = state.targets.get_mut("page-1").unwrap();
+        target.url = "https://zoom.us/control-fixture".to_owned();
+        target.session.navigate_html(&target.url,
+            r#"<button id="mute-audio-btn" aria-label="Unmute">Unmute</button>"#,
+        ).unwrap();
+        sync_zoom_rwg_video_state(&mut state);
+        assert_eq!(crate::zoom::live_microphone_muted(), Some(true));
+        state.targets.get_mut("page-1").unwrap().session.evaluate(
+            "document.getElementById('mute-audio-btn').setAttribute('aria-label', 'Mute');",
+        ).unwrap();
+        sync_zoom_rwg_video_state(&mut state);
+        assert_eq!(crate::zoom::live_microphone_muted(), Some(false));
+        state.targets.get_mut("page-1").unwrap().session.evaluate(
+            "globalThis.__notetakerCamera = { avatarState: () => ({ mouth: 1 }) };",
+        ).unwrap();
+        sync_zoom_rwg_video_state(&mut state);
+        assert_eq!(crate::zoom::live_microphone_muted(), Some(false));
+        state.targets.get_mut("page-1").unwrap().session.evaluate(
+            "document.getElementById('mute-audio-btn').setAttribute('aria-label', 'Unmute');",
+        ).unwrap();
+        sync_zoom_rwg_video_state(&mut state);
+        assert_eq!(crate::zoom::live_microphone_muted(), Some(true));
     }
 }
 

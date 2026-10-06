@@ -15,6 +15,21 @@ pub fn live_zoom_media_path(suffix: &str) -> String {
 }
 
 static CAMERA_FRAME_SOURCE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+// The UI and signaling thread share explicit microphone intent in memory.
+// Zero leaves standalone/legacy publishers in charge of their own signaling.
+static MICROPHONE_STATE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub(crate) fn set_live_microphone_muted(muted: bool) {
+    MICROPHONE_STATE.store(if muted { 1 } else { 2 }, std::sync::atomic::Ordering::Release);
+}
+
+pub(crate) fn live_microphone_muted() -> Option<bool> {
+    match MICROPHONE_STATE.load(std::sync::atomic::Ordering::Acquire) {
+        1 => Some(true),
+        2 => Some(false),
+        _ => None,
+    }
+}
 
 pub fn set_camera_frame_source(path: String) -> Result<(), String> {
     let loopback_stream = path.strip_prefix("ws://127.0.0.1:").is_some_and(|tail| {
@@ -67461,8 +67476,23 @@ impl LiveWssWasmZoomMeetingEngine {
                         let mut last_ping = std::time::Instant::now();
                         let mut encrypted_lines_sent = 0usize;
                         let mut last_video_on: Option<bool> = None;
+                        let mut last_microphone_muted: Option<bool> = None;
                         while alive_bg.load(std::sync::atomic::Ordering::Relaxed) {
-                            if let Ok(msig) = std::fs::read_to_string(format!("{fp_bg}-mute.signal"))
+                            let controlled_mute = if is_primary_bot { live_microphone_muted() } else { None };
+                            if let Some(muted) = controlled_mute
+                                && last_microphone_muted != Some(muted)
+                            {
+                                let nid = node_bg.load(std::sync::atomic::Ordering::Relaxed);
+                                if nid > 0 {
+                                    let sq0 = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                    let activation = ws_sender.send_text(&format!(r#"{{"evt":8203,"body":{{"bOn":true,"mute":{muted}}},"seq":{sq0}}}"#));
+                                    let sq = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                    let roster = ws_sender.send_text(&format!(r#"{{"evt":8193,"body":{{"bMute":{muted},"id":{nid}}},"seq":{sq}}}"#));
+                                    if activation.is_ok() && roster.is_ok() { last_microphone_muted = Some(muted); }
+                                }
+                            }
+                            if controlled_mute.is_none()
+                                && let Ok(msig) = std::fs::read_to_string(format!("{fp_bg}-mute.signal"))
                                 && !msig.trim().is_empty()
                             {
                                 let nid = node_bg.load(std::sync::atomic::Ordering::Relaxed);

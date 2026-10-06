@@ -13,6 +13,14 @@
 
 ## Current status
 
+- Explicit microphone controls now own Zoom mute signaling in pipe mode.
+  The UI intent crosses to signaling in memory; speech and camera activity no
+  longer override it. A live four-second mute during a 20-second tone previously
+  had no audible effect. The fix produced a 3.84-second silence at both receiver
+  taps, and the first outgoing tone arrived in full on an already active track.
+  Full workspace validation passed 2,553 tests with the same three baseline
+  conformance failures. A disk-backed shutdown test timed out under heavy host
+  I/O contention, then passed alone and in the complete rerun.
 - Codec/network worker traffic uses direct MessageChannels on Bun 1.4.2 or newer;
   older runtimes retain the compatibility relay for their known port queue race.
   Concurrent packet, blocked-publisher and shutdown regressions pass.
