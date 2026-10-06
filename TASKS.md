@@ -35,8 +35,16 @@
   admission. A final run under normal scheduling passed all five received-speech
   transcripts with exact PCM accounting and no underruns, but still failed on a
   181 ms video-input gap: the codec callback took 153 ms wall time and 6 ms CPU.
-  Remote departure and both browser exits were verified. None of the scheduling
-  experiments are installed production policy. Keep all acceptance limits unchanged.
+  Remote departure and both browser exits were verified. A direct-launch trial
+  with only the five media workers pinned to separate CPUs reached 58 cycles /
+  26.4 minutes: received gaps stayed at or below 30 ms, video-input gaps at or
+  below 93.31 ms, and all 58,368,000 accepted audio samples were emitted without
+  underruns. It still failed the unchanged 40 ms audio deadline with 55.13 ms
+  lateness. The encoder callback took 61.02 ms wall time and 0.03 ms CPU; its
+  Linux thread accumulated 60.97 ms runnable-queue wait on its assigned CPU.
+  Both browsers exited and the receiver confirmed zero remaining bots. CPU
+  affinity alone is therefore insufficient. No scheduling experiments are
+  installed production policy. Keep all acceptance limits unchanged.
 - Source and SDK capture remain near 30 fps, while both agent-browser and an
   independently instrumented Chromium WASM control encode about 27 fps. The
   control's steady cumulative encoder rate was 26.85–26.92 fps. This difference
