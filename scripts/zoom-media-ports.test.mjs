@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { MediaPortRouter, mediaPortBootstrap } from "./zoom-media-ports.mjs";
+import { MediaPortRouter, mediaPortBootstrap, nativeMediaBridgesAvailable } from "./zoom-media-ports.mjs";
 
 function worker(source) {
 	const url = URL.createObjectURL(new Blob([mediaPortBootstrap + source], { type: "application/javascript" }));
@@ -47,8 +47,9 @@ test("routes concurrent ordered PCM packets without native MessagePorts", async 
 	} finally { for (const instance of workers) instance.terminate(); }
 }, 20000);
 
-test("bridges codec and network workers in both directions", async () => {
-	const router = new MediaPortRouter();
+for (const nativeBridges of [false, ...(nativeMediaBridgesAvailable() ? [true] : [])])
+test(`bridges codec and network workers in both directions, native=${nativeBridges}`, async () => {
+	const router = new MediaPortRouter({ nativeBridges });
 	const producer = worker(`
 self.addEventListener("message", event => {
  if(event.data.command !== "produce") return;
@@ -138,3 +139,94 @@ self.addEventListener("message", event => {
 		port.close();
 	} finally { instance.terminate(); }
 }, 10000);
+
+test.skipIf(!nativeMediaBridgesAvailable())("direct codec/network traffic survives a blocked publisher loop", async () => {
+	const measure = async nativeBridges => {
+		const router = new MediaPortRouter({ nativeBridges });
+		const producer = worker(`
+let port;
+self.addEventListener('message',event=>{
+ if(event.data.command==='source') port=event.ports[0];
+ if(event.data.command==='go') {
+  let sequence=0;
+  const timer=setInterval(()=>{port.postMessage(sequence++);if(sequence===120)clearInterval(timer)},10);
+ }
+});`);
+		const consumer = worker(`
+self.addEventListener('message',event=>{
+ if(event.data.command!=='sink')return;
+ const port=event.ports[0];let count=0,last,maxGapMs=0;
+ port.onmessage=message=>{
+  if(message.data!==count)throw Error('media packet lost or reordered');
+  const now=performance.now();if(last!==undefined)maxGapMs=Math.max(maxGapMs,now-last);last=now;
+  if(++count===10)self.postMessage({started:true});
+  if(count===120)self.postMessage({done:true,maxGapMs});
+ };
+});`);
+		try {
+			let start, finish, fail;
+			const started = new Promise(resolve => { start = resolve; });
+			const done = new Promise((resolve, reject) => { finish = resolve; fail = reject; });
+			producer.onerror = consumer.onerror = fail;
+			consumer.onmessage = event => {
+				if (event.data.started) start();
+				if (event.data.done) finish(event.data.maxGapMs);
+			};
+			const bridge = router.bridge(producer, { command: "source" }, undefined, consumer, { command: "sink" }, undefined);
+			producer.postMessage({ command: "go" });
+			await started;
+			for (let stall = 0; stall < 3; stall++) {
+				const until = performance.now() + 250;
+				while (performance.now() < until) {}
+				await Bun.sleep(50);
+			}
+			const maxGapMs = await done;
+			bridge.close(); bridge.close();
+			return maxGapMs;
+		} finally { producer.terminate(); consumer.terminate(); }
+	};
+	expect(await measure(false)).toBeGreaterThan(200);
+	expect(await measure(true)).toBeLessThan(150);
+}, 10000);
+
+test.skipIf(!nativeMediaBridgesAvailable())("closing a direct bridge closes both owned worker endpoints", async () => {
+	const router = new MediaPortRouter({ nativeBridges: true });
+	const source = `self.addEventListener('message',event=>{
+ if(event.data.command!=='bind')return;
+ event.ports[0].addEventListener('close',()=>self.postMessage({closed:true}));
+ self.postMessage({bound:true});
+});`;
+	const workers = [worker(source), worker(source)];
+	try {
+		const bound = [], closed = [];
+		for (const instance of workers) {
+			let bind, close;
+			bound.push(new Promise(resolve => { bind = resolve; }));
+			closed.push(new Promise(resolve => { close = resolve; }));
+			instance.onmessage = event => {
+				if (event.data.bound) bind();
+				if (event.data.closed) close();
+			};
+		}
+		const bridge = router.bridge(workers[0], { command: "bind" }, undefined,
+			workers[1], { command: "bind" }, undefined);
+		await Promise.all(bound);
+		bridge.close(); bridge.close();
+		await Promise.all(closed);
+	} finally { for (const instance of workers) instance.terminate(); }
+}, 5000);
+
+test.skipIf(!nativeMediaBridgesAvailable())("a failed second bridge handoff closes the first worker's port", async () => {
+	const router = new MediaPortRouter({ nativeBridges: true });
+	const instance = worker(`self.addEventListener('message',event=>{
+ if(event.data.command==='bind')event.ports[0].addEventListener('close',()=>self.postMessage({closed:true}));
+});`);
+	try {
+		const closed = new Promise(resolve => {
+			instance.onmessage = event => { if (event.data.closed) resolve(); };
+		});
+		expect(() => router.bridge(instance, { command: "bind" }, undefined,
+			{ postMessage() { throw Error("worker unavailable"); } }, {}, undefined)).toThrow("worker unavailable");
+		await closed;
+	} finally { instance.terminate(); }
+}, 5000);

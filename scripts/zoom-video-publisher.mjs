@@ -804,6 +804,7 @@ const breakoutState = {
 	let previousFaults = "", lastFaultLog = 0, diagnosticWriteFailed = false;
 	startAsyncPoll(async () => {
 		const stats = { ...speechPlayout.snapshot(), at: Date.now(), protocol: speechProtocol,
+			workerTransport: ports.nativeBridges ? "message-channel" : "publisher-relay",
 			workerHandoffs: ports.snapshot(),
 			inferredBoundaries: speechCommands.inferredBoundaries ?? false, sourceFailed: speechCommands.failed,
 			video: { ...videoStats, enabled: pipeOutput ? pipeVideoState.videoOn : false,

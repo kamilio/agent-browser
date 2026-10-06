@@ -1,7 +1,15 @@
-// Bun 1.3.8's native MessagePortChannel queue can race when media workers
-// append and drain it concurrently. Keep codec and socket workers separate,
-// but route their data over Worker.postMessage, whose task queue is thread-safe.
+// Native channels connect codec and network workers without forwarding through
+// the publisher. Older Bun runtimes keep the Worker.postMessage compatibility
+// path because Bun 1.3.8's concurrent MessagePortChannel queue could race.
 const TAG = "__agentBrowserMediaPort";
+
+// Keep the old task-queue transport for runtimes with the known native-port
+// race. The installed 1.4.2 runtime passes concurrent native-port stress.
+export function nativeMediaBridgesAvailable() {
+	const version = globalThis.Bun?.version?.match(/^(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number);
+	return Boolean(version && (version[0] > 1 || version[0] === 1 &&
+		(version[1] > 4 || version[1] === 4 && version[2] >= 2)));
+}
 
 function installMediaPorts() {
 	const tag = "__agentBrowserMediaPort";
@@ -51,8 +59,9 @@ function installMediaPorts() {
 		event.stopImmediatePropagation();
 		if (Number.isFinite(packet.sentAt)) receiveDelayMs = Math.max(receiveDelayMs, clock() - packet.sentAt);
 		if (packet.bind) {
-			const port = new MediaPort(packet.id);
+			const port = packet.port ?? new MediaPort(packet.id);
 			ports.set(packet.id, port);
+			if (packet.port) port.addEventListener("close", () => ports.delete(packet.id));
 			const message = packet.bind.message;
 			if (packet.bind.field) message[packet.bind.field] = port;
 			const bound = new MessageEvent("message", { data: message });
@@ -72,6 +81,9 @@ export class MediaPortRouter {
 	#nextId = 0;
 	#workers = new WeakMap();
 	#timings = new Set();
+	constructor({ nativeBridges = nativeMediaBridgesAvailable() } = {}) {
+		this.nativeBridges = nativeBridges;
+	}
 	attach(worker, label = `worker-${this.#timings.size + 1}`) {
 		if (this.#workers.has(worker)) return worker;
 		const ports = new Map();
@@ -131,6 +143,32 @@ export class MediaPortRouter {
 		return port;
 	}
 	bridge(leftWorker, leftMessage, leftField, rightWorker, rightMessage, rightField) {
+		if (this.nativeBridges) {
+			// Media packets travel directly between codec and network workers.
+			// The publisher owns only lifecycle control, never the data forwarding.
+			const channel = new MessageChannel();
+			const endpoints = [];
+			let closed = false;
+			const close = () => {
+				if (closed) return;
+				closed = true;
+				for (const { worker, id } of endpoints) {
+					try { worker.postMessage({ [TAG]: { id, close: true } }); } catch { /* Worker already exited. */ }
+				}
+			};
+			try {
+				for (const [worker, message, field, port] of [[leftWorker, leftMessage, leftField, channel.port1],
+					[rightWorker, rightMessage, rightField, channel.port2]]) {
+					const id = ++this.#nextId;
+					worker.postMessage({ [TAG]: { id, bind: { message, field }, port } }, [port]);
+					endpoints.push({ worker, id });
+				}
+			} catch (error) {
+				close(); channel.port1.close(); channel.port2.close();
+				throw error;
+			}
+			return { close };
+		}
 		const left = this.open(leftWorker, leftMessage, leftField);
 		const right = this.open(rightWorker, rightMessage, rightField);
 		left.onmessage = event => right.postMessage(event.data);
