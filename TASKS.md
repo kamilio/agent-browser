@@ -32,8 +32,11 @@
   by 13%, but did not eliminate the failure. A WASM receiver and per-thread
   scheduling/CPU-affinity trials still hit 104–121 ms video-input gaps with
   matching encoder scheduling waits. A separate-core trial timed out during
-  admission. None of these scheduling experiments are installed production
-  policy. Keep all acceptance limits unchanged.
+  admission. A final run under normal scheduling passed all five received-speech
+  transcripts with exact PCM accounting and no underruns, but still failed on a
+  181 ms video-input gap: the codec callback took 153 ms wall time and 6 ms CPU.
+  Remote departure and both browser exits were verified. None of the scheduling
+  experiments are installed production policy. Keep all acceptance limits unchanged.
 - Source and SDK capture remain near 30 fps, while both agent-browser and an
   independently instrumented Chromium WASM control encode about 27 fps. The
   control's steady cumulative encoder rate was 26.85–26.92 fps. This difference
