@@ -327,7 +327,48 @@ struct CssRule {
     selector: String,
     declarations: Vec<(String, String, bool)>,
     order: usize,
+    layer_order: Vec<usize>,
     specificity: agent_browser_dom::Specificity,
+}
+
+#[derive(Default)]
+struct StylesheetOrder {
+    rule: usize,
+    anonymous: usize,
+    layers: BTreeMap<Vec<String>, Vec<usize>>,
+    child_counts: BTreeMap<Vec<String>, usize>,
+}
+
+impl StylesheetOrder {
+    fn register_layer(&mut self, parent: &[String], name: &str) -> Vec<String> {
+        let mut path = parent.to_vec();
+        let parts = if name.trim().is_empty() {
+            self.anonymous += 1;
+            vec![format!("\0anonymous{}", self.anonymous)]
+        } else {
+            name.split('.').map(|part| part.trim().to_owned()).collect()
+        };
+        for part in parts {
+            let parent = path.clone();
+            path.push(part);
+            if !self.layers.contains_key(&path) {
+                let mut rank = self.layers.get(&parent).cloned().unwrap_or_default();
+                let next = self.child_counts.entry(parent).or_default();
+                rank.push(*next);
+                *next += 1;
+                self.layers.insert(path.clone(), rank);
+            }
+        }
+        path
+    }
+
+    fn layer_rank(&self, path: &[String]) -> Vec<usize> {
+        let mut rank = self.layers.get(path).cloned().unwrap_or_default();
+        // Unlayered declarations sort after sublayers in each enclosing layer.
+        // The comparison is reversed for important declarations.
+        rank.push(usize::MAX);
+        rank
+    }
 }
 
 #[derive(Default)]
@@ -434,7 +475,7 @@ pub fn compute_styles_with_viewport(
 
 fn collect_stylesheet_rules(tree: &DocumentTree, viewport_w: f32, viewport_h: f32) -> Vec<CssRule> {
     let mut rules = Vec::new();
-    let mut order = 0usize;
+    let mut order = StylesheetOrder::default();
     let style_ids =
         DocumentQueries::get_elements_by_tag_name(tree, tree.root(), "style").unwrap_or_default();
     for id in style_ids {
@@ -469,6 +510,7 @@ fn collect_stylesheet_rules(tree: &DocumentTree, viewport_w: f32, viewport_h: f3
                 viewport_w,
                 viewport_h,
                 coarse_pointer,
+                &[],
             );
         }
     }
@@ -578,11 +620,12 @@ fn evaluate_single_media_query(
 
 fn parse_stylesheet_with_pointer(
     css: &str,
-    order: &mut usize,
+    order: &mut StylesheetOrder,
     out: &mut Vec<CssRule>,
     viewport_w: f32,
     viewport_h: f32,
     coarse_pointer: bool,
+    layer: &[String],
 ) {
     let stripped = strip_css_comments(css);
     let mut pos = 0usize;
@@ -594,28 +637,60 @@ fn parse_stylesheet_with_pointer(
         if pos >= bytes.len() {
             break;
         }
-        let Some(open_rel) = stripped[pos..].find('{') else {
+        let Some((open_idx, delimiter)) = css_rule_boundary(&stripped, pos) else {
             break;
         };
-        let open_idx = pos + open_rel;
         let header = stripped[pos..open_idx].trim();
+        if delimiter == b';' {
+            if let Some(names) = layer_prelude(header) {
+                for name in names.split(',').filter(|name| !name.trim().is_empty()) {
+                    order.register_layer(layer, name);
+                }
+            }
+            pos = open_idx + 1;
+            continue;
+        }
         let mut depth = 1usize;
         let mut idx = open_idx + 1;
+        let mut quote = None;
         while idx < bytes.len() && depth > 0 {
-            if bytes[idx] == b'{' {
+            if bytes[idx] == b'\\' {
+                idx = (idx + 2).min(bytes.len());
+                continue;
+            }
+            if let Some(delimiter) = quote {
+                if bytes[idx] == delimiter {
+                    quote = None;
+                }
+            } else if matches!(bytes[idx], b'\'' | b'"') {
+                quote = Some(bytes[idx]);
+            } else if bytes[idx] == b'{' {
                 depth += 1;
             } else if bytes[idx] == b'}' {
                 depth -= 1;
             }
             idx += 1;
         }
-        let body = &stripped[open_idx + 1..idx.saturating_sub(1)];
+        let body_end = if depth == 0 { idx - 1 } else { idx };
+        let body = &stripped[open_idx + 1..body_end];
         pos = idx;
 
         if let Some(media_cond) = header.strip_prefix("@media") {
             if evaluate_media_query_with_pointer(media_cond, viewport_w, viewport_h, coarse_pointer) {
-                parse_stylesheet_with_pointer(body, order, out, viewport_w, viewport_h, coarse_pointer);
+                parse_stylesheet_with_pointer(
+                    body, order, out, viewport_w, viewport_h, coarse_pointer, layer,
+                );
             }
+            continue;
+        }
+        if let Some(name) = layer_prelude(header) {
+            if name.contains(',') {
+                continue;
+            }
+            let path = order.register_layer(layer, name);
+            parse_stylesheet_with_pointer(
+                body, order, out, viewport_w, viewport_h, coarse_pointer, &path,
+            );
             continue;
         }
         if header.is_empty() || header.starts_with('@') {
@@ -632,13 +707,54 @@ fn parse_stylesheet_with_pointer(
                 out.push(CssRule {
                     selector: trimmed.to_owned(),
                     declarations: declarations.clone(),
-                    order: *order,
+                    order: order.rule,
+                    layer_order: order.layer_rank(layer),
                     specificity,
                 });
-                *order += 1;
+                order.rule += 1;
             }
         }
     }
+}
+
+fn layer_prelude(header: &str) -> Option<&str> {
+    if !header.get(..6)?.eq_ignore_ascii_case("@layer") {
+        return None;
+    }
+    let rest = &header[6..];
+    if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    Some(rest.trim())
+}
+
+fn css_rule_boundary(css: &str, start: usize) -> Option<(usize, u8)> {
+    let bytes = css.as_bytes();
+    let mut index = start;
+    let mut quote = None;
+    let mut depth = 0usize;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte == b'\\' {
+            index = (index + 2).min(bytes.len());
+            continue;
+        }
+        if let Some(delimiter) = quote {
+            if byte == delimiter {
+                quote = None;
+            }
+        } else {
+            match byte {
+                b'\'' | b'"' => quote = Some(byte),
+                b'(' | b'[' => depth += 1,
+                b')' | b']' => depth = depth.saturating_sub(1),
+                b'{' | b';' if depth == 0 => return Some((index, byte)),
+                _ => {}
+            }
+        }
+        index += 1;
+    }
+    None
 }
 
 fn strip_css_comments(css: &str) -> String {
@@ -879,25 +995,28 @@ fn compute_node_style_recursive(
         candidate_indices.sort_unstable();
         candidate_indices.dedup();
 
-        // Match stylesheet rules sorted by (important, specificity, order)
+        // Layer order precedes specificity, and reverses for !important.
         let mut matched = Vec::new();
         for rule_idx in candidate_indices {
             let rule = &index.rules[rule_idx];
             if DocumentQueries::matches(tree, node_id, &rule.selector).unwrap_or(false) {
                 for decl in &rule.declarations {
-                    matched.push((rule.specificity, rule.order, decl));
+                    matched.push((rule.specificity, rule.order, decl, &rule.layer_order));
                 }
             }
         }
         matched.sort_by(|a, b| {
             a.2.2
                 .cmp(&b.2.2)
+                .then_with(|| {
+                    if a.2.2 { b.3.cmp(a.3) } else { a.3.cmp(b.3) }
+                })
                 .then_with(|| a.0.cmp(&b.0))
                 .then_with(|| a.1.cmp(&b.1))
         });
 
         let mut important_props = std::collections::BTreeSet::new();
-        for (_, _, (prop, val, important)) in matched {
+        for (_, _, (prop, val, important), _) in matched {
             if *important {
                 important_props.insert(prop.clone());
             }
