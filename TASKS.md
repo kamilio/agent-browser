@@ -27,15 +27,12 @@
   not the native 24-hour acceptance run.
   The 5,000 candidates exactly match permanent Tranco list `K9Z7W` (2026-10-07),
   verified against `https://tranco-list.eu/download/K9Z7W/1000000`.
-- Installed clean release `ae3cebd` passes all eight local Automations viewer,
+- Clean release `40b43d7` passes all nine local Automations viewer,
   navigation and history checks. Its SHA-256 is
-  `445214803d48c18a339966c472429b1e6b62a95fda5ae6398ed24b2a3d7ca0b6`.
-  The previous clean release `6a00743` passed the
-  Wikipedia/MDN/GitHub/React/Python five-page interaction pilot:
-  fetched content, JPEG/PNG decoding, scroll, resize/DPR, available search editing,
-  link click, Back and viewer stability. Zero pilot failures or restarts; peak
-  native RSS 93,085,696 bytes.
-  The public Automations viewer still uses Chromium. A brief pilot does not
+  `4d57070aea53b9876474e9d2795df23efebabea20c847f7ce41179daa0b6dd10`.
+  The stricter NPR live probe reaches the National page's title and content,
+  clicks Back to the homepage, and passes image decoding and viewer stability.
+  The public Automations viewer still uses Chromium. Brief probes do not
   establish application-specific correctness, visual fidelity or endurance.
 - The pilot reproduced and fixed repeated full-page layout during `innerText`
   reads (1,200 labels now complete within the script budget), destructive DOM
@@ -43,38 +40,44 @@
   exceptions incorrectly canceling link activation, and lost client route history.
   Back/Forward now preserve same-document identity and state; restored documents
   retain their response CSP. The focused regressions pass.
-- The broader 20-page diagnostic pilot finished at 03:55 UTC with raw counts
-  of 14 passes, six failures/restarts and peak native RSS 658,079,744 bytes.
-  These are not acceptance counts: Bloomberg's robot challenge was wrongly
-  counted as a pass, and Yahoo's legitimate finance-host redirect was rejected.
-  The runner now rejects branded challenges, independently verifies redirect
-  destinations, and checks linked-page content. Original results remain in
-  `tmp/browser-campaign/complex-pilot`. Reuters, Bluehost and Autodesk failed
-  content checks; Forbes and Wired failed navigation. This provisional pilot cannot
-  substitute for the completed 1,000-page selection or the 24-hour run.
-  `scripts/browser-campaign.mjs` records every failure, completed checks, native
-  restarts, decoding/reconnect counters, memory and artifact hashes.
-  The stricter rerun on `5ae407b` finished at 04:27 UTC: 12 passes, eight
-  failures/restarts, peak RSS 705,077,248 bytes; results in
-  `tmp/browser-campaign/complex-pilot-v2`. Open failures: NPR's `_pjax` destination
-  mismatch/reference-fetch timeout, Reuters/Bluehost/Bloomberg challenge or thin
-  content, Forbes click, empty MLB linked game, intermittent Wired evaluation
-  timeout, and Autodesk thin content. Native failures remain in the corpus.
-- Forbes exposed missing namespace-aware element attributes. `bb1fab4` adds
-  namespace identity, parsing/cloning, mutation metadata and quota regressions;
-  the optimized browser now renders Forbes instead of its client-side 500 page.
-  Forbes still intermittently exceeds the viewer's 15-second navigation timeout.
-  A direct timing probe measured navigation at 12.9 seconds, text evaluation at
-  3.2 seconds, and JPEG rendering at 1.6 seconds; performance remains open.
-  `5ae407b` reuses revision/viewport-aware layout for screenshots and native
-  reads. Repeated Forbes JPEGs measured about 165 ms after a 1.8-second first
-  frame; it did not improve initial navigation. Scroll, DPR, media-query and
-  mutation pixel regressions pass. `ae3cebd` applies Forbes's previously ignored
-  `@layer garden` styles, including layer order and reversed important priority;
-  all three new cascade regressions pass. Its click still fails: press reaches
-  the anchor, release reaches a different DIV. Investigate the existing
-  `__recentMeasuredElements` hit-test override: reading bounds forces a hit for
-  1.5 seconds, potentially masking the real layout target until release.
+- The latest completed 20-page diagnostic pilot (`f52eb21`, 05:07 UTC)
+  passed 12 pages and failed eight, with eight restarts and peak sampled RSS
+  2,571,747,328 bytes. Failures: Reuters thin content, Forbes Back timeout,
+  empty MLB/Time linked content, Bluehost/Bloomberg challenges, Dell search
+  input not actionable, and Autodesk thin content. NPR and Wired passed.
+  Results are in `tmp/browser-campaign/complex-pilot-v4`. Earlier pilot
+  aggregates are superseded; native failures cannot exclude corpus pages.
+  This run predates the shared-script cache cap; Wired's memory growth needs
+  further investigation and cannot yet be attributed to that cache.
+  `scripts/browser-campaign.mjs` records failures, completed checks, restarts,
+  decoding/reconnect counters, memory and artifact hashes. URL changes alone
+  cannot pass linked-content checks: the runner waits for changed content.
+  After this pilot, the wait also tolerates transient empty route-loading
+  states; that adjustment passes the delayed-content regression but has not
+  yet been verified on MLB or Time.
+- Forbes now renders after namespace-aware attributes (`bb1fab4`) and cascade
+  layers (`ae3cebd`). Geometry reads no longer override hit testing (`29b28e9`);
+  painting and hit testing share hierarchical stacking-context order (`4a74ff5`).
+  An isolated viewer probe passes link click and Back, but the broader pilot
+  still reproduces a 15-second Back timeout. Initial navigation also remains
+  intermittent. `5ae407b` caches repeated layout; bounded parsed-selector reuse
+  (`33ea25e`) reduced controlled viewport/layout fixture times from 97–100 ms
+  to 22–25 ms, without caching match results or including pre-existing edits.
+- NPR exposed missing anchor query mutation (`f93c643`), replacement navigation
+  incorrectly adding history entries (`14a9d8b`), and legacy event construction
+  throwing before click cancellation (`f52eb21`). Focused regressions and an
+  independent Chromium replacement-history reference pass. The final NPR probe
+  passes actual National-page content and Back with the stricter runner; earlier
+  URL-only or unchanged-content results are not accepted as destination loads.
+- Endurance resource work: the process-wide live script cache was unbounded.
+  `40b43d7` adds a 256-entry / 64 MiB source-and-URL cap; active documents
+  retain their sources when the shared cache evicts entries. Isolated Wired
+  article probes still peak at 2,586,763,264 bytes before the cap and
+  2,590,400,512 bytes afterward, with 9,456 elements and one current-document
+  history entry. The cap does not resolve this peak. Both probes pass link
+  content, Back and viewer checks. Measure layout/style allocation and pending
+  network response ownership next; neither is established as the cause.
+  Browser history also retains HTML across visits and needs an endurance bound.
 - Link/form navigation previously bypassed the response loader used by
   `Page.navigate`, losing CSP or early initialization. `e1fa86e` unifies ordinary
   HTTP loading, preserves delayed responses/cancellation, and avoids the old
@@ -111,8 +114,8 @@
   preview's half-block assertion, duplicate iframe messages in conformance
   suite 24, and missing first-contentful-paint in suite 25. The workspace with
   pre-existing edits passed 2,583 tests before the final two history regressions,
-  which also pass. After namespace/navigation/layout-cache/cascade fixes, the workspace
-  passes all 2,591 Rust tests including doc tests, using the required command
+  which also pass. After the navigation, layout, event and cache fixes, the workspace
+  passes all 2,602 Rust tests including doc tests, using the required command
   with four threads and authorized local sockets. An earlier high-concurrency run had seven status-transition
   failures; the full 2,249-test integration target passed with four threads.
   Formatting has existing differences; strict layout Clippy stops at `snapshot.rs`'s existing
