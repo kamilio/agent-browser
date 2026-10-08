@@ -27,9 +27,9 @@
   not the native 24-hour acceptance run.
   The 5,000 candidates exactly match permanent Tranco list `K9Z7W` (2026-10-07),
   verified against `https://tranco-list.eu/download/K9Z7W/1000000`.
-- Clean release `e6041ba` passes all nine local Automations viewer,
+- Clean release `9aafec6` passes all nine local Automations viewer,
   navigation and history checks. Its SHA-256 is
-  `6211ad8a1407470fc553609bc692343a1db1c2a1842972540cd8d6419d2de43b`.
+  `5a8e4db355dfb7bf5a5629b34a439072b12d9e25b5c3f8e4434b4fa506763fa0`.
   The stricter NPR live probe reaches the National page's title and content,
   clicks Back to the homepage, and passes image decoding and viewer stability.
   The public Automations viewer still uses Chromium. Brief probes do not
@@ -104,6 +104,26 @@
   stability. The earlier server denial remains a reliability concern.
   Live text sizing remains approximate; flex wrapping, reversal, stretching and
   general content-box fidelity are not established by this single-line fix.
+- `67a44a9` fixes Wired's overlapping content rows: `flex-flow: row wrap`
+  now expands into applied longhands, forms lines before flexible sizing, and
+  resolves each line independently. Row/column gaps, cross-axis line alignment
+  and wrap-reverse are covered by pixel/hit/geometry regressions; the reduced
+  alignment fixture matches Chromium. Clean source passes all 102 layout tests
+  and nine viewer/history checks. Wired's clean one-page probe passes actual
+  article content, Back and viewer stability (`tmp/browser-campaign/wired-wrap-pilot`,
+  06:04 UTC), with nine decoded frames and peak sampled RSS 648,765,440 bytes.
+  The debug live probe timed out; optimized validation is the accepted result.
+  The full workspace run passed 2,619 tests and failed two async status assertions
+  (robotics/ARPES). Both fixtures have no flex CSS and pass individually; text
+  containment assertions previously read once without waiting for fetch callbacks.
+  `9aafec6` makes positive/negated text containment assertions retry against the
+  current element while running timers and promise callbacks. Missing elements
+  and closed-page errors cannot pass negation. Four clean-source regressions
+  pass, including a delayed local HTTP response. The full workspace with
+  pre-existing edits passes all 2,625 tests; clean release passes nine viewer/
+  history checks. Browser Clippy completes with existing warnings and none in
+  the new helper. Other assertion methods are unchanged. The 20-page v8 pilot
+  is running against this release; it is not the 24-hour acceptance run.
 - Additional CSS correctness work remains: custom-property declarations must
   finish cascading before resolving ordinary properties that use `var()`.
   A higher-specificity variable override can currently arrive after its consumer.
@@ -144,7 +164,7 @@
   suite 24, and missing first-contentful-paint in suite 25. The workspace with
   pre-existing edits passed 2,583 tests before the final two history regressions,
   which also pass. After the navigation, layout, event and cache fixes, the workspace
-  passes all 2,617 Rust tests including doc tests, using the required command
+  passes all 2,625 Rust tests including doc tests, using the required command
   with four threads and authorized local sockets. The clean flex release also
   passes all 95 layout tests; the clean fetch release passes four lifecycle
   regressions, and the clean translation release passes four translation
