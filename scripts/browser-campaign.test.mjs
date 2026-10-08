@@ -4,7 +4,30 @@ import {
 	createCampaignBrowser,
 	exercisePage,
 	coverageGate,
+	assertPageContent,
 } from "./browser-campaign.mjs";
+
+test("decoded branded bot checks cannot count as application content", () => {
+	const snapshot = {
+		title: "Bloomberg - Are you a robot?",
+		text: "Please verify you are human. ".repeat(20),
+	};
+	expect(() => assertPageContent(snapshot)).toThrow(
+		"Website challenge or error",
+	);
+	expect(() =>
+		assertPageContent({
+			title: "reuters.com",
+			text: "Please enable JS and disable any ad blocker",
+		}),
+	).toThrow("Website challenge or error");
+	expect(() =>
+		assertPageContent({
+			title: "Cloudflare developer documentation",
+			text: "Useful API documentation. ".repeat(20),
+		}),
+	).not.toThrow();
+});
 
 test("short, incomplete, restarted, and failing runs cannot satisfy the broad coverage gate", () => {
 	const complete = {
@@ -34,6 +57,13 @@ test.skipIf(process.env.AUTOMATIONS_VIEWER_TEST !== "1")(
 			hostname: "127.0.0.1",
 			port: 0,
 			fetch(request) {
+				if (new URL(request.url).pathname === "/challenge")
+					return new Response(
+						"<!doctype html><title>Bloomberg - Are you a robot?</title><p>" +
+							"Please verify you are human. ".repeat(20) +
+							"</p>",
+						{ headers: { "content-type": "text/html" } },
+					);
 				const second = new URL(request.url).pathname === "/second";
 				return new Response(
 					`<!doctype html><title>${second ? "Second page" : "Campaign fixture"}</title><style>body{background:#def;margin:20px}article{height:1400px}</style><h1>${second ? "Second page" : "Campaign fixture"}</h1><article><p>${"Meaningful fixture content. ".repeat(20)}</p><input type="search" aria-label="Search fixture"><a href="/second">Read the second page</a></article>`,
@@ -62,6 +92,19 @@ test.skipIf(process.env.AUTOMATIONS_VIEWER_TEST !== "1")(
 			expect(result.checks).toContain("link-click");
 			expect(result.checks).toContain("history-back");
 			expect(result.framesDecoded).toBeGreaterThan(0);
+			let failure;
+			try {
+				await exercisePage(
+					browser,
+					{ url: new URL("/challenge", server.url).href },
+					{ dwellMs: 0 },
+				);
+			} catch (error) {
+				failure = error;
+			}
+			expect(failure?.message).toContain("Website challenge or error");
+			expect(failure?.observedPage?.title).toBe("Bloomberg - Are you a robot?");
+			expect(failure?.completedChecks).toEqual([]);
 		} finally {
 			try {
 				await browser?.close();

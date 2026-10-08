@@ -31,3 +31,10 @@ test("a reachable challenge or blank page is not a measured application", () => 
   expect(() => complexityScore({ ...document, nodes: Infinity })).toThrow();
   expect(complexityScore({ ...document, nodes: 10000 })).toBeGreaterThan(complexityScore(document));
 });
+
+test("selection rechecks branded challenges from older profile runs", () => {
+  const challenge = { ...document, title: "Bloomberg - Are you a robot?" };
+  expect(documentStatus(challenge)).toBe("challenge-or-error");
+  expect(documentStatus({ ...document, title: "reuters.com", excerpt: "Please enable JS and disable any ad blocker" })).toBe("challenge-or-error");
+  expect(() => selectCorpus([{ status: "profiled", score: 200, document: challenge }], 1)).toThrow("Only 0 eligible");
+});

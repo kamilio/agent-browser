@@ -13,6 +13,7 @@ import {
 } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isChallengePage } from "./corpus-profile.mjs";
 
 const uniqueSelectorSource = `function uniqueSelector(element) {
   let path='';
@@ -209,6 +210,18 @@ export async function createCampaignBrowser(binary, automations) {
 	}
 }
 
+export function assertPageContent(snapshot) {
+	assert(
+		!isChallengePage(snapshot),
+		`Website challenge or error: ${snapshot.title}`,
+	);
+	assert(snapshot.text?.length >= 100, "Page has insufficient content");
+	assert(
+		!snapshot.title.startsWith("CDP Target"),
+		"Generated placeholder is not a fetched page",
+	);
+}
+
 export async function exercisePage(
 	browser,
 	page,
@@ -216,6 +229,7 @@ export async function exercisePage(
 ) {
 	const started = performance.now(),
 		checks = [];
+	let observedPage;
 	try {
 		await onStage("navigation");
 		const before = await browser.viewer("({...campaignProbe})");
@@ -223,17 +237,13 @@ export async function exercisePage(
 		await browser.ready(before.decoded);
 		await onStage("content");
 		const snapshot = await browser.command({ command: "snapshot" });
-		assert(snapshot.text?.length >= 100, "Page has insufficient content");
-		assert(
-			!/^(just a moment|access denied|attention required|403 forbidden)/i.test(
-				snapshot.title,
-			),
-			"Website challenge or error",
-		);
-		assert(
-			!snapshot.title.startsWith("CDP Target"),
-			"Generated placeholder is not a fetched page",
-		);
+		observedPage = {
+			url: snapshot.url,
+			title: snapshot.title,
+			textLength: snapshot.text?.length ?? 0,
+			excerpt: snapshot.text?.slice(0, 500),
+		};
+		assertPageContent(snapshot);
 		checks.push("navigation", "content", "viewer-decode");
 		await onStage("png");
 		const png = await browser.command({ command: "screenshot" });
@@ -364,6 +374,7 @@ export async function exercisePage(
 		};
 	} catch (error) {
 		error.completedChecks = checks;
+		error.observedPage = observedPage;
 		throw error;
 	}
 }
@@ -431,6 +442,9 @@ export async function main(args) {
 			.digest("hex"),
 		runnerSha256: createHash("sha256")
 			.update(await readFile(import.meta.path))
+			.digest("hex"),
+		classifierSha256: createHash("sha256")
+			.update(await readFile(resolve(import.meta.dir, "corpus-profile.mjs")))
 			.digest("hex"),
 		pages: pages.length,
 		durationMs,
@@ -511,6 +525,7 @@ export async function main(args) {
 					stage: run.stage,
 					details: run.stageDetails,
 					checks: error.completedChecks ?? [],
+					observedPage: error.observedPage,
 					error: String(error.message).slice(0, 2000),
 					elapsedMs: Math.round(performance.now() - visitStarted),
 				};

@@ -16,10 +16,16 @@ export function complexityScore(document) {
   return Math.round(terms.reduce((sum, [value, weight]) => sum + weight * Math.log2(1 + value), 0) * 100) / 100;
 }
 
+export function isChallengePage({ title = "", text = "", excerpt = "" }) {
+  const heading = title.trim();
+  if (/\b(just a moment|access denied|attention required|security verification|robot or human|are you (?:a )?robot|verify (?:you are|you're) human|pardon our interruption|403 forbidden|404 not found)\b/i.test(heading)) return true;
+  const introduction = (text || excerpt).slice(0, 1500);
+  return /please enable (?:js|javascript) and disable (?:any |your )?ad blocker|enable javascript and cookies to continue|we(?:'ve| have) detected unusual activity/i.test(introduction);
+}
+
 export function documentStatus(document) {
   if (document.httpStatus >= 400) return "http-error";
-  if (/^(just a moment|access denied|attention required|security verification|robot or human|403 forbidden|404 not found)/i.test(document.title.trim()))
-    return "challenge-or-error";
+  if (isChallengePage(document)) return "challenge-or-error";
   if (document.textLength < 100 && document.controls < 3) return "empty-or-thin";
   if (!/^https?:\/\//.test(document.url)) return "non-web-document";
   return "profiled";
@@ -28,7 +34,7 @@ export function documentStatus(document) {
 export function selectCorpus(records, count) {
   const eligible = new Map();
   for (const record of records) {
-    if (record.status !== "profiled") continue;
+    if (record.status !== "profiled" || documentStatus(record.document) !== "profiled") continue;
     const key = new URL(record.document.url);
     key.hash = "";
     const previous = eligible.get(key.href);
@@ -124,6 +130,7 @@ export async function main(args) {
       selection: "Weighted log complexity of reference-browser DOM, scripts, controls, frames, graphics and resources",
       candidateSource: profile.source, candidateInputSha256: profile.inputSha256,
       profilerSha256: profile.profilerSha256, settleMs: profile.settleMs,
+      selectorSha256: createHash("sha256").update(await readFile(import.meta.path)).digest("hex"),
       candidateResultsSha256: createHash("sha256").update(await readFile(options.input)).digest("hex"),
       candidateCount: records.length, pages: corpus }, null, 2) + "\n", { flag: "wx" });
     console.log(JSON.stringify({ selected: corpus.length, output: options.output }));
