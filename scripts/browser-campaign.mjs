@@ -380,8 +380,10 @@ export async function exercisePage(
 			do {
 				linkedPage = await browser.command({ command: "snapshot" });
 				if (
-					linkedPage.title !== previousContent.title ||
-					linkedPage.text !== previousContent.text
+					isChallengePage(linkedPage) ||
+					(linkedPage.text?.length >= 100 &&
+						(linkedPage.title !== previousContent.title ||
+							linkedPage.text !== previousContent.text))
 				)
 					break;
 				await sleep(200);
