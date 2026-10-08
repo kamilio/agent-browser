@@ -2030,13 +2030,14 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
             Function::new(
                 ctx.clone(),
                 move |ctx: Ctx<'_>, raw_id: i64| -> JsResult<String> {
-                    let dom = st.borrow();
+                    let mut dom = st.borrow_mut();
                     if dom.is_closed() {
                         return Err(throw_dom_err(&ctx, DomError::Closed));
                     }
                     let id = NodeId(raw_id as u64);
-                    let layout = LayoutTree::compute(&dom.tree, 1280.0, 720.0);
-                    Ok(extract_visible_text_from_node(&dom.tree, &layout, id))
+                    dom.layout();
+                    let layout = &dom.cached_layout.as_ref().unwrap().3;
+                    Ok(extract_visible_text_from_node(&dom.tree, layout, id))
                 },
             )?,
         )?;
