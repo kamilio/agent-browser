@@ -9,7 +9,7 @@ use agent_browser_media::{
     SoftwareWebGl2Context, ZoomAdaptiveJitterBuffer, ZoomGalleryTile, ZoomWebGlGalleryCompositor,
 };
 use agent_browser_net::{
-    CookieJar, HttpClient, IncomingHttpRequest, LiveHttpServer, LiveSocketTransport,
+    CookieJar, HttpClient, HttpResponse, IncomingHttpRequest, LiveHttpServer, LiveSocketTransport,
     LiveTcpWebSocket, RawHttpExchange, WebSocketOpcode, decode_client_frame, encode_server_frame,
 };
 
@@ -88,7 +88,7 @@ struct CdpTargetEntry {
 
 struct InFlightNavigation {
     generation: u64,
-    rx: std::sync::mpsc::Receiver<Result<(String, String, CookieJar), String>>,
+    rx: std::sync::mpsc::Receiver<Result<(HttpResponse, CookieJar), String>>,
 }
 
 impl CdpTargetEntry {
@@ -802,6 +802,8 @@ impl CdpTargetEntry {
         if raw.trim().is_empty() {
             return;
         }
+        // A newer navigation supersedes an older response still in flight.
+        self.in_flight_nav = None;
         let method = extract_json_string_field(&raw, "method").unwrap_or_else(|| "GET".to_owned());
         let nav_url = extract_json_string_field(&raw, "url").unwrap_or_else(|| self.url.clone());
         let body = extract_json_string_field(&raw, "body").unwrap_or_default();
@@ -866,7 +868,9 @@ impl CdpTargetEntry {
                     }
                 }
             }
-            if nav_url.starts_with("http://127.0.0.1:") || nav_url.starts_with("http://localhost:") {
+            {
+                hdrs.push(("Accept-Language".to_owned(), self.session.identity.accept_language.clone()));
+                hdrs.push(("User-Agent".to_owned(), self.session.identity.user_agent.clone()));
                 let nav_gen = extract_json_u64_field(&raw, "gen").unwrap_or(1);
                 let method_clone = req_method.to_owned();
                 let url_clone = nav_url.clone();
@@ -880,7 +884,7 @@ impl CdpTargetEntry {
                     let mut transport = LiveSocketTransport::new(Duration::from_secs(10));
                     let res = client
                         .fetch(&mut transport, &mut jar, &method_clone, &url_clone, hdrs_clone, body_clone.as_deref(), 8)
-                        .map(|resp| (resp.final_url.href(), resp.body_text(), jar))
+                        .map(|resp| (resp, jar))
                         .map_err(|e| e.to_string());
                     let _ = tx.send(res);
                 });
@@ -890,18 +894,13 @@ impl CdpTargetEntry {
                     Duration::from_millis(12)
                 };
                 match rx.recv_timeout(wait_dur) {
-                    Ok(Ok((final_href, resp_html, updated_jar))) => {
+                    Ok(Ok((response, updated_jar))) => {
                         let stopped_gen = self.session.evaluate_to_string("String(Number(globalThis.__stoppedNavGen || 0))")
                             .ok()
                             .and_then(|s| s.trim().parse::<u64>().ok())
                             .unwrap_or(0);
                         if stopped_gen < nav_gen {
-                            self.session.set_cookie_jar(updated_jar);
-                            let html_with_init = prepend_cdp_init_scripts(self, &resp_html);
-                            let _ = self.session.navigate_html(&final_href, &html_with_init);
-                            self.url = final_href.clone();
-                            self.pending_navigated_urls.push(final_href);
-                            self.apply_bindings_and_init_scripts();
+                            self.complete_pending_http_navigation(response, updated_jar);
                         }
                     }
                     Ok(Err(_)) => {}
@@ -913,8 +912,6 @@ impl CdpTargetEntry {
                     }
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {}
                 }
-            } else if self.session.navigate_request_live_socket(req_method, &nav_url, hdrs, body_slice).is_ok() {
-                self.apply_bindings_and_init_scripts();
             }
         } else if method == "RELOAD" {
             let _ = self.session.evaluate("globalThis.__cdpPendingEvals = {}; if (globalThis.performance && typeof host !== 'undefined' && typeof host.nextTimeOrigin === 'function') { globalThis.performance.timeOrigin = host.nextTimeOrigin(); }");
@@ -922,6 +919,15 @@ impl CdpTargetEntry {
             if !reload_url.is_empty() {
                 self.pending_navigated_urls.push(reload_url);
             }
+        }
+    }
+
+    fn complete_pending_http_navigation(&mut self, response: HttpResponse, cookies: CookieJar) {
+        if let Ok(outcome) = load_cdp_http_response(self, response, cookies)
+            && outcome.error_text.is_none()
+            && !outcome.is_download
+        {
+            self.pending_navigated_urls.push(self.url.clone());
         }
     }
 
@@ -935,13 +941,8 @@ impl CdpTargetEntry {
                 return;
             }
             match in_flight.rx.try_recv() {
-                Ok(Ok((final_href, resp_html, updated_jar))) => {
-                    self.session.set_cookie_jar(updated_jar);
-                    let html_with_init = prepend_cdp_init_scripts(self, &resp_html);
-                    let _ = self.session.navigate_html(&final_href, &html_with_init);
-                    self.url = final_href.clone();
-                    self.pending_navigated_urls.push(final_href);
-                    self.apply_bindings_and_init_scripts();
+                Ok(Ok((response, updated_jar))) => {
+                    self.complete_pending_http_navigation(response, updated_jar);
                 }
                 Ok(Err(_)) => {}
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
@@ -4523,11 +4524,47 @@ struct CdpNavigationOutcome {
     is_download: bool,
 }
 
+fn load_cdp_http_response(
+    target: &mut CdpTargetEntry,
+    response: HttpResponse,
+    cookies: CookieJar,
+) -> Result<CdpNavigationOutcome, String> {
+    let is_download = response.headers.iter().any(|(k, v)| {
+        (k.eq_ignore_ascii_case("content-disposition") && v.to_ascii_lowercase().contains("attachment"))
+            || (k.eq_ignore_ascii_case("content-type") && v.to_ascii_lowercase().contains("application/octet-stream"))
+    });
+    if is_download {
+        return Ok(CdpNavigationOutcome {
+            error_text: Some("net::ERR_ABORTED"),
+            is_download: true,
+        });
+    }
+    target.session.set_cookie_jar(cookies);
+    let final_href = response.final_url.href();
+    let body = if target.script_execution_disabled {
+        strip_all_script_tags(&response.body_text())
+    } else {
+        response.body_text()
+    };
+    let init_script = if target.script_execution_disabled {
+        String::new()
+    } else {
+        cdp_init_script(target)
+    };
+    target
+        .session
+        .navigate_html_with_policy_and_init(&final_href, &body, &response.csp_headers, &init_script)
+        .map_err(|e| e.to_string())?;
+    target.url = final_href;
+    Ok(CdpNavigationOutcome::default())
+}
+
 fn navigate_cdp_target(
     target: &mut CdpTargetEntry,
     url: &str,
     explicit_html: Option<&str>,
 ) -> Result<CdpNavigationOutcome, String> {
+    target.in_flight_nav = None;
     let parsed_url = agent_browser_net::ParsedUrl::parse(url).ok();
     let is_web_url = parsed_url.as_ref().is_some_and(|url| {
         matches!(url.scheme.as_str(), "http" | "https")
@@ -4588,35 +4625,9 @@ fn navigate_cdp_target(
             None,
             8,
         ) {
-            let is_download = resp.headers.iter().any(|(k, v)| {
-                (k.eq_ignore_ascii_case("content-disposition") && v.to_ascii_lowercase().contains("attachment"))
-                    || (k.eq_ignore_ascii_case("content-type") && v.to_ascii_lowercase().contains("application/octet-stream"))
-            });
-            if is_download {
-                return Ok(CdpNavigationOutcome {
-                    error_text: Some("net::ERR_ABORTED"),
-                    is_download: true,
-                });
-            }
-            target.session.set_cookie_jar(cookies);
-            let final_href = resp.final_url.href();
-            let body = if target.script_execution_disabled {
-                strip_all_script_tags(&resp.body_text())
-            } else {
-                resp.body_text()
-            };
-            let init_script = if target.script_execution_disabled {
-                String::new()
-            } else {
-                cdp_init_script(target)
-            };
-            target
-                .session
-                .navigate_html_with_policy_and_init(&final_href, &body, &resp.csp_headers, &init_script)
-                .map_err(|e| e.to_string())?;
-            target.url = final_href;
+            let outcome = load_cdp_http_response(target, resp, cookies)?;
             target.sync_metadata();
-            return Ok(CdpNavigationOutcome::default());
+            return Ok(outcome);
         } else {
             return Ok(CdpNavigationOutcome {
                 error_text: Some("net::ERR_CONNECTION_REFUSED"),

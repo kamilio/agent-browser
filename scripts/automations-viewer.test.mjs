@@ -96,6 +96,70 @@ test.skipIf(process.env.AUTOMATIONS_VIEWER_TEST !== "1")(
 );
 
 test.skipIf(process.env.AUTOMATIONS_VIEWER_TEST !== "1")(
+  "link and form navigation preserve response policy and trusted initialization on every HTTP host",
+  async () => {
+    const automations = resolve(process.env.AUTOMATIONS_REPO ?? resolve(import.meta.dir, "../../../automations"));
+    const { Cdp } = await import(pathToFileURL(resolve(automations, "packages/browser/src/cdp.ts")).href);
+    const binary = resolve(process.env.AGENT_BROWSER_TEST_BINARY ?? resolve(import.meta.dir, "../target/debug/agent-browser"));
+    const requests = [];
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+      const path = new URL(request.url).pathname;
+      requests.push({ path, method: request.method, body: await request.text() });
+      if (path === "/start") return new Response('<a id="next" href="/landing">Next document</a><form id="form" method="post" action="/policy"><input name="answer" value="42"></form>');
+      if (path === "/policy") {
+        await Bun.sleep(100); // Exercise completion after the initial request poll.
+        return new Response('<title>Protected response</title><script>globalThis.untrustedScript=true</script>', { headers: { "content-security-policy": "script-src \'none\'" } });
+      }
+      if (path === "/slow") { await Bun.sleep(200); return new Response('<title>Superseded response</title>'); }
+      return new Response('<title>Linked response</title><script>document.body.setAttribute("data-init",globalThis.trustedInit)</script>');
+    }});
+    let connection;
+    try {
+      connection = await Cdp.launch(binary, { backend: "agent-browser" });
+      const { targetId } = await connection.send("Target.createTarget", { url: "about:blank" });
+      const { sessionId } = await connection.send("Target.attachToTarget", { targetId, flatten: true });
+      const send = (method, params = {}) => connection.send(method, params, sessionId);
+      const read = async expression => {
+        const result = await send("Runtime.evaluate", { expression, returnByValue: true });
+        assert(!result.exceptionDetails, JSON.stringify(result.exceptionDetails));
+        return result.result.value;
+      };
+      const waitFor = async title => {
+        const deadline = performance.now() + 5000;
+        while (await read("document.title") !== title) {
+          assert(performance.now() < deadline, `Navigation to ${title} timed out`);
+          await Bun.sleep(20);
+        }
+      };
+      await send("Page.addScriptToEvaluateOnNewDocument", { source: "globalThis.trustedInit='installed'" });
+      for (const host of ["127.0.0.1", "localhost."]) {
+        const start = `http://${host}:${server.port}/start`;
+        await send("Page.navigate", { url: start });
+        await read("document.getElementById('next').click(); true");
+        await waitFor("Linked response");
+        assert.equal(await read("document.body.getAttribute('data-init')"), "installed");
+        await send("Page.navigate", { url: start });
+        await read("document.getElementById('form').requestSubmit(); true");
+        await waitFor("Protected response");
+        assert.equal(await read("typeof untrustedScript"), "undefined");
+        assert.equal(await read("trustedInit"), "installed");
+        await read("location.href='/slow'; true");
+        await send("Page.navigate", { url: `http://${host}:${server.port}/landing` });
+        await Bun.sleep(250);
+        assert.equal(await read("document.title"), "Linked response");
+      }
+      assert.deepEqual(requests.filter(r => r.path === "/policy").map(({ method, body }) => ({ method, body })), [
+        { method: "POST", body: "answer=42" }, { method: "POST", body: "answer=42" },
+      ]);
+    } finally {
+      try { await connection?.close(); }
+      finally { await server.stop(true); }
+    }
+  },
+  30000,
+);
+
+test.skipIf(process.env.AUTOMATIONS_VIEWER_TEST !== "1")(
   "CDP fetches ordinary HTTP hosts and redirects instead of generating a placeholder",
   async () => {
     const automations = resolve(process.env.AUTOMATIONS_REPO ?? resolve(import.meta.dir, "../../../automations"));
