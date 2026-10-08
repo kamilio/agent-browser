@@ -1,0 +1,60 @@
+use agent_browser_page_runtime::{Limits, PageRuntime};
+use std::time::Duration;
+
+#[test]
+fn legacy_events_initialize_and_allow_client_navigation_to_cancel_default_activation() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 * 1024 * 1024,
+            stack_bytes: 512 * 1024,
+            source_bytes: 1024 * 1024,
+        },
+        "<body><a href='/next'>Next page</a></body>",
+        "https://events.example/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
+        let unloads = 0;
+        document.addEventListener('app:unload', () => unloads++);
+        const link = document.querySelector('a');
+        link.addEventListener('click', click => {
+            const event = document.createEvent('Event');
+            event.initEvent('app:unload', true, true);
+            document.dispatchEvent(event);
+            click.preventDefault();
+        });
+        link.click();
+        if (unloads !== 1 || globalThis.__pendingPageNavigation)
+            throw Error('Legacy event interrupted client navigation cancellation');
+        for (const name of ['Event', 'Events', 'HTMLEvents', 'CustomEvent']) {
+            const event = document.createEvent(name);
+            if (event.type !== '') throw Error('Legacy event starts with a type');
+            try { document.dispatchEvent(event); throw Error('Uninitialized dispatch allowed'); }
+            catch (error) { if (error.name !== 'InvalidStateError') throw error; }
+            event.initEvent('ready', false, true);
+            if (!document.dispatchEvent(event)) throw Error('Initialized event canceled');
+        }
+        const custom = document.createEvent('CustomEvent');
+        const payload = { route: '/next' };
+        custom.initCustomEvent('route', true, true, payload);
+        if (!(custom instanceof CustomEvent) || custom.detail !== payload || !custom.bubbles)
+            throw Error('Custom event initialization lost data');
+        document.addEventListener('route', event => {
+            event.initCustomEvent('changed', false, false, null);
+            if (event.type !== 'route' || event.detail !== payload) throw Error('Reinitialized during dispatch');
+            event.preventDefault();
+        });
+        if (document.dispatchEvent(custom)) throw Error('Cancellation ignored');
+        custom.initCustomEvent('again');
+        if (custom.defaultPrevented || custom.target !== null || custom.detail !== null)
+            throw Error('Reinitialization did not reset state');
+        const empty = new Event('');
+        if (!new EventTarget().dispatchEvent(empty)) throw Error('Constructor event is not initialized');
+        "#,
+        "legacy-events.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+}

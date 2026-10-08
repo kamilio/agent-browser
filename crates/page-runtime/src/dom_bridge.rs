@@ -2681,7 +2681,7 @@ const BOOTSTRAP_SCRIPT: &str = r#"
 
     class Event {
         constructor(type, init = {}) {
-            if (typeof type !== 'string' || type.length === 0 || type.length > 256) {
+            if (typeof type !== 'string' || type.length > 256) {
                 throw new TypeError('Invalid event type');
             }
             if (init !== undefined && (typeof init !== 'object' || init === null)) {
@@ -2698,6 +2698,7 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                 eventPhase: 0,
                 path: [],
                 dispatching: false,
+                initialized: true,
                 canceled: false,
                 stopped: false,
                 immediate: false,
@@ -2739,6 +2740,9 @@ const BOOTSTRAP_SCRIPT: &str = r#"
             const st = this[EV_STATE];
             if (st.dispatching) return;
             st.type = String(type);
+            st.initialized = true;
+            st.target = null;
+            st.isTrusted = false;
             st.bubbles = Boolean(bubbles);
             st.cancelable = Boolean(cancelable);
             st.canceled = false;
@@ -2764,6 +2768,11 @@ const BOOTSTRAP_SCRIPT: &str = r#"
             super(type, init);
         }
         get detail() { return this[EV_STATE].detail; }
+        initCustomEvent(type, bubbles = false, cancelable = false, detail = null) {
+            if (this[EV_STATE].dispatching) return;
+            this.initEvent(type, bubbles, cancelable);
+            this[EV_STATE].detail = detail;
+        }
     }
 
     class UIEvent extends Event {
@@ -3036,6 +3045,9 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         dispatchEvent(event) {
             if (!(event instanceof Event)) {
                 throw new TypeError('Expected an Event instance');
+            }
+            if (!event[EV_STATE].initialized || event[EV_STATE].dispatching) {
+                throw new DOMException('Event is uninitialized or already dispatching', 'InvalidStateError');
             }
             const selfObj = (this === undefined || this === null) ? globalThis : this;
             const targetId = selfObj === globalThis ? 0 : selfObj[ID];
@@ -5566,7 +5578,15 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         createTextNode(data) { return wrapNode(host.createNode('text', String(data ?? ''), '')); }
         createComment(data) { return wrapNode(host.createNode('comment', String(data ?? ''), '')); }
         createDocumentFragment() { return wrapNode(host.createNode('fragment', '', '')); }
-        createEvent(_interfaceName) { return new Event(''); }
+        createEvent(interfaceName) {
+            const name = String(interfaceName).toLowerCase();
+            let event;
+            if (['event', 'events', 'htmlevents'].includes(name)) event = new Event('');
+            else if (name === 'customevent') event = new CustomEvent('');
+            else throw new DOMException('Unsupported event interface', 'NotSupportedError');
+            event[EV_STATE].initialized = false;
+            return event;
+        }
         elementFromPoint(x, y) {
             const cx = Number(x);
             const cy = Number(y);
