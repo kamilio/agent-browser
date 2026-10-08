@@ -27,9 +27,9 @@
   not the native 24-hour acceptance run.
   The 5,000 candidates exactly match permanent Tranco list `K9Z7W` (2026-10-07),
   verified against `https://tranco-list.eu/download/K9Z7W/1000000`.
-- Clean release `9aafec6` passes all nine local Automations viewer,
+- Clean release `45fcf70` passes all nine local Automations viewer,
   navigation and history checks. Its SHA-256 is
-  `5a8e4db355dfb7bf5a5629b34a439072b12d9e25b5c3f8e4434b4fa506763fa0`.
+  `ee9837175d6af873852db64a783e3eedef58b057d1470a42314e78bd2981f02b`.
   The stricter NPR live probe reaches the National page's title and content,
   clicks Back to the homepage, and passes image decoding and viewer stability.
   The public Automations viewer still uses Chromium. Brief probes do not
@@ -40,15 +40,14 @@
   exceptions incorrectly canceling link activation, and lost client route history.
   Back/Forward now preserve same-document identity and state; restored documents
   retain their response CSP. The focused regressions pass.
-- The latest completed 20-page diagnostic pilot (`e6041ba`, 05:55 UTC)
-  passed 15 pages and failed five, with five restarts and peak sampled RSS
-  675,328,000 bytes. Failures: Reuters/Autodesk thin content,
-  Bluehost/Bloomberg challenges, and Wired link actionability. Dell, Nike,
-  Forbes and MLB passed this time; previous intermittent failures are not
-  considered eliminated by one pass. Results are in
-  `tmp/browser-campaign/complex-pilot-v7`; earlier aggregates are superseded.
-  Native failures cannot exclude corpus pages. This short run is not
-  application-specific correctness, visual fidelity or endurance acceptance.
+- The latest completed 20-page diagnostic pilot (`9aafec6`, 06:18 UTC)
+  passed 13 pages and failed seven, with seven restarts and peak sampled RSS
+  583,397,376 bytes. Failures: Reuters/Bluehost/Bloomberg challenges, MLB thin
+  linked content, Dell Deals access denial, Wired link did not navigate, and
+  Autodesk thin content. The isolated Wired wrapping success does not establish
+  reliable navigation; the original overlap and the newer click failure differ.
+  Results are in `tmp/browser-campaign/complex-pilot-v8`. Native failures cannot
+  exclude corpus pages. This is not application-specific or endurance acceptance.
 - Nike's new v6 failure was reproduced and fixed by `e6041ba`: its accessibility
   link uses `translateX(-10000%)`, which native previously ignored. Translation
   geometry now moves painting, hit tests and DOM rectangles together while
@@ -122,8 +121,22 @@
   pass, including a delayed local HTTP response. The full workspace with
   pre-existing edits passes all 2,625 tests; clean release passes nine viewer/
   history checks. Browser Clippy completes with existing warnings and none in
-  the new helper. Other assertion methods are unchanged. The 20-page v8 pilot
-  is running against this release; it is not the 24-hour acceptance run.
+  the new helper. Other assertion methods are unchanged.
+- Autodesk's missing text reproduces with scripts loaded: Fresnel's
+  `@media not all and (min-width:0px)` incorrectly hides its hero. CSS ignored
+  `not`, and JavaScript used a different incomplete evaluator. `45fcf70`
+  negates the whole conjunction and shares evaluation with `matchMedia`. Three
+  regressions failed before and pass after; mobile/desktop queries and hit
+  targets match independent Chromium. Clean regressions and nine viewer/history
+  checks pass; the workspace with pre-existing edits passes all 2,628 Rust tests.
+  Runtime Clippy completes with existing warnings, none in the changed code.
+  The clean two-page live probe (`tmp/browser-campaign/media-pilot`, 06:23 UTC)
+  passes Autodesk report navigation, Wired article navigation, Back and viewer
+  stability, with 18 decoded frames, no failures/restarts and peak sampled RSS
+  634,904,576 bytes. This does not establish either whole application. The v9
+  broader pilot is running.
+  The loader's separate 1.5–3.2-second script cutoff remains an investigation;
+  it is not established as Autodesk's cause and has not been changed.
 - Additional CSS correctness work remains: custom-property declarations must
   finish cascading before resolving ordinary properties that use `var()`.
   A higher-specificity variable override can currently arrive after its consumer.
@@ -164,7 +177,7 @@
   suite 24, and missing first-contentful-paint in suite 25. The workspace with
   pre-existing edits passed 2,583 tests before the final two history regressions,
   which also pass. After the navigation, layout, event and cache fixes, the workspace
-  passes all 2,625 Rust tests including doc tests, using the required command
+  passes all 2,628 Rust tests including doc tests, using the required command
   with four threads and authorized local sockets. The clean flex release also
   passes all 95 layout tests; the clean fetch release passes four lifecycle
   regressions, and the clean translation release passes four translation
