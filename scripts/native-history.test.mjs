@@ -127,3 +127,97 @@ test.skipIf(process.env.AUTOMATIONS_VIEWER_TEST !== "1")(
 	},
 	60000,
 );
+
+test.skipIf(process.env.AUTOMATIONS_VIEWER_TEST !== "1")(
+	"location.replace retains one destination entry after client-side routing",
+	async () => {
+		const root = resolve(process.env.AUTOMATIONS_REPO ?? "../../automations");
+		const { Cdp } = await import(
+			pathToFileURL(resolve(root, "packages/browser/src/cdp.ts")).href
+		);
+		const server = Bun.serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			async fetch(request) {
+				const path = new URL(request.url).pathname;
+				// Ensure replacement intent survives the asynchronous response path.
+				if (path === "/destination") await Bun.sleep(100);
+				return new Response(
+					`<!doctype html><title>${path}</title><body>${path}</body>`,
+					{
+						headers: { "content-type": "text/html" },
+					},
+				);
+			},
+		});
+		let c;
+		try {
+			c = await Cdp.launch(
+				resolve(
+					process.env.AGENT_BROWSER_TEST_BINARY ?? "target/debug/agent-browser",
+				),
+				{ backend: "agent-browser" },
+			);
+			const { targetId } = await c.send("Target.createTarget", {
+				url: "about:blank",
+			});
+			const { sessionId } = await c.send("Target.attachToTarget", {
+				targetId,
+				flatten: true,
+			});
+			const send = (method, params = {}) => c.send(method, params, sessionId);
+			const read = async (expression) => {
+				const r = await send("Runtime.evaluate", {
+					expression,
+					returnByValue: true,
+				});
+				assert(!r.exceptionDetails, JSON.stringify(r));
+				return r.result.value;
+			};
+			const waitTitle = async (title) => {
+				const deadline = performance.now() + 5000;
+				let actual;
+				do {
+					actual = await read("document.title").catch(String);
+					if (actual === title) return;
+					await Bun.sleep(20);
+				} while (performance.now() < deadline);
+				assert.equal(actual, title);
+			};
+			for (const clientRoute of [false, true]) {
+				await send("Page.navigate", { url: `${server.url}original` });
+				await waitTitle("/original");
+				await send("Page.navigate", { url: `${server.url}intermediate` });
+				await waitTitle("/intermediate");
+				// PJAX clients may push a route before falling back to a full load.
+				if (clientRoute)
+					await read("history.pushState(null, '', '/route');true");
+				const before = await send("Page.getNavigationHistory");
+				await read(`location.replace('${server.url}destination');true`);
+				await waitTitle("/destination");
+				const after = await send("Page.getNavigationHistory");
+				assert.equal(after.entries.length, before.entries.length);
+				assert.equal(after.currentIndex, before.currentIndex);
+				assert.equal(
+					new URL(after.entries[after.currentIndex].url).pathname,
+					"/destination",
+				);
+				await send("Page.navigateToHistoryEntry", {
+					entryId: after.entries[after.currentIndex - 1].id,
+				});
+				await waitTitle(clientRoute ? "/intermediate" : "/original");
+				assert.equal(
+					await read("location.pathname"),
+					clientRoute ? "/intermediate" : "/original",
+				);
+			}
+		} finally {
+			try {
+				await c?.close();
+			} finally {
+				await server.stop(true);
+			}
+		}
+	},
+	30000,
+);

@@ -88,6 +88,7 @@ struct CdpTargetEntry {
 
 struct InFlightNavigation {
     generation: u64,
+    replace_current: bool,
     rx: std::sync::mpsc::Receiver<Result<(HttpResponse, CookieJar), String>>,
 }
 
@@ -806,6 +807,8 @@ impl CdpTargetEntry {
         self.in_flight_nav = None;
         let method = extract_json_string_field(&raw, "method").unwrap_or_else(|| "GET".to_owned());
         let nav_url = extract_json_string_field(&raw, "url").unwrap_or_else(|| self.url.clone());
+        let replace_current = find_json_field_value_offset(&raw, "replace")
+            .is_some_and(|offset| raw[offset..].starts_with("true"));
         let body = extract_json_string_field(&raw, "body").unwrap_or_default();
         let content_type = extract_json_string_field(&raw, "contentType").unwrap_or_default();
         if method == "HISTORY_BACK" {
@@ -825,7 +828,7 @@ impl CdpTargetEntry {
             if self.fetch_matches_url(&nav_url) {
                 self.url = nav_url.clone();
                 let html_with_init = prepend_cdp_init_scripts(self, "<!doctype html><html><body></body></html>");
-                let _ = self.session.navigate_html(&nav_url, &html_with_init);
+                let _ = self.session.navigate_html_with_policy_and_init(&nav_url, &html_with_init, &[], "", replace_current);
                 self.pending_fetch_paused_urls.push(nav_url);
                 return;
             }
@@ -853,7 +856,7 @@ impl CdpTargetEntry {
                                 if self.fetch_matches_url(&resolved) {
                                     self.url = resolved.clone();
                                     let html_with_init = prepend_cdp_init_scripts(self, "<!doctype html><html><body></body></html>");
-                                    let _ = self.session.navigate_html(&resolved, &html_with_init);
+                                    let _ = self.session.navigate_html_with_policy_and_init(&resolved, &html_with_init, &[], "", replace_current);
                                     self.pending_fetch_paused_urls.push(resolved);
                                     return;
                                 }
@@ -861,7 +864,7 @@ impl CdpTargetEntry {
                         } else {
                             let html = String::from_utf8_lossy(&exch.body).into_owned();
                             let html_with_init = prepend_cdp_init_scripts(self, &html);
-                            let _ = self.session.navigate_html(&nav_url, &html_with_init);
+                            let _ = self.session.navigate_html_with_policy_and_init(&nav_url, &html_with_init, &[], "", replace_current);
                             self.url = nav_url;
                             return;
                         }
@@ -900,13 +903,14 @@ impl CdpTargetEntry {
                             .and_then(|s| s.trim().parse::<u64>().ok())
                             .unwrap_or(0);
                         if stopped_gen < nav_gen {
-                            self.complete_pending_http_navigation(response, updated_jar);
+                            self.complete_pending_http_navigation(response, updated_jar, replace_current);
                         }
                     }
                     Ok(Err(_)) => {}
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                         self.in_flight_nav = Some(InFlightNavigation {
                             generation: nav_gen,
+                            replace_current,
                             rx,
                         });
                     }
@@ -922,8 +926,8 @@ impl CdpTargetEntry {
         }
     }
 
-    fn complete_pending_http_navigation(&mut self, response: HttpResponse, cookies: CookieJar) {
-        if let Ok(outcome) = load_cdp_http_response(self, response, cookies)
+    fn complete_pending_http_navigation(&mut self, response: HttpResponse, cookies: CookieJar, replace_current: bool) {
+        if let Ok(outcome) = load_cdp_http_response(self, response, cookies, replace_current)
             && outcome.error_text.is_none()
             && !outcome.is_download
         {
@@ -942,7 +946,7 @@ impl CdpTargetEntry {
             }
             match in_flight.rx.try_recv() {
                 Ok(Ok((response, updated_jar))) => {
-                    self.complete_pending_http_navigation(response, updated_jar);
+                    self.complete_pending_http_navigation(response, updated_jar, in_flight.replace_current);
                 }
                 Ok(Err(_)) => {}
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
@@ -4528,6 +4532,7 @@ fn load_cdp_http_response(
     target: &mut CdpTargetEntry,
     response: HttpResponse,
     cookies: CookieJar,
+    replace_current: bool,
 ) -> Result<CdpNavigationOutcome, String> {
     let is_download = response.headers.iter().any(|(k, v)| {
         (k.eq_ignore_ascii_case("content-disposition") && v.to_ascii_lowercase().contains("attachment"))
@@ -4553,7 +4558,7 @@ fn load_cdp_http_response(
     };
     target
         .session
-        .navigate_html_with_policy_and_init(&final_href, &body, &response.csp_headers, &init_script)
+        .navigate_html_with_policy_and_init(&final_href, &body, &response.csp_headers, &init_script, replace_current)
         .map_err(|e| e.to_string())?;
     target.url = final_href;
     Ok(CdpNavigationOutcome::default())
@@ -4625,7 +4630,7 @@ fn navigate_cdp_target(
             None,
             8,
         ) {
-            let outcome = load_cdp_http_response(target, resp, cookies)?;
+            let outcome = load_cdp_http_response(target, resp, cookies, false)?;
             target.sync_metadata();
             return Ok(outcome);
         } else {

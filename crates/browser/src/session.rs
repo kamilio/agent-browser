@@ -1345,7 +1345,7 @@ impl BrowserSession {
                         let _ = next_page.set_cookie_jar(self.cookies.clone());
                         let snapshot = next_page.snapshot()?;
                         self.last_snapshot = Some(snapshot);
-                        self.record_history(next_href, next_html, &next_page, &[], "")?;
+                        self.record_history(next_href, next_html, &next_page, &[], "", false)?;
                         self.page = Some(next_page);
                         return self.page.as_mut().ok_or(RuntimeError::Closed);
                     }
@@ -1473,7 +1473,7 @@ impl BrowserSession {
         }
         let snapshot = page.snapshot()?;
         self.last_snapshot = Some(snapshot);
-        self.record_history(final_href, html, &page, &csp_headers, "")?;
+        self.record_history(final_href, html, &page, &csp_headers, "", false)?;
         self.page = Some(page);
         let ua = self.identity.user_agent.clone();
         let langs = self.identity.languages.clone();
@@ -1486,7 +1486,7 @@ impl BrowserSession {
         url: &str,
         html: &str,
     ) -> Result<&mut PageRuntime, RuntimeError> {
-        self.navigate_html_with_policy_and_init(url, html, &[], "")
+        self.navigate_html_with_policy_and_init(url, html, &[], "", false)
     }
 
     pub(crate) fn navigate_html_with_policy_and_init(
@@ -1495,6 +1495,7 @@ impl BrowserSession {
         html: &str,
         csp_headers: &[String],
         init_script: &str,
+        replace_current: bool,
     ) -> Result<&mut PageRuntime, RuntimeError> {
         if let Some(prev) = &self.page {
             if let Ok(jar) = prev.cookie_jar() {
@@ -1529,7 +1530,7 @@ impl BrowserSession {
         }
         let snapshot = page.snapshot()?;
         self.last_snapshot = Some(snapshot);
-        self.record_history(url.to_owned(), html.to_owned(), &page, csp_headers, init_script)?;
+        self.record_history(url.to_owned(), html.to_owned(), &page, csp_headers, init_script, replace_current)?;
         self.page = Some(page);
         let ua = self.identity.user_agent.clone();
         let langs = self.identity.languages.clone();
@@ -1955,10 +1956,12 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         page: &PageRuntime,
         csp_headers: &[String],
         init_script: &str,
+        replace_current: bool,
     ) -> Result<(), RuntimeError> {
         self.sync_page_history()?;
-        self.history.truncate(self.history_index + 1);
-        self.history_details.truncate(self.history_index + 1);
+        let keep = self.history_index + usize::from(!replace_current);
+        self.history.truncate(keep);
+        self.history_details.truncate(keep);
         self.history.push((url, html));
         self.history_details.push(HistoryDetail {
             document_id: page.with_tree(|tree| tree.root().0)?,

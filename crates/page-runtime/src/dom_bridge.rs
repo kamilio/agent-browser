@@ -9813,7 +9813,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         globalThis.clearTimeout(id);
     };
 
-    const applyLocationChange = (rawTarget) => {
+    const applyLocationChange = (rawTarget, replace = false) => {
         const oldURL = host.docStr('url');
         const next = host.setDocUrl(String(rawTarget ?? ''));
         const oldBase = oldURL.split('#')[0];
@@ -9827,7 +9827,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             }
             return;
         }
-        globalThis.__pendingPageNavigation = { method: 'GET', url: next };
+        globalThis.__pendingPageNavigation = { method: 'GET', url: next, replace };
     };
     const liveLocation = {
         get href() { return host.docStr('url'); },
@@ -9872,7 +9872,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             applyLocationChange(u);
         },
         replace(u) {
-            applyLocationChange(u);
+            applyLocationChange(u, true);
         },
         reload() {
             globalThis.__pendingPageNavigation = { method: 'RELOAD', url: host.docStr('url') };
