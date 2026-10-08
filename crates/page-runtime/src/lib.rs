@@ -1,6 +1,7 @@
 //! The Rust browser's QuickJS page-script runtime, DOM bindings, ES module loader,
 //! network/CSP/cookie enforcement, and deterministic timer/event-loop scheduler.
 
+mod async_fetch;
 pub mod dom_bridge;
 mod script_cache;
 pub mod wasm_runtime;

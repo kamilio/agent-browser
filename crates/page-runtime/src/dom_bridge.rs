@@ -37,6 +37,7 @@ pub struct VirtualResponse {
 }
 
 pub struct DomState {
+    pub(crate) async_fetch: crate::async_fetch::AsyncFetchResponses,
     pub tree: DocumentTree,
     pub events: DocumentEvents,
     pub cookies: CookieJar,
@@ -70,6 +71,7 @@ impl DomState {
     pub fn new(tree: DocumentTree) -> Self {
         let initial_url = tree.url().unwrap_or("about:blank").to_owned();
         Self {
+            async_fetch: crate::async_fetch::AsyncFetchResponses::default(),
             tree,
             events: DocumentEvents::new(true, 4096),
             cookies: CookieJar::default(),
@@ -120,6 +122,7 @@ impl DomState {
     }
 
     pub fn close(&mut self) {
+        self.async_fetch.close();
         self.events.close();
         self.tree.close();
         self.cookies.clear();
@@ -1616,15 +1619,6 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
 
 
     {
-        use std::collections::HashMap;
-        use std::sync::{Mutex, OnceLock};
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT_ASYNC_FETCH_ID: AtomicU64 = AtomicU64::new(1);
-        static ASYNC_FETCH_MAP: OnceLock<Mutex<HashMap<u64, Vec<String>>>> = OnceLock::new();
-        fn get_async_fetch_map() -> &'static Mutex<HashMap<u64, Vec<String>>> {
-            ASYNC_FETCH_MAP.get_or_init(|| Mutex::new(HashMap::new()))
-        }
-
         let st_start = state.clone();
         host.set(
             "startAsyncFetch",
@@ -1662,7 +1656,10 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                     }
                     let method = method_opt.unwrap_or_else(|| "GET".to_owned());
                     let body_str = body_opt.unwrap_or_default();
-                    let req_id = NEXT_ASYNC_FETCH_ID.fetch_add(1, Ordering::Relaxed);
+                    let ticket = st_start.borrow().async_fetch.reserve().ok_or_else(|| {
+                        Exception::throw_type(&_ctx, "Asynchronous fetch request limit exceeded")
+                    })?;
+                    let req_id = ticket.id;
                     std::thread::spawn(move || {
                         use agent_browser_net::{HttpTransport, LiveSocketTransport};
                         let mut headers = Vec::new();
@@ -1761,12 +1758,10 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                             }
                             Err(e) => vec!["__ERR__".to_owned(), e.to_string()],
                         };
-                        if let Ok(mut map) = get_async_fetch_map().lock() {
-                            map.insert(req_id, res_vec);
-                        }
+                        ticket.complete(res_vec);
                     });
                     for _ in 0..50 {
-                        if get_async_fetch_map().lock().map(|m| m.contains_key(&req_id)).unwrap_or(false) {
+                        if st_start.borrow().async_fetch.ready(req_id) {
                             break;
                         }
                         std::thread::sleep(std::time::Duration::from_micros(100));
@@ -1776,16 +1771,21 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
             )?,
         )?;
 
+        let st_cancel = state.clone();
+        host.set(
+            "cancelAsyncFetch",
+            Function::new(ctx.clone(), move |req_id: u64| {
+                st_cancel.borrow().async_fetch.cancel(req_id);
+            })?,
+        )?;
+
         let st_poll = state.clone();
         host.set(
             "pollAsyncFetch",
             Function::new(
                 ctx.clone(),
                 move |_ctx: Ctx<'_>, req_id: u64| -> JsResult<Vec<String>> {
-                    let removed = get_async_fetch_map()
-                        .lock()
-                        .ok()
-                        .and_then(|mut map| map.remove(&req_id));
+                    let removed = st_poll.borrow().async_fetch.take(req_id);
                     if let Some(res) = removed {
                         if res.len() >= 6 && res[0] != "__ERR__" {
                             if let Ok(parsed_url) = agent_browser_net::ParsedUrl::parse(&res[0]) {
@@ -7404,6 +7404,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                         resTuple = await new Promise((resolveFetch, rejectFetch) => {
                             const pollFetch = () => {
                                 if (sig && sig.aborted) {
+                                    host.cancelAsyncFetch(asyncReqId);
                                     rejectFetch(new DOMException('The operation was aborted.', 'AbortError'));
                                     return;
                                 }
