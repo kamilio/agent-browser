@@ -130,6 +130,35 @@ support or application-specific interaction correctness. Output files are never
 silently overwritten or resumed; check the actual process before starting
 another run. `--automations` selects a different Automations checkout.
 
+## Native viewer campaign
+
+`scripts/browser-campaign.mjs` pins a copy of the native executable and exercises
+the selected pages through the real Automations service and viewer. Chromium
+only observes the viewer. Each visit checks fetched content, JPEG and PNG decoding,
+scrolling, viewport changes, available search editing, and a same-origin link with
+Back navigation. It records failures, completed checks, reconnects, native memory,
+process identity, and hashes of the binary, corpus, and runner in an exclusive
+temporary output directory.
+
+```bash
+TMPDIR=/tmp AUTOMATIONS_VIEWER_TEST=1 bun test scripts/browser-campaign.test.mjs
+TMPDIR=/tmp bun scripts/browser-campaign.mjs --allow-network yes --corpus tmp/browser-campaign/corpus.json --output tmp/browser-campaign/native-24h --duration-seconds 86400
+```
+
+The integration test accepts `AGENT_BROWSER_TEST_BINARY` and `AUTOMATIONS_REPO`.
+The campaign defaults to `target/release/agent-browser` and `../../automations`;
+override them with `--binary` and `--automations`. For a short pilot, supply a
+JSON object with a `pages` array of `{ "url": "https://example.org/" }` entries
+and set `--max-visits 5 --duration-seconds 300 --dwell-ms 5000`.
+
+The broad coverage gate requires a completed run of at least 24 hours, at least
+1,000 distinct pages passing, and no failures or native process restarts. Failed
+pages stay in the results. A short pilot cannot satisfy this gate. Application
+specific acceptance remains unverified: these broad interactions do not exercise
+every application workflow. This command does not switch the public viewer's
+backend. Check the live process and status before launching another campaign,
+and remove obsolete pilot artifacts after recording their outcome in `TASKS.md`.
+
 ## Zoom media operation
 
 The release binary bundles its matching publisher scripts. Source checkout edits
