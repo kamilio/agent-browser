@@ -222,6 +222,36 @@ export function assertPageContent(snapshot) {
 	);
 }
 
+export async function verifyLinkDestination(requested, observed) {
+	const normalize = (value) => {
+		const url = new URL(value);
+		url.hash = "";
+		return url.href;
+	};
+	const requestedUrl = normalize(requested),
+		observedUrl = normalize(observed);
+	const evidence = { requestedUrl, observedUrl };
+	if (requestedUrl === observedUrl) return evidence;
+	// Verify redirects independently of the native browser. A changed origin or
+	// path is valid only when the requested resource actually redirects there.
+	const response = await fetch(requestedUrl, {
+		signal: AbortSignal.timeout(15000),
+	});
+	try {
+		evidence.redirectUrl = normalize(response.url);
+		evidence.httpStatus = response.status;
+		assert(response.ok, `Redirect reference returned HTTP ${response.status}`);
+		assert.equal(
+			observedUrl,
+			evidence.redirectUrl,
+			"Link did not reach its target or verified redirect",
+		);
+		return evidence;
+	} finally {
+		await response.body?.cancel();
+	}
+}
+
 export async function exercisePage(
 	browser,
 	page,
@@ -229,7 +259,7 @@ export async function exercisePage(
 ) {
 	const started = performance.now(),
 		checks = [];
-	let observedPage;
+	let observedPage, linkNavigation;
 	try {
 		await onStage("navigation");
 		const before = await browser.viewer("({...campaignProbe})");
@@ -335,12 +365,19 @@ export async function exercisePage(
 				await sleep(200);
 			} while (performance.now() < deadline);
 			assert.notEqual(href, original, "Link click did not navigate");
-			assert.equal(
-				new URL(href).origin,
-				new URL(link.url).origin,
-				"Link left the expected origin",
-			);
+			await onStage("link-destination", { requested: link.url, observed: href });
+			linkNavigation = await verifyLinkDestination(link.url, href);
 			await browser.ready();
+			await onStage("link-content", linkNavigation);
+			const linkedPage = await browser.command({ command: "snapshot" });
+			observedPage = {
+				url: linkedPage.url,
+				title: linkedPage.title,
+				textLength: linkedPage.text?.length ?? 0,
+				excerpt: linkedPage.text?.slice(0, 500),
+			};
+			assertPageContent(linkedPage);
+			linkNavigation.title = linkedPage.title;
 			await onStage("history-back");
 			await browser.command({ command: "back" });
 			assert.equal(
@@ -368,6 +405,7 @@ export async function exercisePage(
 		return {
 			title: snapshot.title,
 			checks,
+			linkNavigation,
 			elapsedMs: Math.round(performance.now() - started),
 			framesDecoded: after.probe.decoded - before.decoded,
 			meanPixelDifference: dimensions.meanPixelDifference,

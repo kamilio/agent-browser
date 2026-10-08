@@ -5,7 +5,35 @@ import {
 	exercisePage,
 	coverageGate,
 	assertPageContent,
+	verifyLinkDestination,
 } from "./browser-campaign.mjs";
+
+test.skipIf(process.env.AUTOMATIONS_VIEWER_TEST !== "1")(
+	"link validation accepts independently verified redirects and rejects wrong paths",
+	async () => {
+		const server = Bun.serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			fetch(request) {
+				if (new URL(request.url).pathname === "/redirect")
+					return Response.redirect(`http://localhost:${server.port}/article`, 302);
+				return new Response("Article content");
+			},
+		});
+		try {
+			const requested = new URL("/redirect", server.url).href;
+			const observed = `http://localhost:${server.port}/article`;
+			const evidence = await verifyLinkDestination(requested, observed);
+			expect(evidence.redirectUrl).toBe(observed);
+			expect(evidence.httpStatus).toBe(200);
+			await expect(
+				verifyLinkDestination(requested, `http://localhost:${server.port}/wrong`),
+			).rejects.toThrow("Link did not reach");
+		} finally {
+			await server.stop(true);
+		}
+	},
+);
 
 test("decoded branded bot checks cannot count as application content", () => {
 	const snapshot = {
