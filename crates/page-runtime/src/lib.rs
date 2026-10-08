@@ -2,6 +2,7 @@
 //! network/CSP/cookie enforcement, and deterministic timer/event-loop scheduler.
 
 pub mod dom_bridge;
+mod script_cache;
 pub mod wasm_runtime;
 pub use wasm_runtime::{
     WASM_PAGE_SIZE, WasmExportKind, WasmFuncBody, WasmFuncType, WasmModuleInterpreter,
@@ -37,15 +38,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(crate) fn live_script_cache() -> &'static Mutex<HashMap<String, String>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+pub(crate) fn live_script_cache() -> &'static Mutex<script_cache::LiveScriptCache> {
+    static CACHE: OnceLock<Mutex<script_cache::LiveScriptCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(script_cache::LiveScriptCache::default()))
 }
 
 pub fn live_script_cache_for_debug() -> Result<HashMap<String, String>, String> {
     live_script_cache()
         .lock()
-        .map(|g| g.clone())
+        .map(|g| g.snapshot())
         .map_err(|e| e.to_string())
 }
 
