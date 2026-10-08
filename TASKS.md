@@ -13,6 +13,27 @@
 
 ## Current status
 
+- Active viewer goal: make agent-browser work through `../../automations`,
+  exercise 1,000 complex live pages thoroughly, and complete 24 hours of testing.
+  The corpus, per-page interaction checks, sustained resource/reconnect checks,
+  installed-build verification and uninterrupted 24-hour run remain open.
+  No 24-hour run is currently active or passed.
+- Reproduced malformed JPEGs: the encoder wrote SOF/private APP15 data without
+  a JPEG scan. Standard decoding now passes with a real baseline JPEG encoder.
+  CDP no longer emits empty frames or substitutes BMP on PNG render failures;
+  low quality no longer changes screenshot dimensions. Six new Rust regressions
+  and `AUTOMATIONS_VIEWER_TEST=1 bun test scripts/automations-viewer.test.mjs`
+  pass, including actual Automations viewer decoding/pixels, three local page
+  fixtures, navigation and button interaction. The public Automations viewer
+  still explicitly uses Chromium; these tests select agent-browser separately.
+  The release binary has not yet been updated with this fix.
+- Current workspace verification: 2,577 passes and one SCWG status-transition
+  failure, which passed in isolation. The initial sandbox run denied two local
+  socket tests; the socket-enabled rerun passed them. Formatting has existing
+  differences; strict layout Clippy stops at `snapshot.rs`'s existing
+  `manual_is_multiple_of` warning. These results supersede historical aggregate
+  pass-count claims below and do not establish live-page or endurance acceptance.
+
 - The installed media build includes codec-owned audio clocks and bounded
   buffer-source, script-fingerprint and tone-detection histories. Automations'
   renderer now skips transparent sampling and opaque blending work; alternating

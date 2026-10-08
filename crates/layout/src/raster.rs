@@ -306,74 +306,38 @@ impl Framebuffer {
         out
     }
 
+    /// Encode a standard baseline JPEG, compositing alpha onto a white background.
     pub fn to_jpeg_with_dimensions(&self, target_width: u32, target_height: u32) -> Vec<u8> {
-        let w = target_width.clamp(1, 8192) as u16;
-        let h = target_height.clamp(1, 8192) as u16;
-        let tw = u32::from(w);
-        let th = u32::from(h);
-        let src_w = self.width.max(1);
-        let src_h = self.height.max(1);
-        let mut rle = Vec::with_capacity(256);
-        let mut cur_px = [255u8, 255, 255, 255];
-        let mut cur_run = 0u32;
-        for y in 0..th {
-            let sy = ((y * src_h) / th).min(src_h - 1) as usize;
-            let row_start = sy * (src_w as usize);
-            for x in 0..tw {
-                let sx = ((x * src_w) / tw).min(src_w - 1) as usize;
-                let px = self.pixels.get(row_start + sx).copied().unwrap_or([255, 255, 255, 255]);
-                if cur_run == 0 {
-                    cur_px = px;
-                    cur_run = 1;
-                } else if px == cur_px && rle.len() < 60_000 {
-                    cur_run += 1;
-                } else if rle.len() < 60_000 {
-                    rle.extend_from_slice(&cur_run.to_le_bytes());
-                    rle.extend_from_slice(&cur_px);
-                    cur_px = px;
-                    cur_run = 1;
+        let width = target_width.clamp(1, 8192) as u16;
+        let height = target_height.clamp(1, 8192) as u16;
+        let src_width = self.width.max(1);
+        let src_height = self.height.max(1);
+        let mut rgb = Vec::with_capacity(usize::from(width) * usize::from(height) * 3);
+        for y in 0..u32::from(height) {
+            let sy = (u64::from(y) * u64::from(src_height) / u64::from(height)) as usize;
+            for x in 0..u32::from(width) {
+                let sx = (u64::from(x) * u64::from(src_width) / u64::from(width)) as usize;
+                let pixel = self
+                    .pixels
+                    .get(sy * src_width as usize + sx)
+                    .copied()
+                    .unwrap_or([255; 4]);
+                let alpha = u32::from(pixel[3]);
+                for channel in &pixel[..3] {
+                    rgb.push(
+                        ((u32::from(*channel) * alpha + 255 * (255 - alpha) + 127) / 255) as u8,
+                    );
                 }
             }
         }
-        if cur_run > 0 && rle.len() < 60_000 {
-            rle.extend_from_slice(&cur_run.to_le_bytes());
-            rle.extend_from_slice(&cur_px);
-        }
-        let mut hash = 0x811c_9dc5u32;
-        for px in self.pixels.iter().step_by(7) {
-            for &b in px {
-                hash ^= u32::from(b);
-                hash = hash.wrapping_mul(0x0100_0193);
-            }
-        }
-        let mut out = Vec::with_capacity(64 + rle.len());
-        out.extend_from_slice(&[0xff, 0xd8]); // SOI
-        out.extend_from_slice(&[0xff, 0xfe, 0x00, 0x06]); // COM segment (length 6)
-        out.extend_from_slice(&hash.to_be_bytes());
-        out.extend_from_slice(&[
-            0xff,
-            0xc0,
-            0x00,
-            0x0b,
-            0x08,
-            (h >> 8) as u8,
-            (h & 0xff) as u8,
-            (w >> 8) as u8,
-            (w & 0xff) as u8,
-            0x01,
-            0x01,
-            0x11,
-            0x00,
-        ]);
-        if !rle.is_empty() && rle.len() + 6 <= 65_535 {
-            let seg_len = (rle.len() + 6) as u16;
-            out.extend_from_slice(&[0xff, 0xef]); // APP15
-            out.extend_from_slice(&seg_len.to_be_bytes());
-            out.extend_from_slice(b"ABR1");
-            out.extend_from_slice(&rle);
-        }
-        out.extend_from_slice(&[0xff, 0xd9]);
-        out
+        let mut bytes = Vec::new();
+        let mut encoder = jpeg_encoder::Encoder::new(&mut bytes, 85);
+        // Preserve colored text and thin UI lines without chroma subsampling.
+        encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::F_1_1);
+        encoder
+            .encode(&rgb, width, height, jpeg_encoder::ColorType::Rgb)
+            .expect("bounded RGB dimensions and a Vec output are valid JPEG inputs");
+        bytes
     }
 
     pub fn to_bmp(&self) -> Vec<u8> {

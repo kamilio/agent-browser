@@ -20,3 +20,6 @@ agent-browser-media = { workspace = true }
 agent-browser-net = { workspace = true }
 agent-browser-page-runtime = { workspace = true }
 agent-browser-svg = { workspace = true }
+
+[dev-dependencies]
+jpeg-decoder = { version = "=0.3.2", default-features = false }

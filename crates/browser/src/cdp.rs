@@ -16,6 +16,10 @@ use agent_browser_net::{
 use crate::session::BrowserSession;
 use crate::zoom::LiveWssWasmZoomMeetingEngine;
 
+#[cfg(test)]
+#[path = "cdp_image_tests.rs"]
+mod image_tests;
+
 /// Metadata describing a single debuggable page target exposed by the CDP server.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CdpTargetDescriptor {
@@ -309,7 +313,6 @@ impl CdpTargetEntry {
         }
         let (scroll_x, scroll_y, vv_offset_x, vv_offset_y, vv_scale, zoom) =
             self.read_layout_viewport_metrics();
-        self.last_screencast_state = self.current_screencast_state_key();
         let bytes = self
             .session
             .screenshot_jpeg_with_dimensions(
@@ -317,7 +320,8 @@ impl CdpTargetEntry {
                 self.viewport_height as f32,
                 self.device_scale_factor as f32,
             )
-            .unwrap_or_default();
+            .ok()?;
+        self.last_screencast_state = self.current_screencast_state_key();
         let b64 = base64_encode(&bytes);
         let dev_w = (self.viewport_width * self.device_scale_factor).round().max(1.0) as u32;
         let dev_h = (self.viewport_height * self.device_scale_factor).round().max(1.0) as u32;
@@ -3015,26 +3019,34 @@ fn handle_cdp_ws_rpc(
         "Page.captureScreenshot" => {
             let format_req = extract_json_string_field(payload_text, "format")
                 .unwrap_or_else(|| "png".to_owned());
+            let error = |code, message: &str| {
+                let session = session_id_opt
+                    .as_deref()
+                    .map(|sid| format!(r#","sessionId":"{}""#, escape_json(sid)))
+                    .unwrap_or_default();
+                vec![format!(
+                    r#"{{"id":{id}{session},"error":{{"code":{code},"message":"{}"}}}}"#,
+                    escape_json(message),
+                )]
+            };
             if let Some(target) = state.targets.get_mut(&target_id_from_path) {
-                let quality_opt = extract_json_u64_field(payload_text, "quality");
-                let scale = if quality_opt.is_some_and(|q| q <= 50) { 0.25_f32 } else { 1.0_f32 };
-                let vw = (target.viewport_width as f32 * scale).max(320.0);
-                let vh = (target.viewport_height as f32 * scale).max(180.0);
-                let dpr = if scale < 1.0 { 1.0_f32 } else { target.device_scale_factor as f32 };
-                let bytes = if format_req.eq_ignore_ascii_case("jpeg")
+                let vw = target.viewport_width as f32;
+                let vh = target.viewport_height as f32;
+                let dpr = target.device_scale_factor as f32;
+                let rendered = if format_req.eq_ignore_ascii_case("jpeg")
                     || format_req.eq_ignore_ascii_case("jpg")
                 {
-                    target
-                        .session
-                        .screenshot_jpeg_with_dimensions(vw, vh, dpr)
-                        .unwrap_or_default()
+                    target.session.screenshot_jpeg_with_dimensions(vw, vh, dpr)
                 } else if format_req.eq_ignore_ascii_case("bmp") {
-                    target.session.screenshot_bmp().unwrap_or_default()
+                    target.session.screenshot_bmp()
+                } else if format_req.eq_ignore_ascii_case("png") {
+                    target.session.screenshot_png_with_dimensions(vw, vh, dpr)
                 } else {
-                    target
-                        .session
-                        .screenshot_png_with_dimensions(vw, vh, dpr)
-                        .unwrap_or_else(|_| target.session.screenshot_bmp().unwrap_or_default())
+                    return error(-32602, "Unsupported screenshot format");
+                };
+                let bytes = match rendered {
+                    Ok(bytes) => bytes,
+                    Err(_) => return error(-32000, "Screenshot rendering failed"),
                 };
                 let b64 = base64_encode(&bytes);
                 format!(
@@ -3044,7 +3056,7 @@ fn handle_cdp_ws_rpc(
                     bytes.len()
                 )
             } else {
-                r#"{"data":"","format":"bmp","byteLength":0}"#.to_owned()
+                return error(-32000, "Screenshot target is unavailable");
             }
         }
         "Runtime.evaluate" | "Runtime.callFunctionOn" => {

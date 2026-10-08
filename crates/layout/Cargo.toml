@@ -7,3 +7,7 @@ rust-version.workspace = true
 [dependencies]
 agent-browser-dom = { workspace = true }
 agent-browser-svg = { workspace = true }
+jpeg-encoder = "=0.6.1"
+
+[dev-dependencies]
+jpeg-decoder = { version = "=0.3.2", default-features = false }
