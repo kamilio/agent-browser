@@ -40,24 +40,24 @@
   exceptions incorrectly canceling link activation, and lost client route history.
   Back/Forward now preserve same-document identity and state; restored documents
   retain their response CSP. The focused regressions pass.
-- The latest completed 20-page diagnostic pilot (`a116414`, 05:40 UTC)
-  passed 11 pages and failed nine, with nine restarts and peak sampled RSS
-  477,982,720 bytes. Failures: Reuters thin content, Forbes Back timeout,
-  empty MLB linked content, Bluehost/Bloomberg challenges, Dell linked-page
-  Access Denied, Wired/Nike link actionability, and Autodesk thin content.
-  Dell now passes search editing. Nike's new failure was reproduced and fixed
-  by `e6041ba`: its accessibility link uses `translateX(-10000%)`, which native
-  previously ignored. Translation geometry now moves painting, hit tests and
-  DOM rectangles together while keeping layout offsets unchanged. The isolated
-  Nike probe passes Find a Store navigation, Back and viewer stability, with
-  18 decoded frames and no failures/restarts (`tmp/browser-campaign/nike-translation-pilot`).
-  Native grid/text fidelity and rotation/scaling/perspective remain open.
-  NPR and Time passed. Diagnostic pilot v7 is active with `e6041ba`, execution
-  handle `48887`, output `tmp/browser-campaign/complex-pilot-v7`; it is not the
-  final corpus or 24-hour campaign.
-  Results are in `tmp/browser-campaign/complex-pilot-v6`; earlier aggregates
-  are superseded. Native failures cannot exclude corpus pages. Forbes and
-  Wired remain intermittent despite successful isolated probes.
+- The latest completed 20-page diagnostic pilot (`e6041ba`, 05:55 UTC)
+  passed 15 pages and failed five, with five restarts and peak sampled RSS
+  675,328,000 bytes. Failures: Reuters/Autodesk thin content,
+  Bluehost/Bloomberg challenges, and Wired link actionability. Dell, Nike,
+  Forbes and MLB passed this time; previous intermittent failures are not
+  considered eliminated by one pass. Results are in
+  `tmp/browser-campaign/complex-pilot-v7`; earlier aggregates are superseded.
+  Native failures cannot exclude corpus pages. This short run is not
+  application-specific correctness, visual fidelity or endurance acceptance.
+- Nike's new v6 failure was reproduced and fixed by `e6041ba`: its accessibility
+  link uses `translateX(-10000%)`, which native previously ignored. Translation
+  geometry now moves painting, hit tests and DOM rectangles together while
+  keeping layout offsets unchanged. The isolated Nike probe and v7 both pass
+  Find a Store navigation, Back and viewer stability. The isolated probe
+  (`tmp/browser-campaign/nike-translation-pilot`) decoded 18 frames without
+  failures/restarts. Native grid/text fidelity and rotation/scaling/perspective
+  remain open. Nike retail's broad content check passes with an empty title;
+  application-specific store-search behavior remains unverified.
   `scripts/browser-campaign.mjs` records failures, completed checks, restarts,
   decoding/reconnect counters, memory and artifact hashes. URL changes alone
   cannot pass linked-content checks: the runner waits for changed content,
@@ -65,8 +65,8 @@
 - Forbes now renders after namespace-aware attributes (`bb1fab4`) and cascade
   layers (`ae3cebd`). Geometry reads no longer override hit testing (`29b28e9`);
   painting and hit testing share hierarchical stacking-context order (`4a74ff5`).
-  An isolated viewer probe passes link click and Back, but the broader pilot
-  still reproduces a 15-second Back timeout. Initial navigation also remains
+  Isolated viewer probes pass link click and Back; previous broader pilots
+  reproduced a 15-second Back timeout, while v7 passes. Initial navigation also remains
   intermittent. `5ae407b` caches repeated layout; bounded parsed-selector reuse
   (`33ea25e`) reduced controlled viewport/layout fixture times from 97–100 ms
   to 22–25 ms, without caching match results or including pre-existing edits.
@@ -98,9 +98,10 @@
   flex widths before laying out descendants, redistributes grow/shrink space
   after min/max constraints, and sizes absolute search overlays to their content.
   The reduced header matches independent Chromium geometry and passes painted
-  pixel/hit regressions. Live Dell passes search editing through Automations;
-  the linked Deals page returns Access Denied, so the page still fails acceptance.
-  Its one-page probe is `tmp/browser-campaign/dell-flex-pilot` (05:36 UTC).
+  pixel/hit regressions. Live Dell passes search editing through Automations.
+  The one-page probe (`tmp/browser-campaign/dell-flex-pilot`, 05:36 UTC) got
+  Access Denied from Deals; v7 reaches Top Deals and passes Back and viewer
+  stability. The earlier server denial remains a reliability concern.
   Live text sizing remains approximate; flex wrapping, reversal, stretching and
   general content-box fidelity are not established by this single-line fix.
 - Additional CSS correctness work remains: custom-property declarations must
