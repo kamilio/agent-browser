@@ -397,6 +397,37 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
         )?;
     }
 
+    {
+        let st = state.clone();
+        host.set(
+            "nodesEqual",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, left: u64, right: u64| -> JsResult<bool> {
+                    let dom = st.borrow();
+                    let mut pending = vec![(NodeId(left), NodeId(right))];
+                    while let Some((left, right)) = pending.pop() {
+                        let a = dom.tree.get(left).map_err(|e| throw_dom_err(&ctx, e))?;
+                        let b = dom.tree.get(right).map_err(|e| throw_dom_err(&ctx, e))?;
+                        if a.kind != b.kind
+                            || a.tag_name != b.tag_name
+                            || a.namespace_uri != b.namespace_uri
+                            || a.data != b.data
+                            || a.doctype != b.doctype
+                            || a.attributes.len() != b.attributes.len()
+                            || a.attributes.iter().any(|attr| !b.attributes.contains(attr))
+                            || a.children.len() != b.children.len()
+                        {
+                            return Ok(false);
+                        }
+                        pending.extend(a.children.iter().copied().zip(b.children.iter().copied()));
+                    }
+                    Ok(true)
+                },
+            )?,
+        )?;
+    }
+
     // 2. Document metadata & cookies
     {
         let st = state.clone();
@@ -3095,6 +3126,16 @@ const BOOTSTRAP_SCRIPT: &str = r#"
             }
         }
         hasChildNodes() { return host.navOne(this[ID], 'firstChild') !== 0; }
+        isSameNode(other = null) {
+            if (other === null || other === undefined) return false;
+            if (!(other instanceof Node)) throw new TypeError('Expected a DOM Node');
+            return this === other;
+        }
+        isEqualNode(other = null) {
+            if (other === null || other === undefined) return false;
+            if (!(other instanceof Node)) throw new TypeError('Expected a DOM Node');
+            return host.nodesEqual(this[ID], other[ID]);
+        }
         contains(other) {
             if (!other || typeof other !== 'object' || !(ID in other)) return false;
             return host.contains(this[ID], other[ID]);
