@@ -2936,10 +2936,15 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                         if (entry.once) {
                             selfObj.removeEventListener(event.type, entry.listener, { capture: entry.capture });
                         }
-                        if (typeof entry.listener === 'function') {
-                            entry.listener.call(selfObj, event);
-                        } else if (entry.listener && typeof entry.listener.handleEvent === 'function') {
-                            entry.listener.handleEvent(event);
+                        try {
+                            if (typeof entry.listener === 'function') {
+                                entry.listener.call(selfObj, event);
+                            } else if (entry.listener && typeof entry.listener.handleEvent === 'function') {
+                                entry.listener.handleEvent(event);
+                            }
+                        } catch (error) {
+                            if (error && error.__cdpSuspendForDialog) throw error;
+                            reportListenerError(error);
                         }
                     }
                 }
@@ -2954,6 +2959,26 @@ const BOOTSTRAP_SCRIPT: &str = r#"
     function resolveTargetObject(targetId) {
         if (targetId === 0) return globalThis;
         return wrapNode(targetId);
+    }
+
+    let reportingListenerError = false;
+    function reportListenerError(error) {
+        // Listener exceptions are reported to the window, not to dispatchEvent's
+        // caller. They neither cancel the event nor skip remaining listeners.
+        let canceled = false;
+        if (!reportingListenerError) {
+            reportingListenerError = true;
+            try {
+                canceled = !dispatchOnTarget(0, new ErrorEvent('error', {
+                    error, message: String(error && error.message || error), cancelable: true,
+                }));
+            } finally {
+                reportingListenerError = false;
+            }
+        }
+        if (!canceled && globalThis.console && typeof console.error === 'function') {
+            try { console.error(error); } catch (_) {}
+        }
     }
 
     function dispatchOnTarget(targetId, event) {
@@ -2980,10 +3005,8 @@ const BOOTSTRAP_SCRIPT: &str = r#"
             }
         }
 
-        let firstError = null;
-        let hasError = false;
         try {
-            outer: for (const [stepTargetId, phase] of steps) {
+            for (const [stepTargetId, phase] of steps) {
                 if (st.stopped) break;
                 const currentTargetObj = resolveTargetObject(stepTargetId);
                 st.currentTarget = currentTargetObj;
@@ -3017,9 +3040,9 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                                     globalThis.__pendingDialog.resumeTarget = currentTargetObj;
                                     globalThis.__pendingDialog.resumeHandler = inlineFn;
                                 }
+                                throw err;
                             }
-                            if (!hasError) { hasError = true; firstError = err; }
-                            break outer;
+                            reportListenerError(err);
                         }
                         if (st.immediate) continue;
                     }
@@ -3048,9 +3071,9 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                                 globalThis.__pendingDialog.resumeTarget = currentTargetObj;
                                 globalThis.__pendingDialog.resumeHandler = cb;
                             }
+                            throw err;
                         }
-                        if (!hasError) { hasError = true; firstError = err; }
-                        break outer;
+                        reportListenerError(err);
                     }
                     st.passive = false;
                 }
@@ -3061,7 +3084,6 @@ const BOOTSTRAP_SCRIPT: &str = r#"
             st.currentTarget = null;
             st.path = [];
         }
-        if (hasError) throw firstError;
         return !st.canceled;
     }
 
