@@ -18,6 +18,13 @@
   The corpus, per-page interaction checks, sustained resource/reconnect checks,
   installed-build verification and uninterrupted 24-hour run remain open.
   No 24-hour run is currently active or passed.
+- Reference corpus profiling is active: 5,000 public Tranco candidates, two
+  isolated Chromium references, five-second measurement window. The tracked
+  execution handle is `46086`, PID `157904`, started 2026-10-08 03:13 UTC;
+  output is `tmp/browser-campaign/profiles.jsonl` with adjacent status JSON.
+  Select 1,000 distinct pages only after profiling completes. Native failures
+  cannot exclude pages from this complexity ranking. This is corpus preparation,
+  not the native 24-hour acceptance run.
 - Reproduced malformed JPEGs: the encoder wrote SOF/private APP15 data without
   a JPEG scan. Standard decoding now passes with a real baseline JPEG encoder.
   CDP no longer emits empty frames or substitutes BMP on PNG render failures;

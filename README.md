@@ -107,6 +107,29 @@ blocked diagnostic writes, worker transport and the bundled Rust/JS handoff.
 The old 40 ms audio buffer is a fault-injection control which must reproduce gaps.
 Live websites, SafeJS, sockets and TTY/PTY checks are separate acceptance gates.
 
+## Reference corpus profiling
+
+`scripts/corpus-profile.mjs` measures public candidate pages with an independent
+Chromium reference from the Automations checkout. Native compatibility does not
+affect selection. The input is JSON with a `source` URL and a `candidates` array
+of `{ "rank": 1, "url": "https://example.org/" }` entries. Keep downloaded inputs
+and profiling output in ignored temporary storage. Live probes require explicit
+authorization; the offline selection tests run with
+`bun test scripts/corpus-profile.test.mjs`.
+
+```bash
+TMPDIR=/tmp bun scripts/corpus-profile.mjs --mode profile --allow-network yes --input tmp/browser-campaign/candidates.json --output tmp/browser-campaign/profiles.jsonl --limit 5000 --workers 2 --settle-ms 5000
+bun scripts/corpus-profile.mjs --mode select --input tmp/browser-campaign/profiles.jsonl --output tmp/browser-campaign/corpus.json --count 1000
+```
+
+Selection requires a completed profile, deduplicates redirect destinations, and
+ranks reference DOM, script, control, frame, graphics and resource measurements.
+The ranking applies to that candidate pool. Error/challenge pages remain in the
+raw results. Neither successful profiling nor selection proves native browser
+support or application-specific interaction correctness. Output files are never
+silently overwritten or resumed; check the actual process before starting
+another run. `--automations` selects a different Automations checkout.
+
 ## Zoom media operation
 
 The release binary bundles its matching publisher scripts. Source checkout edits
