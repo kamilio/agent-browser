@@ -1,0 +1,291 @@
+//! Single-line row sizing. Measure each subtree once, then lay it out at its
+//! assigned width; measuring by repeatedly laying out nested flexes is quadratic.
+use std::collections::BTreeMap;
+
+use agent_browser_dom::{DocumentTree, NodeId, NodeKind};
+
+use crate::box_model::{direct_or_control_text_len, intrinsic_element_media_size};
+use crate::style::{ComputedStyle, Display, FlexDirection, Position};
+use crate::{FlexJustification, FlexLineItemInput, FlexLineResolvedItem, resolve_flex_line_items};
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct IntrinsicWidths {
+    // Border-box contributions, using the same eight-pixel text advances as layout.
+    min: f32,
+    max: f32,
+}
+
+impl IntrinsicWidths {
+    pub(crate) fn shrink_to_fit(self, available: f32) -> f32 {
+        self.max.min(available).max(self.min)
+    }
+}
+
+fn in_flow(style: Option<&ComputedStyle>) -> bool {
+    !style.is_some_and(|s| {
+        s.display == Display::None || matches!(s.position, Position::Absolute | Position::Fixed)
+    })
+}
+
+pub(crate) fn measure_intrinsic_widths(
+    tree: &DocumentTree,
+    styles: &BTreeMap<NodeId, ComputedStyle>,
+) -> BTreeMap<NodeId, IntrinsicWidths> {
+    fn measure(
+        tree: &DocumentTree,
+        id: NodeId,
+        styles: &BTreeMap<NodeId, ComputedStyle>,
+        result: &mut BTreeMap<NodeId, IntrinsicWidths>,
+        nowrap: bool,
+    ) -> IntrinsicWidths {
+        let Ok(node) = tree.get(id) else {
+            return IntrinsicWidths::default();
+        };
+        let style = styles.get(&id);
+        if style.is_some_and(|s| s.display == Display::None) {
+            return IntrinsicWidths::default();
+        }
+        let nowrap = style
+            .and_then(|s| s.properties.get("white-space"))
+            .map_or(nowrap, |v| matches!(v.as_str(), "nowrap" | "pre"));
+        let mut size = IntrinsicWidths::default();
+        if node.kind == NodeKind::Text {
+            size.max = node.data.trim().chars().count() as f32 * 8.0;
+            size.min = if nowrap {
+                size.max
+            } else {
+                node.data
+                    .split_whitespace()
+                    .map(|word| word.chars().count())
+                    .max()
+                    .unwrap_or(0) as f32
+                    * 8.0
+            };
+        } else {
+            let row = style.is_some_and(|s| {
+                s.display == Display::Flex && s.flex_direction == FlexDirection::Row
+            });
+            let mut inline_max: f32 = 0.0;
+            let mut count = 0;
+            for &child in &node.children {
+                let contribution = measure(tree, child, styles, result, nowrap);
+                let cs = styles.get(&child);
+                if !in_flow(cs) || (contribution.min == 0.0 && contribution.max == 0.0) {
+                    continue;
+                }
+                let margin = cs.map_or(0.0, |s| s.margin.horizontal());
+                if row {
+                    size.min += contribution.min + margin;
+                    size.max += contribution.max + margin;
+                    count += 1;
+                } else {
+                    let inline = tree.get(child).is_ok_and(|n| n.kind == NodeKind::Text)
+                        || cs.is_some_and(|s| {
+                            matches!(s.display, Display::Inline | Display::InlineBlock)
+                        });
+                    if inline {
+                        inline_max += contribution.max + margin;
+                        size.max = size.max.max(inline_max);
+                    } else {
+                        inline_max = 0.0;
+                        size.max = size.max.max(contribution.max + margin);
+                    }
+                    size.min = size.min.max(contribution.min + margin);
+                }
+            }
+            if let Some(s) = style {
+                if row && count > 1 {
+                    let gap = s.gap * (count - 1) as f32;
+                    size.min += gap;
+                    size.max += gap;
+                }
+                let media_width = intrinsic_element_media_size(node).0;
+                let control_width = direct_or_control_text_len(tree, id) as f32 * 8.0;
+                size.min = size.min.max(media_width).max(s.min_width);
+                size.max = size.max.max(media_width).max(control_width).max(size.min);
+                if nowrap {
+                    size.min = size.max;
+                }
+                let edges = s.padding.horizontal() + s.border.horizontal();
+                size.min += edges;
+                size.max += edges;
+                // The existing box model stores definite widths as border-box widths.
+                // Percentage widths have an indefinite containing block here.
+                if let Some(width) = s.width {
+                    size.min = size.min.min(width);
+                    size.max = width;
+                }
+                if let Some(max) = s.max_width {
+                    size.min = size.min.min(max);
+                    size.max = size.max.min(max);
+                }
+                size.min = size.min.max(s.min_width);
+                size.max = size.max.max(size.min);
+            }
+        }
+        result.insert(id, size);
+        size
+    }
+    let mut result = BTreeMap::new();
+    measure(tree, tree.root(), styles, &mut result, false);
+    result
+}
+
+fn margin(style: &ComputedStyle, start: bool) -> Option<f64> {
+    let longhand = if start { "margin-left" } else { "margin-right" };
+    let raw = style
+        .properties
+        .get(longhand)
+        .map(String::as_str)
+        .or_else(|| {
+            let parts: Vec<_> = style.properties.get("margin")?.split_whitespace().collect();
+            parts
+                .get(if start && parts.len() == 4 {
+                    3
+                } else if parts.len() >= 2 {
+                    1
+                } else {
+                    0
+                })
+                .copied()
+        });
+    if raw == Some("auto") {
+        None
+    } else {
+        Some(if start {
+            style.margin.left
+        } else {
+            style.margin.right
+        } as f64)
+    }
+}
+
+pub(crate) fn resolve_row(
+    tree: &DocumentTree,
+    id: NodeId,
+    style: &ComputedStyle,
+    width: f32,
+    styles: &BTreeMap<NodeId, ComputedStyle>,
+    intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
+) -> Vec<(NodeId, FlexLineResolvedItem)> {
+    let Ok(node) = tree.get(id) else {
+        return Vec::new();
+    };
+    let mut children: Vec<_> = node
+        .children
+        .iter()
+        .copied()
+        .filter(|child| {
+            in_flow(styles.get(child))
+                && tree.get(*child).is_ok_and(|n| {
+                    n.kind == NodeKind::Element
+                        || (n.kind == NodeKind::Text && !n.data.trim().is_empty())
+                })
+        })
+        .collect();
+    children.sort_by_key(|child| {
+        styles
+            .get(child)
+            .and_then(|s| s.properties.get("order"))
+            .and_then(|v| v.parse::<i32>().ok())
+            .unwrap_or(0)
+    });
+    let inputs: Vec<_> = children
+        .iter()
+        .map(|child| {
+            let size = intrinsic.get(child).copied().unwrap_or_default();
+            let Some(cs) = styles.get(child) else {
+                return FlexLineItemInput {
+                    base_size: size.max as f64,
+                    min_size: size.min as f64,
+                    max_size: None,
+                    grow: 0.0,
+                    shrink: 1.0,
+                    border_padding: 0.0,
+                    margin_start: Some(0.0),
+                    margin_end: Some(0.0),
+                };
+            };
+            let edges = cs.padding.horizontal() + cs.border.horizontal();
+            let specified = cs
+                .width
+                .or_else(|| cs.width_pct.map(|pct| width * pct / 100.0));
+            let basis = cs
+                .properties
+                .get("flex-basis")
+                .and_then(|value| value.strip_suffix('%'))
+                .and_then(|pct| pct.parse::<f32>().ok())
+                .map(|pct| width * pct / 100.0)
+                .or(cs.flex_basis);
+            let automatic_min = specified.map_or(size.min, |w| size.min.min(w));
+            let scrollable = cs
+                .properties
+                .get("overflow-x")
+                .or_else(|| cs.properties.get("overflow"))
+                .is_some_and(|v| matches!(v.as_str(), "hidden" | "auto" | "scroll"));
+            let min = if cs.properties.get("min-width").is_some_and(|v| v != "auto") || scrollable {
+                cs.min_width
+            } else {
+                automatic_min.max(cs.min_width)
+            };
+            FlexLineItemInput {
+                // Flex bases are content sizes; padding/borders never shrink away.
+                base_size: (basis.or(specified).unwrap_or(size.max) - edges).max(0.0) as f64,
+                min_size: (min - edges).max(0.0) as f64,
+                max_size: cs.max_width.map(|max| (max - edges).max(0.0) as f64),
+                grow: cs.flex_grow as f64,
+                shrink: cs
+                    .properties
+                    .get("flex-shrink")
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(1.0),
+                border_padding: edges as f64,
+                margin_start: margin(cs, true),
+                margin_end: margin(cs, false),
+            }
+        })
+        .collect();
+    let justify = match style.properties.get("justify-content").map(String::as_str) {
+        Some("center") => FlexJustification::Center,
+        Some("end" | "flex-end") => FlexJustification::FlexEnd,
+        Some("space-between") => FlexJustification::SpaceBetween,
+        Some("space-around") => FlexJustification::SpaceAround,
+        Some("space-evenly") => FlexJustification::SpaceEvenly,
+        _ => FlexJustification::FlexStart,
+    };
+    let resolved = resolve_flex_line_items(&inputs, width as f64, style.gap as f64, justify);
+    let items = match resolved {
+        Ok(line) => line.items,
+        Err(_) => {
+            // Retain visible content on resource exhaustion, without retrying
+            // an unbounded redistribution or dropping the entire container.
+            let mut offset = 0.0;
+            inputs
+                .iter()
+                .enumerate()
+                .map(|(index, input)| {
+                    let content_size = input
+                        .base_size
+                        .min(input.max_size.unwrap_or(f64::INFINITY))
+                        .max(input.min_size);
+                    let border_box_size = content_size + input.border_padding;
+                    let margin_start = input.margin_start.unwrap_or(0.0);
+                    let margin_end = input.margin_end.unwrap_or(0.0);
+                    let outer_size = border_box_size + margin_start + margin_end;
+                    let item = FlexLineResolvedItem {
+                        index,
+                        content_size,
+                        border_box_size,
+                        outer_size,
+                        margin_start,
+                        margin_end,
+                        main_offset: offset + margin_start,
+                    };
+                    offset += outer_size + style.gap as f64;
+                    item
+                })
+                .collect()
+        }
+    };
+    children.into_iter().zip(items).collect()
+}

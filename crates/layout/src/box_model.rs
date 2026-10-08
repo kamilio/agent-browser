@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use agent_browser_dom::{DocumentTree, NodeId, NodeKind};
 
+use crate::flex_layout::{IntrinsicWidths, measure_intrinsic_widths, resolve_row};
 use crate::style::{ComputedStyle, Display, FlexDirection, Position, compute_styles_with_viewport};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -74,6 +75,7 @@ fn shift_subtree(
 impl LayoutTree {
     pub fn compute(tree: &DocumentTree, viewport_width: f32, viewport_height: f32) -> Self {
         let styles = compute_styles_with_viewport(tree, viewport_width, viewport_height);
+        let intrinsic = measure_intrinsic_widths(tree, &styles);
         let mut boxes = BTreeMap::new();
         let mut paint_order = Vec::new();
         let root = tree.root();
@@ -84,6 +86,8 @@ impl LayoutTree {
             0.0,
             0.0,
             viewport_width,
+            None,
+            &intrinsic,
             &styles,
             &mut boxes,
             &mut paint_order,
@@ -290,6 +294,8 @@ fn layout_node(
     origin_x: f32,
     origin_y: f32,
     available_width: f32,
+    resolved_width: Option<f32>,
+    intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
     styles: &BTreeMap<NodeId, ComputedStyle>,
     boxes: &mut BTreeMap<NodeId, Rect>,
     paint_order: &mut Vec<NodeId>,
@@ -309,6 +315,8 @@ fn layout_node(
                     origin_x,
                     cursor_y,
                     available_width,
+                    None,
+                    intrinsic,
                     styles,
                     boxes,
                     paint_order,
@@ -350,7 +358,7 @@ fn layout_node(
                 }
                 cur_parent = tree.get(pid).ok().and_then(|n| n.parent);
             }
-            let width = raw_w.min(available_width.max(64.0));
+            let width = resolved_width.unwrap_or_else(|| raw_w.min(available_width.max(64.0)));
             let lines = if is_nowrap {
                 1.0
             } else {
@@ -383,22 +391,32 @@ fn layout_node(
             let intrinsic_text_len = direct_or_control_text_len(tree, node_id) as f32;
             let intrinsic_content_w = (intrinsic_text_len * 8.0).max(style.min_width);
 
-            let parent_is_flex_row = node
-                .parent
-                .and_then(|pid| styles.get(&pid))
-                .is_some_and(|ps| ps.display == Display::Flex && ps.flex_direction == FlexDirection::Row);
-
-            let explicit_w = style
-                .width
+            let right_offset = style
+                .properties
+                .get("right")
+                .and_then(|v| v.trim().strip_suffix("px").or(Some(v.trim())))
+                .and_then(|v| v.trim().parse::<f32>().ok());
+            let explicit_w = resolved_width
+                .or(style.width)
                 .or_else(|| style.width_pct.map(|pct| available_width * (pct / 100.0)))
                 .or_else(|| {
-                    if parent_is_flex_row && style.flex_grow > 0.0 && style.flex_basis.is_none() {
-                        Some(available_width)
-                    } else if parent_is_flex_row {
-                        style.flex_basis
-                    } else {
-                        None
+                    if !matches!(style.position, Position::Absolute | Position::Fixed) {
+                        return None;
                     }
+                    let available = (available_width
+                        - style.left.unwrap_or(0.0)
+                        - right_offset.unwrap_or(0.0)
+                        - style.margin.horizontal())
+                    .max(0.0);
+                    Some(if style.left.is_some() && right_offset.is_some() {
+                        available
+                    } else {
+                        intrinsic
+                            .get(&node_id)
+                            .copied()
+                            .unwrap_or_default()
+                            .shrink_to_fit(available)
+                    })
                 });
 
             let mut content_avail_w = explicit_w
@@ -409,15 +427,10 @@ fn layout_node(
                     _ => (available_width - style.margin.horizontal()).max(style.min_width),
                 })
                 .max(style.min_width);
-            if let Some(mw) = style.max_width {
+            if let Some(mw) = style.max_width.filter(|_| resolved_width.is_none()) {
                 content_avail_w = content_avail_w.min(mw);
             }
 
-            let right_offset = style
-                .properties
-                .get("right")
-                .and_then(|v| v.trim().strip_suffix("px").or(Some(v.trim())))
-                .and_then(|v| v.trim().parse::<f32>().ok());
             let is_rtl = style
                 .properties
                 .get("direction")
@@ -472,9 +485,79 @@ fn layout_node(
             let mut children_max_right = inner_x;
             let mut children_max_bottom = inner_y;
 
-            if (style.display == Display::Flex && style.flex_direction == FlexDirection::Row)
-                || style.display == Display::TableRow
-            {
+            if style.display == Display::Flex && style.flex_direction == FlexDirection::Row {
+                let items = resolve_row(tree, node_id, &style, inner_avail_w, styles, intrinsic);
+                for &child in &node.children {
+                    let cs = styles.get(&child);
+                    if cs.is_some_and(|s| matches!(s.position, Position::Absolute | Position::Fixed))
+                    {
+                        layout_node(
+                            tree,
+                            child,
+                            inner_x,
+                            inner_y,
+                            inner_avail_w,
+                            None,
+                            intrinsic,
+                            styles,
+                            boxes,
+                            paint_order,
+                        );
+                    }
+                }
+                for (child, item) in &items {
+                    let margin_left = styles.get(child).map_or(0.0, |s| s.margin.left);
+                    let rect = layout_node(
+                        tree,
+                        *child,
+                        inner_x + item.main_offset as f32 - margin_left,
+                        inner_y,
+                        inner_avail_w,
+                        Some(item.border_box_size as f32),
+                        intrinsic,
+                        styles,
+                        boxes,
+                        paint_order,
+                    );
+                    children_max_right = children_max_right.max(rect.right());
+                    let margin_bottom = styles.get(child).map_or(0.0, |s| s.margin.bottom);
+                    children_max_bottom = children_max_bottom.max(rect.bottom() + margin_bottom);
+                }
+                let cross_size = style
+                    .height
+                    .map(|h| h - style.padding.vertical() - style.border.vertical())
+                    .unwrap_or(children_max_bottom - inner_y)
+                    .max(0.0);
+                for child in &node.children {
+                    let cs = styles.get(child);
+                    // Absolutely positioned children use the flex cross-axis
+                    // static position only when neither vertical inset is set.
+                    if cs.is_some_and(|s| {
+                        s.display == Display::None
+                            || (matches!(s.position, Position::Absolute | Position::Fixed)
+                                && (s.top.is_some()
+                                    || s.properties.get("bottom").is_some_and(|v| v != "auto")))
+                    }) {
+                        continue;
+                    }
+                    let align = cs
+                        .and_then(|s| s.properties.get("align-self"))
+                        .filter(|value| value.as_str() != "auto")
+                        .or_else(|| style.properties.get("align-items"))
+                        .map_or("stretch", String::as_str);
+                    let rect = boxes.get(child).copied().unwrap_or_default();
+                    let margins = cs.map_or(0.0, |s| s.margin.vertical());
+                    let free = cross_size - rect.height - margins;
+                    let dy = match align {
+                        "center" => free / 2.0,
+                        "end" | "flex-end" => free,
+                        _ => 0.0,
+                    };
+                    if dy != 0.0 {
+                        shift_subtree(tree, *child, 0.0, dy, styles, boxes, true);
+                    }
+                }
+            } else if style.display == Display::TableRow {
                 let mut cur_x = inner_x;
                 for &child in &node.children {
                     let child_pos = styles.get(&child).map_or(Position::Static, |s| s.position);
@@ -485,6 +568,8 @@ fn layout_node(
                         if is_out_of_flow { inner_x } else { cur_x },
                         inner_y,
                         inner_avail_w,
+                        None,
+                        intrinsic,
                         styles,
                         boxes,
                         paint_order,
@@ -524,6 +609,8 @@ fn layout_node(
                         cell_x,
                         if is_oof { inner_y } else { row_y },
                         cell_avail_w,
+                        None,
+                        intrinsic,
                         styles,
                         boxes,
                         paint_order,
@@ -567,6 +654,8 @@ fn layout_node(
                             line_x,
                             line_y,
                             (inner_avail_w - (line_x - inner_x)).max(64.0),
+                            None,
+                            intrinsic,
                             styles,
                             boxes,
                             paint_order,
@@ -585,6 +674,8 @@ fn layout_node(
                                     line_x,
                                     line_y,
                                     inner_avail_w,
+                                    None,
+                                    intrinsic,
                                     styles,
                                     boxes,
                                     paint_order,
@@ -612,6 +703,8 @@ fn layout_node(
                             inner_x,
                             if is_out_of_flow { inner_y } else { line_y },
                             inner_avail_w,
+                            None,
+                            intrinsic,
                             styles,
                             boxes,
                             paint_order,
@@ -664,20 +757,18 @@ fn layout_node(
                     }
                 })
                 .max(style.min_width);
-            if let Some(mw) = style.max_width {
+            if let Some(mw) = style.max_width.filter(|_| resolved_width.is_none()) {
                 total_w = total_w.min(mw);
             }
 
-            // Update percentage-height/width children now that total_h/total_w is known
+            // Resolve percentage heights now that the parent height is known.
+            // Widths were resolved against the content box during child layout.
             for &child in &node.children {
                 if let Some(cs) = styles.get(&child) {
                     if cs.display != Display::None {
                         if let Some(cr) = boxes.get_mut(&child) {
                             if let Some(hp) = cs.height_pct {
                                 cr.height = total_h * (hp / 100.0);
-                            }
-                            if let Some(wp) = cs.width_pct {
-                                cr.width = total_w * (wp / 100.0);
                             }
                         }
                     }
@@ -747,7 +838,7 @@ fn layout_node(
     }
 }
 
-fn direct_or_control_text_len(tree: &DocumentTree, node_id: NodeId) -> usize {
+pub(crate) fn direct_or_control_text_len(tree: &DocumentTree, node_id: NodeId) -> usize {
     let Ok(node) = tree.get(node_id) else {
         return 0;
     };
@@ -770,7 +861,7 @@ fn direct_or_control_text_len(tree: &DocumentTree, node_id: NodeId) -> usize {
     0
 }
 
-fn intrinsic_element_media_size(node: &agent_browser_dom::DocumentNode) -> (f32, f32) {
+pub(crate) fn intrinsic_element_media_size(node: &agent_browser_dom::DocumentNode) -> (f32, f32) {
     if node.tag_name == "img" {
         let attr_w = node
             .get_attribute("width")

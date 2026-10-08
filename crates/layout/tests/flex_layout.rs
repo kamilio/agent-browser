@@ -1,0 +1,210 @@
+use agent_browser_dom::{DocumentQueries, DocumentTree, parse_html_document};
+use agent_browser_layout::{
+    FlexJustification, FlexLineItemInput, LayoutTree, Rect, render_page_to_framebuffer,
+    resolve_flex_line_items,
+};
+
+fn rect(tree: &DocumentTree, layout: &LayoutTree, id: &str) -> Rect {
+    layout.rect_of(
+        DocumentQueries::get_element_by_id(tree, tree.root(), id)
+            .unwrap()
+            .unwrap(),
+    )
+}
+
+#[test]
+fn nested_header_assigns_space_before_laying_out_search_and_hit_targets() {
+    let tree = parse_html_document(
+        include_str!("fixtures/nested-flex-header.html"),
+        "https://example.test",
+        None,
+    )
+    .unwrap();
+    let layout = LayoutTree::compute(&tree, 1280.0, 900.0);
+    // Independent Chromium reference for this fixture: logo 194, left 684,
+    // search 450, right 548. The search center must remain unobstructed.
+    let query = DocumentQueries::get_element_by_id(&tree, tree.root(), "query")
+        .unwrap()
+        .unwrap();
+    assert_eq!(rect(&tree, &layout, "logo").width, 194.0);
+    assert_eq!(rect(&tree, &layout, "left").width, 684.0);
+    assert_eq!(
+        rect(&tree, &layout, "query"),
+        Rect {
+            x: 238.0,
+            y: 12.0,
+            width: 450.0,
+            height: 32.0
+        }
+    );
+    assert_eq!(
+        rect(&tree, &layout, "right"),
+        Rect {
+            x: 708.0,
+            y: 8.0,
+            width: 548.0,
+            height: 40.0
+        }
+    );
+    assert_eq!(layout.element_from_point(463.0, 28.0), Some(query));
+    let frame = render_page_to_framebuffer(&tree, &layout);
+    assert_eq!(frame.get_pixel(463, 28), Some([20, 180, 80, 255]));
+    assert_eq!(frame.get_pixel(720, 28), Some([200, 30, 40, 255]));
+    // At a larger viewport the search's max-width leaves unused space inside
+    // the left column, without moving the right column out of the header.
+    let wide = LayoutTree::compute(&tree, 1600.0, 900.0);
+    assert_eq!(rect(&tree, &wide, "query").width, 612.0);
+    assert_eq!(rect(&tree, &wide, "right").right(), 1576.0);
+}
+
+#[test]
+fn flex_percentages_shrink_descendants_and_keep_padding_margins_and_gaps() {
+    let tree = parse_html_document(r#"<style>
+        body { margin: 0; } #row { display: flex; width: 300px; gap: 20px; }
+        .item { width: 75%; min-width: 0; margin: 0 5px; padding: 0 10px; }
+        .inner { width: 100%; height: 20px; }
+        </style><div id="row"><div class="item" id="a"><div class="inner" id="inside"></div></div><div class="item" id="b"></div></div>"#,
+        "https://example.test", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 800.0, 600.0);
+    assert_eq!(rect(&tree, &layout, "a").width, 130.0);
+    assert_eq!(rect(&tree, &layout, "a").x, 5.0);
+    assert_eq!(rect(&tree, &layout, "b").x, 165.0);
+    // Descendant percentages resolve against the assigned content box.
+    assert_eq!(rect(&tree, &layout, "inside").width, 110.0);
+}
+
+#[test]
+fn flex_content_minimum_can_be_overridden_and_shorthands_reset_longhands() {
+    let tree = parse_html_document(r#"<style>
+        body { margin: 0; } .row { display: flex; width: 100px; }
+        .item { flex: 1; } #shrink { min-width: 0; }
+        #fixed { flex-shrink: 0; flex: 1 1; } #none { flex: none; width: 20px; }
+        </style><div class="row"><div class="item" id="word">abcdefghij</div><div class="item" id="shrink">abcdefghij</div></div>
+        <div class="row"><div id="fixed"></div><div id="none"></div></div>"#,
+        "https://example.test", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 800.0, 600.0);
+    assert_eq!(rect(&tree, &layout, "word").width, 80.0);
+    assert_eq!(rect(&tree, &layout, "shrink").width, 20.0);
+    assert_eq!(rect(&tree, &layout, "fixed").width, 80.0);
+    let id = DocumentQueries::get_element_by_id(&tree, tree.root(), "fixed")
+        .unwrap()
+        .unwrap();
+    let style = layout.style_of(id).unwrap();
+    assert_eq!(style.get_property_value("flex-shrink"), "1");
+    assert_eq!(style.get_property_value("flex-basis"), "0%");
+}
+
+#[test]
+fn flex_line_redistributes_after_constraints_and_respects_fractional_factors() {
+    let item = FlexLineItemInput {
+        base_size: 0.0,
+        min_size: 0.0,
+        max_size: None,
+        grow: 1.0,
+        shrink: 1.0,
+        border_padding: 0.0,
+        margin_start: Some(0.0),
+        margin_end: Some(0.0),
+    };
+    for (inputs, main, expected) in [
+        (
+            vec![
+                FlexLineItemInput {
+                    max_size: Some(100.0),
+                    ..item
+                },
+                item,
+            ],
+            400.0,
+            vec![100.0, 300.0],
+        ),
+        (
+            vec![
+                FlexLineItemInput {
+                    min_size: 180.0,
+                    ..item
+                },
+                item,
+            ],
+            300.0,
+            vec![180.0, 120.0],
+        ),
+        (
+            vec![
+                FlexLineItemInput {
+                    base_size: 200.0,
+                    min_size: 180.0,
+                    ..item
+                },
+                FlexLineItemInput {
+                    base_size: 200.0,
+                    ..item
+                },
+            ],
+            300.0,
+            vec![180.0, 120.0],
+        ),
+        (
+            vec![FlexLineItemInput { grow: 0.25, ..item }; 2],
+            400.0,
+            vec![100.0, 100.0],
+        ),
+        (
+            vec![
+                FlexLineItemInput {
+                    min_size: 150.0,
+                    max_size: Some(100.0),
+                    ..item
+                },
+                item,
+            ],
+            200.0,
+            vec![150.0, 50.0],
+        ),
+    ] {
+        let line =
+            resolve_flex_line_items(&inputs, main, 0.0, FlexJustification::FlexStart).unwrap();
+        assert_eq!(
+            line.items
+                .iter()
+                .map(|i| i.content_size)
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn absolute_search_buttons_shrink_to_content_and_use_flex_static_alignment() {
+    let tree = parse_html_document(r#"<style>
+        body { margin: 0; } #search { position: relative; display: flex; width: 500px; height: 48px; align-items: center; }
+        #input { width: 100%; height: 32px; }
+        #buttons { position: absolute; display: flex; right: 2px; height: 32px; align-items: center; }
+        button { width: 30px; height: 30px; margin: 0 1px 0 8px; padding: 0; }
+        #stretch { position: absolute; left: 10px; right: 20px; top: 60px; height: 10px; }
+        </style><div id="search"><input id="input"><div id="buttons"><button></button></div><div id="stretch"></div></div>"#,
+        "https://example.test", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 800.0, 600.0);
+    assert_eq!(
+        rect(&tree, &layout, "buttons"),
+        Rect {
+            x: 459.0,
+            y: 8.0,
+            width: 39.0,
+            height: 32.0
+        }
+    );
+    assert_eq!(
+        rect(&tree, &layout, "stretch"),
+        Rect {
+            x: 10.0,
+            y: 60.0,
+            width: 470.0,
+            height: 10.0
+        }
+    );
+    let input = DocumentQueries::get_element_by_id(&tree, tree.root(), "input")
+        .unwrap()
+        .unwrap();
+    assert_eq!(layout.element_from_point(250.0, 24.0), Some(input));
+}

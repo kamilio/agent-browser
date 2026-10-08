@@ -1307,17 +1307,12 @@ fn apply_declaration_with_viewport(
             }
         }
         "flex" => {
-            let parts: Vec<&str> = val.split_whitespace().collect();
-            if parts.len() == 1 {
-                if let Ok(g) = parts[0].parse::<f32>() {
-                    style.flex_grow = g;
-                    style.flex_basis = None;
+            if let Some(declarations) = crate::parse_flex_declarations("flex", val) {
+                for (name, value) in declarations {
+                    apply_declaration_with_viewport(
+                        style, parent_style, name, &value, viewport_w, viewport_h,
+                    );
                 }
-            } else if parts.len() >= 3 {
-                if let Ok(g) = parts[0].parse::<f32>() {
-                    style.flex_grow = g;
-                }
-                style.flex_basis = parse_px_with_viewport(parts[2], style.font_size, viewport_w, viewport_h);
             }
         }
         "flex-grow" => {
