@@ -42,7 +42,6 @@ pub struct LayoutTree {
     pub styles: BTreeMap<NodeId, ComputedStyle>,
     pub boxes: BTreeMap<NodeId, Rect>,
     paint_order: Vec<NodeId>,
-    z_order: BTreeMap<NodeId, (i32, i32)>,
 }
 
 fn shift_subtree(
@@ -126,24 +125,7 @@ impl LayoutTree {
             }
         }
 
-        let mut z_order = BTreeMap::new();
-        for &node_id in &paint_order {
-            let mut chain_z = Vec::new();
-            let mut cur = Some(node_id);
-            while let Some(cid) = cur {
-                if let Some(cs) = styles.get(&cid) {
-                    if let Some(z) = cs.properties.get("z-index").and_then(|v| v.trim().parse::<i32>().ok()) {
-                        if z != 0 {
-                            chain_z.push(z);
-                        }
-                    }
-                }
-                cur = tree.get(cid).ok().and_then(|n| n.parent);
-            }
-            let top_z = chain_z.last().copied().unwrap_or(0);
-            let local_z = chain_z.first().copied().unwrap_or(0);
-            z_order.insert(node_id, (top_z, local_z));
-        }
+        let paint_order = stacking_paint_order(tree, &styles);
 
         Self {
             viewport_width,
@@ -151,7 +133,6 @@ impl LayoutTree {
             styles,
             boxes,
             paint_order,
-            z_order,
         }
     }
 
@@ -219,29 +200,87 @@ impl LayoutTree {
         rect.width > 0.0 && rect.height > 0.0
     }
 
+    pub fn paint_order(&self) -> &[NodeId] {
+        &self.paint_order
+    }
+
     pub fn element_from_point(&self, x: f32, y: f32) -> Option<NodeId> {
-        let mut best: Option<((i32, i32, usize), NodeId)> = None;
-        for (paint_idx, &node_id) in self.paint_order.iter().enumerate() {
-            if !self.is_visible(node_id) {
+        self.paint_order.iter().rev().copied().find(|&node_id| {
+            self.is_visible(node_id)
+                && !self.styles.get(&node_id).is_some_and(|style| {
+                    style.properties.get("pointer-events").is_some_and(|value| {
+                        crate::parse_pointer_events(value) == Some(crate::PointerEventsStyle::None)
+                    })
+                })
+                && self.rect_of(node_id).contains(x, y)
+        })
+    }
+}
+
+// A context's background precedes every descendant context. Sibling context
+// order is decided before comparing descendants, so a large child z-index can
+// never escape its containing context. Text uses the same order for painting.
+fn stacking_paint_order(
+    tree: &DocumentTree,
+    styles: &BTreeMap<NodeId, ComputedStyle>,
+) -> Vec<NodeId> {
+    let mut pending = vec![(tree.root(), Vec::<(i32, usize)>::new())];
+    let mut entries = Vec::new();
+    let mut tree_order = 0usize;
+    while let Some((id, mut context)) = pending.pop() {
+        let Ok(node) = tree.get(id) else { continue };
+        let index = tree_order;
+        tree_order += 1;
+        if node.kind == NodeKind::Element {
+            let Some(style) = styles.get(&id) else {
+                continue;
+            };
+            if !style.is_visible() {
                 continue;
             }
-            if let Some(style) = self.styles.get(&node_id) {
-                if style.properties.get("pointer-events").is_some_and(|v| {
-                    crate::parse_pointer_events(v) == Some(crate::PointerEventsStyle::None)
-                }) {
-                    continue;
-                }
+            let z = style
+                .properties
+                .get("z-index")
+                .and_then(|value| value.trim().parse::<i32>().ok());
+            let flex_or_grid_item = node
+                .parent
+                .and_then(|parent| styles.get(&parent))
+                .is_some_and(|parent| matches!(parent.display, Display::Flex | Display::Grid));
+            let positioned_z =
+                z.is_some() && (style.position != Position::Static || flex_or_grid_item);
+            let creates_context = node.tag_name == "html"
+                || positioned_z
+                || matches!(style.position, Position::Fixed | Position::Sticky)
+                || style.opacity < 1.0
+                || style
+                    .properties
+                    .get("transform")
+                    .is_some_and(|value| value != "none")
+                || style
+                    .properties
+                    .get("isolation")
+                    .is_some_and(|value| value == "isolate");
+            let mut key;
+            if creates_context {
+                context.push((if positioned_z { z.unwrap() } else { 0 }, index));
+                key = context.clone();
+                key.push((i32::MIN, 0));
+            } else {
+                key = context.clone();
+                key.push((0, index));
             }
-            if self.rect_of(node_id).contains(x, y) {
-                let (top_z, local_z) = self.z_order.get(&node_id).copied().unwrap_or((0, 0));
-                let key = (top_z, local_z, paint_idx);
-                if best.is_none_or(|(bkey, _)| key >= bkey) {
-                    best = Some((key, node_id));
-                }
-            }
+            entries.push((key, id));
+        } else if node.kind == NodeKind::Text {
+            let mut key = context.clone();
+            key.push((0, index));
+            entries.push((key, id));
         }
-        best.map(|(_, id)| id)
+        for &child in node.children.iter().rev() {
+            pending.push((child, context.clone()));
+        }
     }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    entries.into_iter().map(|(_, id)| id).collect()
 }
 
 #[allow(clippy::too_many_arguments)]

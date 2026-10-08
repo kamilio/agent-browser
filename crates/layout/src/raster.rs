@@ -388,7 +388,9 @@ pub fn render_page_to_framebuffer(tree: &DocumentTree, layout: &LayoutTree) -> F
         }
     }
     let mut fb = Framebuffer::new(w, h, canvas_bg);
-    paint_node(tree, layout, tree.root(), &mut fb);
+    for &id in layout.paint_order() {
+        paint_node(tree, layout, id, &mut fb);
+    }
     fb
 }
 
@@ -761,11 +763,6 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                 }
             }
         }
-    }
-
-    let children = node.children.clone();
-    for child in children {
-        paint_node(tree, layout, child, fb);
     }
 }
 
