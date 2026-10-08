@@ -955,6 +955,7 @@ impl CdpTargetEntry {
     fn sync_metadata(&mut self) {
         self.check_and_run_pending_navigation();
         self.poll_in_flight_navigation();
+        let _ = self.session.sync_page_history();
         self.apply_viewport_metrics(false);
         if let Ok(title) = self.session.evaluate_to_string("document.title")
             && !title.trim().is_empty()

@@ -206,7 +206,32 @@ fn is_non_essential_tracker_script(src: &str) -> bool {
     .any(|pat| s.contains(pat))
 }
 
+pub struct NavigationHistory {
+    pub revision: u64,
+    pub entries: Vec<(String, String)>,
+    pub cursor: usize,
+    pub truncate_forward: bool,
+}
+
 impl PageRuntime {
+    /// Transfer changed history metadata without reentering page JavaScript.
+    pub fn take_navigation_history(
+        &mut self,
+        known_revision: Option<u64>,
+    ) -> Result<Option<NavigationHistory>, RuntimeError> {
+        self.with_dom_mut(|dom| {
+            if known_revision == Some(dom.navigation_history_revision) {
+                return None;
+            }
+            Some(NavigationHistory {
+                revision: dom.navigation_history_revision,
+                entries: dom.navigation_history.clone(),
+                cursor: dom.navigation_history_cursor,
+                truncate_forward: std::mem::take(&mut dom.navigation_history_truncates_forward),
+            })
+        })
+    }
+
     /// Create a bare JavaScript runtime without browser or DOM host capabilities.
     pub fn new(limits: Limits) -> Result<Self, RuntimeError> {
         if limits.memory_bytes == 0 || limits.stack_bytes == 0 || limits.source_bytes == 0 {

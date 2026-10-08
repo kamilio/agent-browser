@@ -83,6 +83,14 @@ pub struct BrowserStateSnapshot {
     pub session_storage: BTreeMap<String, String>,
 }
 
+#[derive(Clone)]
+struct HistoryDetail {
+    document_id: u64,
+    state_json: String,
+    csp_headers: Vec<String>,
+    init_script: String,
+}
+
 pub struct BrowserSession {
     limits: Limits,
     doc_limits: DocumentLimits,
@@ -94,6 +102,8 @@ pub struct BrowserSession {
     last_snapshot: Option<PageSnapshot>,
     history: Vec<(String, String)>,
     history_index: usize,
+    history_details: Vec<HistoryDetail>,
+    synced_history_revision: Option<u64>,
 }
 
 impl Default for BrowserSession {
@@ -123,6 +133,8 @@ impl BrowserSession {
             last_snapshot: None,
             history: Vec::new(),
             history_index: 0,
+            history_details: Vec::new(),
+            synced_history_revision: None,
         }
     }
 
@@ -1333,11 +1345,7 @@ impl BrowserSession {
                         let _ = next_page.set_cookie_jar(self.cookies.clone());
                         let snapshot = next_page.snapshot()?;
                         self.last_snapshot = Some(snapshot);
-                        if self.history_index + 1 < self.history.len() {
-                            self.history.truncate(self.history_index + 1);
-                        }
-                        self.history.push((next_href, next_html));
-                        self.history_index = self.history.len().saturating_sub(1);
+                        self.record_history(next_href, next_html, &next_page, &[], "")?;
                         self.page = Some(next_page);
                         return self.page.as_mut().ok_or(RuntimeError::Closed);
                     }
@@ -1465,11 +1473,7 @@ impl BrowserSession {
         }
         let snapshot = page.snapshot()?;
         self.last_snapshot = Some(snapshot);
-        if self.history_index + 1 < self.history.len() {
-            self.history.truncate(self.history_index + 1);
-        }
-        self.history.push((final_href, html));
-        self.history_index = self.history.len().saturating_sub(1);
+        self.record_history(final_href, html, &page, &csp_headers, "")?;
         self.page = Some(page);
         let ua = self.identity.user_agent.clone();
         let langs = self.identity.languages.clone();
@@ -1525,11 +1529,7 @@ impl BrowserSession {
         }
         let snapshot = page.snapshot()?;
         self.last_snapshot = Some(snapshot);
-        if self.history_index + 1 < self.history.len() {
-            self.history.truncate(self.history_index + 1);
-        }
-        self.history.push((url.to_owned(), html.to_owned()));
-        self.history_index = self.history.len().saturating_sub(1);
+        self.record_history(url.to_owned(), html.to_owned(), &page, csp_headers, init_script)?;
         self.page = Some(page);
         let ua = self.identity.user_agent.clone();
         let langs = self.identity.languages.clone();
@@ -1948,9 +1948,84 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         (self.history_index, &self.history)
     }
 
+    fn record_history(
+        &mut self,
+        url: String,
+        html: String,
+        page: &PageRuntime,
+        csp_headers: &[String],
+        init_script: &str,
+    ) -> Result<(), RuntimeError> {
+        self.sync_page_history()?;
+        self.history.truncate(self.history_index + 1);
+        self.history_details.truncate(self.history_index + 1);
+        self.history.push((url, html));
+        self.history_details.push(HistoryDetail {
+            document_id: page.with_tree(|tree| tree.root().0)?,
+            state_json: "null".to_owned(),
+            csp_headers: csp_headers.to_vec(),
+            init_script: init_script.to_owned(),
+        });
+        self.history_index = self.history.len() - 1;
+        self.synced_history_revision = None;
+        Ok(())
+    }
+
+    /// Merge the active document's pushState/replaceState entries into the
+    /// browser history while retaining their document identity and state.
+    pub fn sync_page_history(&mut self) -> Result<(), RuntimeError> {
+        let Some(detail) = self.history_details.get(self.history_index) else {
+            return Ok(());
+        };
+        let detail = detail.clone();
+        let document_id = detail.document_id;
+        let revision = self.synced_history_revision;
+        let Some(snapshot) = self.page_mut()?.take_navigation_history(revision)? else {
+            return Ok(());
+        };
+        let start = self
+            .history_details
+            .iter()
+            .position(|entry| entry.document_id == document_id)
+            .unwrap();
+        let end = if snapshot.truncate_forward {
+            self.history.len()
+        } else {
+            start
+                + self.history_details[start..]
+                    .iter()
+                    .take_while(|entry| entry.document_id == document_id)
+                    .count()
+        };
+        let html = self.history[start].1.clone();
+        let urls = snapshot
+            .entries
+            .iter()
+            .map(|(url, _)| (url.clone(), html.clone()));
+        let details = snapshot.entries.iter().map(|(_, state)| HistoryDetail {
+            state_json: state.clone(),
+            ..detail.clone()
+        });
+        self.history.splice(start..end, urls);
+        self.history_details.splice(start..end, details);
+        self.history_index = start + snapshot.cursor;
+        self.synced_history_revision = Some(snapshot.revision);
+        Ok(())
+    }
+
     pub fn navigate_to_history_index(&mut self, index: usize) -> Result<bool, RuntimeError> {
+        self.sync_page_history()?;
         if index >= self.history.len() {
             return Ok(false);
+        }
+        let document_id = self.history_details[index].document_id;
+        if self.history_details[self.history_index].document_id == document_id {
+            let delta = index as isize - self.history_index as isize;
+            if delta != 0 {
+                self.evaluate(&format!("history.go({delta})"))?;
+                self.sync_page_history()?;
+            }
+            return Ok(true);
         }
         if let Some(prev) = &self.page {
             if let Ok(jar) = prev.cookie_jar() {
@@ -1958,8 +2033,31 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             }
         }
         let prev_storage = self.page.as_ref().and_then(|p| p.export_web_storage().ok());
-        self.history_index = index;
-        let (url, html) = self.history[self.history_index].clone();
+        let (url, html) = self.history[index].clone();
+        let start = self
+            .history_details
+            .iter()
+            .position(|entry| entry.document_id == document_id)
+            .unwrap();
+        let end = start
+            + self.history_details[start..]
+                .iter()
+                .take_while(|entry| entry.document_id == document_id)
+                .count();
+        let restored_entries = (start..end)
+            .map(|entry| {
+                format!(
+                    "{{url:{:?},state:{},title:''}}",
+                    self.history[entry].0, self.history_details[entry].state_json,
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let restore_script = format!(
+            "__restoreSessionHistory([{restored_entries}],{})",
+            index - start
+        );
+        let history_policy = self.history_details[index].clone();
         let session_cookies = self.cookies.clone();
         let page = PageRuntime::load_html_with_setup(
             self.limits,
@@ -1970,6 +2068,21 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             |p| {
                 let _ = p.set_live_socket_enabled(true);
                 let _ = p.set_cookie_jar(session_cookies);
+                for policy in &history_policy.csp_headers {
+                    p.set_csp_header(policy)?;
+                }
+                p.evaluate(
+                    &restore_script,
+                    "restore-session-history.js",
+                    self.default_timeout,
+                )?;
+                if !history_policy.init_script.is_empty() {
+                    p.evaluate(
+                        &history_policy.init_script,
+                        "cdp-init.js",
+                        self.default_timeout,
+                    )?;
+                }
                 if let Some((ref l, ref s)) = prev_storage {
                     let _ = p.import_web_storage(l.clone(), s.clone());
                 }
@@ -1977,11 +2090,15 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             },
         )?;
         self.page = Some(page);
+        self.history_index = index;
+        self.synced_history_revision = None;
+        self.sync_page_history()?;
         let _ = self.snapshot();
         Ok(true)
     }
 
     pub fn go_back(&mut self) -> Result<bool, RuntimeError> {
+        self.sync_page_history()?;
         if self.history_index == 0 || self.history.is_empty() {
             return Ok(false);
         }
@@ -1990,6 +2107,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
     }
 
     pub fn go_forward(&mut self) -> Result<bool, RuntimeError> {
+        self.sync_page_history()?;
         if self.history_index + 1 >= self.history.len() {
             return Ok(false);
         }

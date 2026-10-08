@@ -60,10 +60,15 @@ pub struct DomState {
     pub viewport_height: f32,
     pub evaluated_modules: std::collections::BTreeSet<String>,
     pub cached_layout: Option<(u64, u32, u32, LayoutTree)>,
+    pub navigation_history: Vec<(String, String)>,
+    pub navigation_history_cursor: usize,
+    pub navigation_history_revision: u64,
+    pub navigation_history_truncates_forward: bool,
 }
 
 impl DomState {
     pub fn new(tree: DocumentTree) -> Self {
+        let initial_url = tree.url().unwrap_or("about:blank").to_owned();
         Self {
             tree,
             events: DocumentEvents::new(true, 4096),
@@ -88,6 +93,10 @@ impl DomState {
             viewport_height: 720.0,
             evaluated_modules: std::collections::BTreeSet::new(),
             cached_layout: None,
+            navigation_history: vec![(initial_url, "null".to_owned())],
+            navigation_history_cursor: 0,
+            navigation_history_revision: 0,
+            navigation_history_truncates_forward: false,
         }
     }
 
@@ -423,6 +432,32 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                         pending.extend(a.children.iter().copied().zip(b.children.iter().copied()));
                     }
                     Ok(true)
+                },
+            )?,
+        )?;
+    }
+
+    {
+        let st = state.clone();
+        host.set(
+            "syncHistory",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>,
+                      urls: Vec<String>,
+                      states: Vec<String>,
+                      cursor: usize,
+                      truncate_forward: bool|
+                      -> JsResult<()> {
+                    if urls.len() != states.len() || cursor >= urls.len() {
+                        return Err(Exception::throw_message(&ctx, "Invalid history snapshot"));
+                    }
+                    let mut dom = st.borrow_mut();
+                    dom.navigation_history = urls.into_iter().zip(states).collect();
+                    dom.navigation_history_cursor = cursor;
+                    dom.navigation_history_revision += 1;
+                    dom.navigation_history_truncates_forward |= truncate_forward;
+                    Ok(())
                 },
             )?,
         )?;
@@ -9872,6 +9907,16 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     const historyEntries = [{ state: null, title: '', url: host.docStr('url') }];
     let historyCursor = 0;
     const cloneHistoryState = (s) => (s === undefined || s === null) ? null : JSON.parse(JSON.stringify(s));
+    const syncHistory = (truncateForward = false) => host.syncHistory(
+        historyEntries.map(entry => entry.url),
+        historyEntries.map(entry => JSON.stringify(entry.state)), historyCursor, truncateForward,
+    );
+    globalThis.__restoreSessionHistory = (entries, cursor) => {
+        historyEntries.splice(0, historyEntries.length, ...entries);
+        historyCursor = cursor;
+        host.setDocUrl(historyEntries[cursor].url);
+        syncHistory();
+    };
     globalThis.history = {
         get length() { return historyEntries.length; },
         get state() { return historyEntries[historyCursor].state; },
@@ -9885,6 +9930,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             historyEntries.splice(historyCursor + 1);
             historyEntries.push({ state: nextState, title: String(title ?? ''), url: nextUrl });
             historyCursor = historyEntries.length - 1;
+            syncHistory(true);
         },
         replaceState(state, title, url) {
             const nextState = cloneHistoryState(state);
@@ -9893,6 +9939,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                 nextUrl = host.setDocUrl(String(url));
             }
             historyEntries[historyCursor] = { state: nextState, title: String(title ?? ''), url: nextUrl };
+            syncHistory();
         },
         go(delta = 0) {
             const d = Math.trunc(Number(delta) || 0);
@@ -9912,6 +9959,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             historyCursor = target;
             const entry = historyEntries[historyCursor];
             host.setDocUrl(entry.url);
+            syncHistory();
             const ev = new globalThis.Event('popstate', { bubbles: false, cancelable: false });
             ev.state = entry.state;
             globalThis.dispatchEvent(ev);
