@@ -27,12 +27,14 @@
   not the native 24-hour acceptance run.
   The 5,000 candidates exactly match permanent Tranco list `K9Z7W` (2026-10-07),
   verified against `https://tranco-list.eu/download/K9Z7W/1000000`.
-- Installed clean release `6a00743` passes all five local Automations integration
-  checks and the Wikipedia/MDN/GitHub/React/Python five-page interaction pilot:
+- Installed clean release `ae3cebd` passes all eight local Automations viewer,
+  navigation and history checks. Its SHA-256 is
+  `445214803d48c18a339966c472429b1e6b62a95fda5ae6398ed24b2a3d7ca0b6`.
+  The previous clean release `6a00743` passed the
+  Wikipedia/MDN/GitHub/React/Python five-page interaction pilot:
   fetched content, JPEG/PNG decoding, scroll, resize/DPR, available search editing,
   link click, Back and viewer stability. Zero pilot failures or restarts; peak
-  native RSS 93,085,696 bytes. Binary SHA-256 is
-  `5c70bc3040e44ae87451c88b20b948fe48733424138dd19b6459489b82083830`.
+  native RSS 93,085,696 bytes.
   The public Automations viewer still uses Chromium. A brief pilot does not
   establish application-specific correctness, visual fidelity or endurance.
 - The pilot reproduced and fixed repeated full-page layout during `innerText`
@@ -41,13 +43,44 @@
   exceptions incorrectly canceling link activation, and lost client route history.
   Back/Forward now preserve same-document identity and state; restored documents
   retain their response CSP. The focused regressions pass.
-- A broader diagnostic pilot is active against the 20 highest-scoring references
-  measured so far, using the pinned clean release. Handle `70382`, PID `1240765`,
-  started 2026-10-08 03:50 UTC; status/results in `tmp/browser-campaign/complex-pilot`.
-  NPR passed; Reuters failed content validation. This provisional pilot cannot
+- The broader 20-page diagnostic pilot finished at 03:55 UTC with raw counts
+  of 14 passes, six failures/restarts and peak native RSS 658,079,744 bytes.
+  These are not acceptance counts: Bloomberg's robot challenge was wrongly
+  counted as a pass, and Yahoo's legitimate finance-host redirect was rejected.
+  The runner now rejects branded challenges, independently verifies redirect
+  destinations, and checks linked-page content. Original results remain in
+  `tmp/browser-campaign/complex-pilot`. Reuters, Bluehost and Autodesk failed
+  content checks; Forbes and Wired failed navigation. This provisional pilot cannot
   substitute for the completed 1,000-page selection or the 24-hour run.
   `scripts/browser-campaign.mjs` records every failure, completed checks, native
   restarts, decoding/reconnect counters, memory and artifact hashes.
+  The stricter rerun on `5ae407b` finished at 04:27 UTC: 12 passes, eight
+  failures/restarts, peak RSS 705,077,248 bytes; results in
+  `tmp/browser-campaign/complex-pilot-v2`. Open failures: NPR's `_pjax` destination
+  mismatch/reference-fetch timeout, Reuters/Bluehost/Bloomberg challenge or thin
+  content, Forbes click, empty MLB linked game, intermittent Wired evaluation
+  timeout, and Autodesk thin content. Native failures remain in the corpus.
+- Forbes exposed missing namespace-aware element attributes. `bb1fab4` adds
+  namespace identity, parsing/cloning, mutation metadata and quota regressions;
+  the optimized browser now renders Forbes instead of its client-side 500 page.
+  Forbes still intermittently exceeds the viewer's 15-second navigation timeout.
+  A direct timing probe measured navigation at 12.9 seconds, text evaluation at
+  3.2 seconds, and JPEG rendering at 1.6 seconds; performance remains open.
+  `5ae407b` reuses revision/viewport-aware layout for screenshots and native
+  reads. Repeated Forbes JPEGs measured about 165 ms after a 1.8-second first
+  frame; it did not improve initial navigation. Scroll, DPR, media-query and
+  mutation pixel regressions pass. `ae3cebd` applies Forbes's previously ignored
+  `@layer garden` styles, including layer order and reversed important priority;
+  all three new cascade regressions pass. Its click still fails: press reaches
+  the anchor, release reaches a different DIV. Investigate the existing
+  `__recentMeasuredElements` hit-test override: reading bounds forces a hit for
+  1.5 seconds, potentially masking the real layout target until release.
+- Link/form navigation previously bypassed the response loader used by
+  `Page.navigate`, losing CSP or early initialization. `e1fa86e` unifies ordinary
+  HTTP loading, preserves delayed responses/cancellation, and avoids the old
+  synthetic recovery path. Wired now passes click/Back and viewer checks; Yahoo
+  passes independently verified redirect, linked content and Back. These short
+  diagnostics are not substitutes for rerunning the broader pilot.
 - Reproduced malformed JPEGs: the encoder wrote SOF/private APP15 data without
   a JPEG scan. Standard decoding now passes with a real baseline JPEG encoder.
   CDP no longer emits empty frames or substitutes BMP on PNG render failures;
@@ -78,7 +111,9 @@
   preview's half-block assertion, duplicate iframe messages in conformance
   suite 24, and missing first-contentful-paint in suite 25. The workspace with
   pre-existing edits passed 2,583 tests before the final two history regressions,
-  which also pass. An earlier high-concurrency run had seven status-transition
+  which also pass. After namespace/navigation/layout-cache/cascade fixes, the workspace
+  passes all 2,591 Rust tests including doc tests, using the required command
+  with four threads and authorized local sockets. An earlier high-concurrency run had seven status-transition
   failures; the full 2,249-test integration target passed with four threads.
   Formatting has existing differences; strict layout Clippy stops at `snapshot.rs`'s existing
   `manual_is_multiple_of` warning. These results supersede historical aggregate
