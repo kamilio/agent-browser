@@ -15,8 +15,8 @@
 
 - Active viewer goal: make agent-browser work through `../../automations`,
   exercise 1,000 complex live pages thoroughly, and complete 24 hours of testing.
-  The corpus, per-page interaction checks, sustained resource/reconnect checks,
-  installed-build verification and uninterrupted 24-hour run remain open.
+  The final corpus, application-specific checks, sustained resource/reconnect
+  checks and uninterrupted 24-hour run remain open.
   No 24-hour run is currently active or passed.
 - Reference corpus profiling is active: 5,000 public Tranco candidates, two
   isolated Chromium references, five-second measurement window. The tracked
@@ -25,6 +25,29 @@
   Select 1,000 distinct pages only after profiling completes. Native failures
   cannot exclude pages from this complexity ranking. This is corpus preparation,
   not the native 24-hour acceptance run.
+  The 5,000 candidates exactly match permanent Tranco list `K9Z7W` (2026-10-07),
+  verified against `https://tranco-list.eu/download/K9Z7W/1000000`.
+- Installed clean release `6a00743` passes all five local Automations integration
+  checks and the Wikipedia/MDN/GitHub/React/Python five-page interaction pilot:
+  fetched content, JPEG/PNG decoding, scroll, resize/DPR, available search editing,
+  link click, Back and viewer stability. Zero pilot failures or restarts; peak
+  native RSS 93,085,696 bytes. Binary SHA-256 is
+  `5c70bc3040e44ae87451c88b20b948fe48733424138dd19b6459489b82083830`.
+  The public Automations viewer still uses Chromium. A brief pilot does not
+  establish application-specific correctness, visual fidelity or endurance.
+- The pilot reproduced and fixed repeated full-page layout during `innerText`
+  reads (1,200 labels now complete within the script budget), destructive DOM
+  replacement after client rendering, missing structural node equality, listener
+  exceptions incorrectly canceling link activation, and lost client route history.
+  Back/Forward now preserve same-document identity and state; restored documents
+  retain their response CSP. The focused regressions pass.
+- A broader diagnostic pilot is active against the 20 highest-scoring references
+  measured so far, using the pinned clean release. Handle `70382`, PID `1240765`,
+  started 2026-10-08 03:50 UTC; status/results in `tmp/browser-campaign/complex-pilot`.
+  NPR passed; Reuters failed content validation. This provisional pilot cannot
+  substitute for the completed 1,000-page selection or the 24-hour run.
+  `scripts/browser-campaign.mjs` records every failure, completed checks, native
+  restarts, decoding/reconnect counters, memory and artifact hashes.
 - Reproduced malformed JPEGs: the encoder wrote SOF/private APP15 data without
   a JPEG scan. Standard decoding now passes with a real baseline JPEG encoder.
   CDP no longer emits empty frames or substitutes BMP on PNG render failures;
@@ -43,18 +66,21 @@
   Public probes retrieve Example Domain and Wikipedia's Web browser article
   (1,218 links). MDN, GitHub, BBC News and Python docs return actual content and
   decodable JPEGs; OpenStreetMap returns its shell, with map behavior unverified.
-  npm and Stack Overflow return challenge pages. React.dev once left the
-  evaluation probe without a value, then returned normal content on an isolated
-  retry; reliability needs investigation. These are initial content/image
-  probes, not interaction or visual-fidelity acceptance.
+  npm and Stack Overflow return challenge pages. React's earlier stale-node,
+  empty-render and Back failures are resolved in the five-page pilot above.
+  These initial probes do not establish visual-fidelity acceptance.
   The clean release from `b5a5d5c` passes both Automations integration tests and
   retrieves Example Domain and Wikipedia content over live HTTPS. The installed
   repository binary now contains both fixes; the public viewer remains Chromium.
-- Current workspace verification: 2,578 passes, zero failures. The preceding run
-  had a SCWG status-transition failure that passed in isolation. The initial
-  sandbox run denied two local socket tests; the socket-enabled rerun passed
-  them. Formatting has existing
-  differences; strict layout Clippy stops at `snapshot.rs`'s existing
+- Current committed-source verification: `cargo test --workspace --locked
+  --no-fail-fast -- --test-threads=4` reports 2,574 passes and three failures.
+  All three reproduce after rebuilding pre-change commit `200b112`: terminal
+  preview's half-block assertion, duplicate iframe messages in conformance
+  suite 24, and missing first-contentful-paint in suite 25. The workspace with
+  pre-existing edits passed 2,583 tests before the final two history regressions,
+  which also pass. An earlier high-concurrency run had seven status-transition
+  failures; the full 2,249-test integration target passed with four threads.
+  Formatting has existing differences; strict layout Clippy stops at `snapshot.rs`'s existing
   `manual_is_multiple_of` warning. These results supersede historical aggregate
   pass-count claims below and do not establish live-page or endurance acceptance.
 
