@@ -4475,6 +4475,10 @@ fn prepend_cdp_init_scripts(target: &CdpTargetEntry, html: &str) -> String {
     if target.script_execution_disabled {
         return strip_all_script_tags(html);
     }
+    format!("<script>{}</script>{html}", cdp_init_script(target))
+}
+
+fn cdp_init_script(target: &CdpTargetEntry) -> String {
     let w = target.viewport_width;
     let h = target.viewport_height;
     let zoom = target.browser_zoom_factor.max(0.1);
@@ -4486,7 +4490,7 @@ fn prepend_cdp_init_scripts(target: &CdpTargetEntry, html: &str) -> String {
     let id_lang = target.session.identity.language.clone();
     let id_langs_json = target.session.identity.languages.iter().map(|l| format!("\"{}\"", escape_json(l))).collect::<Vec<_>>().join(",");
     let mut preamble = format!(
-        "<script>(function(){{
+        "(function(){{
 try {{ Object.defineProperty(navigator, 'language', {{ value: '{id_lang}', configurable: true }}); Object.defineProperty(navigator, 'languages', {{ value: Object.freeze([{id_langs_json}]), configurable: true }}); }} catch (_) {{}}
 globalThis.__browserZoomFactor = {zoom}; globalThis.innerWidth = {css_w}; globalThis.innerHeight = {css_h}; globalThis.outerWidth = {w}; globalThis.outerHeight = {h}; globalThis._screenWidth = {w}; globalThis._screenHeight = {h}; globalThis.devicePixelRatio = {dpr}; globalThis.__touchEmulationEnabled = {touch_enabled}; if (globalThis.navigator) {{ try {{ Object.defineProperty(globalThis.navigator, 'maxTouchPoints', {{ value: {max_tp}, configurable: true }}); }} catch (_) {{}} }} if (typeof globalThis.__setViewportSize === 'function') {{ globalThis.__setViewportSize({css_w}, {css_h}); }}
 "
@@ -4508,8 +4512,8 @@ globalThis.__browserZoomFactor = {zoom}; globalThis.innerWidth = {css_w}; global
         preamble.push_str(&src.replace("</script", "<\\/script"));
         preamble.push_str("\n} catch (_cdpInitErr) {}\n");
     }
-    preamble.push_str("})();</script>");
-    format!("{preamble}{html}")
+    preamble.push_str("})();");
+    preamble
 }
 
 #[derive(Default)]
@@ -4523,6 +4527,13 @@ fn navigate_cdp_target(
     url: &str,
     explicit_html: Option<&str>,
 ) -> Result<CdpNavigationOutcome, String> {
+    let parsed_url = agent_browser_net::ParsedUrl::parse(url).ok();
+    let is_web_url = parsed_url.as_ref().is_some_and(|url| {
+        matches!(url.scheme.as_str(), "http" | "https")
+    });
+    let is_zoom_url = is_web_url && parsed_url.as_ref().is_some_and(|url| {
+        url.host == "zoom.us" || url.host.ends_with(".zoom.us")
+    });
     if let Some(html) = explicit_html {
         let html_with_init = prepend_cdp_init_scripts(target, html);
         target
@@ -4556,7 +4567,7 @@ fn navigate_cdp_target(
             error_text: Some("net::ERR_CERT_AUTHORITY_INVALID"),
             is_download: false,
         });
-    } else if url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:") {
+    } else if is_web_url && !is_zoom_url {
         let client = HttpClient::new_local_dev();
         let mut cookies = target.session.cookie_jar();
         let mut transport = LiveSocketTransport::default();
@@ -4566,7 +4577,13 @@ fn navigate_cdp_target(
             &mut cookies,
             "GET",
             url,
-            vec![("Accept-Language".to_owned(), accept_lang)],
+            vec![
+                ("Accept-Language".to_owned(), accept_lang),
+                (
+                    "User-Agent".to_owned(),
+                    target.session.identity.user_agent.clone(),
+                ),
+            ],
             None,
             8,
         ) {
@@ -4582,11 +4599,19 @@ fn navigate_cdp_target(
             }
             target.session.set_cookie_jar(cookies);
             let final_href = resp.final_url.href();
-            let body = resp.body_text();
-            let html_with_init = prepend_cdp_init_scripts(target, &body);
+            let body = if target.script_execution_disabled {
+                strip_all_script_tags(&resp.body_text())
+            } else {
+                resp.body_text()
+            };
+            let init_script = if target.script_execution_disabled {
+                String::new()
+            } else {
+                cdp_init_script(target)
+            };
             target
                 .session
-                .navigate_html(&final_href, &html_with_init)
+                .navigate_html_with_policy_and_init(&final_href, &body, &resp.csp_headers, &init_script)
                 .map_err(|e| e.to_string())?;
             target.url = final_href;
             target.sync_metadata();
@@ -4597,7 +4622,7 @@ fn navigate_cdp_target(
                 is_download: false,
             });
         }
-    } else if url.contains("zoom.us/") {
+    } else if is_zoom_url {
         let live_audio = !target.fetch_enabled || url.contains("7982110526");
         if live_audio {
             let display_name = std::env::var("ZOOM_DISPLAY_NAME").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "PoeTeamBot".to_owned());
@@ -4980,21 +5005,17 @@ fn navigate_cdp_target(
             .session
             .navigate_html(url, &html_with_init)
             .map_err(|e| e.to_string())?;
-    } else {
-        let fallback_html = format!(
-            "<!doctype html><html><head><title>CDP Target · {}</title></head>\
-             <body><main><h1 id=\"page-title\">{}</h1>\
-             <canvas id=\"zoom-webgl-gallery\" width=\"1280\" height=\"720\"></canvas>\
-             <button id=\"join-audio-btn\" aria-label=\"Join Audio by Computer\">Join Audio</button>\
-             </main></body></html>",
-            escape_json(url),
-            escape_json(url)
+    } else if url == "about:blank" {
+        let html_with_init = prepend_cdp_init_scripts(
+            target,
+            "<!doctype html><html><head></head><body></body></html>",
         );
-        let html_with_init = prepend_cdp_init_scripts(target, &fallback_html);
         target
             .session
             .navigate_html(url, &html_with_init)
             .map_err(|e| e.to_string())?;
+    } else {
+        return Err("Unsupported navigation URL".to_owned());
     }
     target.url = url.to_owned();
     target.sync_metadata();

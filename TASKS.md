@@ -26,10 +26,24 @@
   pass, including actual Automations viewer decoding/pixels, three local page
   fixtures, navigation and button interaction. The public Automations viewer
   still explicitly uses Chromium; these tests select agent-browser separately.
-  The release binary has not yet been updated with this fix.
-- Current workspace verification: 2,577 passes and one SCWG status-transition
-  failure, which passed in isolation. The initial sandbox run denied two local
-  socket tests; the socket-enabled rerun passed them. Formatting has existing
+  A release built from committed source `ffd99c6` passes the same viewer test;
+  the previous release failed to display its first frame.
+- Ordinary public CDP navigation previously fabricated a `CDP Target` page
+  without fetching the URL. The new path retrieves actual HTTP(S) responses,
+  follows redirects and applies response CSP before page scripts, with trusted
+  initialization separate from page markup. A loopback DNS-alias regression
+  verifies actual requests, redirects, CSP, initialization and blank navigation.
+  Public probes retrieve Example Domain and Wikipedia's Web browser article
+  (1,218 links). MDN, GitHub, BBC News and Python docs return actual content and
+  decodable JPEGs; OpenStreetMap returns its shell, with map behavior unverified.
+  npm and Stack Overflow return challenge pages. React.dev leaves the evaluation
+  probe without a value and needs investigation. These are initial content/image
+  probes, not interaction or visual-fidelity acceptance.
+  This navigation change still needs verification in a clean release build.
+- Current workspace verification: 2,578 passes, zero failures. The preceding run
+  had a SCWG status-transition failure that passed in isolation. The initial
+  sandbox run denied two local socket tests; the socket-enabled rerun passed
+  them. Formatting has existing
   differences; strict layout Clippy stops at `snapshot.rs`'s existing
   `manual_is_multiple_of` warning. These results supersede historical aggregate
   pass-count claims below and do not establish live-page or endurance acceptance.

@@ -1482,6 +1482,16 @@ impl BrowserSession {
         url: &str,
         html: &str,
     ) -> Result<&mut PageRuntime, RuntimeError> {
+        self.navigate_html_with_policy_and_init(url, html, &[], "")
+    }
+
+    pub(crate) fn navigate_html_with_policy_and_init(
+        &mut self,
+        url: &str,
+        html: &str,
+        csp_headers: &[String],
+        init_script: &str,
+    ) -> Result<&mut PageRuntime, RuntimeError> {
         if let Some(prev) = &self.page {
             if let Ok(jar) = prev.cookie_jar() {
                 self.cookies = jar;
@@ -1496,10 +1506,16 @@ impl BrowserSession {
             Some(self.doc_limits),
             self.default_timeout,
             |p| {
+                for policy in csp_headers {
+                    p.set_csp_header(policy)?;
+                }
                 let _ = p.set_live_socket_enabled(true);
                 let _ = p.set_cookie_jar(session_cookies);
                 if let Some((ref l, ref s)) = prev_storage {
                     let _ = p.import_web_storage(l.clone(), s.clone());
+                }
+                if !init_script.is_empty() {
+                    p.evaluate(init_script, "cdp-init.js", self.default_timeout)?;
                 }
                 Ok(())
             },

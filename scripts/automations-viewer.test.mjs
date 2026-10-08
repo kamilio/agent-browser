@@ -94,3 +94,55 @@ test.skipIf(process.env.AUTOMATIONS_VIEWER_TEST !== "1")(
   },
   90000,
 );
+
+test.skipIf(process.env.AUTOMATIONS_VIEWER_TEST !== "1")(
+  "CDP fetches ordinary HTTP hosts and redirects instead of generating a placeholder",
+  async () => {
+    const automations = resolve(process.env.AUTOMATIONS_REPO ?? resolve(import.meta.dir, "../../../automations"));
+    const { Cdp } = await import(pathToFileURL(resolve(automations, "packages/browser/src/cdp.ts")).href);
+    const binary = resolve(process.env.AGENT_BROWSER_TEST_BINARY ?? resolve(import.meta.dir, "../target/debug/agent-browser"));
+    const requests = [];
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+      const url = new URL(request.url);
+      requests.push(url.pathname);
+      if (url.pathname === "/redirect") return new Response(null, { status: 302, headers: { location: "/landing" } });
+      if (url.pathname === "/policy") return new Response('<!doctype html><title>CSP response</title><p>Protected page</p><script>globalThis.pageScriptRan=true</script>', { headers: { "content-type": "text/html", "content-security-policy": "script-src 'none'" } });
+      return new Response('<!doctype html><title>Fetched navigation</title><h1>Actual server response</h1><script>document.body.setAttribute("data-initialized",globalThis.beforeNavigation)</script>', { headers: { "content-type": "text/html" } });
+    }});
+    let connection;
+    try {
+      connection = await Cdp.launch(binary, { backend: "agent-browser" });
+      const { targetId } = await connection.send("Target.createTarget", { url: "about:blank" });
+      const { sessionId } = await connection.send("Target.attachToTarget", { targetId, flatten: true });
+      const send = (method, params = {}) => connection.send(method, params, sessionId);
+      await send("Page.addScriptToEvaluateOnNewDocument", { source: "globalThis.beforeNavigation='installed'" });
+      // The trailing-dot localhost spelling is valid DNS and bypasses the old
+      // hard-coded loopback prefixes without requiring an external test site.
+      const result = await send("Page.navigate", { url: `http://localhost.:${server.port}/redirect` });
+      assert(!result.errorText, JSON.stringify(result));
+      const read = await send("Runtime.evaluate", {
+        expression: "JSON.stringify({title:document.title,text:document.body.innerText,initialized:document.body.getAttribute('data-initialized'),url:location.href})",
+        returnByValue: true,
+      });
+      assert(!read.exceptionDetails, JSON.stringify(read.exceptionDetails));
+      const page = JSON.parse(read.result.value);
+      assert.equal(page.title, "Fetched navigation");
+      assert(page.text.includes("Actual server response"));
+      assert.equal(page.initialized, "installed");
+      assert(page.url.endsWith("/landing"));
+      assert.deepEqual(requests, ["/redirect", "/landing"]);
+      await send("Page.navigate", { url: `http://localhost.:${server.port}/policy` });
+      const policy = await send("Runtime.evaluate", { expression: "JSON.stringify({title:document.title,blocked:typeof pageScriptRan==='undefined',initialized:beforeNavigation})", returnByValue: true });
+      assert.deepEqual(JSON.parse(policy.result.value), { title: "CSP response", blocked: true, initialized: "installed" });
+      await send("Page.navigate", { url: `http://localhost.:${server.port}/zoom.us/` });
+      assert.equal(requests.at(-1), "/zoom.us/");
+      await send("Page.navigate", { url: "about:blank" });
+      const blank = await send("Runtime.evaluate", { expression: "document.body.innerText", returnByValue: true });
+      assert.equal(blank.result.value, "");
+    } finally {
+      try { await connection?.close(); }
+      finally { await server.stop(true); }
+    }
+  },
+  30000,
+);
