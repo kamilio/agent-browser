@@ -1747,15 +1747,67 @@ impl PlaywrightPage {
 }
 
 impl PlaywrightExpect {
+    /// Retry text containment against the current element for up to five seconds.
     pub fn to_contain_text(&self, substring: &str) -> Result<(), RuntimeError> {
-        let actual = self.locator.text_content()?;
-        if actual.contains(substring) {
-            Ok(())
-        } else {
-            Err(RuntimeError::JavaScript(format!(
-                "Expected locator '{}' to contain '{substring}', got '{actual}'",
-                self.locator.selector
-            )))
+        self.to_contain_text_with_timeout(substring, 5_000)
+    }
+
+    pub fn to_contain_text_with_timeout(
+        &self,
+        substring: &str,
+        timeout_ms: u64,
+    ) -> Result<(), RuntimeError> {
+        self.wait_for_text_containment(substring, false, timeout_ms)
+    }
+
+    fn wait_for_text_containment(
+        &self,
+        substring: &str,
+        negated: bool,
+        timeout_ms: u64,
+    ) -> Result<(), RuntimeError> {
+        use std::time::{Duration, Instant};
+        let mut last_tick = Instant::now();
+        let deadline = last_tick
+            .checked_add(Duration::from_millis(timeout_ms))
+            .ok_or(RuntimeError::InvalidLimits)?;
+        loop {
+            // Resolve on every attempt: a framework may replace the node while
+            // its request is pending. Missing nodes are not successful assertions.
+            let actual = if self.locator.count()? > 0 {
+                Some(self.locator.text_content()?)
+            } else {
+                None
+            };
+            if actual
+                .as_ref()
+                .is_some_and(|text| text.contains(substring) != negated)
+            {
+                return Ok(());
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(RuntimeError::JavaScript(format!(
+                    "Expected locator '{}' {}to contain '{substring}' within {timeout_ms}ms, got '{}'",
+                    self.locator.selector,
+                    if negated { "NOT " } else { "" },
+                    actual.as_deref().unwrap_or("<element not found>"),
+                )));
+            }
+            // Give live response workers time to finish, then run the page's
+            // timers and promise callbacks within the assertion's remaining budget.
+            std::thread::sleep(remaining.min(Duration::from_millis(20)));
+            let now = Instant::now();
+            let budget = deadline.saturating_duration_since(now);
+            if !budget.is_zero() {
+                self.locator
+                    .page
+                    .session
+                    .borrow_mut()
+                    .page_mut()?
+                    .advance_timers(now.duration_since(last_tick), budget)?;
+                last_tick = now;
+            }
         }
     }
 
@@ -11774,14 +11826,16 @@ impl PlaywrightNotExpect {
     }
 
     pub fn to_contain_text(&self, substring: &str) -> Result<(), RuntimeError> {
-        if self.inner.to_contain_text(substring).is_err() {
-            Ok(())
-        } else {
-            Err(RuntimeError::JavaScript(format!(
-                "Expected locator '{}' NOT to contain text '{substring}'",
-                self.inner.locator.selector
-            )))
-        }
+        self.to_contain_text_with_timeout(substring, 5_000)
+    }
+
+    pub fn to_contain_text_with_timeout(
+        &self,
+        substring: &str,
+        timeout_ms: u64,
+    ) -> Result<(), RuntimeError> {
+        self.inner
+            .wait_for_text_containment(substring, true, timeout_ms)
     }
 
     pub fn to_have_value(&self, expected: &str) -> Result<(), RuntimeError> {
