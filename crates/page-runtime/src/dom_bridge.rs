@@ -2077,13 +2077,21 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
             "getBoxRect",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, raw_id: i64| -> JsResult<Vec<f64>> {
+                move |ctx: Ctx<'_>,
+                      raw_id: i64,
+                      rquickjs::function::Opt(untranslated): rquickjs::function::Opt<bool>|
+                      -> JsResult<Vec<f64>> {
                     let mut dom = st.borrow_mut();
                     if dom.is_closed() {
                         return Err(throw_dom_err(&ctx, DomError::Closed));
                     }
                     let id = NodeId(raw_id as u64);
-                    let r = dom.layout().rect_of(id);
+                    let layout = dom.layout();
+                    let r = if untranslated.unwrap_or(false) {
+                        layout.untranslated_rect_of(id)
+                    } else {
+                        layout.rect_of(id)
+                    };
                     Ok(vec![
                         f64::from(r.x),
                         f64::from(r.y),
@@ -3999,8 +4007,8 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         }
         get offsetWidth() { return Math.round(host.getBoxRect(this[ID])[2]); }
         get offsetHeight() { return Math.round(host.getBoxRect(this[ID])[3]); }
-        get offsetLeft() { return Math.round(host.getBoxRect(this[ID])[0]); }
-        get offsetTop() { return Math.round(host.getBoxRect(this[ID])[1]); }
+        get offsetLeft() { return Math.round(host.getBoxRect(this[ID], true)[0]); }
+        get offsetTop() { return Math.round(host.getBoxRect(this[ID], true)[1]); }
         get offsetParent() { return this.parentElement; }
         get clientWidth() { return Math.round(host.getBoxRect(this[ID])[2]); }
         get clientHeight() { return Math.round(host.getBoxRect(this[ID])[3]); }

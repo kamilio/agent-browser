@@ -43,6 +43,7 @@ pub struct LayoutTree {
     pub styles: BTreeMap<NodeId, ComputedStyle>,
     pub boxes: BTreeMap<NodeId, Rect>,
     paint_order: Vec<NodeId>,
+    untranslated_boxes: BTreeMap<NodeId, Rect>,
 }
 
 fn shift_subtree(
@@ -129,6 +130,13 @@ impl LayoutTree {
             }
         }
 
+        let untranslated_boxes = crate::translation::apply_translations(
+            tree,
+            &styles,
+            &mut boxes,
+            viewport_width,
+            viewport_height,
+        );
         let paint_order = stacking_paint_order(tree, &styles);
 
         Self {
@@ -137,6 +145,7 @@ impl LayoutTree {
             styles,
             boxes,
             paint_order,
+            untranslated_boxes,
         }
     }
 
@@ -146,6 +155,14 @@ impl LayoutTree {
 
     pub fn rect_of(&self, node_id: NodeId) -> Rect {
         self.boxes.get(&node_id).copied().unwrap_or_default()
+    }
+
+    /// Original layout coordinates, before CSS translations. Used by offset APIs.
+    pub fn untranslated_rect_of(&self, node_id: NodeId) -> Rect {
+        self.untranslated_boxes
+            .get(&node_id)
+            .copied()
+            .unwrap_or_else(|| self.rect_of(node_id))
     }
 
     /// Transforms layout boxes into DIP viewport coordinates accounting for root scroll,
