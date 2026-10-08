@@ -16,7 +16,10 @@ test.skipIf(process.env.AUTOMATIONS_VIEWER_TEST !== "1")(
 			port: 0,
 			fetch(request) {
 				if (new URL(request.url).pathname === "/redirect")
-					return Response.redirect(`http://localhost:${server.port}/article`, 302);
+					return Response.redirect(
+						`http://localhost:${server.port}/article`,
+						302,
+					);
 				return new Response("Article content");
 			},
 		});
@@ -27,7 +30,10 @@ test.skipIf(process.env.AUTOMATIONS_VIEWER_TEST !== "1")(
 			expect(evidence.redirectUrl).toBe(observed);
 			expect(evidence.httpStatus).toBe(200);
 			await expect(
-				verifyLinkDestination(requested, `http://localhost:${server.port}/wrong`),
+				verifyLinkDestination(
+					requested,
+					`http://localhost:${server.port}/wrong`,
+				),
 			).rejects.toThrow("Link did not reach");
 		} finally {
 			await server.stop(true);
@@ -93,8 +99,9 @@ test.skipIf(process.env.AUTOMATIONS_VIEWER_TEST !== "1")(
 						{ headers: { "content-type": "text/html" } },
 					);
 				const second = new URL(request.url).pathname === "/second";
+				const delayedRoute = new URL(request.url).pathname === "/delayed";
 				return new Response(
-					`<!doctype html><title>${second ? "Second page" : "Campaign fixture"}</title><style>body{background:#def;margin:20px}article{height:1400px}</style><h1>${second ? "Second page" : "Campaign fixture"}</h1><article><p>${"Meaningful fixture content. ".repeat(20)}</p><input type="search" aria-label="Search fixture"><a href="/second">Read the second page</a></article>`,
+					`<!doctype html><title>${second ? "Second page" : "Campaign fixture"}</title><style>body{background:#def;margin:20px}article{height:1400px}</style><h1>${second ? "Second page" : "Campaign fixture"}</h1><article><p>${"Meaningful fixture content. ".repeat(20)}</p><input type="search" aria-label="Search fixture"><a href="/second">Read the second page</a></article>${delayedRoute ? `<script>document.querySelector('a').onclick = event => { event.preventDefault(); history.pushState(null, '', '/second'); setTimeout(() => { document.title = 'Delayed second page'; document.querySelector('h1').textContent = 'Delayed second page'; }, 1000); }; addEventListener('popstate', () => { document.title = 'Campaign fixture'; document.querySelector('h1').textContent = 'Campaign fixture'; });</script>` : ""}`,
 					{ headers: { "content-type": "text/html" } },
 				);
 			},
@@ -120,6 +127,13 @@ test.skipIf(process.env.AUTOMATIONS_VIEWER_TEST !== "1")(
 			expect(result.checks).toContain("link-click");
 			expect(result.checks).toContain("history-back");
 			expect(result.framesDecoded).toBeGreaterThan(0);
+			const delayed = await exercisePage(
+				browser,
+				{ url: new URL("/delayed", server.url).href },
+				{ dwellMs: 0 },
+			);
+			expect(delayed.linkNavigation.title).toBe("Delayed second page");
+			expect(delayed.checks).toContain("history-back");
 			let failure;
 			try {
 				await exercisePage(

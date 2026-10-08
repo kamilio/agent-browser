@@ -355,6 +355,7 @@ export async function exercisePage(
   })()`);
 		if (link) {
 			const original = await browser.read("location.href");
+			const previousContent = await browser.command({ command: "snapshot" });
 			await onStage("link-click", { link });
 			await browser.command({ command: "click", selector: link.selector });
 			const deadline = performance.now() + 10000;
@@ -365,11 +366,26 @@ export async function exercisePage(
 				await sleep(200);
 			} while (performance.now() < deadline);
 			assert.notEqual(href, original, "Link click did not navigate");
-			await onStage("link-destination", { requested: link.url, observed: href });
+			await onStage("link-destination", {
+				requested: link.url,
+				observed: href,
+			});
 			linkNavigation = await verifyLinkDestination(link.url, href);
 			await browser.ready();
 			await onStage("link-content", linkNavigation);
-			const linkedPage = await browser.command({ command: "snapshot" });
+			// A client route can update its URL before its content arrives. Do not
+			// count the previous document as linked content or navigate Back early.
+			const contentDeadline = performance.now() + 10000;
+			let linkedPage;
+			do {
+				linkedPage = await browser.command({ command: "snapshot" });
+				if (
+					linkedPage.title !== previousContent.title ||
+					linkedPage.text !== previousContent.text
+				)
+					break;
+				await sleep(200);
+			} while (performance.now() < contentDeadline);
 			observedPage = {
 				url: linkedPage.url,
 				title: linkedPage.title,
@@ -377,6 +393,11 @@ export async function exercisePage(
 				excerpt: linkedPage.text?.slice(0, 500),
 			};
 			assertPageContent(linkedPage);
+			assert(
+				linkedPage.title !== previousContent.title ||
+					linkedPage.text !== previousContent.text,
+				"Linked page retained the previous page's content",
+			);
 			linkNavigation.title = linkedPage.title;
 			await onStage("history-back");
 			await browser.command({ command: "back" });
