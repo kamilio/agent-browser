@@ -567,6 +567,30 @@ fn evaluate_single_media_query(
     coarse_pointer: bool,
 ) -> bool {
     let q = query.trim().to_ascii_lowercase();
+    // A query-level modifier applies to the entire conjunction, not just its
+    // media type. Fresnel uses `not all and (...)` to hide inactive breakpoints.
+    let (modifier, rest) = q
+        .split_once(char::is_whitespace)
+        .map(|(modifier, rest)| (modifier, rest.trim()))
+        .unwrap_or((q.as_str(), ""));
+    match modifier {
+        "not" if !rest.is_empty() => {
+            !evaluate_media_conjunction(rest, viewport_w, viewport_h, coarse_pointer)
+        }
+        "only" if !rest.is_empty() => {
+            evaluate_media_conjunction(rest, viewport_w, viewport_h, coarse_pointer)
+        }
+        "not" | "only" => false,
+        _ => evaluate_media_conjunction(&q, viewport_w, viewport_h, coarse_pointer),
+    }
+}
+
+fn evaluate_media_conjunction(
+    q: &str,
+    viewport_w: f32,
+    viewport_h: f32,
+    coarse_pointer: bool,
+) -> bool {
     if q.is_empty() || q == "all" || q == "screen" {
         return true;
     }

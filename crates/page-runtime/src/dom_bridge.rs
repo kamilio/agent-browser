@@ -383,6 +383,21 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
     let globals = ctx.globals();
     let host = Object::new(ctx.clone())?;
 
+    host.set(
+        "matchMedia",
+        Function::new(
+            ctx.clone(),
+            |query: String, width: f64, height: f64, coarse: bool| {
+                agent_browser_layout::style::evaluate_media_query_with_pointer(
+                    &query,
+                    width as f32,
+                    height as f32,
+                    coarse,
+                )
+            },
+        )?,
+    )?;
+
     // 1. Node info
     {
         let st = state.clone();
@@ -10091,22 +10106,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
         const vw = Number(globalThis.innerWidth || 1280);
         const vh = Number(globalThis.innerHeight || 720);
         const coarse = Boolean(globalThis.__touchEmulationEnabled || (document.documentElement && document.documentElement.getAttribute("data-touch-emulation") === "true"));
-        const evalClause = (clause) => {
-            const q = clause.trim().toLowerCase();
-            if (!q) return true;
-            if (q.startsWith('print')) return false;
-            const minW = q.match(/min-width:\s*(\d+)/);
-            if (minW && vw < Number(minW[1])) return false;
-            const maxW = q.match(/max-width:\s*(\d+)/);
-            if (maxW && vw > Number(maxW[1])) return false;
-            const minH = q.match(/min-height:\s*(\d+)/);
-            if (minH && vh < Number(minH[1])) return false;
-            const maxH = q.match(/max-height:\s*(\d+)/);
-            if (maxH && vh > Number(maxH[1])) return false;
-            if (/pointer:\s*coarse/.test(q) && !coarse) return false;
-            return true;
-        };
-        const matches = raw.split(',').some(evalClause);
+        const matches = host.matchMedia(raw, vw, vh, coarse);
         return {
             media: String(query ?? ''),
             matches,
