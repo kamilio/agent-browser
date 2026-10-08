@@ -4414,6 +4414,13 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         get port() { const u = this._parsedHrefUrl(); return u ? u.port : ''; }
         get pathname() { const u = this._parsedHrefUrl(); return u ? u.pathname : '/'; }
         get search() { const u = this._parsedHrefUrl(); return u ? u.search : ''; }
+        set search(v) {
+            const raw = this.getAttribute('href');
+            if (raw === null) return;
+            const u = new URL(raw || host.docStr('url'), host.docStr('url'));
+            u.search = String(v);
+            this.href = u.href;
+        }
         get hash() { const u = this._parsedHrefUrl(); return u ? u.hash : ''; }
         get origin() { const u = this._parsedHrefUrl(); return u ? u.origin : ''; }
         get action() {
