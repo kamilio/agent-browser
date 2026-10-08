@@ -3977,15 +3977,7 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                     cur = cur.parentElement;
                 }
             }
-            const vw = Number(globalThis.innerWidth || 1280);
             const vh = Number(globalThis.innerHeight || 720);
-            const inlineStyle = (this.getAttribute && this.getAttribute('style')) || '';
-            const hasExplicitWide = /width\s*:\s*\d{4,}px/i.test(inlineStyle);
-            if (!hasExplicitWide && pos !== 'absolute' && this.localName !== 'html' && this.localName !== 'body' && vw > 0) {
-                if (width > vw) width = vw;
-                if (x + width > vw) x = Math.max(0, vw - width);
-                if (x < 0) x = 0;
-            }
             if (vh > 0 && ((this.classList && this.classList.contains('calendar-tag-panel')) || (this.localName === 'dialog' && this.hasAttribute('open')))) {
                 if (height > vh) height = vh;
                 if (y + height > vh) y = Math.max(0, vh - height);
