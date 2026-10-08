@@ -27,9 +27,9 @@
   not the native 24-hour acceptance run.
   The 5,000 candidates exactly match permanent Tranco list `K9Z7W` (2026-10-07),
   verified against `https://tranco-list.eu/download/K9Z7W/1000000`.
-- Clean release `262adcf` passes all nine local Automations viewer,
+- Clean release `a116414` passes all nine local Automations viewer,
   navigation and history checks. Its SHA-256 is
-  `bb3a910be7698f17cc9f609c3e0a778c5a3ff1131fd876a39071f3970fc74f2c`.
+  `4f96f1c382f9e794ef4ea052f2711497b45fab9d8ce67fee60f6b21346f539a4`.
   The stricter NPR live probe reaches the National page's title and content,
   clicks Back to the homepage, and passes image decoding and viewer stability.
   The public Automations viewer still uses Chromium. Brief probes do not
@@ -40,15 +40,16 @@
   exceptions incorrectly canceling link activation, and lost client route history.
   Back/Forward now preserve same-document identity and state; restored documents
   retain their response CSP. The focused regressions pass.
-- The latest completed 20-page diagnostic pilot (`d5c64c3`, 05:19 UTC)
-  passed 12 pages and failed eight, with eight restarts and peak sampled RSS
-  489,984,000 bytes (previously 2,571,747,328). Failures: Reuters thin content,
-  Forbes Back runtime exception, empty MLB linked content, Bluehost/Bloomberg
-  challenges, Dell search input not actionable, Wired click, and Autodesk thin
-  content. NPR and Time passed. Results are in
-  `tmp/browser-campaign/complex-pilot-v5`; earlier aggregates are superseded.
-  Native failures cannot exclude corpus pages. Forbes and Wired remain
-  intermittent failures despite successful isolated probes.
+- The latest completed 20-page diagnostic pilot (`a116414`, 05:40 UTC)
+  passed 11 pages and failed nine, with nine restarts and peak sampled RSS
+  477,982,720 bytes. Failures: Reuters thin content, Forbes Back timeout,
+  empty MLB linked content, Bluehost/Bloomberg challenges, Dell linked-page
+  Access Denied, Wired/Nike link actionability, and Autodesk thin content.
+  Dell now passes search editing. Nike's failure is new relative to v5 and
+  needs investigation for a possible layout regression. NPR and Time passed.
+  Results are in `tmp/browser-campaign/complex-pilot-v6`; earlier aggregates
+  are superseded. Native failures cannot exclude corpus pages. Forbes and
+  Wired remain intermittent despite successful isolated probes.
   `scripts/browser-campaign.mjs` records failures, completed checks, restarts,
   decoding/reconnect counters, memory and artifact hashes. URL changes alone
   cannot pass linked-content checks: the runner waits for changed content,
@@ -76,14 +77,20 @@
   also verifies inheritance, case sensitivity, overrides, mutation and clones.
 - The process-wide script cache is bounded to 256 entries / 64 MiB by `40b43d7`.
   It did not explain Wired's peak. Browser history still retains HTML across
-  visits; the global asynchronous fetch-response map also needs a lifecycle
-  audit for abandoned responses before long-run resource acceptance.
-- Dell exposed viewport clamping in `getBoundingClientRect`, which reported an
-  offscreen search field under the logo. `262adcf` preserves actual
-  horizontal coordinates; wide-box and scroll/hit regressions pass. Dell still
-  fails because its flex header gives each column a full container width and
-  the right column overlaps the search field. Flex sizing and visual fidelity
-  remain open; geometry correction alone is not a Dell acceptance pass.
+  visits. A controlled local probe confirmed that late asynchronous responses
+  outlive their documents in the process-global map: twelve abandoned 4 MiB
+  responses raised native RSS from 14,864 to 133,716 KiB. A document-lifetime
+  and abort cleanup correction is in progress; it is not yet validated.
+- Dell exposed viewport clamping in `getBoundingClientRect`; `262adcf`
+  preserves actual horizontal coordinates. `a116414` now resolves nested row
+  flex widths before laying out descendants, redistributes grow/shrink space
+  after min/max constraints, and sizes absolute search overlays to their content.
+  The reduced header matches independent Chromium geometry and passes painted
+  pixel/hit regressions. Live Dell passes search editing through Automations;
+  the linked Deals page returns Access Denied, so the page still fails acceptance.
+  Its one-page probe is `tmp/browser-campaign/dell-flex-pilot` (05:36 UTC).
+  Live text sizing remains approximate; flex wrapping, reversal, stretching and
+  general content-box fidelity are not established by this single-line fix.
 - Additional CSS correctness work remains: custom-property declarations must
   finish cascading before resolving ordinary properties that use `var()`.
   A higher-specificity variable override can currently arrive after its consumer.
@@ -124,8 +131,10 @@
   suite 24, and missing first-contentful-paint in suite 25. The workspace with
   pre-existing edits passed 2,583 tests before the final two history regressions,
   which also pass. After the navigation, layout, event and cache fixes, the workspace
-  passes all 2,604 Rust tests including doc tests, using the required command
-  with four threads and authorized local sockets. An earlier high-concurrency run had seven status-transition
+  passes all 2,609 Rust tests including doc tests, using the required command
+  with four threads and authorized local sockets. The clean flex release also
+  passes all 95 layout tests and nine Automations viewer/history checks. An
+  earlier high-concurrency run had seven status-transition
   failures; the full 2,249-test integration target passed with four threads.
   Formatting has existing differences; strict layout Clippy stops at `snapshot.rs`'s existing
   `manual_is_multiple_of` warning. These results supersede historical aggregate
