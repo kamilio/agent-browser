@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use agent_browser_browsh::{
     BrowshConfig, BrowshFrame, render_browsh_preview, render_browsh_with_snapshot_and_framebuffer,
@@ -100,7 +100,7 @@ pub struct BrowserSession {
     pub identity: BrowserIdentity,
     page: Option<PageRuntime>,
     last_snapshot: Option<PageSnapshot>,
-    history: Vec<(String, String)>,
+    history: Vec<(String, Arc<str>)>,
     history_index: usize,
     history_details: Vec<HistoryDetail>,
     synced_history_revision: Option<u64>,
@@ -1945,7 +1945,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         }
     }
 
-    pub fn history_state(&self) -> (usize, &[(String, String)]) {
+    pub fn history_state(&self) -> (usize, &[(String, Arc<str>)]) {
         (self.history_index, &self.history)
     }
 
@@ -1962,7 +1962,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         let keep = self.history_index + usize::from(!replace_current);
         self.history.truncate(keep);
         self.history_details.truncate(keep);
-        self.history.push((url, html));
+        self.history.push((url, html.into()));
         self.history_details.push(HistoryDetail {
             document_id: page.with_tree(|tree| tree.root().0)?,
             state_json: "null".to_owned(),
