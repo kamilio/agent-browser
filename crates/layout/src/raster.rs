@@ -405,7 +405,7 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
         let rect = layout.rect_of(node_id);
         if let Some(style) = layout.style_of(node_id) {
             if let Some(outline_spec) =
-                crate::parse_css_outline_from_properties(&style.properties, &style.color)
+                crate::parse_css_outline_from_properties(style.properties.ordinary(), &style.color)
             {
                 if outline_spec.width > 0.0 && outline_spec.color[3] > 0 {
                     let expand = outline_spec.offset + outline_spec.width;

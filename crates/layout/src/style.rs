@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use crate::StyleProperties;
 
 use agent_browser_dom::selectors::selector_specificity;
 use agent_browser_dom::{DocumentQueries, DocumentTree, NodeId, NodeKind};
@@ -195,7 +196,7 @@ pub struct ComputedStyle {
     pub color: String,
     pub background_color: String,
     pub opacity: f32,
-    pub properties: BTreeMap<String, String>,
+    pub properties: StyleProperties,
 }
 
 impl Default for ComputedStyle {
@@ -226,7 +227,7 @@ impl Default for ComputedStyle {
             color: "rgb(0, 0, 0)".to_owned(),
             background_color: "rgba(0, 0, 0, 0)".to_owned(),
             opacity: 1.0,
-            properties: BTreeMap::new(),
+            properties: StyleProperties::default(),
         }
     }
 }
@@ -1129,11 +1130,7 @@ fn default_style_for_tag(tag: &str, parent_style: Option<&ComputedStyle>) -> Com
         style.visibility = parent.visibility;
         style.font_size = parent.font_size;
         style.color = parent.color.clone();
-        for (k, v) in &parent.properties {
-            if k.starts_with("--") || k == "text-align" || k == "text-transform" {
-                style.properties.insert(k.clone(), v.clone());
-            }
-        }
+        style.properties = StyleProperties::inherit(&parent.properties);
     }
 
     style.display = match tag {
@@ -1285,7 +1282,7 @@ fn apply_declaration_with_viewport(
             .insert(prop.to_owned(), raw_val.trim().to_owned());
         return;
     }
-    let resolved = resolve_css_variables(raw_val, &style.properties);
+    let resolved = resolve_css_variables(raw_val, style.properties.custom());
     let val = resolved.trim();
     style.properties.insert(prop.to_owned(), val.to_owned());
     match prop {

@@ -1,5 +1,7 @@
 pub mod box_model;
 pub mod image_decoder;
+mod properties;
+pub use properties::StyleProperties;
 pub mod raster;
 pub mod snapshot;
 pub mod style;
