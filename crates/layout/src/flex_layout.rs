@@ -1,4 +1,4 @@
-//! Single-line row sizing. Measure each subtree once, then lay it out at its
+//! Flex row sizing and line collection. Measure each subtree once, then lay it out at its
 //! assigned width; measuring by repeatedly laying out nested flexes is quadratic.
 use std::collections::BTreeMap;
 
@@ -19,6 +19,13 @@ impl IntrinsicWidths {
     pub(crate) fn shrink_to_fit(self, available: f32) -> f32 {
         self.max.min(available).max(self.min)
     }
+}
+
+pub(crate) fn wraps(style: &ComputedStyle) -> bool {
+    style
+        .properties
+        .get("flex-wrap")
+        .is_some_and(|value| matches!(value.as_str(), "wrap" | "wrap-reverse"))
 }
 
 fn in_flow(style: Option<&ComputedStyle>) -> bool {
@@ -75,7 +82,11 @@ pub(crate) fn measure_intrinsic_widths(
                 }
                 let margin = cs.map_or(0.0, |s| s.margin.horizontal());
                 if row {
-                    size.min += contribution.min + margin;
+                    if style.is_some_and(wraps) {
+                        size.min = size.min.max(contribution.min + margin);
+                    } else {
+                        size.min += contribution.min + margin;
+                    }
                     size.max += contribution.max + margin;
                     count += 1;
                 } else {
@@ -95,8 +106,10 @@ pub(crate) fn measure_intrinsic_widths(
             }
             if let Some(s) = style {
                 if row && count > 1 {
-                    let gap = s.gap * (count - 1) as f32;
-                    size.min += gap;
+                    let gap = s.column_gap * (count - 1) as f32;
+                    if !wraps(s) {
+                        size.min += gap;
+                    }
                     size.max += gap;
                 }
                 let media_width = intrinsic_element_media_size(node).0;
@@ -160,14 +173,14 @@ fn margin(style: &ComputedStyle, start: bool) -> Option<f64> {
     }
 }
 
-pub(crate) fn resolve_row(
+pub(crate) fn resolve_rows(
     tree: &DocumentTree,
     id: NodeId,
     style: &ComputedStyle,
     width: f32,
     styles: &BTreeMap<NodeId, ComputedStyle>,
     intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
-) -> Vec<(NodeId, FlexLineResolvedItem)> {
+) -> Vec<Vec<(NodeId, FlexLineResolvedItem)>> {
     let Ok(node) = tree.get(id) else {
         return Vec::new();
     };
@@ -253,8 +266,55 @@ pub(crate) fn resolve_row(
         Some("space-evenly") => FlexJustification::SpaceEvenly,
         _ => FlexJustification::FlexStart,
     };
-    let resolved = resolve_flex_line_items(&inputs, width as f64, style.gap as f64, justify);
-    let items = match resolved {
+    // Collect lines using hypothetical outer sizes before flexing, as in the
+    // TypeScript reference. Shrinking all items first would suppress wrapping.
+    let mut ranges = Vec::new();
+    let mut start = 0;
+    let mut occupied = 0.0;
+    for (index, item) in inputs.iter().enumerate() {
+        let outer = item
+            .base_size
+            .min(item.max_size.unwrap_or(f64::INFINITY))
+            .max(item.min_size)
+            .max(0.0)
+            + item.border_padding
+            + item.margin_start.unwrap_or(0.0)
+            + item.margin_end.unwrap_or(0.0);
+        let candidate = occupied
+            + if index > start {
+                style.column_gap as f64
+            } else {
+                0.0
+            }
+            + outer;
+        if wraps(style) && index > start && candidate > width as f64 {
+            ranges.push(start..index);
+            start = index;
+            occupied = outer;
+        } else {
+            occupied = candidate;
+        }
+    }
+    if start < inputs.len() {
+        ranges.push(start..inputs.len());
+    }
+    ranges
+        .into_iter()
+        .map(|range| {
+            let items = resolve_items(&inputs[range.clone()], width, style.column_gap, justify);
+            children[range].iter().copied().zip(items).collect()
+        })
+        .collect()
+}
+
+fn resolve_items(
+    inputs: &[FlexLineItemInput],
+    width: f32,
+    gap: f32,
+    justify: FlexJustification,
+) -> Vec<FlexLineResolvedItem> {
+    let resolved = resolve_flex_line_items(inputs, width as f64, gap as f64, justify);
+    match resolved {
         Ok(line) => line.items,
         Err(_) => {
             // Retain visible content on resource exhaustion, without retrying
@@ -281,11 +341,10 @@ pub(crate) fn resolve_row(
                         margin_end,
                         main_offset: offset + margin_start,
                     };
-                    offset += outer_size + style.gap as f64;
+                    offset += outer_size + gap as f64;
                     item
                 })
                 .collect()
         }
-    };
-    children.into_iter().zip(items).collect()
+    }
 }

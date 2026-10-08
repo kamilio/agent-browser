@@ -181,6 +181,8 @@ pub struct ComputedStyle {
     pub height_pct: Option<f32>,
     pub grid_columns: usize,
     pub gap: f32,
+    pub row_gap: f32,
+    pub column_gap: f32,
     pub width: Option<f32>,
     pub height: Option<f32>,
     pub min_width: f32,
@@ -212,6 +214,8 @@ impl Default for ComputedStyle {
             height_pct: None,
             grid_columns: 1,
             gap: 0.0,
+            row_gap: 0.0,
+            column_gap: 0.0,
             width: None,
             height: None,
             min_width: 0.0,
@@ -1306,8 +1310,8 @@ fn apply_declaration_with_viewport(
                 style.flex_direction = dir;
             }
         }
-        "flex" => {
-            if let Some(declarations) = crate::parse_flex_declarations("flex", val) {
+        "flex" | "flex-flow" | "gap" => {
+            if let Some(declarations) = crate::parse_flex_declarations(prop, val) {
                 for (name, value) in declarations {
                     apply_declaration_with_viewport(
                         style, parent_style, name, &value, viewport_w, viewport_h,
@@ -1342,9 +1346,19 @@ fn apply_declaration_with_viewport(
                 }
             }
         }
-        "gap" | "column-gap" | "row-gap" => {
-            if let Some(px) = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h) {
-                style.gap = px;
+        "column-gap" | "row-gap" => {
+            let gap = if val == "normal" {
+                Some(0.0)
+            } else {
+                parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h)
+            };
+            if let Some(px) = gap.filter(|px| px.is_finite() && *px >= 0.0) {
+                if prop == "column-gap" {
+                    style.column_gap = px;
+                    style.gap = px;
+                } else {
+                    style.row_gap = px;
+                }
             }
         }
         "width" => {

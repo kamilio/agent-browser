@@ -208,3 +208,113 @@ fn absolute_search_buttons_shrink_to_content_and_use_flex_static_alignment() {
         .unwrap();
     assert_eq!(layout.element_from_point(250.0, 24.0), Some(input));
 }
+
+#[test]
+fn flex_flow_wrap_keeps_full_width_sections_on_separate_lines() {
+    let tree = parse_html_document(r#"<style>
+        body { margin: 0; } #row { display: flex; flex-flow: row wrap; width: 500px; gap: 40px; }
+        .section { width: 100%; height: 60px; } #first { background: rgb(20,180,80); }
+        #second { background: rgb(200,30,40); } #hidden { display: none; }
+        #overlay { position: absolute; left: 490px; top: 0; width: 10px; height: 10px; }
+        </style><div id="row"><div id="first" class="section"></div><div id="hidden"></div><div id="overlay"></div><div id="second" class="section"></div></div>"#,
+        "https://example.test", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 800.0, 600.0);
+    assert_eq!(
+        rect(&tree, &layout, "first"),
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 500.0,
+            height: 60.0
+        }
+    );
+    assert_eq!(
+        rect(&tree, &layout, "second"),
+        Rect {
+            x: 0.0,
+            y: 100.0,
+            width: 500.0,
+            height: 60.0
+        }
+    );
+    assert_eq!(rect(&tree, &layout, "row").height, 160.0);
+    let first = DocumentQueries::get_element_by_id(&tree, tree.root(), "first")
+        .unwrap()
+        .unwrap();
+    assert_eq!(layout.element_from_point(250.0, 30.0), Some(first));
+    let frame = render_page_to_framebuffer(&tree, &layout);
+    assert_eq!(frame.get_pixel(250, 30), Some([20, 180, 80, 255]));
+    assert_eq!(frame.get_pixel(250, 130), Some([200, 30, 40, 255]));
+    let row = DocumentQueries::get_element_by_id(&tree, tree.root(), "row")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        layout
+            .style_of(row)
+            .unwrap()
+            .get_property_value("flex-wrap"),
+        "wrap"
+    );
+}
+
+#[test]
+fn wrapped_lines_grow_independently_and_use_separate_axis_gaps() {
+    let tree = parse_html_document(r#"<style>
+        body { margin: 0; } #row { display: flex; flex-wrap: wrap; width: 250px; gap: 30px 20px; }
+        .item { flex: 1 1 100px; height: 20px; }
+        </style><div id="row"><div id="a" class="item"></div><div id="b" class="item"></div><div id="c" class="item"></div></div>"#,
+        "https://example.test", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 800.0, 600.0);
+    assert_eq!(
+        rect(&tree, &layout, "a"),
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 115.0,
+            height: 20.0
+        }
+    );
+    assert_eq!(rect(&tree, &layout, "b").x, 135.0);
+    assert_eq!(
+        rect(&tree, &layout, "c"),
+        Rect {
+            x: 0.0,
+            y: 50.0,
+            width: 250.0,
+            height: 20.0
+        }
+    );
+    assert_eq!(rect(&tree, &layout, "row").height, 70.0);
+}
+
+#[test]
+fn wrapped_line_alignment_and_reverse_follow_container_cross_axis() {
+    for (wrap, a_y, c_y) in [("wrap", 55.0, 105.0), ("wrap-reverse", 125.0, 55.0)] {
+        let html = format!(
+            r#"<style>
+            body {{ margin: 0; }} #row {{ display: flex; flex-flow: row {wrap}; width: 250px; height: 200px; gap: 30px 20px; align-content: center; align-items: center; }}
+            .item {{ width: 100px; height: 20px; }} #b {{ height: 10px; }} #c {{ height: 40px; }}
+            </style><div id="row"><div id="a" class="item"></div><div id="b" class="item"></div><div id="c" class="item"></div></div>"#
+        );
+        let tree = parse_html_document(&html, "https://example.test", None).unwrap();
+        let layout = LayoutTree::compute(&tree, 800.0, 600.0);
+        assert_eq!(rect(&tree, &layout, "a").y, a_y);
+        assert_eq!(rect(&tree, &layout, "b").y, a_y + 5.0);
+        assert_eq!(rect(&tree, &layout, "c").y, c_y);
+    }
+}
+
+#[test]
+fn wrapping_uses_constrained_outer_sizes_and_allows_single_oversized_items() {
+    let tree = parse_html_document(r#"<style>
+        body { margin: 0; } #row { display: flex; flex-wrap: wrap; width: 200px; gap: 10px; }
+        .item { flex: 0 0 10px; min-width: 90px; margin: 0 5px; height: 20px; }
+        #big { width: 300px; flex: none; height: 20px; }
+        </style><div id="row"><div id="a" class="item"></div><div id="b" class="item"></div><div id="big"></div></div>"#,
+        "https://example.test", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 800.0, 600.0);
+    assert_eq!(rect(&tree, &layout, "a").width, 90.0);
+    assert_eq!(rect(&tree, &layout, "b").y, 30.0);
+    assert_eq!(rect(&tree, &layout, "big").y, 60.0);
+    assert_eq!(rect(&tree, &layout, "big").width, 300.0);
+}
