@@ -27,9 +27,9 @@
   not the native 24-hour acceptance run.
   The 5,000 candidates exactly match permanent Tranco list `K9Z7W` (2026-10-07),
   verified against `https://tranco-list.eu/download/K9Z7W/1000000`.
-- Clean release `a116414` passes all nine local Automations viewer,
+- Clean release `22f3039` passes all nine local Automations viewer,
   navigation and history checks. Its SHA-256 is
-  `4f96f1c382f9e794ef4ea052f2711497b45fab9d8ce67fee60f6b21346f539a4`.
+  `7f45ae6577ccc143b341925f0457fb791e02c94b0773937488cab25de23a9c2b`.
   The stricter NPR live probe reaches the National page's title and content,
   clicks Back to the homepage, and passes image decoding and viewer stability.
   The public Automations viewer still uses Chromium. Brief probes do not
@@ -46,7 +46,9 @@
   empty MLB linked content, Bluehost/Bloomberg challenges, Dell linked-page
   Access Denied, Wired/Nike link actionability, and Autodesk thin content.
   Dell now passes search editing. Nike's failure is new relative to v5 and
-  needs investigation for a possible layout regression. NPR and Time passed.
+  is reproduced: an accessibility link uses a large CSS translation that native
+  ignores, leaving it over Find a Store. Chromium places it offscreen; native
+  grid placement also differs. The transform correction is pending. NPR and Time passed.
   Results are in `tmp/browser-campaign/complex-pilot-v6`; earlier aggregates
   are superseded. Native failures cannot exclude corpus pages. Forbes and
   Wired remain intermittent despite successful isolated probes.
@@ -79,8 +81,12 @@
   It did not explain Wired's peak. Browser history still retains HTML across
   visits. A controlled local probe confirmed that late asynchronous responses
   outlive their documents in the process-global map: twelve abandoned 4 MiB
-  responses raised native RSS from 14,864 to 133,716 KiB. A document-lifetime
-  and abort cleanup correction is in progress; it is not yet validated.
+  responses raised native RSS from 14,864 to 133,716 KiB. `22f3039` makes response
+  storage document-owned, discards late/aborted completions, and limits each
+  document to 1,024 pending/completed requests and 64 MiB of retained response
+  storage. The identical optimized probe ends at 37,112 KiB (starts at 14,676),
+  without linear accumulation. Four regressions verify document isolation,
+  close/drop/abort races, resource limits, and real delayed local fetches.
 - Dell exposed viewport clamping in `getBoundingClientRect`; `262adcf`
   preserves actual horizontal coordinates. `a116414` now resolves nested row
   flex widths before laying out descendants, redistributes grow/shrink space
@@ -131,9 +137,11 @@
   suite 24, and missing first-contentful-paint in suite 25. The workspace with
   pre-existing edits passed 2,583 tests before the final two history regressions,
   which also pass. After the navigation, layout, event and cache fixes, the workspace
-  passes all 2,609 Rust tests including doc tests, using the required command
+  passes all 2,613 Rust tests including doc tests, using the required command
   with four threads and authorized local sockets. The clean flex release also
-  passes all 95 layout tests and nine Automations viewer/history checks. An
+  passes all 95 layout tests; the clean fetch release passes four lifecycle
+  regressions and nine Automations viewer/history checks. Runtime Clippy
+  completes with existing warnings and none in the new response-store module. An
   earlier high-concurrency run had seven status-transition
   failures; the full 2,249-test integration target passed with four threads.
   Formatting has existing differences; strict layout Clippy stops at `snapshot.rs`'s existing
