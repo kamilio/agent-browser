@@ -1,0 +1,36 @@
+use agent_browser_dom::{DocumentQueries, parse_html_document};
+
+#[test]
+fn repeated_selector_matches_follow_mutations_and_document_identity() {
+    let mut tree = parse_html_document(
+        "<div class='parent'><a id='item' class='link'>First</a></div>",
+        "https://selectors.example/",
+        None,
+    )
+    .unwrap();
+    let item = DocumentQueries::query_selector(&tree, tree.root(), "#item")
+        .unwrap()
+        .unwrap();
+    let selector = ".parent > a.link:not([hidden])";
+    assert!(DocumentQueries::matches(&tree, item, selector).unwrap());
+    tree.set_attribute(item, "hidden", "").unwrap();
+    assert!(!DocumentQueries::matches(&tree, item, selector).unwrap());
+    tree.remove_attribute(item, "hidden").unwrap();
+    assert!(DocumentQueries::matches(&tree, item, selector).unwrap());
+    tree.set_attribute(item, "class", "other").unwrap();
+    assert!(!DocumentQueries::matches(&tree, item, selector).unwrap());
+    let other = parse_html_document(
+        "<a id='item' class='link'>Second</a>",
+        "https://other.example/",
+        None,
+    )
+    .unwrap();
+    let item = DocumentQueries::query_selector(&other, other.root(), "#item")
+        .unwrap()
+        .unwrap();
+    assert!(!DocumentQueries::matches(&other, item, selector).unwrap());
+    for _ in 0..2 {
+        assert!(DocumentQueries::matches(&other, item, "a[").is_err());
+        assert!(DocumentQueries::matches(&other, item, ":scope.link").unwrap());
+    }
+}

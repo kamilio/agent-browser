@@ -2,9 +2,74 @@
 
 use crate::tree::{DocumentNode, DocumentTree, DomError, NodeId, NodeKind, utf16_code_units};
 
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
+use std::rc::Rc;
+
 pub const MAX_SELECTOR_CODE_UNITS: usize = 8192;
 pub const MAX_SELECTOR_COMPONENTS: usize = 256;
 pub const MAX_SELECTOR_NESTING: usize = 16;
+
+const MAX_CACHED_SELECTORS: usize = 4096;
+const MAX_CACHED_SELECTOR_BYTES: usize = 512 * 1024;
+
+#[derive(Default)]
+struct SelectorCache {
+    entries: HashMap<String, Rc<Vec<ComplexSelector>>>,
+    insertion_order: VecDeque<String>,
+    source_bytes: usize,
+}
+
+thread_local! {
+    static SELECTOR_CACHE: RefCell<SelectorCache> = RefCell::new(SelectorCache::default());
+}
+
+// Cache syntax only. Matches always inspect the current tree and scope, so
+// DOM mutations and pseudo-class state never require invalidating this cache.
+fn cached_selector_list(selector: &str) -> Result<Rc<Vec<ComplexSelector>>, DomError> {
+    if let Some(parsed) = SELECTOR_CACHE.with(|cache| cache.borrow().entries.get(selector).cloned()) {
+        return Ok(parsed);
+    }
+    let parsed = Rc::new(parse_selector_list(selector)?);
+    SELECTOR_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        while cache.entries.len() >= MAX_CACHED_SELECTORS
+            || cache.source_bytes + selector.len() > MAX_CACHED_SELECTOR_BYTES
+        {
+            let Some(oldest) = cache.insertion_order.pop_front() else {
+                break;
+            };
+            cache.entries.remove(&oldest);
+            cache.source_bytes -= oldest.len();
+        }
+        cache.source_bytes += selector.len();
+        cache.insertion_order.push_back(selector.to_owned());
+        cache.entries.insert(selector.to_owned(), parsed.clone());
+    });
+    Ok(parsed)
+}
+
+#[test]
+fn parsed_selector_cache_bounds_entries_and_source_storage() {
+    SELECTOR_CACHE.with(|cache| *cache.borrow_mut() = SelectorCache::default());
+    for index in 0..MAX_CACHED_SELECTORS + 20 {
+        cached_selector_list(&format!(".entry{index}")).unwrap();
+    }
+    SELECTOR_CACHE.with(|cache| {
+        let cache = cache.borrow();
+        assert_eq!(cache.entries.len(), MAX_CACHED_SELECTORS);
+        assert!(!cache.entries.contains_key(".entry0"));
+    });
+    for index in 0..600 {
+        cached_selector_list(&format!(".long{index}{}", "x".repeat(1024))).unwrap();
+        SELECTOR_CACHE.with(|cache| {
+            let cache = cache.borrow();
+            assert!(cache.entries.len() <= MAX_CACHED_SELECTORS);
+            assert!(cache.source_bytes <= MAX_CACHED_SELECTOR_BYTES);
+        });
+    }
+    SELECTOR_CACHE.with(|cache| *cache.borrow_mut() = SelectorCache::default());
+}
 
 pub type Specificity = [u32; 3];
 
@@ -754,7 +819,7 @@ impl DocumentQueries {
         if node.kind != NodeKind::Element {
             return Ok(false);
         }
-        let list = parse_selector_list(selector)?;
+        let list = cached_selector_list(selector)?;
         Ok(list
             .iter()
             .any(|complex| matches_complex(tree, element, element, complex)))
