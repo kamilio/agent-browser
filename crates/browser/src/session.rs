@@ -2283,8 +2283,8 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         let (sx, sy, vvx, vvy, vvs, zoom) = self.read_viewport_render_metrics();
         let css_vw = (vw / zoom).max(1.0);
         let css_vh = (vh / zoom).max(1.0);
-        page.with_tree(|tree| {
-            let mut layout = agent_browser_layout::LayoutTree::compute(tree, css_vw, css_vh);
+        page.with_layout(css_vw, css_vh, |tree, cached_layout| {
+            let mut layout = cached_layout.clone();
             let tw_f = target_w as f32;
             let th_f = target_h as f32;
             layout.transform_for_viewport(tree, sx, sy, vvx, vvy, vvs * zoom * dpr, tw_f, th_f);
@@ -2309,8 +2309,8 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         let (sx, sy, vvx, vvy, vvs, zoom) = self.read_viewport_render_metrics();
         let css_vw = (vw / zoom).max(1.0);
         let css_vh = (vh / zoom).max(1.0);
-        page.with_tree(|tree| {
-            let mut layout = agent_browser_layout::LayoutTree::compute(tree, css_vw, css_vh);
+        page.with_layout(css_vw, css_vh, |tree, cached_layout| {
+            let mut layout = cached_layout.clone();
             let tw_f = target_w as f32;
             let th_f = target_h as f32;
             layout.transform_for_viewport(tree, sx, sy, vvx, vvy, vvs * zoom * dpr, tw_f, th_f);

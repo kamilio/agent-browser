@@ -682,6 +682,24 @@ impl PageRuntime {
         self.with_dom(|dom| f(&dom.tree))
     }
 
+    /// Read a layout cached by DOM revision and viewport without changing the
+    /// page's JavaScript viewport. Rendering transforms must use a cloned layout.
+    pub fn with_layout<R>(
+        &self,
+        width: f32,
+        height: f32,
+        f: impl FnOnce(&DocumentTree, &LayoutTree) -> R,
+    ) -> Result<R, RuntimeError> {
+        let dom = self.dom.as_ref().ok_or(RuntimeError::Closed)?;
+        let mut dom = dom.borrow_mut();
+        if dom.is_closed() {
+            return Err(RuntimeError::Closed);
+        }
+        dom.layout_for_viewport(width, height);
+        let layout = &dom.cached_layout.as_ref().unwrap().3;
+        Ok(f(&dom.tree, layout))
+    }
+
     pub fn with_tree_mut<R>(
         &mut self,
         f: impl FnOnce(&mut DocumentTree) -> R,
@@ -871,28 +889,19 @@ impl PageRuntime {
     }
 
     pub fn layout_tree(&self) -> Result<LayoutTree, RuntimeError> {
-        self.with_tree(|tree| LayoutTree::compute(tree, 1280.0, 720.0))
+        self.with_layout(1280.0, 720.0, |_, layout| layout.clone())
     }
 
     pub fn snapshot(&self) -> Result<PageSnapshot, RuntimeError> {
-        self.with_tree(|tree| {
-            let layout = LayoutTree::compute(tree, 1280.0, 720.0);
-            PageSnapshot::build(tree, &layout)
-        })
+        self.with_layout(1280.0, 720.0, PageSnapshot::build)
     }
 
     pub fn extract_visible_text(&self) -> Result<String, RuntimeError> {
-        self.with_tree(|tree| {
-            let layout = LayoutTree::compute(tree, 1280.0, 720.0);
-            extract_visible_text(tree, &layout)
-        })
+        self.with_layout(1280.0, 720.0, extract_visible_text)
     }
 
     pub fn extract_markdown(&self) -> Result<String, RuntimeError> {
-        self.with_tree(|tree| {
-            let layout = LayoutTree::compute(tree, 1280.0, 720.0);
-            extract_markdown(tree, &layout)
-        })
+        self.with_layout(1280.0, 720.0, extract_markdown)
     }
 
     pub fn resolve_locator(

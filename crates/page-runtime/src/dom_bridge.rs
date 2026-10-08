@@ -101,15 +101,19 @@ impl DomState {
     }
 
     pub fn layout(&mut self) -> &LayoutTree {
+        self.layout_for_viewport(self.viewport_width, self.viewport_height)
+    }
+
+    pub fn layout_for_viewport(&mut self, width: f32, height: f32) -> &LayoutTree {
         let rev = self.tree.revision();
-        let vw_bits = self.viewport_width.to_bits();
-        let vh_bits = self.viewport_height.to_bits();
+        let vw_bits = width.to_bits();
+        let vh_bits = height.to_bits();
         let needs_recompute = match &self.cached_layout {
             Some((r, w, h, _)) => *r != rev || *w != vw_bits || *h != vh_bits,
             None => true,
         };
         if needs_recompute {
-            let computed = LayoutTree::compute(&self.tree, self.viewport_width, self.viewport_height);
+            let computed = LayoutTree::compute(&self.tree, width, height);
             self.cached_layout = Some((rev, vw_bits, vh_bits, computed));
         }
         &self.cached_layout.as_ref().unwrap().3
