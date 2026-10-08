@@ -27,9 +27,9 @@
   not the native 24-hour acceptance run.
   The 5,000 candidates exactly match permanent Tranco list `K9Z7W` (2026-10-07),
   verified against `https://tranco-list.eu/download/K9Z7W/1000000`.
-- Clean release `40b43d7` passes all nine local Automations viewer,
+- Clean release `262adcf` passes all nine local Automations viewer,
   navigation and history checks. Its SHA-256 is
-  `4d57070aea53b9876474e9d2795df23efebabea20c847f7ce41179daa0b6dd10`.
+  `bb3a910be7698f17cc9f609c3e0a778c5a3ff1131fd876a39071f3970fc74f2c`.
   The stricter NPR live probe reaches the National page's title and content,
   clicks Back to the homepage, and passes image decoding and viewer stability.
   The public Automations viewer still uses Chromium. Brief probes do not
@@ -40,21 +40,19 @@
   exceptions incorrectly canceling link activation, and lost client route history.
   Back/Forward now preserve same-document identity and state; restored documents
   retain their response CSP. The focused regressions pass.
-- The latest completed 20-page diagnostic pilot (`f52eb21`, 05:07 UTC)
+- The latest completed 20-page diagnostic pilot (`d5c64c3`, 05:19 UTC)
   passed 12 pages and failed eight, with eight restarts and peak sampled RSS
-  2,571,747,328 bytes. Failures: Reuters thin content, Forbes Back timeout,
-  empty MLB/Time linked content, Bluehost/Bloomberg challenges, Dell search
-  input not actionable, and Autodesk thin content. NPR and Wired passed.
-  Results are in `tmp/browser-campaign/complex-pilot-v4`. Earlier pilot
-  aggregates are superseded; native failures cannot exclude corpus pages.
-  This run predates the shared-script cache cap; Wired's memory growth needs
-  further investigation and cannot yet be attributed to that cache.
+  489,984,000 bytes (previously 2,571,747,328). Failures: Reuters thin content,
+  Forbes Back runtime exception, empty MLB linked content, Bluehost/Bloomberg
+  challenges, Dell search input not actionable, Wired click, and Autodesk thin
+  content. NPR and Time passed. Results are in
+  `tmp/browser-campaign/complex-pilot-v5`; earlier aggregates are superseded.
+  Native failures cannot exclude corpus pages. Forbes and Wired remain
+  intermittent failures despite successful isolated probes.
   `scripts/browser-campaign.mjs` records failures, completed checks, restarts,
   decoding/reconnect counters, memory and artifact hashes. URL changes alone
-  cannot pass linked-content checks: the runner waits for changed content.
-  After this pilot, the wait also tolerates transient empty route-loading
-  states; that adjustment passes the delayed-content regression but has not
-  yet been verified on MLB or Time.
+  cannot pass linked-content checks: the runner waits for changed content,
+  including transient empty route-loading states.
 - Forbes now renders after namespace-aware attributes (`bb1fab4`) and cascade
   layers (`ae3cebd`). Geometry reads no longer override hit testing (`29b28e9`);
   painting and hit testing share hierarchical stacking-context order (`4a74ff5`).
@@ -69,15 +67,26 @@
   independent Chromium replacement-history reference pass. The final NPR probe
   passes actual National-page content and Back with the stricter runner; earlier
   URL-only or unchanged-content results are not accepted as destination loads.
-- Endurance resource work: the process-wide live script cache was unbounded.
-  `40b43d7` adds a 256-entry / 64 MiB source-and-URL cap; active documents
-  retain their sources when the shared cache evicts entries. Isolated Wired
-  article probes still peak at 2,586,763,264 bytes before the cap and
-  2,590,400,512 bytes afterward, with 9,456 elements and one current-document
-  history entry. The cap does not resolve this peak. Both probes pass link
-  content, Back and viewer checks. Measure layout/style allocation and pending
-  network response ownership next; neither is established as the cause.
-  Browser history also retains HTML across visits and needs an endurance bound.
+- `d5c64c3` shares inherited CSS custom-property maps, copying only when
+  an element changes one. Wired retained 5.9 million inherited key/value pairs;
+  the captured layout and its copy used 2,150,004 KiB RSS. Shared storage reduces
+  that to 289,508 KiB with identical viewport pixels (FNV-1a
+  `6271073f0e8671d5`) and layout time from 2,690 ms to 745 ms. The live article
+  navigation peak fell from 2,174,460 KiB to 526,384 KiB. The resource regression
+  also verifies inheritance, case sensitivity, overrides, mutation and clones.
+- The process-wide script cache is bounded to 256 entries / 64 MiB by `40b43d7`.
+  It did not explain Wired's peak. Browser history still retains HTML across
+  visits; the global asynchronous fetch-response map also needs a lifecycle
+  audit for abandoned responses before long-run resource acceptance.
+- Dell exposed viewport clamping in `getBoundingClientRect`, which reported an
+  offscreen search field under the logo. `262adcf` preserves actual
+  horizontal coordinates; wide-box and scroll/hit regressions pass. Dell still
+  fails because its flex header gives each column a full container width and
+  the right column overlaps the search field. Flex sizing and visual fidelity
+  remain open; geometry correction alone is not a Dell acceptance pass.
+- Additional CSS correctness work remains: custom-property declarations must
+  finish cascading before resolving ordinary properties that use `var()`.
+  A higher-specificity variable override can currently arrive after its consumer.
 - Link/form navigation previously bypassed the response loader used by
   `Page.navigate`, losing CSP or early initialization. `e1fa86e` unifies ordinary
   HTTP loading, preserves delayed responses/cancellation, and avoids the old
@@ -115,7 +124,7 @@
   suite 24, and missing first-contentful-paint in suite 25. The workspace with
   pre-existing edits passed 2,583 tests before the final two history regressions,
   which also pass. After the navigation, layout, event and cache fixes, the workspace
-  passes all 2,602 Rust tests including doc tests, using the required command
+  passes all 2,604 Rust tests including doc tests, using the required command
   with four threads and authorized local sockets. An earlier high-concurrency run had seven status-transition
   failures; the full 2,249-test integration target passed with four threads.
   Formatting has existing differences; strict layout Clippy stops at `snapshot.rs`'s existing
