@@ -587,16 +587,9 @@ impl PageRuntime {
             return Err(err);
         }
         let _ = page.advance_timers(Duration::from_millis(50), lifecycle_timeout);
-        if is_live_socket && ssr_control_count > 0 {
-            let post_controls = page.with_tree(|tree| count_dom_controls(tree)).unwrap_or(0);
-            if post_controls == 0 || (ssr_control_count >= 10 && post_controls * 4 < ssr_control_count) {
-                if let Ok(fresh_tree) = parse_html_document(html, url, dom_limits) {
-                    let _ = page.with_dom_mut(|dom| {
-                        dom.tree = fresh_tree;
-                    });
-                }
-            }
-        }
+        // Keep the same tree for this runtime's lifetime. Page scripts may
+        // replace server-rendered controls; reparsing here would invalidate
+        // their retained node wrappers and silently discard client state.
         if page.is_closed() {
             return Err(RuntimeError::Closed);
         }
