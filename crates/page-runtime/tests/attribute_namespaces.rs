@@ -1,0 +1,55 @@
+use agent_browser_page_runtime::{Limits, PageRuntime};
+use std::time::Duration;
+
+#[test]
+fn namespaced_svg_attributes_survive_replacement_cloning_and_parsing() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 * 1024 * 1024,
+            stack_bytes: 512 * 1024,
+            source_bytes: 1024 * 1024,
+        },
+        r##"<body><svg><use xlink:href="#initial" href="#ordinary"/></svg></body>"##,
+        "https://attributes.example/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(r##"
+        const ns = 'http://www.w3.org/1999/xlink', use = document.querySelector('use');
+        if (use.getAttributeNS(ns, 'href') !== '#initial') throw Error('Parsed XLink namespace missing');
+        const observer = new MutationObserver(() => {});
+        observer.observe(use, {attributes:true, attributeOldValue:true});
+        use.setAttributeNS(ns, 'xlink:href', '#changed');
+        const record = observer.takeRecords()[0];
+        if (record.attributeNamespace !== ns || record.attributeName !== 'href' || record.oldValue !== '#initial') throw Error('Mutation lost namespace');
+        observer.disconnect();
+        if (use.getAttributeNS(null, 'href') !== '#ordinary' || use.getAttributeNS(ns, 'href') !== '#changed') throw Error('Namespaces collided');
+        use.setAttributeNS('urn:one', 'a:value', 'one');
+        use.setAttributeNS('urn:one', 'b:value', 'updated');
+        use.setAttributeNS('urn:two', 'a:value', 'two');
+        if (use.getAttributeNS('urn:one', 'value') !== 'updated' || use.getAttributeNS('urn:two', 'value') !== 'two') throw Error('Namespace replacement failed');
+        const clone = use.cloneNode(true);
+        if (!use.isEqualNode(clone) || clone.getAttributeNS(ns, 'href') !== '#changed') throw Error('Clone lost namespaces');
+        clone.removeAttributeNS(ns, 'href');
+        if (clone.hasAttributeNS(ns, 'href') || clone.getAttribute('href') !== '#ordinary' || use.isEqualNode(clone)) throw Error('Namespace removal failed');
+        const x = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+        const y = x.cloneNode(false);
+        x.setAttributeNS('urn:one', 'a:value', 'v'); y.setAttributeNS('urn:one', 'b:value', 'v');
+        if (!x.isEqualNode(y)) throw Error('Attribute prefixes affected equality');
+        y.removeAttributeNS('urn:one', 'value'); y.setAttributeNS('urn:two', 'a:value', 'v');
+        if (x.isEqualNode(y)) throw Error('Attribute namespaces ignored by equality');
+        const attr = use.attributes.getNamedItemNS(ns, 'href');
+        if (attr.namespaceURI !== ns || attr.localName !== 'href' || attr.prefix !== 'xlink' || attr.value !== '#changed') throw Error('Attribute metadata missing');
+        let invalid = false; try { use.setAttributeNS(null, 'x:value', 'no'); } catch(e) { invalid = e.name === 'NamespaceError'; }
+        if (!invalid) throw Error('Invalid namespace accepted');
+        invalid = false; try { use.setAttributeNS(ns, 'a:1bad', 'no'); } catch(e) { invalid = e.name === 'NamespaceError'; }
+        if (!invalid) throw Error('Invalid qualified local name accepted');
+        const html = document.createElement('div'); html.setAttributeNS(null, 'UPPER', 'yes');
+        if (html.getAttributeNS(null, 'UPPER') !== 'yes' || html.getAttributeNames()[0] !== 'UPPER') throw Error('Namespace API lowercased names');
+        html.setAttribute('xmlns', 'ordinary'); html.setAttribute('a:value', 'colon');
+        const htmlClone = html.cloneNode(true);
+        if (!html.isEqualNode(htmlClone) || htmlClone.getAttributeNS(null, 'UPPER') !== 'yes' || htmlClone.getAttributeNS(null, 'a:value') !== 'colon') throw Error('Ordinary attribute clone changed names');
+        const parsed = new DOMParser().parseFromString('<svg><use xlink:href="#copied"/></svg>', 'text/html').querySelector('use');
+        if (parsed.getAttributeNS(ns, 'href') !== '#copied') throw Error('Cross-tree parsing lost namespace');
+    "##, "attribute-namespaces.js", Duration::from_secs(2)).unwrap();
+}

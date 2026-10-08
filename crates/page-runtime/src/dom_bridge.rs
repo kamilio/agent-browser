@@ -424,7 +424,13 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                             || a.data != b.data
                             || a.doctype != b.doctype
                             || a.attributes.len() != b.attributes.len()
-                            || a.attributes.iter().any(|attr| !b.attributes.contains(attr))
+                            || a.attributes.iter().enumerate().any(|(index, (_, value))| {
+                                let other = b.attribute_index_ns(
+                                    a.attribute_namespace(index),
+                                    a.attribute_local_name(index),
+                                );
+                                other.is_none_or(|other| b.attributes[other].1 != *value)
+                            })
                             || a.children.len() != b.children.len()
                         {
                             return Ok(false);
@@ -877,6 +883,78 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                         .get(NodeId(id as u64))
                         .map_err(|e| throw_dom_err(&ctx, e))?;
                     Ok(node.attributes.iter().map(|(k, _)| k.clone()).collect())
+                },
+            )?,
+        )?;
+    }
+
+    {
+        let st = state.clone();
+        host.set(
+            "attrNS",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>,
+                      op: String,
+                      id: u64,
+                      namespace: Option<String>,
+                      name: String,
+                      value: String|
+                      -> JsResult<Option<String>> {
+                    let mut dom = st.borrow_mut();
+                    match op.as_str() {
+                        "get" => dom
+                            .tree
+                            .get_attribute_ns(NodeId(id), namespace.as_deref(), &name),
+                        "set" => dom
+                            .tree
+                            .set_attribute_ns(NodeId(id), namespace.as_deref(), &name, &value)
+                            .map(|_| None),
+                        "remove" => dom
+                            .tree
+                            .remove_attribute_ns(NodeId(id), namespace.as_deref(), &name)
+                            .map(|_| None),
+                        _ => Err(DomError::InvalidInput(
+                            "Unknown namespace attribute operation".to_owned(),
+                        )),
+                    }
+                    .map_err(|error| throw_dom_err(&ctx, error))
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "attrInfo",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, id: u64| -> JsResult<Vec<Vec<String>>> {
+                    let dom = st.borrow();
+                    let node = dom
+                        .tree
+                        .get(NodeId(id))
+                        .map_err(|error| throw_dom_err(&ctx, error))?;
+                    Ok(node
+                        .attributes
+                        .iter()
+                        .enumerate()
+                        .map(|(index, (name, value))| {
+                            let namespace = node.attribute_namespace(index).unwrap_or("");
+                            let prefix = if namespace.is_empty() {
+                                ""
+                            } else {
+                                name.split_once(':').map_or("", |(prefix, _)| prefix)
+                            };
+                            vec![
+                                name.clone(),
+                                value.clone(),
+                                namespace.to_owned(),
+                                node.attribute_local_name(index).to_owned(),
+                                prefix.to_owned(),
+                            ]
+                        })
+                        .collect())
                 },
             )?,
         )?;
@@ -2529,9 +2607,7 @@ fn copy_node_between_trees(
     let new_id = match node.kind {
         agent_browser_dom::NodeKind::Element => {
             let el = dst.create_element_ns(node.namespace_uri.as_deref(), &node.tag_name)?;
-            for (k, v) in &node.attributes {
-                dst.set_attribute(el, k, v)?;
-            }
+            dst.copy_attributes(el, node)?;
             el
         }
         agent_browser_dom::NodeKind::Text => dst.create_text(&node.data)?,
@@ -3790,6 +3866,33 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         }
         removeAttribute(name) { host.removeAttr(this[ID], String(name)); }
         hasAttribute(name) { return host.hasAttr(this[ID], String(name)); }
+        getAttributeNS(namespace, localName) {
+            const ns = namespace == null || namespace === '' ? null : String(namespace);
+            return host.attrNS('get', this[ID], ns, String(localName), '') ?? null;
+        }
+        hasAttributeNS(namespace, localName) { return this.getAttributeNS(namespace, localName) !== null; }
+        setAttributeNS(namespace, qualifiedName, value) {
+            const ns = namespace == null || namespace === '' ? null : String(namespace);
+            const name = String(qualifiedName), v = String(value);
+            const xmlName = /^[:A-Z_a-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}][:A-Z_a-z0-9.\-\u00B7\u0300-\u036F\u203F-\u2040\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}]*$/u;
+            if (!xmlName.test(name)) throw new DOMException('Invalid attribute name', 'InvalidCharacterError');
+            const parts = name.split(':'), prefix = parts.length === 2 ? parts[0] : null;
+            if (parts.length > 2 || parts.some(part => !xmlName.test(part)) || (prefix && !ns) ||
+                (prefix === 'xml' && ns !== 'http://www.w3.org/XML/1998/namespace') ||
+                ((prefix === 'xmlns' || name === 'xmlns') && ns !== 'http://www.w3.org/2000/xmlns/') ||
+                (ns === 'http://www.w3.org/2000/xmlns/' && prefix !== 'xmlns' && name !== 'xmlns')) {
+                throw new DOMException('Invalid attribute namespace', 'NamespaceError');
+            }
+            const localName = parts.at(-1), oldValue = this.getAttributeNS(ns, localName);
+            host.attrNS('set', this[ID], ns, name, v);
+            if (typeof globalThis.__notifyMutation === 'function') globalThis.__notifyMutation('attributes', this, {attributeName: localName, attributeNamespace: ns, oldValue});
+        }
+        removeAttributeNS(namespace, localName) {
+            const ns = namespace == null || namespace === '' ? null : String(namespace);
+            const name = String(localName), oldValue = this.getAttributeNS(ns, name);
+            host.attrNS('remove', this[ID], ns, name, '');
+            if (oldValue !== null && typeof globalThis.__notifyMutation === 'function') globalThis.__notifyMutation('attributes', this, {attributeName: name, attributeNamespace: ns, oldValue});
+        }
         toggleAttribute(name, force) {
             const k = String(name);
             if (force === undefined) {
@@ -3809,12 +3912,11 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         }
         getAttributeNames() { return host.attrNames(this[ID]); }
         get attributes() {
-            const names = host.attrNames(this[ID]);
-            const list = names.map((name) => {
-                const value = this.getAttribute(name) ?? '';
-                return { name, value, nodeName: name, nodeValue: value, specified: true };
+            const list = host.attrInfo(this[ID]).map(([name, value, ns, localName, prefix]) => {
+                return { name, value, nodeName: name, nodeValue: value, namespaceURI: ns || null, localName, prefix: prefix || null, specified: true };
             });
             list.getNamedItem = (name) => list.find((a) => a.name === String(name)) || null;
+            list.getNamedItemNS = (ns, localName) => list.find(a => a.namespaceURI === (ns == null || ns === '' ? null : String(ns)) && a.localName === String(localName)) || null;
             list.item = (i) => list[i] || null;
             return list;
         }
@@ -8267,9 +8369,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                 const matchesTarget = watchedTarget === target || (opts.subtree && typeof watchedTarget.contains === 'function' && watchedTarget.contains(target));
                 if (!matchesTarget) continue;
                 if (type === 'attributes' && opts.attributes) {
-                    if (!opts.attributeFilter || opts.attributeFilter.includes(init.attributeName)) {
+                    if (!opts.attributeFilter || (!init.attributeNamespace && opts.attributeFilter.includes(init.attributeName))) {
                         obs._enqueue(new MutationRecord('attributes', target, {
                             attributeName: init.attributeName,
+                            attributeNamespace: init.attributeNamespace,
                             oldValue: opts.attributeOldValue ? init.oldValue : null,
                         }));
                     }

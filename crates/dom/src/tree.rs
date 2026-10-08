@@ -104,6 +104,8 @@ pub struct DocumentNode {
     pub tag_name: String,
     pub namespace_uri: Option<String>,
     pub attributes: Vec<(String, String)>,
+    /// Namespace URI for each entry in `attributes`; ordinary attributes use None.
+    pub attribute_namespaces: Vec<Option<String>>,
     pub data: String,
     pub parent: Option<NodeId>,
     pub children: Vec<NodeId>,
@@ -113,6 +115,29 @@ pub struct DocumentNode {
 }
 
 impl DocumentNode {
+    pub fn attribute_namespace(&self, index: usize) -> Option<&str> {
+        self.attribute_namespaces
+            .get(index)
+            .and_then(|value| value.as_deref())
+    }
+
+    pub fn attribute_local_name(&self, index: usize) -> &str {
+        let name = self.attributes[index].0.as_str();
+        if self.attribute_namespace(index).is_some() {
+            name.split_once(':').map_or(name, |(_, local)| local)
+        } else {
+            name
+        }
+    }
+
+    pub fn attribute_index_ns(&self, namespace: Option<&str>, local_name: &str) -> Option<usize> {
+        let namespace = namespace.filter(|value| !value.is_empty());
+        (0..self.attributes.len()).find(|&index| {
+            self.attribute_namespace(index) == namespace
+                && self.attribute_local_name(index) == local_name
+        })
+    }
+
     pub fn get_attribute(&self, name: &str) -> Option<&str> {
         let normalized = self.normalize_attr_name(name);
         self.attributes
@@ -266,6 +291,7 @@ impl DocumentTree {
                 tag_name: String::new(),
                 namespace_uri: None,
                 attributes: Vec::new(),
+                attribute_namespaces: Vec::new(),
                 data: String::new(),
                 parent: None,
                 children: Vec::new(),
@@ -483,6 +509,7 @@ impl DocumentTree {
                     tag_name: String::new(),
                     namespace_uri: None,
                     attributes: Vec::new(),
+                    attribute_namespaces: Vec::new(),
                     data: String::new(),
                     parent: None,
                     children: Vec::new(),
@@ -503,6 +530,7 @@ impl DocumentTree {
                 tag_name,
                 namespace_uri,
                 attributes: Vec::new(),
+                attribute_namespaces: Vec::new(),
                 data,
                 parent: None,
                 children: Vec::new(),
@@ -615,6 +643,48 @@ impl DocumentTree {
         name: &str,
         value: &str,
     ) -> Result<(), DomError> {
+        self.set_attribute_impl(element, None, name, value, false)
+    }
+
+    pub fn set_attribute_ns(
+        &mut self,
+        element: NodeId,
+        namespace: Option<&str>,
+        name: &str,
+        value: &str,
+    ) -> Result<(), DomError> {
+        let namespace = namespace.filter(|value| !value.is_empty());
+        if let Some((prefix, local)) = name.split_once(':') {
+            if prefix.is_empty()
+                || local.is_empty()
+                || local.contains(':')
+                || namespace.is_none()
+                || (prefix == "xml" && namespace != Some(crate::XML_NAMESPACE))
+                || (prefix == "xmlns" && namespace != Some(crate::XMLNS_NAMESPACE))
+            {
+                return Err(DomError::InvalidInput(
+                    "Invalid attribute namespace".to_owned(),
+                ));
+            }
+        }
+        if (name == "xmlns" && namespace != Some(crate::XMLNS_NAMESPACE))
+            || (namespace == Some(crate::XMLNS_NAMESPACE)
+                && name != "xmlns"
+                && !name.starts_with("xmlns:"))
+        {
+            return Err(DomError::InvalidInput("Invalid xmlns attribute".to_owned()));
+        }
+        self.set_attribute_impl(element, namespace, name, value, true)
+    }
+
+    fn set_attribute_impl(
+        &mut self,
+        element: NodeId,
+        namespace: Option<&str>,
+        name: &str,
+        value: &str,
+        match_namespace: bool,
+    ) -> Result<(), DomError> {
         let node = self.get(element)?;
         if node.kind != NodeKind::Element {
             return Err(DomError::InvalidInput(
@@ -630,15 +700,41 @@ impl DocumentTree {
                 "Invalid attribute name: {name:?}"
             )));
         }
-        let normalized_name = node.normalize_attr_name(name);
+        let normalized_name = if match_namespace {
+            name.to_owned()
+        } else {
+            node.normalize_attr_name(name)
+        };
+        let index = if match_namespace {
+            node.attribute_index_ns(
+                namespace,
+                if namespace.is_some() {
+                    name.split_once(':').map_or(name, |(_, local)| local)
+                } else {
+                    name
+                },
+            )
+        } else {
+            node.attributes
+                .iter()
+                .position(|(key, _)| key == &normalized_name)
+        };
+        // Updating an existing namespace/local-name pair retains its prefix.
+        let stored_name = index.map_or(normalized_name, |index| node.attributes[index].0.clone());
+        let stored_namespace = index
+            .map_or(namespace, |index| node.attribute_namespace(index))
+            .map(str::to_owned);
         let tag_name = node.tag_name.clone();
-        let is_html = node.is_html_element();
-        let old_units = node
-            .attributes
-            .iter()
-            .find(|(k, _)| k == &normalized_name)
-            .map_or(0, |(k, v)| utf16_code_units(k) + utf16_code_units(v));
-        let new_units = utf16_code_units(&normalized_name) + utf16_code_units(value);
+        let is_html = node.is_html_element() && stored_namespace.is_none();
+        let old_units = index.map_or(0, |index| {
+            let (key, value) = &node.attributes[index];
+            utf16_code_units(key)
+                + utf16_code_units(value)
+                + node.attribute_namespace(index).map_or(0, utf16_code_units)
+        });
+        let new_units = utf16_code_units(&stored_name)
+            + utf16_code_units(value)
+            + stored_namespace.as_deref().map_or(0, utf16_code_units);
         if self.text_code_units + new_units > self.limits.max_text_code_units + old_units {
             return Err(DomError::ResourceLimit(
                 "DOM text code unit limit exceeded".to_owned(),
@@ -646,17 +742,15 @@ impl DocumentTree {
         }
         self.text_code_units = self.text_code_units + new_units - old_units;
         let node_mut = self.nodes.get_mut(&element).unwrap();
-        if let Some((_, existing_value)) = node_mut
-            .attributes
-            .iter_mut()
-            .find(|(k, _)| k == &normalized_name)
-        {
-            *existing_value = value.to_owned();
+        if let Some(index) = index {
+            node_mut.attributes[index].1 = value.to_owned();
         } else {
             node_mut
                 .attributes
-                .push((normalized_name.clone(), value.to_owned()));
+                .push((stored_name.clone(), value.to_owned()));
+            node_mut.attribute_namespaces.push(stored_namespace);
         }
+        let normalized_name = stored_name;
         // Synchronize default control state when non-dirty.
         if is_html {
             if tag_name == "input" && normalized_name == "value" && !node_mut.control.dirty_value {
@@ -677,41 +771,80 @@ impl DocumentTree {
         Ok(())
     }
 
+    /// Copy attributes exactly, including ordinary colon names and namespace metadata.
+    pub fn copy_attributes(&mut self, element: NodeId, source: &DocumentNode) -> Result<(), DomError> {
+        for (index, (name, value)) in source.attributes.iter().enumerate() {
+            self.set_attribute_impl(element, source.attribute_namespace(index), name, value, true)?;
+        }
+        Ok(())
+    }
+
     pub fn remove_attribute(&mut self, element: NodeId, name: &str) -> Result<bool, DomError> {
+        let node = self.get(element)?;
+        let normalized = node.normalize_attr_name(name);
+        let index = node
+            .attributes
+            .iter()
+            .position(|(key, _)| key == &normalized);
+        self.remove_attribute_at(element, index)
+    }
+
+    pub fn get_attribute_ns(
+        &self,
+        element: NodeId,
+        namespace: Option<&str>,
+        local_name: &str,
+    ) -> Result<Option<String>, DomError> {
+        let node = self.get(element)?;
+        Ok(node
+            .attribute_index_ns(namespace, local_name)
+            .map(|index| node.attributes[index].1.clone()))
+    }
+
+    pub fn remove_attribute_ns(
+        &mut self,
+        element: NodeId,
+        namespace: Option<&str>,
+        local_name: &str,
+    ) -> Result<bool, DomError> {
+        let index = self.get(element)?.attribute_index_ns(namespace, local_name);
+        self.remove_attribute_at(element, index)
+    }
+
+    fn remove_attribute_at(
+        &mut self,
+        element: NodeId,
+        index: Option<usize>,
+    ) -> Result<bool, DomError> {
         let node = self.get(element)?;
         if node.kind != NodeKind::Element {
             return Err(DomError::InvalidInput(
                 "Attributes are only supported on elements".to_owned(),
             ));
         }
-        let normalized = node.normalize_attr_name(name);
-        let tag_name = node.tag_name.clone();
-        let is_html = node.is_html_element();
-        let node_mut = self.nodes.get_mut(&element).unwrap();
-        if let Some(pos) = node_mut
-            .attributes
-            .iter()
-            .position(|(k, _)| k == &normalized)
-        {
-            let (k, v) = node_mut.attributes.remove(pos);
-            let removed_units = utf16_code_units(&k) + utf16_code_units(&v);
-            self.text_code_units = self.text_code_units.saturating_sub(removed_units);
-            if is_html {
-                if tag_name == "input" && normalized == "checked" && !node_mut.control.dirty_checked
-                {
-                    node_mut.control.checked = Some(false);
-                } else if tag_name == "option"
-                    && normalized == "selected"
-                    && !node_mut.control.dirty_selected
-                {
-                    node_mut.control.selected = Some(false);
-                }
+        let Some(index) = index else {
+            return Ok(false);
+        };
+        let is_html = node.is_html_element() && node.attribute_namespace(index).is_none();
+        let node = self.nodes.get_mut(&element).unwrap();
+        let (name, value) = node.attributes.remove(index);
+        let namespace = node.attribute_namespaces.remove(index);
+        let units = utf16_code_units(&name)
+            + utf16_code_units(&value)
+            + namespace.as_deref().map_or(0, utf16_code_units);
+        self.text_code_units = self.text_code_units.saturating_sub(units);
+        if is_html {
+            if node.tag_name == "input" && name == "checked" && !node.control.dirty_checked {
+                node.control.checked = Some(false);
+            } else if node.tag_name == "option"
+                && name == "selected"
+                && !node.control.dirty_selected
+            {
+                node.control.selected = Some(false);
             }
-            self.revision += 1;
-            Ok(true)
-        } else {
-            Ok(false)
         }
+        self.revision += 1;
+        Ok(true)
     }
 
     pub fn get_attribute(&self, element: NodeId, name: &str) -> Result<Option<String>, DomError> {
@@ -948,9 +1081,7 @@ impl DocumentTree {
             NodeKind::Fragment => self.create_fragment()?,
             NodeKind::Element => {
                 let el = self.create_element_ns(node.namespace_uri.as_deref(), &node.tag_name)?;
-                for (k, v) in &node.attributes {
-                    self.set_attribute(el, k, v)?;
-                }
+                self.copy_attributes(el, &node)?;
                 self.nodes.get_mut(&el).unwrap().control = node.control.clone();
                 el
             }

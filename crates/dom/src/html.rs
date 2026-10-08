@@ -897,6 +897,17 @@ fn build_tree(
                     } else {
                         attr_k.as_str()
                     };
+                    if element_ns != HTML_NAMESPACE
+                        && let Some(attribute) = crate::foreign_attribute_namespace(final_k)
+                    {
+                        tree.set_attribute_ns(
+                            el_id,
+                            Some(attribute.namespace_uri),
+                            final_k,
+                            &attr_v,
+                        )?;
+                        continue;
+                    }
                     let _ = tree.set_attribute(el_id, final_k, &attr_v);
                 }
                 tree.insert(parent_id, el_id, before_id)?;
