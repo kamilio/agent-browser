@@ -3979,18 +3979,6 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                 if (y + height > vh) y = Math.max(0, vh - height);
                 if (y < 0) y = 0;
             }
-            if (this.localName !== 'html' && this.localName !== 'body' && this.localName !== 'main' && this.isConnected) {
-                if (!globalThis.__recentMeasuredElements) globalThis.__recentMeasuredElements = [];
-                globalThis.__recentMeasuredElements.unshift({
-                    el: this,
-                    cx: x + width / 2,
-                    cy: y + height / 2,
-                    ts: Date.now(),
-                });
-                if (globalThis.__recentMeasuredElements.length > 16) {
-                    globalThis.__recentMeasuredElements.length = 16;
-                }
-            }
             return {
                 x,
                 y,
@@ -5579,21 +5567,6 @@ const BOOTSTRAP_SCRIPT: &str = r#"
             const sx = Number(globalThis.__viewportScrollX || 0);
             const sy = Number(globalThis.__viewportScrollY || 0);
             const hitScrolled = wrapNode(host.elementFromPoint(cx + sx, cy + sy));
-            if (Array.isArray(globalThis.__recentMeasuredElements)) {
-                const now = Date.now();
-                for (const item of globalThis.__recentMeasuredElements) {
-                    if (item && item.el && item.el.isConnected && (now - item.ts) <= 1500) {
-                        if (Math.abs(item.cx - cx) <= 1.5 && Math.abs(item.cy - cy) <= 1.5) {
-                            const blocker = hitScrolled && typeof hitScrolled.closest === 'function'
-                                ? hitScrolled.closest('[role="dialog"], dialog[open], .zm-modal')
-                                : null;
-                            if (!blocker || blocker.contains(item.el) || item.el.contains(blocker)) {
-                                return item.el;
-                            }
-                        }
-                    }
-                }
-            }
             if (hitScrolled && hitScrolled.localName !== 'html' && hitScrolled.localName !== 'body') {
                 return hitScrolled;
             }
