@@ -36,10 +36,13 @@
   Public probes retrieve Example Domain and Wikipedia's Web browser article
   (1,218 links). MDN, GitHub, BBC News and Python docs return actual content and
   decodable JPEGs; OpenStreetMap returns its shell, with map behavior unverified.
-  npm and Stack Overflow return challenge pages. React.dev leaves the evaluation
-  probe without a value and needs investigation. These are initial content/image
+  npm and Stack Overflow return challenge pages. React.dev once left the
+  evaluation probe without a value, then returned normal content on an isolated
+  retry; reliability needs investigation. These are initial content/image
   probes, not interaction or visual-fidelity acceptance.
-  This navigation change still needs verification in a clean release build.
+  The clean release from `b5a5d5c` passes both Automations integration tests and
+  retrieves Example Domain and Wikipedia content over live HTTPS. The installed
+  repository binary now contains both fixes; the public viewer remains Chromium.
 - Current workspace verification: 2,578 passes, zero failures. The preceding run
   had a SCWG status-transition failure that passed in isolation. The initial
   sandbox run denied two local socket tests; the socket-enabled rerun passed
