@@ -27,9 +27,9 @@
   not the native 24-hour acceptance run.
   The 5,000 candidates exactly match permanent Tranco list `K9Z7W` (2026-10-07),
   verified against `https://tranco-list.eu/download/K9Z7W/1000000`.
-- Clean release `22f3039` passes all nine local Automations viewer,
+- Clean release `e6041ba` passes all nine local Automations viewer,
   navigation and history checks. Its SHA-256 is
-  `7f45ae6577ccc143b341925f0457fb791e02c94b0773937488cab25de23a9c2b`.
+  `6211ad8a1407470fc553609bc692343a1db1c2a1842972540cd8d6419d2de43b`.
   The stricter NPR live probe reaches the National page's title and content,
   clicks Back to the homepage, and passes image decoding and viewer stability.
   The public Automations viewer still uses Chromium. Brief probes do not
@@ -45,10 +45,16 @@
   477,982,720 bytes. Failures: Reuters thin content, Forbes Back timeout,
   empty MLB linked content, Bluehost/Bloomberg challenges, Dell linked-page
   Access Denied, Wired/Nike link actionability, and Autodesk thin content.
-  Dell now passes search editing. Nike's failure is new relative to v5 and
-  is reproduced: an accessibility link uses a large CSS translation that native
-  ignores, leaving it over Find a Store. Chromium places it offscreen; native
-  grid placement also differs. The transform correction is pending. NPR and Time passed.
+  Dell now passes search editing. Nike's new failure was reproduced and fixed
+  by `e6041ba`: its accessibility link uses `translateX(-10000%)`, which native
+  previously ignored. Translation geometry now moves painting, hit tests and
+  DOM rectangles together while keeping layout offsets unchanged. The isolated
+  Nike probe passes Find a Store navigation, Back and viewer stability, with
+  18 decoded frames and no failures/restarts (`tmp/browser-campaign/nike-translation-pilot`).
+  Native grid/text fidelity and rotation/scaling/perspective remain open.
+  NPR and Time passed. Diagnostic pilot v7 is active with `e6041ba`, execution
+  handle `48887`, output `tmp/browser-campaign/complex-pilot-v7`; it is not the
+  final corpus or 24-hour campaign.
   Results are in `tmp/browser-campaign/complex-pilot-v6`; earlier aggregates
   are superseded. Native failures cannot exclude corpus pages. Forbes and
   Wired remain intermittent despite successful isolated probes.
@@ -137,10 +143,11 @@
   suite 24, and missing first-contentful-paint in suite 25. The workspace with
   pre-existing edits passed 2,583 tests before the final two history regressions,
   which also pass. After the navigation, layout, event and cache fixes, the workspace
-  passes all 2,613 Rust tests including doc tests, using the required command
+  passes all 2,617 Rust tests including doc tests, using the required command
   with four threads and authorized local sockets. The clean flex release also
   passes all 95 layout tests; the clean fetch release passes four lifecycle
-  regressions and nine Automations viewer/history checks. Runtime Clippy
+  regressions, and the clean translation release passes four translation
+  regressions plus nine Automations viewer/history checks. Runtime Clippy
   completes with existing warnings and none in the new response-store module. An
   earlier high-concurrency run had seven status-transition
   failures; the full 2,249-test integration target passed with four threads.
