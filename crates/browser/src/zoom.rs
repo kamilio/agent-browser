@@ -67158,6 +67158,22 @@ impl LiveWssWasmZoomMeetingEngine {
         }
     }
 
+    fn rwg_host_ended_meeting(text: &str) -> bool {
+        if Self::extract_json_u32_field(text, "evt") != Some(7939) {
+            return false;
+        }
+        let Some((_, body)) = text.split_once("\"body\":") else {
+            return false;
+        };
+        let Some(body) = body.trim_start().strip_prefix('{') else {
+            return false;
+        };
+        let Some((body, _)) = body.split_once('}') else {
+            return false;
+        };
+        Self::extract_json_u32_field(body, "reason") == Some(8)
+    }
+
     fn extract_json_u32_field(json_str: &str, key: &str) -> Option<u32> {
         let pat = format!("\"{key}\":");
         let start = json_str.find(&pat)?;
@@ -67610,6 +67626,7 @@ impl LiveWssWasmZoomMeetingEngine {
                 let mut _media_sockets: Vec<agent_browser_net::LiveTcpWebSocket> = Vec::new();
                 let mut seq = 3u64;
                 let mut last_ping = std::time::Instant::now();
+                let mut host_ended = false;
                 let account_dn2 = Self::zoom_url_base64("Kamil Jopek");
                 while alive_shared.load(std::sync::atomic::Ordering::Relaxed) {
                     if last_ping.elapsed() >= std::time::Duration::from_secs(5) {
@@ -67624,6 +67641,12 @@ impl LiveWssWasmZoomMeetingEngine {
                         Ok(frame) => {
                             if frame.opcode == agent_browser_net::WebSocketOpcode::Text {
                                 let txt = String::from_utf8_lossy(&frame.payload).into_owned();
+                                if Self::rwg_host_ended_meeting(&txt) {
+                                    log("host ended meeting (evt=7939 reason=8)");
+                                    host_ended = true;
+                                    crate::zoom_media_pipe::host_ended_meeting();
+                                    break;
+                                }
                                 if let Some(pos) = txt.find("\"e2eEncrypt\":") {
                                     let value = txt[pos + 13..].trim_start();
                                     e2e_encrypt = value.starts_with("true");
@@ -67895,7 +67918,7 @@ impl LiveWssWasmZoomMeetingEngine {
                         }
                     }
                 }
-                if alive_shared.load(std::sync::atomic::Ordering::Relaxed) {
+                if !host_ended && alive_shared.load(std::sync::atomic::Ordering::Relaxed) {
                     // A peer/socket failure is different from a requested
                     // departure. Publish it before terminating media so capture
                     // retains the cause instead of timing out as a stall.
@@ -67903,6 +67926,13 @@ impl LiveWssWasmZoomMeetingEngine {
                 }
                 alive_shared.store(false, std::sync::atomic::Ordering::Relaxed);
                 if let Some(mut child) = video_publisher_child {
+                    if host_ended {
+                        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                        while std::time::Instant::now() < deadline {
+                            if child.try_wait().ok().flatten().is_some() { break; }
+                            std::thread::sleep(std::time::Duration::from_millis(10));
+                        }
+                    }
                     let _ = child.kill();
                     let _ = child.wait();
                 }
@@ -68429,5 +68459,27 @@ impl LiveWssWasmZoomMeetingEngine {
             markdown_snapshot,
             accessibility_aria_yaml,
         })
+    }
+}
+
+#[cfg(test)]
+mod host_end_tests {
+    use super::LiveWssWasmZoomMeetingEngine as Engine;
+
+    #[test]
+    fn only_the_observed_guest_host_end_reason_is_clean() {
+        assert!(Engine::rwg_host_ended_meeting(
+            r#"{"body":{"reason":8,"subReason":0},"evt":7939,"seq":4}"#
+        ));
+        for text in [
+            r#"{"body":{"reason":1},"evt":7939}"#,
+            r#"{"body":{"reason":80},"evt":7939}"#,
+            r#"{"body":{"reason":8},"evt":4101}"#,
+            r#"{"body":{},"evt":7939,"reason":8}"#,
+            r#"{"evt":7939}"#,
+            "",
+        ] {
+            assert!(!Engine::rwg_host_ended_meeting(text));
+        }
     }
 }

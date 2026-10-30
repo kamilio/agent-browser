@@ -13,6 +13,11 @@
 
 ## Current status
 
+- Zoom guest host-end (7939/reason 8) drains the publisher and recorder before
+  showing the ended state. Unexpected transport loss remains a capture failure.
+  Live validation retained all 311,840 received samples with clean browser
+  cleanup; this does not establish long-call stability or repair past gaps.
+
 - Active viewer goal: make agent-browser work through `../../automations`,
   exercise 1,000 complex live pages thoroughly, and complete 24 hours of testing.
   The final corpus, application-specific checks, sustained resource/reconnect

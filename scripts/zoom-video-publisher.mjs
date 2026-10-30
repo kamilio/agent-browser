@@ -208,7 +208,11 @@ const speechCommands = pipeOutput ? { failed: false } : createZoomSpeechSource(f
 if (pipeOutput) {
     const failPipe = () => { speechCommands.failed = true; speechPlayout.cancel(); process.exit(1); };
     const decoder = new MediaDecoder((kind, data) => {
-        if (kind === MediaMessage.SPEECH) {
+        if (kind === MediaMessage.STOP && data.toString() === "host-ended") {
+            process.stdout.once("finish", () => process.exit(0));
+            pipeOutput(MediaMessage.ENDED, "host-ended");
+        }
+        else if (kind === MediaMessage.SPEECH) {
             if (!audioInputCommand) throw Error("Audio worker not initialized");
             audioInputCommand(data);
         }

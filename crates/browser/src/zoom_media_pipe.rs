@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex, mpsc};
 
 const SPEECH: u8 = 1;
 const VIDEO_STATE: u8 = 2;
+const STOP: u8 = 3;
+const ENDED: u8 = 19;
 const PCM: u8 = 16;
 const STATS: u8 = 17;
 const READY: u8 = 18;
@@ -17,6 +19,8 @@ const MAX_CAPTURE: usize = 192000; // Six seconds of mono 16 kHz PCM16.
 struct Received {
     ready: bool,
     failed: bool,
+    ending: bool,
+    ended: bool,
     pcm: VecDeque<u8>,
     capture_end: usize,
     capture_overruns: usize,
@@ -90,6 +94,10 @@ fn receive(input: &mut impl Read, state: &Mutex<Received>) -> io::Result<()> {
                 state.failed |= text.contains("\"sourceFailed\":true");
                 state.stats = Some(text);
             }
+            ENDED if state.ending && data == b"host-ended" => {
+                state.ended = true;
+                return Ok(());
+            }
             _ => return Err(failure()),
         }
     }
@@ -115,7 +123,9 @@ pub(crate) fn attach(child: &mut Child) -> io::Result<()> {
     });
     let reader_state = received.clone();
     std::thread::spawn(move || {
-        let error = receive(&mut output, &reader_state).unwrap_err();
+        let Err(error) = receive(&mut output, &reader_state) else {
+            return;
+        };
         if let Ok(mut state) = reader_state.lock() {
             state.failed = true;
             state
@@ -141,7 +151,7 @@ fn send(kind: u8, bytes: &[u8], require_ready: bool) -> io::Result<()> {
     let pipe = current.as_ref().ok_or_else(failure)?;
     {
         let state = pipe.received.lock().map_err(|_| failure())?;
-        if state.failed || (require_ready && !state.ready) {
+        if state.failed || (state.ending && kind != STOP) || (require_ready && !state.ready) {
             return Err(failure());
         }
     }
@@ -167,7 +177,7 @@ pub(crate) fn audio_ready() -> bool {
     };
     pipe.received
         .lock()
-        .is_ok_and(|state| state.ready && !state.failed)
+        .is_ok_and(|state| state.ready && !state.failed && !state.ending)
 }
 pub(crate) fn video_state(json: &str) {
     // CDP polls page state much faster than the video clock. Repeating an
@@ -218,7 +228,7 @@ fn capture_from(pipe: &Pipe, cursor: &mut CaptureCursor) -> Vec<u8> {
     let offset = cursor.position - start;
     let available = (state.pcm.len() - offset).min(16000);
     // A dead producer cannot finish the final 100ms block. Preserve its tail.
-    let count = if state.failed {
+    let count = if state.failed || state.ended {
         available
     } else {
         (available / 3200) * 3200
@@ -253,6 +263,47 @@ fn capture_failure_from(pipe: &Pipe, cursor: &mut CaptureCursor) -> Option<&'sta
     })
 }
 
+// Only a decoded host-end notification may initiate a clean publisher drain.
+pub(crate) fn host_ended_meeting() {
+    if let Ok(current) = CURRENT.lock()
+        && let Some(pipe) = current.as_ref()
+        && let Ok(mut state) = pipe.received.lock()
+    {
+        state.ending = true;
+    }
+    let _ = send(STOP, b"host-ended", false);
+}
+
+pub(crate) fn meeting_ended() -> bool {
+    let Ok(current) = CURRENT.lock() else {
+        return false;
+    };
+    current.as_ref().is_some_and(|pipe| {
+        pipe.received
+            .lock()
+            .is_ok_and(|state| state.ended && !state.failed)
+    })
+}
+
+pub(crate) fn capture_ended(cursor: &CaptureCursor) -> bool {
+    let Ok(current) = CURRENT.lock() else {
+        return false;
+    };
+    let Some(pipe) = current.as_ref() else {
+        return false;
+    };
+    capture_ended_from(pipe, cursor)
+}
+
+fn capture_ended_from(pipe: &Pipe, cursor: &CaptureCursor) -> bool {
+    pipe.received.lock().is_ok_and(|state| {
+        state.ended
+            && !state.failed
+            && cursor.generation == pipe.generation
+            && cursor.position == state.capture_end
+    })
+}
+
 pub(crate) fn signaling_disconnected() {
     if let Ok(current) = CURRENT.lock()
         && let Some(pipe) = current.as_ref()
@@ -282,6 +333,73 @@ pub(crate) fn stats() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_end_drains_final_pcm_before_completion_without_hiding_failure() {
+        let (sender, _receiver) = mpsc::sync_channel(1);
+        let pipe = Pipe {
+            generation: 91,
+            sender,
+            last_video: String::new(),
+            received: Arc::new(Mutex::new(Received {
+                ending: true,
+                ..Received::default()
+            })),
+        };
+        let bytes = [
+            packet(READY, b"pipe-v1").unwrap(),
+            packet(PCM, &[7; 3300]).unwrap(),
+            packet(ENDED, b"host-ended").unwrap(),
+        ]
+        .concat();
+        receive(&mut bytes.as_slice(), &pipe.received).unwrap();
+        let mut cursor = CaptureCursor::default();
+        assert!(!capture_ended_from(&pipe, &cursor));
+        assert_eq!(capture_from(&pipe, &mut cursor), vec![7; 3300]);
+        assert!(capture_ended_from(&pipe, &cursor));
+        assert_eq!(capture_failure_from(&pipe, &mut cursor), None);
+        // A prior media failure must survive the host's end notification.
+        {
+            let mut state = pipe.received.lock().unwrap();
+            state.failed = true;
+            state.failure_kind = Some("signaling_disconnected");
+        }
+        assert!(!capture_ended_from(&pipe, &cursor));
+        assert_eq!(
+            capture_failure_from(&pipe, &mut cursor),
+            Some("ZOOM_SIGNALING_DISCONNECTED")
+        );
+    }
+
+    #[test]
+    fn missing_truncated_or_unsolicited_end_acknowledgement_is_not_clean() {
+        for ending in [false, true] {
+            let state = Mutex::new(Received {
+                ending,
+                ..Received::default()
+            });
+            let bytes = packet(READY, b"pipe-v1").unwrap();
+            assert!(receive(&mut bytes.as_slice(), &state).is_err());
+            assert!(!state.lock().unwrap().ended);
+        }
+        let state = Mutex::new(Received::default());
+        assert!(
+            receive(
+                &mut packet(ENDED, b"host-ended").unwrap().as_slice(),
+                &state
+            )
+            .is_err()
+        );
+        assert!(!state.lock().unwrap().ended);
+        let state = Mutex::new(Received {
+            ending: true,
+            ..Received::default()
+        });
+        let mut bytes = packet(ENDED, b"host-ended").unwrap();
+        bytes.pop();
+        assert!(receive(&mut bytes.as_slice(), &state).is_err());
+        assert!(!state.lock().unwrap().ended);
+    }
 
     #[test]
     fn disconnect_drains_pcm_tail_and_reports_once_per_producer() {

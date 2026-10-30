@@ -1,6 +1,6 @@
 /** Framed binary messages over ordinary child stdin/stdout pipes. The length
  * prefix handles partial/coalesced reads; limits apply before allocation. */
-export const MediaMessage = Object.freeze({ SPEECH: 1, VIDEO_STATE: 2, PCM: 16, STATS: 17, READY: 18 });
+export const MediaMessage = Object.freeze({ SPEECH: 1, VIDEO_STATE: 2, STOP: 3, PCM: 16, STATS: 17, READY: 18, ENDED: 19 });
 const LIMIT = 32768;
 
 export class MediaDecoder {
@@ -48,12 +48,15 @@ export function mediaPacket(kind, bytes) {
  * before it can grow memory indefinitely or block the publisher's timers. */
 export function mediaWriter(output, maxPendingBytes = 192000) {
 	let failed = false;
+	let ended = false;
 	output.on("error", () => { failed = true; });
 	return (kind, bytes) => {
+		if (ended) return;
 		const packet = mediaPacket(kind, bytes);
 		if (failed || output.destroyed || output.writableLength + packet.length > maxPendingBytes)
 			throw Error("Media pipe closed or consumer fell behind");
 		output.write(packet);
+		if (kind === MediaMessage.ENDED) { ended = true; output.end(); }
 	};
 }
 

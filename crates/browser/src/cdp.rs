@@ -1343,6 +1343,45 @@ mod roster_sync_tests {
     use super::*;
 
     #[test]
+    fn live_capture_startup_never_generates_fixture_audio() {
+        let mut state = CdpEngineState::default();
+        let target = state.targets.get_mut("page-1").unwrap();
+        target
+            .session
+            .navigate_html_with_policy_and_init(
+                "https://zoom.us/wc/123/join",
+                "<!doctype html><body></body>",
+                &[],
+                "",
+                false,
+            )
+            .unwrap();
+        target.url = "https://zoom.us/wc/123/join".to_owned();
+        target.bindings.push("__zoomPcm".to_owned());
+        let expression = "globalThis.archives = 0; globalThis.startCapture = () => { const w = new AudioWorkletNode(new AudioContext(), 'capture-pcm'); w.port.onmessage = e => { if (e.data instanceof ArrayBuffer) archives++; }; __notetakerTickCapture(); }; startCapture();";
+        let request = format!(
+            r#"{{"id":1,"method":"Runtime.evaluate","params":{{"expression":"{}"}}}}"#,
+            escape_json(expression)
+        );
+        handle_cdp_ws_rpc(
+            "/devtools/page/page-1",
+            &request,
+            "127.0.0.1:9222",
+            &mut state,
+        );
+        assert_eq!(
+            state
+                .targets
+                .get_mut("page-1")
+                .unwrap()
+                .session
+                .evaluate_to_string("String(archives)")
+                .unwrap(),
+            "0"
+        );
+    }
+
+    #[test]
     fn unchanged_zoom_roster_does_not_allocate_detached_nodes() {
         let mut state = CdpEngineState::default();
         let target = state.targets.get_mut("page-1").unwrap();
@@ -1432,6 +1471,17 @@ mod microphone_control_tests {
 }
 
 fn sync_tab_audio_tones(state: &mut CdpEngineState) {
+    // The meeting UI may end only after every recorder has received the native
+    // PCM tail. Its normal stopCapture path then flushes the page archive/acks.
+    if crate::zoom_media_pipe::meeting_ended()
+        && state.targets.values().filter(|target| target.bindings.iter().any(|binding| binding == "__zoomPcm"))
+            .all(|target| crate::zoom_media_pipe::capture_ended(&target.pcm_in_offset))
+    {
+        for target in state.targets.values_mut().filter(|target| target.url.contains("zoom.us")) {
+            let _ = target.session.evaluate("if (!document.querySelector('.ended-meeting')) document.body.innerHTML = '<div class=\"ended-meeting\">The host has ended this meeting</div>';");
+        }
+    }
+
     let mut active_tones_json: Option<String> = None;
     for target in state.targets.values_mut() {
         if let Ok(raw) = target.session.evaluate_to_string(
@@ -3170,6 +3220,11 @@ fn handle_cdp_ws_rpc(
                     target.deferred_fetch_evals.push((id, effective_session_id.clone(), req_id));
                     "__DEFERRED_CDP_RESPONSE__".to_owned()
                 } else {
+                    // Capture startup can tick a worklet inside this evaluation,
+                    // before the periodic PCM feeder has visited the new page.
+                    if has_live_zoom_tab && target.bindings.iter().any(|binding| binding == "__zoomPcm") {
+                        let _ = target.session.evaluate("globalThis.__isLiveZoomRwg = true; globalThis.__zoomLivePcmQueue ??= [];");
+                    }
                     let wall_elapsed = target.last_timer_tick.elapsed();
                     if wall_elapsed >= Duration::from_millis(1) {
                         let step_ms = wall_elapsed.as_millis() as u64;

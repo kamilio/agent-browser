@@ -36,3 +36,18 @@ test("slow or disconnected pipe readers cause bounded explicit backpressure", ()
 	output.destroy();
 	expect(() => write(M.READY, "pipe-v1")).toThrow("closed");
 });
+
+test("host-end acknowledgement follows the final PCM and finishes the output", async () => {
+	const output = new PassThrough();
+	const messages = [];
+	const decoder = new MediaDecoder((kind, bytes) => messages.push([kind, Buffer.from(bytes)]));
+	output.on("data", bytes => decoder.push(bytes));
+	const ended = new Promise(resolve => output.on("end", resolve));
+	const write = mediaWriter(output);
+	write(M.PCM, Buffer.from([1, 0, 2, 0, 3, 0]));
+	write(M.ENDED, "host-ended");
+	write(M.PCM, Buffer.from([4, 0]));
+	await ended;
+	decoder.end();
+	expect(messages).toEqual([[M.PCM, Buffer.from([1, 0, 2, 0, 3, 0])], [M.ENDED, Buffer.from("host-ended")]]);
+});
