@@ -398,6 +398,15 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
         )?,
     )?;
 
+    host.set(
+        "parseFormQuery",
+        Function::new(ctx.clone(), |query: String| -> Vec<Vec<String>> {
+            form_urlencoded::parse(query.as_bytes())
+                .map(|(key, value)| vec![key.into_owned(), value.into_owned()])
+                .collect()
+        })?,
+    )?;
+
     // 1. Node info
     {
         let st = state.clone();
@@ -6395,91 +6404,100 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     });
 
     // 3. URL & URLSearchParams
+    function scalarString(value) {
+        return `${value}`.toWellFormed();
+    }
+    function formComponent(value) {
+        if (!/[^a-zA-Z0-9*._-]/.test(value)) return value;
+        return encodeURIComponent(value).replace(/%20|[!'()~]/g, c =>
+            c === '%20' ? '+' : '%' + c.charCodeAt(0).toString(16).toUpperCase());
+    }
     class URLSearchParams {
         constructor(init = '') {
             this._entries = [];
             this._onMutate = null;
-            if (typeof init === 'string') {
-                const q = init.startsWith('?') ? init.slice(1) : init;
-                if (q) {
-                    for (const part of q.split('&')) {
-                        if (!part) continue;
-                        const eq = part.indexOf('=');
-                        if (eq === -1) {
-                            this._entries.push([decodeURIComponent(part.replace(/\+/g, ' ')), '']);
-                        } else {
-                            this._entries.push([
-                                decodeURIComponent(part.slice(0, eq).replace(/\+/g, ' ')),
-                                decodeURIComponent(part.slice(eq + 1).replace(/\+/g, ' ')),
-                            ]);
-                        }
+            if (init !== null && (typeof init === 'object' || typeof init === 'function')) {
+                if (init[Symbol.iterator] != null) {
+                    for (const pair of init) {
+                        if (pair === null || (typeof pair !== 'object' && typeof pair !== 'function'))
+                            throw new TypeError('Expected a sequence of strings');
+                        const values = [];
+                        for (const value of pair) values.push(scalarString(value));
+                        if (values.length !== 2) throw new TypeError('Expected a name and value');
+                        this._entries.push(values);
                     }
+                } else {
+                    const record = new Map();
+                    for (const key of Object.keys(init)) record.set(scalarString(key), scalarString(init[key]));
+                    this._entries = Array.from(record);
                 }
-            } else if (init && typeof init[Symbol.iterator] === 'function') {
-                for (const pair of init) {
-                    if (Array.isArray(pair) && pair.length >= 2) {
-                        this._entries.push([String(pair[0]), String(pair[1])]);
-                    }
-                }
-            } else if (init && typeof init === 'object') {
-                for (const [k, v] of Object.entries(init)) {
-                    this._entries.push([String(k), String(v)]);
-                }
+            } else {
+                const q = scalarString(init);
+                if (q.length) this._entries = host.parseFormQuery(q.startsWith('?') ? q.slice(1) : q);
             }
         }
         get size() { return this._entries.length; }
         get(name) {
-            const found = this._entries.find(([k]) => k === String(name));
-            return found ? found[1] : null;
+            if (!arguments.length) throw new TypeError('Missing name');
+            const k = scalarString(name);
+            for (const pair of this._entries) if (pair[0] === k) return pair[1];
+            return null;
         }
         getAll(name) {
-            return this._entries.filter(([k]) => k === String(name)).map(([, v]) => v);
+            if (!arguments.length) throw new TypeError('Missing name');
+            const k = scalarString(name);
+            return this._entries.filter(pair => pair[0] === k).map(pair => pair[1]);
         }
-        has(name) {
-            return this._entries.some(([k]) => k === String(name));
+        has(name, value = undefined) {
+            if (!arguments.length) throw new TypeError('Missing name');
+            const k = scalarString(name);
+            const v = value === undefined ? undefined : scalarString(value);
+            return this._entries.some(pair => pair[0] === k && (v === undefined || pair[1] === v));
         }
         set(name, value) {
-            const k = String(name);
-            const v = String(value);
+            if (arguments.length < 2) throw new TypeError('Expected a name and value');
+            const k = scalarString(name);
+            const v = scalarString(value);
             let replaced = false;
-            this._entries = this._entries.filter(([ek], idx) => {
-                if (ek !== k) return true;
-                if (!replaced) {
-                    this._entries[idx][1] = v;
-                    replaced = true;
-                    return true;
-                }
-                return false;
+            this._entries = this._entries.filter(pair => {
+                if (pair[0] !== k) return true;
+                if (replaced) return false;
+                pair[1] = v;
+                replaced = true;
+                return true;
             });
             if (!replaced) this._entries.push([k, v]);
-            if (typeof this._onMutate === 'function') this._onMutate();
+            if (this._onMutate) this._onMutate();
         }
         append(name, value) {
-            this._entries.push([String(name), String(value)]);
-            if (typeof this._onMutate === 'function') this._onMutate();
+            if (arguments.length < 2) throw new TypeError('Expected a name and value');
+            this._entries.push([scalarString(name), scalarString(value)]);
+            if (this._onMutate) this._onMutate();
         }
-        delete(name) {
-            const k = String(name);
-            this._entries = this._entries.filter(([ek]) => ek !== k);
-            if (typeof this._onMutate === 'function') this._onMutate();
+        delete(name, value = undefined) {
+            if (!arguments.length) throw new TypeError('Missing name');
+            const k = scalarString(name);
+            const v = value === undefined ? undefined : scalarString(value);
+            this._entries = this._entries.filter(pair => pair[0] !== k || (v !== undefined && pair[1] !== v));
+            if (this._onMutate) this._onMutate();
         }
         sort() {
             this._entries.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-            if (typeof this._onMutate === 'function') this._onMutate();
+            if (this._onMutate) this._onMutate();
         }
         forEach(cb, thisArg) {
-            for (const [k, v] of this._entries) {
-                cb.call(thisArg, v, k, this);
+            if (typeof cb !== 'function') throw new TypeError('Expected callback');
+            for (let i = 0; i < this.size; i++) {
+                const pair = this._entries[i];
+                cb.call(thisArg, pair[1], pair[0], this);
             }
         }
-        entries() { return this._entries.slice()[Symbol.iterator](); }
-        keys() { return this._entries.map(([k]) => k)[Symbol.iterator](); }
-        values() { return this._entries.map(([, v]) => v)[Symbol.iterator](); }
+        *entries() { for (let i = 0; i < this.size; i++) yield this._entries[i].slice(); }
+        *keys() { for (let i = 0; i < this.size; i++) yield this._entries[i][0]; }
+        *values() { for (let i = 0; i < this.size; i++) yield this._entries[i][1]; }
         [Symbol.iterator]() { return this.entries(); }
         toString() {
-            return this._entries
-                .map(([k, v]) => `${encodeURIComponent(k).replace(/%20/g, '+')}=${encodeURIComponent(v).replace(/%20/g, '+')}`)
-                .join('&');
+            return this._entries.map(p => formComponent(p[0]) + '=' + formComponent(p[1])).join('&');
         }
     }
     globalThis.URLSearchParams = URLSearchParams;
