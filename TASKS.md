@@ -13,6 +13,11 @@
 
 ## Current status
 
+- WPT goal: pass the full upstream suite while preserving Zoom behavior and
+  performance. At WPT `b05966edb580`, the 12 URL query window files pass
+  all 94 subtests. Full-suite execution (including workers, reference rendering
+  and WebDriver), broad performance comparison and live Zoom revalidation remain open.
+
 - Zoom guest host-end (7939/reason 8) drains the publisher and recorder before
   showing the ended state. Unexpected transport loss remains a capture failure.
   Live validation retained all 311,840 received samples with clean browser

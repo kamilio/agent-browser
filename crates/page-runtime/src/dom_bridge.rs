@@ -8720,6 +8720,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
 
 
     class URL {
+        #query = '';
+        #params;
+        #opaque = false;
         constructor(input, base) {
             let raw = String(input ?? '');
             if (/^(blob|data|about|javascript|mailto):/i.test(raw)) {
@@ -8729,10 +8732,18 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                 this.port = '';
                 this.host = '';
                 this.origin = 'null';
-                this.pathname = raw.slice(colonIdx + 1);
-                this.hash = '';
-                this.searchParams = new URLSearchParams('');
-                this._opaqueHref = raw;
+                this.#opaque = true;
+                const hash = raw.indexOf('#');
+                this.hash = hash < 0 ? '' : raw.slice(hash);
+                const pathQuery = raw.slice(colonIdx + 1, hash < 0 ? undefined : hash);
+                const q = pathQuery.indexOf('?');
+                this.pathname = q < 0 ? pathQuery : pathQuery.slice(0, q);
+                if (q >= 0 || hash >= 0) {
+                    if (this.pathname.endsWith(' ')) this.pathname = this.pathname.slice(0, -1) + '%20';
+                } else {
+                    this.pathname = this.pathname.replace(/ +$/, '');
+                }
+                this.search = q < 0 ? '' : pathQuery.slice(q);
                 return;
             }
             if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
@@ -8754,24 +8765,44 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             this.pathname = (m && m[4]) ? m[4] : '/';
             const initialSearch = (m && m[5]) ? m[5] : '';
             this.hash = (m && m[6]) ? m[6] : '';
-            this.searchParams = new URLSearchParams(initialSearch);
+            this.search = initialSearch;
+        }
+        get searchParams() {
+            if (!this.#params) {
+                this.#params = new URLSearchParams(this.#query);
+                this.#params._onMutate = () => {
+                    const query = this.#params.toString();
+                    this.#query = query ? '?' + query : '';
+                };
+            }
+            return this.#params;
         }
         get search() {
-            const qs = this.searchParams.toString();
-            return qs ? `?${qs}` : '';
+            return this.#query.length > 1 ? this.#query : '';
         }
         set search(val) {
-            const next = new URLSearchParams(String(val ?? ''));
-            this.searchParams._entries = next._entries;
+            let query = scalarString(val);
+            if (query) {
+                if (!query.startsWith('?')) query = '?' + query;
+                if (/[\x00-\x20#<>"'\x7f-\uffff]/.test(query)) {
+                    const special = ['http:', 'https:', 'ws:', 'wss:', 'ftp:', 'file:'].includes(this.protocol);
+                    query = query.replace(/[\t\n\r]/g, '').replace(
+                        special ? /[\x00-\x20"'#<>\x7f-\u{10ffff}]/gu : /[\x00-\x20#<>"\x7f-\u{10ffff}]/gu,
+                        c => c === "'" ? '%27' : encodeURIComponent(c)
+                    );
+                }
+            }
+            this.#query = query;
+            if (this.#params) this.#params._entries = new URLSearchParams(query)._entries;
         }
         get href() {
-            if (this._opaqueHref) return this._opaqueHref;
-            const h = this.port ? `${this.hostname}:${this.port}` : this.hostname;
-            return `${this.protocol}//${h}${this.pathname}${this.search}${this.hash}`;
+            const prefix = this.#opaque ? this.protocol : this.protocol + '//' +
+                (this.port ? this.hostname + ':' + this.port : this.hostname);
+            return prefix + this.pathname + this.#query + this.hash;
         }
         set href(val) {
             const next = new URL(val);
-            this._opaqueHref = next._opaqueHref || null;
+            this.#opaque = next.#opaque;
             this.protocol = next.protocol;
             this.hostname = next.hostname;
             this.port = next.port;
@@ -8779,7 +8810,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             this.origin = next.origin;
             this.pathname = next.pathname;
             this.hash = next.hash;
-            this.searchParams._entries = next.searchParams._entries;
+            this.search = next.#query;
         }
         toString() { return this.href; }
         toJSON() { return this.href; }
