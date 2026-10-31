@@ -29,6 +29,7 @@ fn html_space(c: char) -> bool {
 
 // The first '>' ends the declaration even inside a quoted identifier.
 pub(super) fn parse_body(body: &str, closed: bool) -> HtmlDoctypeToken {
+    let body = crate::html::replace_nulls(body);
     let body = body.trim_start_matches(html_space);
     let end = body.find(html_space).unwrap_or(body.len());
     let mut token = HtmlDoctypeToken {

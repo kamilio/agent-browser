@@ -237,7 +237,7 @@ fn adjust_svg_attr_name(name: &str) -> &str {
 }
 
 pub(super) fn normalize_html_input(input: &str) -> std::borrow::Cow<'_, str> {
-    if memchr::memchr2(b'\r', 0, input.as_bytes()).is_none() {
+    if !input.as_bytes().contains(&b'\r') {
         return std::borrow::Cow::Borrowed(input);
     }
     let mut out = String::with_capacity(input.len());
@@ -248,13 +248,19 @@ pub(super) fn normalize_html_input(input: &str) -> std::borrow::Cow<'_, str> {
                 chars.next();
             }
             out.push('\n');
-        } else if ch == '\0' {
-            out.push('\u{FFFD}');
         } else {
             out.push(ch);
         }
     }
     std::borrow::Cow::Owned(out)
+}
+
+pub(super) fn replace_nulls(input: &str) -> std::borrow::Cow<'_, str> {
+    if input.as_bytes().contains(&0) {
+        input.replace('\0', "\u{fffd}").into()
+    } else {
+        input.into()
+    }
 }
 
 pub fn tokenize_html(input: &str) -> Vec<HtmlToken> {
@@ -276,6 +282,7 @@ struct HtmlTokenizer<'a> {
     input: &'a str,
     pos: usize,
     text_tag: Option<String>,
+    has_nulls: bool,
 }
 
 impl<'a> HtmlTokenizer<'a> {
@@ -284,7 +291,17 @@ impl<'a> HtmlTokenizer<'a> {
             input,
             pos: 0,
             text_tag: None,
+            has_nulls: input.as_bytes().contains(&0),
         }
+    }
+
+    fn name(&self, source: &str) -> String {
+        if self.has_nulls && source.as_bytes().contains(&0) {
+            let mut name = source.replace('\0', "\u{fffd}");
+            name.make_ascii_lowercase();
+            return name;
+        }
+        source.to_ascii_lowercase()
     }
 
     fn next(&mut self, allow_cdata: impl Fn() -> bool) -> Option<HtmlToken> {
@@ -300,11 +317,11 @@ impl<'a> HtmlTokenizer<'a> {
             };
             if end > 0 {
                 self.pos += end;
-                let text = &source[..end];
+                let text = replace_nulls(&source[..end]);
                 return Some(HtmlToken::Text(if is_rcdata_tag(&tag) {
-                    decode_html_entities(text, false)
+                    decode_html_entities(&text, false)
                 } else {
-                    text.to_owned()
+                    text.into_owned()
                 }));
             }
         }
@@ -331,7 +348,9 @@ impl<'a> HtmlTokenizer<'a> {
                 if !bytes[start].is_ascii_alphabetic() {
                     let close = input[start..].find('>').map_or(len, |off| start + off);
                     self.pos = (close + 1).min(len);
-                    return Some(HtmlToken::Comment(input[start..close].to_owned()));
+                    return Some(HtmlToken::Comment(
+                        replace_nulls(&input[start..close]).into_owned(),
+                    ));
                 }
             }
 
@@ -341,7 +360,9 @@ impl<'a> HtmlTokenizer<'a> {
                     let start = pos + 4;
                     let (length, consumed) = comment_end(&bytes[start..]);
                     self.pos = start + consumed;
-                    return Some(HtmlToken::Comment(input[start..start + length].to_owned()));
+                    return Some(HtmlToken::Comment(
+                        replace_nulls(&input[start..start + length]).into_owned(),
+                    ));
                 }
 
                 if bytes[pos..].len() >= 9 && bytes[pos..pos + 9].eq_ignore_ascii_case(b"<!doctype")
@@ -368,7 +389,7 @@ impl<'a> HtmlTokenizer<'a> {
                 }
                 let close = input[start..].find('>').map_or(len, |off| start + off);
                 self.pos = (close + 1).min(len);
-                let markup = &input[start..close];
+                let markup = replace_nulls(&input[start..close]);
                 if let Some(rest) = markup.strip_prefix('?') {
                     let end = rest
                         .find(|c: char| c.is_ascii_whitespace() || c == '?')
@@ -393,7 +414,7 @@ impl<'a> HtmlTokenizer<'a> {
                             });
                         }
                     } else if !rest.is_empty() || close < len {
-                        return Some(HtmlToken::Comment(markup.to_owned()));
+                        return Some(HtmlToken::Comment(markup.into_owned()));
                     }
                 } else {
                     return Some(HtmlToken::Comment(markup[1..].to_owned()));
@@ -413,7 +434,7 @@ impl<'a> HtmlTokenizer<'a> {
             {
                 idx += 1;
             }
-            let tag_name = input[start..idx].to_ascii_lowercase();
+            let tag_name = self.name(&input[start..idx]);
             let mut attributes: Vec<(String, String)> = Vec::new();
             let mut self_closing = false;
             let mut complete = false;
@@ -483,9 +504,13 @@ impl<'a> HtmlTokenizer<'a> {
                     ""
                 };
                 if !end_tag {
-                    let name = attr_name.to_ascii_lowercase();
+                    let name = self.name(attr_name);
                     if !attributes.iter().any(|(k, _)| k == &name) {
-                        attributes.push((name, decode_html_entities(attr_value, true)));
+                        let mut value = decode_html_entities(attr_value, true);
+                        if self.has_nulls && value.as_bytes().contains(&0) {
+                            value = value.replace('\0', "\u{fffd}");
+                        }
+                        attributes.push((name, value));
                     }
                 }
             }
@@ -687,6 +712,7 @@ fn parse_fragment(
     {
         // A fragment has no preceding start-tag token, so even its context
         // element's end tag is literal text.
+        let normalized = replace_nulls(&normalized);
         let text = if is_rcdata_tag(tag) && normalized.contains('&') {
             std::borrow::Cow::Owned(decode_html_entities(&normalized, false))
         } else {
@@ -859,15 +885,34 @@ fn build_tree(
     let mut tokens = HtmlTokenizer::new(source);
     let (mut last, mut line, mut column) = (0, 1, 1);
     let mut ignore_next_lf = false;
-    while let Some(token) = tokens.next(|| {
-        if is_fragment && stack.len() == 1 {
-            foreign_context
-        } else {
-            stack
-                .last()
-                .is_some_and(|entry| entry.namespace != ParserNamespace::Html)
+    loop {
+        // Plain matching end tags only pop the open element. Read the name in
+        // place; scripts and templates still need their end-tag callbacks.
+        let rest = &source.as_bytes()[tokens.pos..];
+        if rest.starts_with(b"</") && stack.len() > 1 && tokens.text_tag.is_none() {
+            let open = tag_names[stack.last().unwrap().tag_index].as_str();
+            if !matches!(open, "script" | "template" | "br")
+                && rest.get(2 + open.len()) == Some(&b'>')
+                && rest[2..2 + open.len()] == *open.as_bytes()
+            {
+                tokens.pos += 3 + open.len();
+                stack.pop();
+                after_html = false;
+                ignore_next_lf = false;
+                continue;
+            }
         }
-    }) {
+        let Some(token) = tokens.next(|| {
+            if is_fragment && stack.len() == 1 {
+                foreign_context
+            } else {
+                stack
+                    .last()
+                    .is_some_and(|entry| entry.namespace != ParserNamespace::Html)
+            }
+        }) else {
+            break;
+        };
         let scope = templates.last().copied().unwrap_or(0);
         let ignore_lf = std::mem::take(&mut ignore_next_lf);
         match token {
@@ -911,12 +956,10 @@ fn build_tree(
                 };
                 tree.append(target, node)?;
             }
-            HtmlToken::Text(data) => {
-                let mut data = if ignore_lf {
-                    data.strip_prefix('\n').unwrap_or(&data)
-                } else {
-                    &data
-                };
+            HtmlToken::Text(mut data) => {
+                if ignore_lf && data.starts_with('\n') {
+                    data.remove(0);
+                }
                 if data.is_empty() {
                     continue;
                 }
@@ -939,7 +982,9 @@ fn build_tree(
                                 &data[..data.len() - rest.len()],
                             )?;
                         }
-                        data = rest;
+                        if rest.len() < data.len() {
+                            data.drain(..data.len() - rest.len());
+                        }
                         if data.is_empty() {
                             continue;
                         }
@@ -972,15 +1017,31 @@ fn build_tree(
                                 "script" | "style" | "title" | "noembed" | "noframes" | "noscript"
                             )
                     })
-                    && !data.bytes().all(|b| b.is_ascii_whitespace())
+                    && !data.bytes().all(|b| b == 0 || b.is_ascii_whitespace())
                 {
                     frameset_ok = false;
+                }
+                if tokens.has_nulls && data.as_bytes().contains(&0) {
+                    let foreign = stack.last().is_some_and(|e| {
+                        (e.namespace != ParserNamespace::Html
+                            || (stack.len() == 1 && foreign_context))
+                            && !math_text_point(e, &tag_names)
+                            && !html_integration_point(e, &tag_names, tree, fragment_ctx)
+                    });
+                    if foreign {
+                        data = data.replace('\0', "\u{fffd}");
+                    } else {
+                        data.retain(|c| c != '\0');
+                    }
+                    if data.is_empty() {
+                        continue;
+                    }
                 }
                 let (parent_id, before_id) =
                     resolve_insertion_location(tree, &stack[scope..], &tag_names, || {
                         !data.bytes().all(|b| b.is_ascii_whitespace())
                     })?;
-                tree.insert_parser_text(parent_id, before_id, data)?;
+                tree.insert_parser_text(parent_id, before_id, &data)?;
             }
             HtmlToken::StartTag {
                 name,

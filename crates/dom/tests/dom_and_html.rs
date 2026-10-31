@@ -6,6 +6,26 @@ use agent_browser_dom::{
 };
 
 #[test]
+fn null_handling_preserves_reference_boundaries_and_first_attribute_values() {
+    let tree = parse_html_document(
+        "<!doctype html><p A\0='x\0y' a�='ignored'>&am\0p;&#0;\0<!--a\0b--><textarea>\0&amp;</textarea>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    let p = tree
+        .first_child(tree.body().unwrap().unwrap())
+        .unwrap()
+        .unwrap();
+    let node = tree.get(p).unwrap();
+    assert_eq!(node.get_attribute("a�"), Some("x�y"));
+    assert_eq!(node.attributes.len(), 1);
+    assert_eq!(tree.get(node.children[0]).unwrap().data, "&amp;�");
+    assert_eq!(tree.get(node.children[1]).unwrap().data, "a�b");
+    assert_eq!(tree.text_content(node.children[2]).unwrap(), "�&");
+}
+
+#[test]
 fn frameset_replacement_keeps_head_scripts_and_discards_detached_body_scripts() {
     let (tree, scripts) = agent_browser_dom::html::parse_html_document_with_scripts(
         "<!doctype html><title>head</title><script>a</script><div><script>b</script><frameset cols='*'><frame><noframes><b>fallback</b></noframes></frameset></html><!--end-->",

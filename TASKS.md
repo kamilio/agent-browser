@@ -40,7 +40,7 @@
   112/112 XML element cases and 26/26 Document.body cases. Two XMLSerializer
   namespace assertions and five scripting-dependent noscript cases still fail.
   The named character reference fixture passes 2,231/2,231 (321 before).
-  Across 61 offline html5lib URL variants, 1,585/1,945 pass (1,469 before),
+  Across 61 offline html5lib URL variants, 1,612/1,945 pass (1,585 before),
   with no prior pass lost. Ordinary document parsing passes all 37 doctype and
   four quirks tree cases. Fragments use the context document’s mode for tables;
   streaming still uses html5ever’s rule for empty HTML 4.01 system identifiers.
@@ -49,10 +49,13 @@
   Both foreign-context and DOM-property fixtures pass (5/5). Framesets can
   replace an eligible implied body. Nested frames, noframes text and comments
   after the root closes are preserved. Document.body and template/frameset
-  tests pass 29/29. Nine frameset cases still fail because input normalization
-  replaces literal nulls before the parser can distinguish them from U+FFFD. In 35 paired release runs, ordinary, empty-element
-  and frameset batches used 0.19, 0.30 and 0.76 ms less CPU respectively.
-  Live Zoom captured both cameras and 4.00/4.01 audible seconds with zero gap.
+  tests pass 29/29. The null-character fixture passes 53/53 (27 before),
+  including all nine frameset cases; the separate pending-spec case also passes.
+  Literal nulls in HTML body text are ignored, while numeric references to zero
+  produce U+FFFD. In 35 paired release runs, 170-document batches used 1.13 ms
+  less CPU for ordinary HTML, 0.49 ms less for attributes, 1.72 ms less for
+  foreign content and 0.38 ms less for null-containing markup.
+  Live Zoom captured both cameras and four audible seconds each way with zero gap.
   No bots remained and both browsers exited. Tokenized attributes retain their
   names and a DOM budget error stops parsing instead of dropping the attribute.
   CDATA now passes 23/23 document and 15/15 fragment cases; the adjusted
