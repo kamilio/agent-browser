@@ -6,6 +6,32 @@ use agent_browser_dom::{
 };
 
 #[test]
+fn character_references_use_the_longest_match_and_respect_attribute_context() {
+    let tree = parse_html_document(
+        "<p title='&notit;|&not=|&not!|&notin;|&acE;' data-next=&ampx>&notit;|&not=|&not!|&notin;|&acE;|&#x80;|&amp;lt;",
+        "https://example.test/",
+        None,
+    )
+    .unwrap();
+    let p = tree
+        .first_child(tree.body().unwrap().unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        tree.get(p).unwrap().get_attribute("title"),
+        Some("&notit;|&not=|¬!|∉|∾\u{333}")
+    );
+    assert_eq!(
+        tree.get(p).unwrap().get_attribute("data-next"),
+        Some("&ampx")
+    );
+    assert_eq!(
+        tree.child_text_content(p).unwrap(),
+        "¬it;|¬=|¬!|∉|∾\u{333}|€|&lt;"
+    );
+}
+
+#[test]
 fn fragment_cdata_uses_the_context_namespace_and_charges_merged_text() {
     use agent_browser_dom::NodeKind;
     let mut tree = DocumentTree::new(
