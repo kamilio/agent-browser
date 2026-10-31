@@ -853,7 +853,7 @@ impl PageRuntime {
             dom.network_policy.check_subresource(&doc_url, &resolved)?;
             dom.csp.allows_script_url(&doc_url, &resolved, nonce)?;
             let href = resolved.href();
-            if let Some(code) = dom.modules.get(&href).cloned() {
+            if let Some(code) = dom.script_source(&href) {
                 return Ok((href, code));
             }
             if dom.live_socket_enabled {

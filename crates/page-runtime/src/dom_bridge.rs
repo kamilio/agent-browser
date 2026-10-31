@@ -62,23 +62,59 @@ fn b64_encode(bytes: &[u8]) -> String {
 
 impl VirtualResponse {
     fn fetch_result(&self, url: String, cookies: String) -> Vec<String> {
-        let text = String::from_utf8_lossy(&self.body);
-        let encoded = matches!(text, std::borrow::Cow::Owned(_)).then(|| b64_encode(&self.body));
-        let mut result = vec![url, self.status.to_string(), text.into_owned(), cookies];
-        if self.headers.is_empty() {
-            result.extend(encoded);
-        } else {
-            result.push(encoded.unwrap_or_default());
-            result.push(
-                self.headers
-                    .iter()
-                    .map(|(k, v)| format!("{k}: {v}"))
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            );
-        }
-        result
+        let headers = self
+            .headers
+            .iter()
+            .map(|(k, v)| format!("{k}: {v}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        fetch_result(url, cookies, self.status, &self.body, headers)
     }
+}
+
+fn fetch_result(
+    url: String,
+    cookies: String,
+    status: u16,
+    body: &[u8],
+    headers: String,
+) -> Vec<String> {
+    let text = String::from_utf8_lossy(body);
+    let encoded = matches!(text, std::borrow::Cow::Owned(_)).then(|| b64_encode(body));
+    let mut result = vec![url, status.to_string(), text.into_owned(), cookies];
+    if headers.is_empty() {
+        result.extend(encoded);
+    } else {
+        result.push(encoded.unwrap_or_default());
+        result.push(headers);
+    }
+    result
+}
+
+// Fetch's single byte range permits only HTTP spaces and tabs around delimiters.
+fn blob_range(header: &str, len: usize) -> Option<std::ops::Range<usize>> {
+    let (unit, value) = header.split_once('=')?;
+    if unit.trim_matches([' ', '\t']) != "bytes" {
+        return None;
+    }
+    let (first, last) = value.split_once('-')?;
+    let first = first.trim_matches([' ', '\t']);
+    let last = last.trim_matches([' ', '\t']);
+    let decimal = |s: &str| {
+        (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| s.parse::<usize>().unwrap_or(usize::MAX))
+    };
+    let (start, end) = if first.is_empty() {
+        (len.saturating_sub(decimal(last)?), len)
+    } else {
+        let end = if last.is_empty() {
+            len
+        } else {
+            decimal(last)?.saturating_add(1).min(len)
+        };
+        (decimal(first)?, end)
+    };
+    (start < end).then_some(start..end)
 }
 
 pub struct DomState {
@@ -90,6 +126,7 @@ pub struct DomState {
     pub network_policy: NetworkPolicy,
     pub modules: HashMap<String, String>,
     pub import_map: HashMap<String, String>,
+    blob_urls: HashMap<String, (Vec<u8>, String)>,
     pub virtual_responses: HashMap<String, VirtualResponse>,
     pub(crate) first_missing_offline_resource: Option<String>,
     pub local_storage: BTreeMap<String, String>,
@@ -114,6 +151,14 @@ pub struct DomState {
 }
 
 impl DomState {
+    pub(crate) fn script_source(&self, url: &str) -> Option<String> {
+        self.modules.get(url).cloned().or_else(|| {
+            let (bytes, _) = self.blob_urls.get(url)?;
+            let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+            Some(String::from_utf8_lossy(bytes).into_owned())
+        })
+    }
+
     pub fn new(tree: DocumentTree) -> Self {
         let initial_url = tree.url().unwrap_or("about:blank").to_owned();
         Self {
@@ -125,6 +170,7 @@ impl DomState {
             network_policy: NetworkPolicy::default(),
             modules: HashMap::new(),
             import_map: HashMap::new(),
+            blob_urls: HashMap::new(),
             virtual_responses: HashMap::new(),
             first_missing_offline_resource: None,
             local_storage: BTreeMap::new(),
@@ -176,6 +222,7 @@ impl DomState {
         self.modules.clear();
         self.evaluated_modules.clear();
         self.import_map.clear();
+        self.blob_urls.clear();
         self.virtual_responses.clear();
         self.local_storage.clear();
         self.session_storage.clear();
@@ -333,7 +380,7 @@ impl Loader for PageModuleLoader {
                 return Err(Exception::throw_message(ctx, "Document is closed"));
             }
             dom.evaluated_modules.insert(name.to_owned());
-            if let Some(code) = dom.modules.get(name).cloned() {
+            if let Some(code) = dom.script_source(name) {
                 code
             } else if dom.live_socket_enabled {
                 if dom.modules.len() >= 6 {
@@ -2435,13 +2482,38 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                             return Err(throw_dom_err(&ctx, DomError::Closed));
                         }
                         if raw_url.starts_with("blob:") {
-                            if let Some(resp) = dom.virtual_responses.get(&raw_url) {
-                                return Ok(resp.fetch_result(raw_url, String::new()));
+                            if method_opt.as_deref() != Some("GET") {
+                                return Err(Exception::throw_type(&ctx, "Blob URLs require GET"));
                             }
-                            return Err(throw_net_err(
-                                &ctx,
-                                NetError::InvalidUrl(format!("Revoked or unknown blob URL: {raw_url}")),
-                            ));
+                            let url = raw_url.split('#').next().unwrap_or(&raw_url);
+                            let (bytes, mime) = dom.blob_urls.get(url).ok_or_else(|| {
+                                Exception::throw_type(&ctx, "Revoked or unknown blob URL")
+                            })?;
+                            let len = bytes.len();
+                            let mut ranges = headers_raw_opt
+                                .as_deref()
+                                .unwrap_or("")
+                                .lines()
+                                .filter_map(|line| line.split_once(':'))
+                                .filter(|(name, _)| name.eq_ignore_ascii_case("range"));
+                            let mut headers = format!("content-type: {mime}");
+                            let (status, body) = if let Some((_, value)) = ranges.next() {
+                                let range = blob_range(value, len)
+                                    .filter(|_| ranges.next().is_none())
+                                    .ok_or_else(|| {
+                                        Exception::throw_type(&ctx, "Invalid blob range")
+                                    })?;
+                                headers.push_str(&format!(
+                                    "\ncontent-range: bytes {}-{}/{len}",
+                                    range.start,
+                                    range.end - 1
+                                ));
+                                (206, &bytes[range])
+                            } else {
+                                (200, bytes.as_slice())
+                            };
+                            headers.push_str(&format!("\ncontent-length: {}", body.len()));
+                            return Ok(fetch_result(raw_url, String::new(), status, body, headers));
                         }
                         let doc_url = dom
                             .document_parsed_url()
@@ -2919,17 +2991,14 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
             "registerBlobUrl",
             Function::new(
                 ctx.clone(),
-                move |_ctx: Ctx<'_>, blob_url: String, content: String| -> JsResult<()> {
-                    let mut dom = st.borrow_mut();
-                    dom.modules.insert(blob_url.clone(), content.clone());
-                    dom.virtual_responses.insert(
-                        blob_url,
-                        VirtualResponse {
-                            status: 200,
-                            headers: Vec::new(),
-                            body: content.into_bytes(),
-                        },
-                    );
+                move |_ctx: Ctx<'_>,
+                      blob_url: String,
+                      view: rquickjs::TypedArray<'_, u8>,
+                      mime: String|
+                      -> JsResult<()> {
+                    // Copy the view before returning to JavaScript.
+                    let body = unsafe { view.as_bytes() }.unwrap_or_default().to_vec();
+                    st.borrow_mut().blob_urls.insert(blob_url, (body, mime));
                     Ok(())
                 },
             )?,
@@ -2944,7 +3013,7 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                 move |_ctx: Ctx<'_>, blob_url: String| -> JsResult<()> {
                     let mut dom = st.borrow_mut();
                     dom.modules.remove(&blob_url);
-                    dom.virtual_responses.remove(&blob_url);
+                    dom.blob_urls.remove(&blob_url);
                     Ok(())
                 },
             )?,
@@ -2959,8 +3028,8 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                 move |ctx: Ctx<'_>, raw_url: String| -> JsResult<Vec<String>> {
                     let dom = st.borrow();
                     if raw_url.starts_with("blob:") {
-                        if let Some(src) = dom.modules.get(&raw_url) {
-                            return Ok(vec![raw_url, src.clone()]);
+                        if let Some(src) = dom.script_source(&raw_url) {
+                            return Ok(vec![raw_url, src]);
                         }
                         return Err(throw_net_err(
                             &ctx,
@@ -4205,12 +4274,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         constructor(init) {
             this._map = new Map();
             if (init) {
-                if (typeof init.forEach === 'function') {
-                    init.forEach((v, k) => this.set(k, v));
-                } else if (Array.isArray(init)) {
+                if (Array.isArray(init)) {
                     for (const pair of init) {
-                        if (Array.isArray(pair) && pair.length >= 2) this.set(pair[0], pair[1]);
+                        if (Array.isArray(pair) && pair.length >= 2) this.append(pair[0], pair[1]);
                     }
+                } else if (typeof init.forEach === 'function') {
+                    init.forEach((v, k) => this.set(k, v));
                 } else if (typeof init === 'object') {
                     for (const [k, v] of Object.entries(init)) {
                         if (v != null) this.set(k, v);
@@ -4387,12 +4456,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     const serializeJsHeaders = (hdrs) => {
         if (!hdrs) return "";
         const lines = [];
-        if (typeof hdrs.forEach === 'function') {
-            hdrs.forEach((v, k) => lines.push(`${k}: ${v}`));
-        } else if (Array.isArray(hdrs)) {
+        if (Array.isArray(hdrs)) {
             for (const pair of hdrs) {
                 if (Array.isArray(pair) && pair.length >= 2) lines.push(`${pair[0]}: ${pair[1]}`);
             }
+        } else if (typeof hdrs.forEach === 'function') {
+            hdrs.forEach((v, k) => lines.push(`${k}: ${v}`));
         } else if (typeof hdrs === 'object') {
             for (const [k, v] of Object.entries(hdrs)) {
                 if (v != null) lines.push(`${k}: ${v}`);
@@ -4511,7 +4580,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     resolve(response);
                     return;
                 }
-                if (!respHeaders.get('content-type')) {
+                if (!respHeaders.has('content-type')) {
                     const trimmed = String(body || '').trimStart();
                     respHeaders.set('content-type', trimmed.startsWith('{') || trimmed.startsWith('[')
                         ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8');
@@ -4531,7 +4600,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const makeResp = () => ({
                     ok: status >= 200 && status < 300,
                     status,
-                    statusText: status === 200 ? 'OK' : String(status),
+                    statusText: status === 200 ? 'OK' : status === 206 ? 'Partial Content' : String(status),
                     url: href,
                     redirected: href !== rawUrl,
                     type: 'basic',
@@ -5855,15 +5924,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     URL.createObjectURL = function(obj) {
         const origin = host.docStr('origin') || 'https://app.zoom.us';
         const url = `blob:${origin}/blob-${nextBlobId++}`;
-        let content = '';
-        if (obj && typeof obj._text === 'string') {
-            content = obj._text;
-        } else if (obj && obj._bytes instanceof Uint8Array) {
-            content = new globalThis.TextDecoder().decode(obj._bytes);
-        } else {
-            content = String(obj ?? '');
-        }
-        host.registerBlobUrl(url, content);
+        const bytes = obj?._bytes instanceof Uint8Array ? obj._bytes : new TextEncoder().encode(obj?._text ?? String(obj ?? ''));
+        const type = String(obj?.type ?? '');
+        host.registerBlobUrl(url, bytes, /[^\x20-\x7e]/.test(type) ? '' : type);
         globalThis.__blobObjectMap.set(url, obj);
         return url;
     };
@@ -5879,7 +5942,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         #brand;
         static { isBlob = v => #brand in v; }
         constructor(parts = [], options = {}) {
-            this.type = String(options.type ?? '');
+            const type = String(options.type ?? '');
+            this.type = /[^\x20-\x7e]/.test(type) ? '' : type.toLowerCase();
             const byteChunks = [];
             let totalLen = 0;
             const encoder = new globalThis.TextEncoder();
@@ -6292,7 +6356,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         #receive(req,res) {
             let [href,status,body,,b64,headers] = res;
             if (this._method==='HEAD' || nullBodyStatus(Number(status))) body=b64='';
-            this.status=Number(status); this.statusText=this.status===200 ? 'OK' : String(status);
+            this.status=Number(status); this.statusText=this.status===200 ? 'OK' : this.status===206 ? 'Partial Content' : String(status);
             this.responseURL=href.includes('#') ? href.slice(0,href.indexOf('#')) : href;
             this.#respHeaders=Object.create(null);
             if (headers) for (const line of headers.split('\n')) {

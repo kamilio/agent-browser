@@ -951,6 +951,36 @@ fn supports_xhr_abort_controller_blob_worker_urls_performance_marks_and_idle_cal
 }
 
 #[test]
+fn blob_url_ranges_preserve_binary_bytes_and_reject_empty_ranges() {
+    let mut page =
+        PageRuntime::from_html(default_limits(), "", "https://blob.test/", None).unwrap();
+    eval(&mut page, r#"
+        const bytes = new Uint8Array(65536);
+        bytes.set([0, 128, 255], 65533);
+        const url = URL.createObjectURL(new Blob([bytes], {type: 'IMAGE/PNG'}));
+        const xhr = new XMLHttpRequest();
+        let tail;
+        fetch(url, {headers:[['Range','bytes=65533-999999999999999999999999']]}).then(async r => {
+            tail = r.headers.get('content-type') + ':' + new Uint8Array(await r.arrayBuffer()).join();
+        });
+        xhr.open('GET', url, false);
+        xhr.setRequestHeader('Range','bytes=-999999');
+        xhr.send();
+        if (xhr.getResponseHeader('content-range') !== 'bytes 0-65535/65536') throw Error('Incorrect suffix');
+        xhr.open('GET', url, false);
+        xhr.setRequestHeader('Range','bytes=-0');
+        try { xhr.send(); throw Error('Accepted empty range'); }
+        catch (e) { if (e.name !== 'NetworkError') throw e; }
+        URL.revokeObjectURL(url);
+    "#).unwrap();
+    eval(
+        &mut page,
+        "if (tail !== 'image/png:0,128,255') throw Error(tail)",
+    )
+    .unwrap();
+}
+
+#[test]
 fn xhr_binary_responses_and_reopened_requests_keep_their_own_state() {
     let mut page = PageRuntime::from_html(default_limits(), "", "https://xhr.test/", None).unwrap();
     eval(
