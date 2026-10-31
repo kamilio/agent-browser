@@ -2467,6 +2467,9 @@
                 const s = String(style || '#000000').trim().toLowerCase();
                 if (s.startsWith('#')) {
                     const hex = s.slice(1);
+                    if (hex.length === 3 && /^[0-9a-f]{3}$/.test(hex)) {
+                        return [parseInt(hex[0],16)*17, parseInt(hex[1],16)*17, parseInt(hex[2],16)*17, 255];
+                    }
                     if (hex.length === 6) {
                         return [
                             parseInt(hex.slice(0, 2), 16) || 0,
