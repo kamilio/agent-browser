@@ -1227,6 +1227,8 @@ JS_EXTERN void JS_SetModuleNormalizeFunc2(JSRuntime *rt,
 /* During dynamic import normalization the host may store one owned JSValue
    in this initially undefined slot. Its queued root loader can read it on a
    cache miss. Static dependencies have no slot. Do not retain the pointer. */
+JS_EXTERN void JS_SetNextScriptFetchOptions(JSContext *ctx, JSAtom options);
+JS_EXTERN JSAtom JS_GetImportFetchOptions(JSContext *ctx);
 JS_EXTERN JSValue *JS_GetModuleRequestDataSlot(JSContext *ctx);
 /* Restrict import attributes in this context to one host-supported key. */
 JS_EXTERN int JS_SetSupportedImportAttribute(JSContext *ctx, const char *name);

@@ -391,3 +391,132 @@ fn module_elements_distinguish_static_fetch_failures_from_evaluation_rejections(
         Some("https://page.test/late.js")
     );
 }
+
+#[test]
+fn module_http_responses_validate_headers_follow_redirects_and_use_the_response_url() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html_with_setup(
+        Limits { memory_bytes: 32 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        r#"<body><script>const log = [];</script>
+        <script type="module" src="/entry" nonce="ok"></script>
+        <script type="module" src="/wrong" onerror="log.push('mime')"></script>
+        <script type="module" src="/empty" onerror="log.push('missing mime')"></script>
+        <script type="module" src="/bad-status" onerror="log.push('status')"></script>
+        <script type="module" crossorigin="use-credentials" src="/credentials" onerror="log.push('cors')"></script>
+        <script type="module" src="/anonymous" onload="log.push('load')"></script>
+        "#, "https://page.test/", None, timeout, |page| {
+            let mime = |v: &str| vec![("content-type".into(),v.into())];
+            for (from,to) in [("/entry","/real/entry.js"),("/real/dep","/other/dep.js")] {
+                page.register_virtual_response_with_headers(from, 302, vec![("Location".into(),to.into())], "")?;
+            }
+            page.register_virtual_response_with_headers("/real/entry.js", 200, mime("text/javascript"),
+                "import './dep'; log.push(import.meta.url)")?;
+            page.register_virtual_response_with_headers("/other/dep.js", 200, mime("text/javascript;charset=windows-1252"),
+                "import value from './value.js';log.push(import.meta.url,value)")?;
+            page.register_virtual_response_with_headers("/other/value.js", 200, mime("application/javascript"),
+                b"\xef\xbb\xbfexport default '\xc3\xa9';")?;
+            page.register_module("/wrong", "log.push('stale source')")?;
+            page.register_virtual_response_with_headers("/wrong", 200, mime("text/plain"), "log.push('wrong MIME')")?;
+            page.register_virtual_response("/empty", 200, "log.push('missing MIME')")?;
+            page.register_virtual_response_with_headers("/bad-status", 404, mime("text/javascript"), "log.push('404 ran')")?;
+            for url in ["/anonymous","/credentials"] {
+                page.register_module(url,"import 'https://cdn.test/dep.js';")?;
+            }
+            page.register_virtual_response_with_headers("https://cdn.test/dep.js", 200, vec![
+                ("Content-Type".into(),"text/javascript".into()),
+                ("Access-Control-Allow-Origin".into(),"*".into())
+            ], "log.push('anonymous')")?;
+            Ok(())
+        }
+    ).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("log.join(',')", "check.js", timeout)
+            .unwrap(),
+        "https://page.test/other/dep.js,é,https://page.test/real/entry.js,mime,missing mime,status,cors,anonymous,load"
+    );
+    assert!(page.first_missing_offline_resource().unwrap().is_none());
+}
+
+#[test]
+fn dynamic_import_uses_the_fetch_options_of_the_callback_that_requested_it() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html_with_setup(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        r#"<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'nonce-ok'">
+        <script nonce="ok">const results = []; const callbacks = [];</script>
+        <script src="/same.js" nonce="ok" crossorigin="use-credentials"></script>
+        <script src="/same.js"></script>
+        <script nonce="ok">
+          Promise.all([callbacks[0](0), callbacks[1](1), callbacks[0](2)]
+            .map(p => p.then(x => x.default, () => 'blocked')))
+            .then(values => results.push(...values));
+        </script>"#,
+        "https://page.test/",
+        None,
+        timeout,
+        |page| {
+            page.register_module(
+                "/same.js",
+                "callbacks.push(i => import('https://cdn.test/' + i));",
+            )?;
+            for (url, source) in [
+                ("https://cdn.test/0", "import './nested'; export default 'loaded';"),
+                ("https://cdn.test/1", "export default 'wrong nonce';"),
+                ("https://cdn.test/nested", "export default 123;"),
+            ] {
+                page.register_virtual_response_with_headers(url, 200, vec![
+                    ("Content-Type".into(), "text/javascript".into()),
+                    ("Access-Control-Allow-Origin".into(), "https://page.test".into()),
+                    ("Access-Control-Allow-Credentials".into(), "true".into()),
+                ], source)?;
+            }
+            page.register_virtual_response_with_headers("https://cdn.test/2", 200, vec![
+                ("Content-Type".into(), "text/javascript".into()),
+                ("Access-Control-Allow-Origin".into(), "*".into()),
+            ], "export default 'wrong credentials';")?;
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("results.join(',')", "check.js", timeout)
+            .unwrap(),
+        "loaded,blocked,blocked"
+    );
+}
+
+#[test]
+fn modules_parse_embedded_nuls_in_literals_comments_and_invalid_source() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html_with_setup(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        r#"<script>const result = []; onerror = (_m, _s, _l, _c, e) => result.push(e.name);</script>
+        <script type="module" src="/bad"></script>
+        <script type="module" src="/ok"></script>"#,
+        "https://page.test/",
+        None,
+        timeout,
+        |page| {
+            page.register_module("/bad", "export const \0invalid = 1;")?;
+            page.register_module(
+                "/ok",
+                "/*\0*/ import s from './nul'; result.push(s.charCodeAt(1));",
+            )?;
+            page.register_module("/nul", "export default 'a\0b';")
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("result.join(',')", "check.js", timeout)
+            .unwrap(),
+        "SyntaxError,0"
+    );
+}

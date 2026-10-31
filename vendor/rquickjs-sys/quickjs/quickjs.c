@@ -625,6 +625,7 @@ struct JSContext {
     void *user_opaque;
     bool web_module_map;
     JSAtom supported_import_attribute; /* 0: unrestricted host */
+    JSAtom next_script_options, import_options; /* borrowed from the host or referring script */
     JSValue *module_request_data; /* scoped to the host normalizer or root loader */
 };
 
@@ -876,6 +877,7 @@ typedef struct JSFunctionBytecode {
     uint8_t arguments_allowed : 1;
     uint8_t backtrace_barrier : 1; /* stop backtrace on this function */
     /* XXX: 5 bits available */
+    JSAtom fetch_options;
     uint8_t *byte_code_buf; /* (self pointer) */
     int byte_code_len;
     JSAtom func_name;
@@ -1027,7 +1029,7 @@ typedef enum {
 } JSModuleStatus;
 
 struct JSModuleDef {
-    JSAtom module_name;
+    JSAtom module_name, fetch_options;
     struct list_head link;
 
     JSReqModuleEntry *req_module_entries;
@@ -1497,7 +1499,7 @@ static void js_mark_module_def(JSRuntime *rt, JSModuleDef *m,
                                JS_MarkFunc *mark_func);
 static JSValue js_import_meta(JSContext *ctx);
 static JSValue js_dynamic_import(JSContext *ctx, JSValueConst specifier,
-                                 JSValueConst options);
+                                 JSValueConst options, JSAtom fetch_options);
 static void free_var_ref(JSRuntime *rt, JSVarRef *var_ref);
 static void js_async_function_free(JSRuntime *rt, JSAsyncFunctionData *s);
 static void js_release_coro(JSRuntime *rt, JSGCObjectHeader *coro);
@@ -18901,7 +18903,7 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
             {
                 JSValue val;
                 sf->cur_pc = pc;
-                val = js_dynamic_import(ctx, sp[-2], sp[-1]);
+                val = js_dynamic_import(ctx, sp[-2], sp[-1], b->fetch_options);
                 if (JS_IsException(val))
                     goto exception;
                 JS_FreeValue(ctx, sp[-2]);
@@ -22360,6 +22362,7 @@ typedef enum JSParseExportEnum {
 
 typedef struct JSFunctionDef {
     JSContext *ctx;
+    JSAtom fetch_options; /* borrowed until compilation finishes */
     struct JSFunctionDef *parent;
     int parent_cpool_idx; /* index in the constant pool of the parent
                              or -1 if none */
@@ -30455,6 +30458,7 @@ static void js_free_module_def(JSContext *ctx, JSModuleDef *m)
     int i;
 
     JS_FreeAtom(ctx, m->module_name);
+    JS_FreeAtom(ctx, m->fetch_options);
 
     for(i = 0; i < m->req_module_entries_count; i++) {
         JSReqModuleEntry *rme = &m->req_module_entries[i];
@@ -30877,6 +30881,16 @@ void JS_EnableWebModuleMap(JSContext *ctx)
     ctx->web_module_map = true;
 }
 
+void JS_SetNextScriptFetchOptions(JSContext *ctx, JSAtom options)
+{
+    ctx->next_script_options = options;
+}
+
+JSAtom JS_GetImportFetchOptions(JSContext *ctx)
+{
+    return ctx->import_options;
+}
+
 JSValue *JS_GetModuleRequestDataSlot(JSContext *ctx)
 {
     return ctx->module_request_data;
@@ -30969,14 +30983,14 @@ static JSModuleDef *js_host_resolve_imported_module(JSContext *ctx,
 }
 
 static JSModuleDef *js_host_resolve_imported_module_atom(JSContext *ctx,
-                                                         JSAtom base_module_name,
+                                                         JSModuleDef *referrer,
                                                          JSAtom module_name1,
                                                          JSValueConst attributes)
 {
     const char *base_cname, *cname;
     JSModuleDef *m;
 
-    base_cname = JS_AtomToCString(ctx, base_module_name);
+    base_cname = JS_AtomToCString(ctx, referrer->module_name);
     if (!base_cname)
         return NULL;
     cname = JS_AtomToCString(ctx, module_name1);
@@ -30984,7 +30998,10 @@ static JSModuleDef *js_host_resolve_imported_module_atom(JSContext *ctx,
         JS_FreeCString(ctx, base_cname);
         return NULL;
     }
+    JSAtom saved = ctx->import_options;
+    ctx->import_options = referrer->fetch_options;
     m = js_host_resolve_imported_module(ctx, base_cname, cname, attributes);
+    ctx->import_options = saved;
     JS_FreeCString(ctx, base_cname);
     JS_FreeCString(ctx, cname);
     return m;
@@ -31519,7 +31536,7 @@ static int js_resolve_module_graph(JSContext *ctx, JSModuleDef *m,
         JSReqModuleEntry *rme = &m->req_module_entries[i];
         m1 = rme->module;
         if (!m1) {
-            m1 = js_host_resolve_imported_module_atom(ctx, m->module_name,
+            m1 = js_host_resolve_imported_module_atom(ctx, m,
                                                       rme->module_name, rme->attributes);
             if (!m1)
                 return -1;
@@ -32114,20 +32131,26 @@ static JSValue js_dynamic_import_job(JSContext *ctx,
     JSValueConst *resolving_funcs = argv;
     JSAtom name = JS_ValueToAtom(ctx, argv[2]);
     JSValue data = argv[4];
-    JSModuleDef *m = name != JS_ATOM_NULL ? js_load_normalized_module(ctx, name, argv[3], &data) : NULL;
+    JSAtom saved = ctx->import_options;
+    JSAtom options = argc == 6 ? JS_ValueToAtom(ctx, argv[5]) : JS_ATOM_NULL;
+    ctx->import_options = options;
+    JSModuleDef *m = name && (argc != 6 || options) ? js_load_normalized_module(ctx, name, argv[3], &data) : NULL;
+    ctx->import_options = saved;
+    JS_FreeAtom(ctx, options);
     JS_FreeAtom(ctx, name);
     JS_LoadModuleInternal(ctx, m, resolving_funcs);
     return JS_UNDEFINED;
 }
 
 static JSValue js_dynamic_import(JSContext *ctx, JSValueConst specifier,
-                                 JSValueConst options)
+                                 JSValueConst options, JSAtom fetch_options)
 {
     JSAtom basename;
     JSValue promise, resolving_funcs[2], basename_val, err, ret;
     JSValue specifier_str = JS_UNDEFINED, attributes = JS_UNDEFINED;
     JSValue attributes_obj = JS_UNDEFINED;
-    JSValue args[5], data = JS_UNDEFINED, normalized = JS_UNDEFINED;
+    JSValue args[6], data = JS_UNDEFINED, normalized = JS_UNDEFINED;
+    JSValue options_val = JS_UNDEFINED;
 
     basename = JS_GetScriptOrModuleName(ctx, 0);
     if (basename == JS_ATOM_NULL)
@@ -32225,8 +32248,11 @@ static JSValue js_dynamic_import(JSContext *ctx, JSValueConst specifier,
     }
     JSValue *saved = ctx->module_request_data;
     ctx->module_request_data = &data;
+    JSAtom saved_options = ctx->import_options;
+    ctx->import_options = fetch_options;
     char *name = js_normalize_module(ctx, base, spec, attributes);
     ctx->module_request_data = saved;
+    ctx->import_options = saved_options;
     JS_FreeCString(ctx, base);
     JS_FreeCString(ctx, spec);
     if (!name)
@@ -32244,12 +32270,19 @@ static JSValue js_dynamic_import(JSContext *ctx, JSValueConst specifier,
     args[2] = normalized;
     args[3] = attributes;
     args[4] = data;
+    if (fetch_options) {
+        options_val = JS_AtomToString(ctx, fetch_options);
+        if (JS_IsException(options_val))
+            goto exception;
+    }
+    args[5] = options_val;
 
     /* cannot run JS_LoadModuleInternal synchronously because it would
        cause an unexpected recursion in js_evaluate_module() */
-    if (JS_EnqueueJob(ctx, js_dynamic_import_job, 5, vc(args)) < 0)
+    if (JS_EnqueueJob(ctx, js_dynamic_import_job, fetch_options ? 6 : 5, vc(args)) < 0)
         goto exception;
 done:
+    JS_FreeValue(ctx, options_val);
     JS_FreeValue(ctx, data);
     JS_FreeValue(ctx, normalized);
     JS_FreeValue(ctx, basename_val);
@@ -33213,6 +33246,7 @@ static JSFunctionDef *js_new_function_def(JSContext *ctx,
         list_add_tail(&fd->link, &parent->child_list);
         fd->is_strict_mode = parent->is_strict_mode;
         fd->parent_scope_level = parent->scope_level;
+        fd->fetch_options = parent->fetch_options;
     }
 
     fd->is_eval = is_eval;
@@ -37332,6 +37366,7 @@ static JSValue js_create_function(JSContext *ctx, JSFunctionDef *fd)
        JSFunctionBytecode structure, avoiding allocation overhead
      */
     b->filename = fd->filename;
+    b->fetch_options = JS_DupAtom(ctx, fd->fetch_options);
     b->line_num = fd->line_num;
     b->col_num = fd->col_num;
 
@@ -37412,6 +37447,7 @@ static void free_function_bytecode(JSRuntime *rt, JSFunctionBytecode *b)
 
     JS_FreeAtomRT(rt, b->func_name);
     JS_FreeAtomRT(rt, b->filename);
+    JS_FreeAtomRT(rt, b->fetch_options);
     js_free_rt(rt, b->pc2line_buf);
     js_free_rt(rt, b->source);
 
@@ -38410,6 +38446,8 @@ static JSValue __JS_EvalInternal(JSContext *ctx, JSValueConst this_obj,
     JSModuleDef *m;
     bool is_strict_mode;
 
+    JSAtom fetch_options = ctx->next_script_options;
+    ctx->next_script_options = JS_ATOM_NULL;
     js_parse_init(ctx, s, input, input_len, filename, line);
     skip_shebang(&s->buf_ptr, s->buf_end);
 
@@ -38445,6 +38483,9 @@ static JSValue __JS_EvalInternal(JSContext *ctx, JSValueConst this_obj,
         goto fail1;
     s->cur_func = fd;
     fd->eval_type = eval_type;
+    fd->fetch_options = b ? b->fetch_options : fetch_options;
+    if (m)
+        m->fetch_options = JS_DupAtom(ctx, fetch_options);
     fd->has_this_binding = (eval_type != JS_EVAL_TYPE_DIRECT);
     fd->backtrace_barrier = ((flags & JS_EVAL_FLAG_BACKTRACE_BARRIER) != 0);
     if (eval_type == JS_EVAL_TYPE_DIRECT) {
@@ -40243,7 +40284,7 @@ static JSValue JS_ReadModule(BCReaderState *s)
             // JS_WriteModule() does not serialize modules transitively
             // because that doesn't work for C modules and is also prone
             // to loading the same JS module twice.
-            *pm = js_host_resolve_imported_module_atom(s->ctx, m->module_name,
+            *pm = js_host_resolve_imported_module_atom(s->ctx, m,
                                                        rme->module_name,
                                                        rme->attributes);
             if (!*pm)

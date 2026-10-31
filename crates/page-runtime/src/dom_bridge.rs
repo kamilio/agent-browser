@@ -191,6 +191,8 @@ pub struct DomState {
     pub csp: ContentSecurityPolicy,
     pub network_policy: NetworkPolicy,
     pub modules: HashMap<String, String>,
+    classic_sources: HashMap<String, String>,
+    module_http_requests: usize,
     pub import_map: HashMap<String, String>,
     scoped_imports: BTreeMap<String, HashMap<String, String>>,
     source_url: String,
@@ -200,7 +202,7 @@ pub struct DomState {
     pub(crate) load_waiting_for_scripts: bool,
     pub(crate) current_script: Option<NodeId>,
     pub(crate) inline_script_positions: Vec<(usize, (usize, usize))>,
-    pub(crate) inline_module_bases: HashMap<String, String>,
+    pub(crate) module_bases: HashMap<String, String>,
     blob_urls: HashMap<String, Rc<BlobUrl>>,
     pub virtual_responses: HashMap<String, VirtualResponse>,
     pub(crate) module_fetch_failed: std::cell::Cell<bool>,
@@ -247,7 +249,10 @@ impl DomState {
                 .get(url.split('#').next().unwrap_or(url))
                 .map(|blob| blob.script_text())
         } else {
-            self.modules.get(url).cloned()
+            self.modules
+                .get(url)
+                .or_else(|| self.classic_sources.get(url))
+                .cloned()
         }
     }
 
@@ -257,7 +262,7 @@ impl DomState {
         } else {
             self.cross_origin_redirects.remove(&url);
         }
-        self.modules.insert(url, source);
+        self.classic_sources.insert(url, source);
     }
 
     pub(crate) fn muted_script_errors(&self, src: &str) -> bool {
@@ -304,7 +309,7 @@ impl DomState {
             return Ok(None);
         };
         let mut filename = filename.to_string()?;
-        if filename.starts_with("<inserted-module-") && self.inline_module_bases.contains_key(&filename) {
+        if filename.starts_with("<inserted-module-") && self.module_bases.contains_key(&filename) {
             filename.clone_from(&self.source_url);
         }
         let index = filename
@@ -341,6 +346,8 @@ impl DomState {
             csp: ContentSecurityPolicy::new(),
             network_policy: NetworkPolicy::default(),
             modules: HashMap::new(),
+            classic_sources: HashMap::new(),
+            module_http_requests: 0,
             import_map: HashMap::new(),
             scoped_imports: BTreeMap::new(),
             source_url: initial_url.clone(),
@@ -350,7 +357,7 @@ impl DomState {
             load_waiting_for_scripts: false,
             current_script: None,
             inline_script_positions: Vec::new(),
-            inline_module_bases: HashMap::new(),
+            module_bases: HashMap::new(),
             blob_urls: HashMap::new(),
             virtual_responses: HashMap::new(),
             module_fetch_failed: Default::default(),
@@ -402,11 +409,12 @@ impl DomState {
         self.tree.close();
         self.cookies.clear();
         self.modules.clear();
+        self.classic_sources.clear();
         self.cross_origin_redirects.clear();
         self.evaluated_modules.clear();
         self.import_map.clear();
         self.scoped_imports.clear();
-        self.inline_module_bases.clear();
+        self.module_bases.clear();
         self.unstarted_scripts.clear();
         self.pending_scripts.clear();
         self.load_waiting_for_scripts = false;
@@ -608,6 +616,115 @@ fn specifier_url(name: &str, base: &str) -> Option<ada_url::Url> {
     ada_url::Url::parse(name, relative.then_some(base)).ok()
 }
 
+pub(crate) type ScriptFetchOptions = (agent_browser_net::FetchCredentials, Option<String>);
+
+pub(crate) fn script_credentials(attr: Option<&str>) -> agent_browser_net::FetchCredentials {
+    if attr.is_some_and(|value| value.eq_ignore_ascii_case("use-credentials")) {
+        agent_browser_net::FetchCredentials::Include
+    } else {
+        agent_browser_net::FetchCredentials::SameOrigin
+    }
+}
+
+// One interned atom carries the credentials flag and nonce with the compiled script.
+// The default needs no atom. Only host code can create or read this metadata.
+pub(crate) fn compile_with_fetch_options<T>(
+    ctx: &Ctx<'_>,
+    options: Option<&ScriptFetchOptions>,
+    compile: impl FnOnce() -> JsResult<T>,
+) -> JsResult<T> {
+    use rquickjs::qjs;
+    let Some((credentials, nonce)) = options else {
+        return compile();
+    };
+    let include = *credentials == agent_browser_net::FetchCredentials::Include;
+    let nonce = nonce.as_deref().unwrap_or("");
+    if !include && nonce.is_empty() {
+        return compile();
+    }
+    let mut key = String::with_capacity(nonce.len() + 1);
+    key.push(if include { '+' } else { '-' });
+    key.push_str(nonce);
+    let raw = ctx.as_raw().as_ptr();
+    unsafe {
+        let atom = qjs::JS_NewAtomLen(raw, key.as_ptr().cast(), key.len() as _);
+        if atom == 0 {
+            return Err(JsError::Exception);
+        }
+        qjs::JS_SetNextScriptFetchOptions(raw, atom);
+        let result = compile();
+        qjs::JS_SetNextScriptFetchOptions(raw, 0);
+        qjs::JS_FreeAtom(raw, atom);
+        result
+    }
+}
+
+fn import_fetch_options(ctx: &Ctx<'_>) -> JsResult<ScriptFetchOptions> {
+    use agent_browser_net::FetchCredentials;
+    use rquickjs::qjs;
+    let raw = ctx.as_raw().as_ptr();
+    let atom = unsafe { qjs::JS_GetImportFetchOptions(raw) };
+    if atom == 0 {
+        return Ok((FetchCredentials::SameOrigin, None));
+    }
+    let value = unsafe { rquickjs::Value::from_raw(ctx.clone(), qjs::JS_AtomToString(raw, atom)) };
+    let key = value.as_string().ok_or(JsError::Exception)?.to_string()?;
+    let credentials = if key.starts_with('+') {
+        FetchCredentials::Include
+    } else {
+        FetchCredentials::SameOrigin
+    };
+    Ok((
+        credentials,
+        key.get(1..).filter(|n| !n.is_empty()).map(str::to_owned),
+    ))
+}
+
+// rquickjs uses CString for source, but JavaScript permits NUL in literals and
+// comments. Let QuickJS parse those buffers using its explicit length argument.
+pub(crate) fn declare_module<'js>(
+    ctx: &Ctx<'js>,
+    name: &str,
+    source: impl Into<Vec<u8>>,
+) -> JsResult<Module<'js, Declared>> {
+    use rquickjs::qjs;
+    match Module::declare(ctx.clone(), name, source) {
+        Err(JsError::InvalidString(e)) if !name.as_bytes().contains(&0) => {
+            thread_local! { static SOURCE: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) }; }
+            unsafe extern "C" fn compile(
+                ctx: *mut qjs::JSContext,
+                name: *const qjs::c_char,
+            ) -> *mut qjs::JSModuleDef {
+                // Take before compiling: resolution can recursively declare another module.
+                let bytes = SOURCE.take();
+                let flags = qjs::JS_EVAL_TYPE_MODULE
+                    | qjs::JS_EVAL_FLAG_STRICT
+                    | qjs::JS_EVAL_FLAG_COMPILE_ONLY;
+                let value = unsafe {
+                    qjs::JS_Eval(
+                        ctx,
+                        bytes.as_ptr().cast(),
+                        (bytes.len() - 1) as _,
+                        name,
+                        flags as _,
+                    )
+                };
+                if unsafe { qjs::JS_IsException(value) } {
+                    std::ptr::null_mut()
+                } else {
+                    unsafe { qjs::JS_VALUE_GET_PTR(value).cast() }
+                }
+            }
+            let mut bytes = e.into_vec();
+            bytes.push(0);
+            SOURCE.set(bytes);
+            // from_load_fn calls compile synchronously and owns its returned module.
+            unsafe { Module::from_load_fn(ctx.clone(), name, compile) }
+        }
+        result => result,
+    }
+}
+
 pub(crate) fn set_module_meta<'js>(
     ctx: &Ctx<'js>,
     module: &Module<'js, Declared>,
@@ -659,7 +776,7 @@ impl Resolver for PageModuleResolver {
         };
         let dom = state_rc.borrow();
         let base = dom
-            .inline_module_bases
+            .module_bases
             .get(base)
             .map(String::as_str)
             .unwrap_or(base);
@@ -696,7 +813,14 @@ impl Resolver for PageModuleResolver {
                 if !local {
                     dom.network_policy.check_subresource(&doc_url, &resolved)?;
                 }
-                dom.csp.allows_script_url(&doc_url, &resolved, None)
+                if !dom.csp.is_empty() {
+                    let (_, nonce) = import_fetch_options(ctx).map_err(|_| {
+                        NetError::ResourceLimit("Cannot read module fetch options".into())
+                    })?;
+                    dom.csp
+                        .allows_script_url(&doc_url, &resolved, nonce.as_deref())?;
+                }
+                Ok(())
             })()
             .map_err(|e| dom.module_fetch_error(ctx, &e.to_string()))?;
         }
@@ -771,61 +895,18 @@ impl Loader for PageModuleLoader {
             } else if name.starts_with("data:") {
                 crate::data_script_source(name, true, self.source_bytes_limit, None, encoding_rs::UTF_8)
                     .map_err(|e| dom.module_fetch_error(ctx, &e.to_string()))?
-            } else if let Some(code) = dom.script_source(name) {
-                code
-            } else if dom.live_socket_enabled {
-                if dom.modules.len() >= 6 {
-                    "export default {};".to_owned()
-                } else if let Ok(cache) = crate::live_script_cache().lock()
-                    && let Some((cached, crossed_origin)) = cache.get(name).cloned()
-                {
-                    dom.remember_script(name.to_owned(), cached.clone(), crossed_origin);
-                    cached
-                } else {
-                    let doc_href = dom
-                        .document_parsed_url()
-                        .map(|u| u.href())
-                        .unwrap_or_default();
-                    let client = agent_browser_net::HttpClient::new_local_dev();
-                    let mut transport = agent_browser_net::LiveSocketTransport::new(
-                        std::time::Duration::from_millis(800),
-                    );
-                    let headers = vec![
-                        ("Accept".to_owned(), "*/*".to_owned()),
-                        ("Referer".to_owned(), doc_href),
-                    ];
-                    if let Ok(resp) = client.fetch(
-                        &mut transport,
-                        &mut dom.cookies,
-                        "GET",
-                        name,
-                        headers,
-                        None,
-                        0,
-                    ) && resp.status >= 200
-                        && resp.status < 400
-                    {
-                        let crossed_origin = resp.redirected_across_origins();
-                        let body = resp.body_text();
-                        if let Ok(mut cache) = crate::live_script_cache().lock() {
-                            cache.insert(name.to_owned(), body.clone(), crossed_origin);
-                        }
-                        dom.remember_script(name.to_owned(), body.clone(), crossed_origin);
-                        body
-                    } else {
-                        return Err(dom.module_fetch_error(
-                            ctx,
-                            &format!("Module not found: {name}"),
-                        ));
-                    }
-                }
             } else {
-                dom.first_missing_offline_resource
-                    .get_or_insert_with(|| name.to_owned());
-                return Err(dom.module_fetch_error(
-                    ctx,
-                    &format!("Module not found: {name}"),
-                ));
+                let timeout = std::time::Duration::from_millis(800);
+                let (credentials, nonce) = import_fetch_options(ctx)?;
+                dom.fetch_http_module(
+                    name,
+                    nonce.as_deref(),
+                    credentials,
+                    self.source_bytes_limit,
+                    timeout,
+                    true,
+                )
+                .map_err(|e| dom.module_fetch_error(ctx, &e.to_string()))?
             }
         };
         if source.len() > self.source_bytes_limit {
@@ -836,9 +917,21 @@ impl Loader for PageModuleLoader {
         }
         // Only the literal import keyword can access module metadata.
         let uses_import = source.contains("import");
-        let module = Module::declare(ctx.clone(), name, source)?;
+        let raw = ctx.as_raw().as_ptr();
+        // The engine owns the referrer's atom throughout this loader callback.
+        let module = unsafe {
+            rquickjs::qjs::JS_SetNextScriptFetchOptions(
+                raw,
+                rquickjs::qjs::JS_GetImportFetchOptions(raw),
+            );
+            let result = declare_module(ctx, name, source);
+            rquickjs::qjs::JS_SetNextScriptFetchOptions(raw, 0);
+            result?
+        };
         if uses_import {
-            set_module_meta(ctx, &module, name, state_rc)?;
+            let state = state_rc.borrow();
+            let base = state.module_bases.get(name).map_or(name, String::as_str);
+            set_module_meta(ctx, &module, base, state_rc)?;
         }
         Ok(module)
     }
@@ -1810,6 +1903,10 @@ pub fn install_dom_bindings<'js>(
                             continue;
                         }
                         let allowed = dom.csp.allows_inline_script(attr("nonce"));
+                        let fetch_options = (
+                            script_credentials(attr("crossorigin")),
+                            attr("nonce").map(str::to_owned),
+                        );
                         let code = dom
                             .tree
                             .child_text_content(id)
@@ -1837,7 +1934,11 @@ pub fn install_dom_bindings<'js>(
                         let outer = dom.current_script.replace(id);
                         drop(dom);
                         let result = (|| -> JsResult<()> {
-                            if let Err(error) = ctx.eval_with_options::<(), _>(code, options) {
+                            if let Err(error) =
+                                compile_with_fetch_options(&ctx, Some(&fetch_options), || {
+                                    ctx.eval_with_options::<(), _>(code, options)
+                                })
+                            {
                                 if !matches!(error, JsError::Exception) {
                                     return Err(error);
                                 }
@@ -3865,7 +3966,7 @@ pub fn install_dom_bindings<'js>(
                         .allows_worker_url(&doc_url, &resolved)
                         .map_err(|e| throw_net_err(&ctx, e))?;
                     let href = resolved.href();
-                    let src = dom.modules.get(&href).cloned().unwrap_or_default();
+                    let src = dom.script_source(&href).unwrap_or_default();
                     Ok(vec![href, src])
                 },
             )?,

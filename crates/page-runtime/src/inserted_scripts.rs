@@ -15,11 +15,12 @@ pub(crate) struct Loaded {
     pub url: String,
     pub code: String,
     pub muted: bool,
+    pub fetch_options: super::ScriptFetchOptions,
 }
 
 enum State {
     Waiting,
-    Reading(Receiver<(Instant, Option<RawHttpExchange>)>),
+    Reading(Receiver<(Instant, ParsedUrl, Option<RawHttpExchange>)>),
     Ready(Instant, Option<Loaded>),
 }
 
@@ -34,6 +35,11 @@ pub(crate) struct PendingScript {
     kind: PreparedKind,
     id: NodeId,
     ordered: bool,
+    request: ScriptRequest,
+}
+
+struct ScriptRequest {
+    module: bool,
     url: String,
     document: ParsedUrl,
     origin: String,
@@ -43,6 +49,7 @@ pub(crate) struct PendingScript {
     charset: &'static encoding_rs::Encoding,
     opaque: bool,
     redirects: usize,
+    requested_module_url: Option<String>,
     state: State,
 }
 
@@ -55,6 +62,78 @@ pub(super) fn script_attribute<'a>(
 }
 
 impl DomState {
+    pub(crate) fn fetch_http_module(
+        &mut self,
+        href: &str,
+        nonce: Option<&str>,
+        credentials: FetchCredentials,
+        limit: usize,
+        timeout: Duration,
+        dependency: bool,
+    ) -> Result<String, agent_browser_net::NetError> {
+        use agent_browser_net::NetError;
+        let fetch_url = href.split('#').next().unwrap_or(href);
+        if !self.virtual_responses.contains_key(fetch_url)
+            && let Some(code) = self
+                .modules
+                .get(href)
+                .or_else(|| self.modules.get(fetch_url))
+        {
+            return Ok(code.clone());
+        }
+        let document = self.document_parsed_url()?;
+        let mut request = ScriptRequest {
+            module: true,
+            url: href.to_owned(),
+            origin: document.origin(),
+            document,
+            cors: Some(credentials),
+            nonce: nonce.map(str::to_owned),
+            integrity: None,
+            charset: encoding_rs::UTF_8,
+            opaque: false,
+            redirects: 0,
+            requested_module_url: None,
+            state: State::Waiting,
+        };
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Some((url, headers)) = request.prepare(self, limit, true) {
+                if dependency && self.module_http_requests >= 6
+                    || crate::is_non_essential_tracker_script(&request.url)
+                {
+                    return Err(NetError::InvalidUrl(
+                        "Module request limit or tracker policy".into(),
+                    ));
+                }
+                if dependency {
+                    self.module_http_requests += 1;
+                }
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return Err(NetError::InvalidUrl(
+                        "Module fetch deadline exceeded".into(),
+                    ));
+                }
+                let response = LiveSocketTransport::new(remaining)
+                    .get_limited(&url, &headers, limit)
+                    .ok();
+                request.finish(self, &url, limit, response, Instant::now());
+            }
+            match request.state {
+                State::Waiting => continue, // redirect
+                State::Ready(_, Some(loaded)) => {
+                    return Ok(loaded.code);
+                }
+                _ => {
+                    return Err(NetError::InvalidUrl(format!(
+                        "Failed to fetch JavaScript module: {href}"
+                    )));
+                }
+            }
+        }
+    }
+
     pub(super) fn queue_script(
         &mut self,
         id: NodeId,
@@ -84,10 +163,9 @@ impl DomState {
         } else {
             PreparedKind::ExternalModule
         };
-        let mut script = PendingScript {
-            kind,
-            id,
-            ordered: !node.force_async && attr("async").is_none(),
+        let ordered = !node.force_async && attr("async").is_none();
+        let mut script = ScriptRequest {
+            module,
             url: url
                 .as_ref()
                 .map_or_else(String::new, |url| url.href().to_owned()),
@@ -109,12 +187,13 @@ impl DomState {
             integrity: integrity.as_ref().ok().cloned().flatten(),
             opaque: false,
             redirects: 0,
+            requested_module_url: None,
             state: State::Waiting,
         };
         if let Some(code) = inline_code {
             script.url = format!("<inserted-module-{}>", id.0);
             let base = self.document_base()?.into_owned();
-            self.inline_module_bases.insert(script.url.clone(), base);
+            self.module_bases.insert(script.url.clone(), base);
             script.ready(code, Instant::now());
         } else if url.is_none() || integrity.is_err() {
             script.state = State::Ready(Instant::now(), None);
@@ -122,12 +201,17 @@ impl DomState {
             let capacity = self
                 .pending_scripts
                 .iter()
-                .filter(|s| matches!(s.state, State::Reading(_)))
+                .filter(|s| matches!(s.request.state, State::Reading(_)))
                 .count()
                 < crate::PAGE_NETWORK_MODULE_MAX_ACTIVE_FETCHES;
             script.start(self, limit, capacity);
         }
-        self.pending_scripts.push(script);
+        self.pending_scripts.push(PendingScript {
+            id,
+            ordered,
+            kind,
+            request: script,
+        });
         Ok(())
     }
 
@@ -138,32 +222,32 @@ impl DomState {
         let mut scripts = std::mem::take(&mut self.pending_scripts);
         let mut active = scripts
             .iter()
-            .filter(|s| matches!(s.state, State::Reading(_)))
+            .filter(|s| matches!(s.request.state, State::Reading(_)))
             .count();
         let mut first_ordered = true;
         let mut earliest = None;
         for (i, s) in scripts.iter_mut().enumerate() {
-            if let State::Reading(rx) = &s.state {
+            if let State::Reading(rx) = &s.request.state {
                 match rx.try_recv() {
-                    Ok((when, response)) => {
+                    Ok((when, url, response)) => {
                         active -= 1;
-                        s.finish(self, limit, response, when);
+                        s.request.finish(self, &url, limit, response, when);
                     }
                     Err(TryRecvError::Disconnected) => {
                         active -= 1;
-                        s.state = State::Ready(Instant::now(), None);
+                        s.request.state = State::Ready(Instant::now(), None);
                     }
                     Err(TryRecvError::Empty) => {}
                 }
             }
-            if matches!(s.state, State::Waiting)
+            if matches!(s.request.state, State::Waiting)
                 && active < crate::PAGE_NETWORK_MODULE_MAX_ACTIVE_FETCHES
             {
-                s.start(self, limit, true);
-                active += usize::from(matches!(s.state, State::Reading(_)));
+                s.request.start(self, limit, true);
+                active += usize::from(matches!(s.request.state, State::Reading(_)));
             }
             if (!s.ordered || first_ordered)
-                && let State::Ready(when, _) = s.state
+                && let State::Ready(when, _) = s.request.state
                 && earliest.is_none_or(|(_, min)| when < min)
             {
                 earliest = Some((i, when));
@@ -172,7 +256,7 @@ impl DomState {
         }
         let result = earliest.map(|(i, _)| {
             let s = scripts.remove(i);
-            let State::Ready(_, result) = s.state else {
+            let State::Ready(_, result) = s.request.state else {
                 unreachable!()
             };
             (s.id, s.kind, result)
@@ -182,18 +266,23 @@ impl DomState {
     }
 }
 
-impl PendingScript {
-    fn start(&mut self, dom: &mut DomState, limit: usize, capacity: bool) {
+impl ScriptRequest {
+    fn prepare(
+        &mut self,
+        dom: &mut DomState,
+        limit: usize,
+        capacity: bool,
+    ) -> Option<(ParsedUrl, Vec<(String, String)>)> {
         self.state = State::Ready(Instant::now(), None);
         let Ok(url) = ParsedUrl::parse(&self.url) else {
-            return;
+            return None;
         };
         if dom
             .csp
             .allows_script_url(&self.document, &url, self.nonce.as_deref())
             .is_err()
         {
-            return;
+            return None;
         }
         let local = matches!(url.scheme.as_str(), "data" | "blob");
         if !local
@@ -202,19 +291,19 @@ impl PendingScript {
                 .check_subresource(&self.document, &url)
                 .is_err()
         {
-            return;
+            return None;
         }
         if url.scheme == "data" {
             if let Ok(code) = crate::data_script_source(
                 &self.url,
-                self.kind == PreparedKind::ExternalModule,
+                self.module,
                 limit,
                 self.integrity.as_ref(),
                 self.charset,
             ) {
                 self.ready(code, Instant::now());
             }
-            return;
+            return None;
         }
         if url.scheme == "blob" {
             if let Some(blob) = dom.blob_urls.get(self.url.split('#').next().unwrap())
@@ -222,7 +311,7 @@ impl PendingScript {
             {
                 self.ready(code, Instant::now());
             }
-            return;
+            return None;
         }
         self.opaque |= self.cors.is_none() && self.document.origin() != url.origin();
         let fetch_url = self.url.split('#').next().unwrap_or(&self.url);
@@ -232,29 +321,35 @@ impl PendingScript {
                 headers: r.headers.clone(),
                 body: r.body.clone(),
             });
-            self.finish(dom, limit, response, Instant::now());
-            return;
+            self.finish(dom, &url, limit, response, Instant::now());
+            return None;
         }
         if !dom.live_socket_enabled
             && !dom.cross_origin_redirects.contains(fetch_url)
-            && let Some(code) = dom.modules.get(fetch_url)
+            && let Some(code) = dom.modules.get(fetch_url).or_else(|| {
+                if self.module {
+                    None
+                } else {
+                    dom.classic_sources.get(fetch_url)
+                }
+            })
         {
             let response = (code.len() <= limit).then(|| RawHttpExchange {
                 status: 200,
                 headers: vec![("content-type".into(), "text/javascript".into())],
                 body: code.as_bytes().to_vec(),
             });
-            self.finish(dom, limit, response, Instant::now());
-            return;
+            self.finish(dom, &url, limit, response, Instant::now());
+            return None;
         }
         if !dom.live_socket_enabled {
             dom.first_missing_offline_resource
                 .get_or_insert_with(|| self.url.clone());
-            return;
+            return None;
         }
         if !capacity {
             self.state = State::Waiting;
-            return;
+            return None;
         }
         let mut headers = vec![
             ("Accept".into(), "*/*".into()),
@@ -280,6 +375,13 @@ impl PendingScript {
                 headers.push(("Cookie".into(), cookie));
             }
         }
+        Some((url, headers))
+    }
+
+    fn start(&mut self, dom: &mut DomState, limit: usize, capacity: bool) {
+        let Some((url, headers)) = self.prepare(dom, limit, capacity) else {
+            return;
+        };
         let (tx, rx) = sync_channel(1);
         if std::thread::Builder::new()
             .name("script-fetch".into())
@@ -287,7 +389,7 @@ impl PendingScript {
                 let response = LiveSocketTransport::new(Duration::from_secs(2))
                     .get_limited(&url, &headers, limit)
                     .ok();
-                let _ = tx.send((Instant::now(), response));
+                let _ = tx.send((Instant::now(), url, response));
             })
             .is_ok()
         {
@@ -302,32 +404,31 @@ impl PendingScript {
     fn finish(
         &mut self,
         dom: &mut DomState,
+        url: &ParsedUrl,
         limit: usize,
         response: Option<RawHttpExchange>,
         when: Instant,
     ) {
         self.state = State::Ready(when, None);
         let Some(r) = response else { return };
-        let Ok(url) = ParsedUrl::parse(&self.url) else {
-            return;
-        };
+        let response_origin = url.origin();
         let header = |name: &str| {
             r.headers
                 .iter()
                 .find(|(k, _)| k.eq_ignore_ascii_case(name))
                 .map(|(_, v)| v.as_str())
         };
-        if self.credentials(&url) {
+        if self.cors != Some(FetchCredentials::SameOrigin) || self.origin == response_origin {
             for (_, cookie) in r
                 .headers
                 .iter()
                 .filter(|(k, _)| k.eq_ignore_ascii_case("set-cookie"))
             {
-                let _ = dom.cookies.set_from_header(&url, cookie, dom.now_ms);
+                let _ = dom.cookies.set_from_header(url, cookie, dom.now_ms);
             }
         }
         if let Some(cors) = self.cors
-            && self.origin != url.origin()
+            && self.origin != response_origin
         {
             let mut fields = std::collections::BTreeMap::new();
             for (name, value) in &r.headers {
@@ -358,15 +459,18 @@ impl PendingScript {
             if !matches!(target.scheme.as_str(), "http" | "https")
                 || dom
                     .network_policy
-                    .validate_redirect_hop(&url, &target, self.redirects, &[])
+                    .validate_redirect_hop(url, &target, self.redirects, &[])
                     .is_err()
             {
                 return;
             }
-            if url.origin() != target.origin() && self.origin != url.origin() {
+            if response_origin != target.origin() && self.origin != response_origin {
                 self.origin = "null".into();
             }
-            self.url = next.href().to_owned();
+            let previous = std::mem::replace(&mut self.url, next.href().to_owned());
+            if self.module && self.redirects == 1 {
+                self.requested_module_url = Some(previous);
+            }
             self.state = State::Waiting;
             return;
         }
@@ -380,6 +484,10 @@ impl PendingScript {
                 .is_some_and(|v| v.trim().eq_ignore_ascii_case("nosniff")),
             limit,
         ) {
+            if let Some(requested) = self.requested_module_url.take() {
+                let final_url = std::mem::replace(&mut self.url, requested.clone());
+                dom.module_bases.insert(requested, final_url);
+            }
             self.ready(code, when);
         }
     }
@@ -393,24 +501,25 @@ impl PendingScript {
         {
             return None;
         }
-        let mime = mime.parse::<data_url::mime::Mime>().ok();
-        if mime.as_ref().is_some_and(|m| {
-            matches!(m.type_.as_str(), "audio" | "image" | "video") || m.matches("text", "csv")
-        }) || (nosniff || self.kind == PreparedKind::ExternalModule)
-            && !mime.as_ref().is_some_and(|m| {
-                crate::is_javascript_module_mime_type(&format!("{}/{}", m.type_, m.subtype))
-            })
-        {
-            return None;
-        }
-        let encoding = mime
-            .as_ref()
-            .and_then(|m| m.get_parameter("charset"))
-            .and_then(|s| encoding_rs::Encoding::for_label(s.as_bytes()))
-            .unwrap_or(self.charset);
-        let code = if self.kind == PreparedKind::ExternalModule {
+        let code = if self.module {
+            if !crate::javascript_mime_essence(mime) {
+                let parsed = mime.parse::<data_url::mime::Mime>().ok()?;
+                if !crate::javascript_mime_essence(&format!("{}/{}", parsed.type_, parsed.subtype)) {
+                    return None;
+                }
+            }
             encoding_rs::UTF_8.decode_with_bom_removal(bytes).0
         } else {
+            let mime = mime.parse::<data_url::mime::Mime>().ok();
+            if mime.as_ref().is_some_and(|m| {
+                matches!(m.type_.as_str(), "audio" | "image" | "video") || m.matches("text", "csv")
+            }) || nosniff && !mime.as_ref().is_some_and(|m| {
+                crate::javascript_mime_essence(&format!("{}/{}", m.type_, m.subtype))
+            }) {
+                return None;
+            }
+            let encoding = mime.as_ref().and_then(|m| m.get_parameter("charset"))
+                .and_then(|s| encoding_rs::Encoding::for_label(s.as_bytes())).unwrap_or(self.charset);
             encoding.decode(bytes).0
         };
         (code.len() <= limit).then(|| code.into_owned())
@@ -423,6 +532,10 @@ impl PendingScript {
                 url: std::mem::take(&mut self.url),
                 code,
                 muted: self.opaque,
+                fetch_options: (
+                    self.cors.unwrap_or(FetchCredentials::SameOrigin),
+                    self.nonce.take(),
+                ),
             }),
         );
     }
@@ -472,11 +585,11 @@ mod tests {
                 assert_eq!(dom.pending_scripts.len(), 2);
                 let first = &mut dom.pending_scripts[0];
                 let State::Ready(_, Some(loaded)) =
-                    std::mem::replace(&mut first.state, State::Reading(rx))
+                    std::mem::replace(&mut first.request.state, State::Reading(rx))
                 else {
                     panic!("expected registered script")
                 };
-                first.url = loaded.url;
+                first.request.url = loaded.url;
             })
             .unwrap();
             page.advance_timers(Duration::ZERO, timeout).unwrap();
@@ -487,6 +600,7 @@ mod tests {
             assert_eq!(events(&mut page), if ordered { "0" } else { "0,2,load" });
             tx.send((
                 Instant::now(),
+                ParsedUrl::parse("https://page.test/first.js").unwrap(),
                 Some(RawHttpExchange {
                     status: 200,
                     headers: vec![],

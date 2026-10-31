@@ -27,7 +27,7 @@ use dom_bridge::{
     DomState, PageModuleLoader, PageModuleResolver, VirtualResponse, install_dom_bindings,
 };
 use rquickjs::{
-    CatchResultExt, Context, Function, Module, Persistent, Runtime, Value, context::EvalOptions,
+    CatchResultExt, Context, Function, Persistent, Runtime, Value, context::EvalOptions,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -371,12 +371,14 @@ impl PageRuntime {
                 node_id: NodeId,
                 src: Option<String>,
                 nonce: Option<String>,
+                credentials: agent_browser_net::FetchCredentials,
                 code: String,
             },
             Module {
                 node_id: NodeId,
                 src: Option<String>,
                 nonce: Option<String>,
+                credentials: agent_browser_net::FetchCredentials,
                 code: String,
             },
         }
@@ -414,18 +416,26 @@ impl PageRuntime {
                         && node.namespace_uri.as_deref() == Some(agent_browser_dom::HTML_NAMESPACE);
                     if !skip && kind != ScriptKind::SpeculationRules {
                         let nonce = attr("nonce").map(str::to_owned);
+                        let credentials = dom_bridge::script_credentials(attr("crossorigin"));
                         let is_deferred = src.is_some()
                             && (attr("defer").is_some() || attr("async").is_some());
                         let src = src.map(str::to_owned);
                         if kind == ScriptKind::ImportMap {
                             sync_list.push(ScriptItem::ImportMap(code));
                         } else if kind == ScriptKind::Module {
-                            defer_list.push(ScriptItem::Module { node_id: id, src, nonce, code });
+                            defer_list.push(ScriptItem::Module {
+                                node_id: id,
+                                src,
+                                nonce,
+                                credentials,
+                                code,
+                            });
                         } else {
                             let item = ScriptItem::Classic {
                                 node_id: id,
                                 src,
                                 nonce,
+                                credentials,
                                 code,
                             };
                             if is_deferred {
@@ -520,7 +530,13 @@ impl PageRuntime {
                         return Err(err);
                     }
                 }
-                ScriptItem::Classic { node_id, src, nonce, code } => {
+                ScriptItem::Classic {
+                    node_id,
+                    src,
+                    nonce,
+                    credentials,
+                    code,
+                } => {
                     if let Some(src_spec) = src {
                         if is_live_socket && is_non_essential_tracker_script(&src_spec) {
                             let _ = page.dispatch_event(
@@ -535,7 +551,7 @@ impl PageRuntime {
                         if is_live_socket && script_budget_start.elapsed() >= total_live_budget {
                             continue;
                         }
-                        match page.resolve_and_load_script(&src_spec, nonce.as_deref(), false) {
+                        match page.resolve_and_load_script(&src_spec, nonce.as_deref(), None) {
                             Ok(Some((resolved_href, ext_code))) => {
                                 let eval_timeout = if is_live_socket {
                                     total_live_budget
@@ -552,7 +568,7 @@ impl PageRuntime {
                                     &resolved_href,
                                     eval_timeout,
                                     ScriptErrors::ExternalClassic(&resolved_href),
-                                    Some(node_id),
+                                    Some((node_id, &(credentials, nonce))),
                                 ) && !is_live_socket
                                 {
                                     return Err(err);
@@ -603,7 +619,7 @@ impl PageRuntime {
                             &filename,
                             eval_timeout,
                             ScriptErrors::Report,
-                            Some(node_id),
+                            Some((node_id, &(credentials, nonce))),
                         );
                         let _ = page.evaluate("globalThis.__currentInlineScriptSource = null;", "clear-inline-src.js", Duration::from_millis(100));
                         if let Err(err) = eval_res
@@ -613,12 +629,22 @@ impl PageRuntime {
                         }
                     }
                 }
-                ScriptItem::Module { node_id, src, nonce, code } => {
+                ScriptItem::Module {
+                    node_id,
+                    src,
+                    nonce,
+                    credentials,
+                    code,
+                } => {
                     if let Some(src_spec) = src {
                         if is_live_socket && (is_non_essential_tracker_script(&src_spec) || script_budget_start.elapsed() >= total_live_budget) {
                             continue;
                         }
-                        match page.resolve_and_load_script(&src_spec, nonce.as_deref(), true) {
+                        match page.resolve_and_load_script(
+                            &src_spec,
+                            nonce.as_deref(),
+                            Some(credentials),
+                        ) {
                             Ok(script) => {
                                 let eval_timeout = if is_live_socket {
                                     total_live_budget
@@ -631,7 +657,12 @@ impl PageRuntime {
                                     break;
                                 }
                                 let fetched = if let Some((href, source)) = script {
-                                    match page.evaluate_module_with_reporting(&source, &href, eval_timeout, true) {
+                                    match page.evaluate_module_with_reporting(
+                                        &source,
+                                        &href,
+                                        eval_timeout,
+                                        Some((credentials, nonce)),
+                                    ) {
                                         Ok(fetched) => fetched,
                                         Err(err) if !is_live_socket => return Err(err),
                                         Err(_) => continue,
@@ -673,11 +704,16 @@ impl PageRuntime {
                         }
                         let mod_url = format!("<inline-module-{}>", idx + 1);
                         page.with_dom_mut(|dom| -> Result<(), DomError> {
-                            dom.inline_module_bases
+                            dom.module_bases
                                 .insert(mod_url.clone(), dom.document_base()?.into_owned());
                             Ok(())
                         })??;
-                        match page.evaluate_module_with_reporting(&code, &mod_url, timeout, true) {
+                        match page.evaluate_module_with_reporting(
+                            &code,
+                            &mod_url,
+                            timeout,
+                            Some((credentials, nonce)),
+                        ) {
                             Ok(false) => {
                                 page.dispatch_event(EventTargetId::Node(node_id), "error", false, false, timeout)?;
                             }
@@ -876,7 +912,7 @@ impl PageRuntime {
         self.with_dom_mut(|dom| -> Result<(), NetError> {
             let doc_url = dom.document_parsed_url()?;
             let resolved = doc_url.resolve(url)?;
-            dom.remember_script(resolved.href(), source.to_owned(), false);
+            dom.modules.insert(resolved.href(), source.to_owned());
             Ok(())
         })?
         .map_err(RuntimeError::from)
@@ -977,8 +1013,9 @@ impl PageRuntime {
         &mut self,
         specifier: &str,
         nonce: Option<&str>,
-        module: bool,
+        credentials: Option<agent_browser_net::FetchCredentials>,
     ) -> Result<Option<(String, String)>, RuntimeError> {
+        let module = credentials.is_some();
         let limit = self.limits.source_bytes;
         self.with_dom_mut(|dom| -> Result<Option<(String, String)>, NetError> {
             let doc_url = dom.document_parsed_url()?;
@@ -1008,6 +1045,12 @@ impl PageRuntime {
                         NetError::InvalidUrl("Revoked or unknown Blob script URL".into())
                     })?
                 };
+                return Ok(Some((href, code)));
+            }
+            if let Some(credentials) = credentials {
+                let timeout = Duration::from_millis(900);
+                let code =
+                    dom.fetch_http_module(&href, nonce, credentials, limit, timeout, false)?;
                 return Ok(Some((href, code)));
             }
             if let Some(code) = dom.script_source(&href) {
@@ -1166,7 +1209,7 @@ impl PageRuntime {
         filename: &str,
         timeout: Duration,
         errors: ScriptErrors<'_>,
-        script: Option<NodeId>,
+        script: Option<(NodeId, &dom_bridge::ScriptFetchOptions)>,
     ) -> Result<(), RuntimeError> {
         if self.is_closed() {
             return Err(RuntimeError::Closed);
@@ -1199,7 +1242,8 @@ impl PageRuntime {
         module_url: &str,
         timeout: Duration,
     ) -> Result<(), RuntimeError> {
-        self.evaluate_module_with_reporting(source, module_url, timeout, false).map(|_| ())
+        self.evaluate_module_with_reporting(source, module_url, timeout, None)
+            .map(|_| ())
     }
 
     fn evaluate_module_with_reporting(
@@ -1207,7 +1251,7 @@ impl PageRuntime {
         source: &str,
         module_url: &str,
         timeout: Duration,
-        report_to_window: bool,
+        graph_options: Option<dom_bridge::ScriptFetchOptions>,
     ) -> Result<bool, RuntimeError> {
         if self.is_closed() {
             return Err(RuntimeError::Closed);
@@ -1223,7 +1267,7 @@ impl PageRuntime {
             .checked_add(timeout)
             .ok_or(RuntimeError::InvalidLimits)?;
         self.deadline.set(Some(end));
-        let result = self.execute_module_internal(source, module_url, report_to_window);
+        let result = self.execute_module_internal(source, module_url, graph_options);
         let stopped = self.stop_reason();
         self.deadline.set(None);
         if let Some(error) = stopped {
@@ -1600,7 +1644,7 @@ impl PageRuntime {
         source: &str,
         filename: &str,
         errors: ScriptErrors<'_>,
-        script: Option<NodeId>,
+        script: Option<(NodeId, &dom_bridge::ScriptFetchOptions)>,
     ) -> Result<(), RuntimeError> {
         if let Some(error) = self.stop_reason() {
             return Err(error);
@@ -1608,7 +1652,7 @@ impl PageRuntime {
         let start_t = Instant::now();
         self.record_script_fingerprint(source);
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
-        let script_state = script.and_then(|id| {
+        let script_state = script.and_then(|(id, _)| {
             self.dom
                 .as_ref()
                 .map(|dom| (dom, dom.borrow_mut().current_script.replace(id)))
@@ -1617,7 +1661,9 @@ impl PageRuntime {
             let mut options = EvalOptions::default();
             options.strict = false;
             options.filename = Some(filename.to_owned());
-            match ctx.eval_with_options::<(), _>(source, options) {
+            match dom_bridge::compile_with_fetch_options(&ctx, script.map(|(_, opts)| opts), || {
+                ctx.eval_with_options::<(), _>(source, options)
+            }) {
                 Ok(()) => Ok(()),
                 Err(error) => self.script_exception(&ctx, error, errors),
             }
@@ -1682,26 +1728,29 @@ impl PageRuntime {
         &self,
         source: &str,
         module_url: &str,
-        report_to_window: bool,
+        graph_options: Option<dom_bridge::ScriptFetchOptions>,
     ) -> Result<bool, RuntimeError> {
         if let Some(error) = self.stop_reason() {
             return Err(error);
         }
+        let report_to_window = graph_options.is_some();
         let external = if let Some(dom_rc) = &self.dom {
             let mut dom = dom_rc.borrow_mut();
             // Only source acquisition during this synchronous graph walk can fail the element.
             // Rejections from evaluation (including await import()) remain script exceptions.
             dom.module_fetch_failed.set(false);
-            if dom.inline_module_bases.contains_key(module_url) {
+            if module_url.starts_with('<') && dom.module_bases.contains_key(module_url) {
                 false
             } else {
                 // Only completed, successful entries can skip the engine entirely.
                 if dom.evaluated_modules.contains(module_url) {
                     return Ok(true);
                 }
-                dom.modules
-                    .entry(module_url.to_owned())
-                    .or_insert_with(|| source.to_owned());
+                if !report_to_window {
+                    dom.modules
+                        .entry(module_url.to_owned())
+                        .or_insert_with(|| source.to_owned());
+                }
                 true
             }
         } else {
@@ -1733,13 +1782,17 @@ impl PageRuntime {
                 let promise = if let Some(promise) = cached {
                     promise
                 } else {
-                    let module = Module::declare(ctx.clone(), module_url, source)?;
+                    let module = dom_bridge::compile_with_fetch_options(
+                        &ctx,
+                        graph_options.as_ref(),
+                        || dom_bridge::declare_module(&ctx, module_url, source),
+                    )?;
                     // As in the loader, only source with an import keyword can access import.meta.
                     if source.contains("import") {
                         if let Some(dom) = &self.dom {
                             let state = dom.borrow();
                             let url = state
-                                .inline_module_bases
+                                .module_bases
                                 .get(module_url)
                                 .map_or(module_url, String::as_str);
                             dom_bridge::set_module_meta(&ctx, &module, url, dom)?;
@@ -1859,11 +1912,16 @@ impl PageRuntime {
                             } else {
                                 ScriptErrors::Report
                             };
-                            self.execute(&script.code, &script.url, errors, Some(id))?;
+                            self.execute(
+                                &script.code,
+                                &script.url,
+                                errors,
+                                Some((id, &script.fetch_options)),
+                            )?;
                             "load"
                         }
                         dom_bridge::PreparedKind::ExternalModule | dom_bridge::PreparedKind::InlineModule => {
-                            if !self.execute_module_internal(&script.code, &script.url, true)? {
+                            if !self.execute_module_internal(&script.code, &script.url, Some(script.fetch_options))? {
                                 "error"
                             } else if kind == dom_bridge::PreparedKind::InlineModule {
                                 continue;

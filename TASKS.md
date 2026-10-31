@@ -253,6 +253,15 @@
   imports took 31.85 vs 34.90 ms and cached modules took 25.91 vs 35.92 ms.
   Zoom captured both cameras and 4.00 audible seconds each way (maximum gaps
   0/10 ms); the receiver verified departure and both browsers exited.
+  Module roots and imports now check HTTP responses and decode JavaScript as UTF-8.
+  The three upstream module charset pages pass 13/13 offline (2 before), using
+  the WPT handlers' response bytes and headers. All 19 adjacent assertions pass.
+  In 38 paired release runs, parser classics took 28.50 vs 28.79 ms and cached
+  imports took 24.17 vs 24.39 ms. Loading 300 fresh HTTP modules took 29.37 vs
+  29.20 ms; the paired median difference was inconclusive (95% interval
+  −0.01 to +0.14 ms). These measurements used registered responses, not sockets.
+  The final Zoom build captured both cameras and 4.00 audible seconds each way
+  with no measured gap; the receiver verified departure and both browsers exited.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).
