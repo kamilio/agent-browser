@@ -1822,17 +1822,6 @@ impl PageRuntime {
         let raw_path: Vec<i64> = path.iter().copied().map(encode_target).collect();
         let target_raw = encode_target(target);
 
-        let mut steps: Vec<(EventTargetId, EventPhase, u8)> = Vec::new();
-        for &ancestor in path.iter().skip(1).rev() {
-            steps.push((ancestor, EventPhase::Capturing, 1));
-        }
-        steps.push((target, EventPhase::AtTarget, 2));
-        if bubbles {
-            for &ancestor in path.iter().skip(1) {
-                steps.push((ancestor, EventPhase::Bubbling, 3));
-            }
-        }
-
         let persistent_ev: Persistent<Value<'static>> = engine.context.with(|ctx| {
             let begin: Function = ctx
                 .globals()
@@ -1851,7 +1840,8 @@ impl PageRuntime {
 
         let mut first_error: Option<RuntimeError> = None;
 
-        'outer: for (step_target, phase, phase_code) in steps {
+        'outer: for (step_target, pass, phase) in DocumentEvents::dispatch_steps(&path, bubbles) {
+            let phase_code = phase as u8;
             if let Some(error) = self.stop_reason() {
                 first_error = Some(error);
                 break;
@@ -1859,6 +1849,13 @@ impl PageRuntime {
             if dom.borrow().is_closed() {
                 first_error = Some(RuntimeError::Closed);
                 break;
+            }
+            let snapshot = dom
+                .borrow()
+                .events
+                .snapshot_listeners(step_target, type_name, pass);
+            if pass == EventPhase::Capturing && snapshot.is_empty() {
+                continue;
             }
             let (stopped, immediate_stopped) = engine.context.with(|ctx| {
                 let ev = persistent_ev
@@ -1881,7 +1878,7 @@ impl PageRuntime {
             }
 
             let step_raw = encode_target(step_target);
-            if phase_code == 2 || phase_code == 3 {
+            if pass == EventPhase::Bubbling {
                 let inline_res = engine.context.with(|ctx| {
                     let ev = persistent_ev
                         .clone()
@@ -1922,10 +1919,6 @@ impl PageRuntime {
                 continue;
             }
 
-            let snapshot = dom
-                .borrow()
-                .events
-                .snapshot_listeners(step_target, type_name, phase);
             for listener in snapshot {
                 if let Some(error) = self.stop_reason() {
                     first_error = Some(error);

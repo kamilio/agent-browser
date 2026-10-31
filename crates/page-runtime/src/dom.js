@@ -462,10 +462,14 @@
         legacyEventInterfaces[name.toLowerCase()] = legacyEventInterfaces[name];
     }
 
+    // A target absent from a set has never registered a listener for that pass.
+    // The host registry still decides which listeners are currently active.
+    const captureTargets = new WeakSet(), bubbleTargets = new WeakSet();
     const JS_LISTENERS = Symbol('jsListeners');
     host.jsListenerKey = JS_LISTENERS;
     class EventTarget {
         addEventListener(type, listener, options) {
+            type = `${type}`;
             if (!listener) return;
             const selfObj = (this === undefined || this === null) ? globalThis : this;
             const targetId = selfObj === globalThis ? 0 : selfObj[ID];
@@ -479,50 +483,55 @@
                 }
             }
             if (!selfObj._listenerRecords) selfObj._listenerRecords = [];
-            if (!selfObj._listenerRecords.some(r => r.type === String(type) && r.listener === listener && r.useCapture === Boolean(opts.capture))) {
+            if (!selfObj._listenerRecords.some(r => r.type === type && r.listener === listener && r.useCapture === opts.capture)) {
                 selfObj._listenerRecords.push({
-                    type: String(type),
+                    type: type,
                     listener,
-                    useCapture: Boolean(opts.capture),
-                    passive: Boolean(opts.passive),
-                    once: Boolean(opts.once),
+                    useCapture: opts.capture,
+                    passive: opts.passive,
+                    once: opts.once,
                 });
             }
             if (targetId === undefined) {
                 if (!selfObj[JS_LISTENERS]) selfObj[JS_LISTENERS] = new Map();
-                const t = String(type);
-                const list = selfObj[JS_LISTENERS].get(t) || [];
+                const list = selfObj[JS_LISTENERS].get(type) || [];
                 if (!list.some(e => e.listener === listener && e.capture === opts.capture)) {
+                    if (opts.capture) captureTargets.add(selfObj);
                     list.push({ listener, capture: opts.capture, once: opts.once, passive: opts.passive });
-                    selfObj[JS_LISTENERS].set(t, list);
+                    selfObj[JS_LISTENERS].set(type, list);
                 }
                 return;
             }
             const key = getCallbackKey(listener);
             if (!key) return;
-            host.addListener(targetId, String(type), key, opts.capture, opts.once, opts.passive);
+            host.addListener(targetId, type, key, opts.capture, opts.once, opts.passive);
+            (opts.capture ? captureTargets : bubbleTargets).add(selfObj);
         }
         removeEventListener(type, listener, options) {
+            type = `${type}`;
             if (!listener) return;
             const selfObj = (this === undefined || this === null) ? globalThis : this;
             const targetId = selfObj === globalThis ? 0 : selfObj[ID];
             const opts = parseOptions(options);
             if (selfObj._listenerRecords) {
                 selfObj._listenerRecords = selfObj._listenerRecords.filter(
-                    r => !(r.type === String(type) && r.listener === listener && r.useCapture === Boolean(opts.capture))
+                    r => !(r.type === type && r.listener === listener && r.useCapture === opts.capture)
                 );
             }
             if (targetId === undefined) {
                 if (!selfObj[JS_LISTENERS]) return;
-                const t = String(type);
-                const list = selfObj[JS_LISTENERS].get(t);
+                const list = selfObj[JS_LISTENERS].get(type);
                 if (!list) return;
-                selfObj[JS_LISTENERS].set(t, list.filter(e => !(e.listener === listener && e.capture === opts.capture)));
+                const entry = list.find(e => e.listener === listener && e.capture === opts.capture);
+                if (entry) {
+                    entry.removed = true;
+                    selfObj[JS_LISTENERS].set(type, list.filter(e => e !== entry));
+                }
                 return;
             }
             const key = getCallbackKey(listener);
             if (!key) return;
-            host.removeListener(targetId, String(type), key, opts.capture);
+            host.removeListener(targetId, type, key, opts.capture);
         }
         dispatchEvent(event) {
             if (!(event instanceof Event)) {
@@ -537,18 +546,28 @@
             const targetId = selfObj === globalThis ? 0 : selfObj[ID];
             if (targetId === undefined) {
                 st.target = selfObj;
+                const listeners = selfObj[JS_LISTENERS];
+                if (!listeners) {
+                    st.stopped = st.immediate = false;
+                    return !st.canceled;
+                }
                 st.currentTarget = selfObj;
                 st.eventPhase = 2;
                 st.dispatching = true;
                 st.path = [selfObj];
                 try {
-                    if (!st.stopped && selfObj[JS_LISTENERS]) {
-                        const list = (selfObj[JS_LISTENERS].get(event.type) || []).slice();
-                        for (const entry of list) {
+                    for (let capture = captureTargets.has(selfObj); !st.stopped; capture = false) {
+                        const list = listeners.get(st.type);
+                        if (!list) break;
+                        const snapshot = list.slice();
+                        for (let i = 0; i < snapshot.length; i++) {
+                            const entry = snapshot[i];
                             if (st.immediate) break;
+                            if (entry.removed || !!entry.capture !== capture) continue;
                             if (entry.once) {
                                 selfObj.removeEventListener(event.type, entry.listener, { capture: entry.capture });
                             }
+                            st.passive = !!entry.passive;
                             try {
                                 if (typeof entry.listener === 'function') {
                                     entry.listener.call(selfObj, event);
@@ -558,8 +577,11 @@
                             } catch (error) {
                                 if (error && error.__cdpSuspendForDialog) throw error;
                                 reportListenerError(error);
+                            } finally {
+                                st.passive = false;
                             }
                         }
+                        if (!capture) break;
                     }
                 } finally {
                     st.currentTarget = null;
@@ -629,6 +651,7 @@
 
     function dispatchHandler(target, type) {
         const prop = 'on' + type;
+        if (target === globalThis) return target[prop];
         if (bodyHandlers.has(target) && reflectedHandlers.has(prop)) return null;
         const fn = target[prop];
         if (fn !== undefined || typeof target.getAttribute !== 'function') return fn;
@@ -648,20 +671,21 @@
         st.path = objPath;
         st.dispatching = true;
 
-        // Walk towards the target, then back through its ancestors if this event bubbles.
-        const pivot = rawPath.length - 1;
-        const last = st.bubbles ? 2 * pivot : pivot;
+        const depth = rawPath.length;
+        const end = depth + (st.bubbles ? depth : 1);
         try {
-            for (let i = 0; i <= last; i++) {
-                const phase = i < pivot ? 1 : i === pivot ? 2 : 3;
-                const index = i < pivot ? pivot - i : i - pivot;
-                const stepTargetId = rawPath[index];
+            for (let i = 0; i < end; i++) {
                 if (st.stopped) break;
+                const capture = i < depth;
+                const index = capture ? depth - 1 - i : i - depth;
                 const currentTargetObj = objPath[index];
+                if (capture && !captureTargets.has(currentTargetObj)) continue;
+                const stepTargetId = rawPath[index];
                 st.currentTarget = currentTargetObj;
-                st.eventPhase = phase;
-
-                if (phase === 2 || phase === 3) {
+                st.eventPhase = index === 0 ? 2 : capture ? 1 : 3;
+                const snapshot = capture || bubbleTargets.has(currentTargetObj)
+                    ? host.snapshotListeners(stepTargetId, st.type, capture ? 1 : 3) : null;
+                if (!capture) {
                     const inlineFn = dispatchHandler(currentTargetObj, st.type);
                     if (typeof inlineFn === 'function') {
                         try {
@@ -687,14 +711,13 @@
                     }
                 }
 
-                const snapshot = host.snapshotListeners(stepTargetId, st.type, phase);
-                for (let j = 0; j < snapshot.length; j++) {
-                    const entry = snapshot[j];
+                if (!snapshot) continue;
+                for (let j = 0; j < snapshot.length; j += 4) {
                     if (st.immediate) break;
-                    if (!host.consumeListener(stepTargetId, entry[0], entry[2] !== 0)) continue;
-                    const cb = callbacksByKey.get(entry[1]);
+                    if (!host.consumeListener(stepTargetId, snapshot[j], snapshot[j + 2] !== 0)) continue;
+                    const cb = callbacksByKey.get(snapshot[j + 1]);
                     if (!cb) continue;
-                    st.passive = entry[3] !== 0;
+                    st.passive = snapshot[j + 3] !== 0;
                     try {
                         if (typeof cb === 'function') {
                             cb.call(currentTargetObj, event);

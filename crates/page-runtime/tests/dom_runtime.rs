@@ -582,6 +582,61 @@ fn reporting_a_classic_script_error_does_not_swallow_host_limits() {
 }
 
 #[test]
+fn target_passes_resnapshot_listeners_and_honor_stops() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<button></button>",
+        "https://example.test/",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const button = document.querySelector('button');
+        const trace = [];
+        function listen(target, type) {
+            const removed = () => trace.push('removed');
+            const late = e => trace.push('late:' + e.eventPhase);
+            target.addEventListener(type, removed);
+            target.addEventListener(type, e => {
+                trace.push('capture:' + e.eventPhase);
+                target.removeEventListener(type, removed);
+                target.addEventListener(type, late, {once:true});
+            }, {capture:true,once:true});
+            target.addEventListener(type, e => trace.push('bubble:' + e.eventPhase));
+        }
+        for (const target of [button, new EventTarget()]) {
+            listen(target, 'x');
+            target.dispatchEvent(new Event('x'));
+            target.dispatchEvent(new Event('x'));
+            if (trace.splice(0).join() !== 'capture:2,bubble:2,late:2,bubble:2') throw Error('snapshot order');
+            target.addEventListener('stop', e => { trace.push(1); e.stopPropagation(); }, true);
+            target.addEventListener('stop', () => trace.push(2), true);
+            target.addEventListener('stop', () => trace.push(3));
+            target.dispatchEvent(new Event('stop', {bubbles:true}));
+            if (trace.splice(0).join() !== '1,2') throw Error('capture stop');
+        }
+        listen(button, 'host');
+        button.addEventListener('host', () => {
+            Promise.resolve().then(() => button.addEventListener('host', () => trace.push('job')));
+        }, true);
+    "#).unwrap();
+    let button = page.query_selector("button").unwrap().unwrap();
+    page.dispatch_event(
+        EventTargetId::Node(button),
+        "host",
+        false,
+        false,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    eval(
+        &mut page,
+        "if (trace.join() !== 'capture:2,bubble:2,late:2,job') throw Error(trace)",
+    )
+    .unwrap();
+}
+
+#[test]
 fn legacy_ui_initializers_validate_before_mutating_the_event() {
     let mut page = PageRuntime::from_html(
         default_limits(),

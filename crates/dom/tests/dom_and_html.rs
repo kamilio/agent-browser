@@ -365,6 +365,7 @@ fn dispatches_events_across_window_and_dom_phases_and_cleans_up_on_close() {
         (EventTargetId::Node(child), false),
         (EventTargetId::Node(tree.root()), false),
         (EventTargetId::Window, false),
+        (EventTargetId::Node(child), true),
     ]) {
         events
             .add_event_listener(
@@ -418,6 +419,12 @@ fn dispatches_events_across_window_and_dom_phases_and_cleans_up_on_close() {
                 2,
                 EventTargetId::Node(tree.root()),
                 EventPhase::Capturing,
+                expected_path.clone()
+            ),
+            (
+                6,
+                EventTargetId::Node(child),
+                EventPhase::AtTarget,
                 expected_path.clone()
             ),
             (

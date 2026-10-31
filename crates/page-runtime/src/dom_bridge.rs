@@ -2318,7 +2318,7 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                       target_raw: i64,
                       event_type: String,
                       phase_code: u8|
-                      -> JsResult<Vec<Vec<i64>>> {
+                      -> JsResult<Vec<i64>> {
                     let target = parse_target_id(&ctx, target_raw)?;
                     let phase = match phase_code {
                         1 => EventPhase::Capturing,
@@ -2330,11 +2330,10 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                     if dom.is_closed() {
                         return Err(throw_dom_err(&ctx, DomError::Closed));
                     }
-                    let list = dom.events.snapshot_listeners(target, &event_type, phase);
+                    let list = dom.events.matching_listeners(target, &event_type, phase);
                     Ok(list
-                        .into_iter()
-                        .map(|l| {
-                            vec![
+                        .flat_map(|l| {
+                            [
                                 l.id as i64,
                                 l.callback_key as i64,
                                 i64::from(l.options.once),

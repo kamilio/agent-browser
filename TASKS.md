@@ -127,6 +127,13 @@
   fell over nine alternating runs: 80,000 mixed-case CustomEvent lookups and
   constructions took 107 ms (140 before). Live Zoom captured both cameras with
   3.98/4.01 audible seconds and no gap in either direction; both browsers exited.
+  Event dispatch now runs capture listeners first at the target and takes a fresh
+  snapshot for non-capture listeners. Across 21 offline WPT pages, 63/69 cases
+  pass (57 before); six still need listener option handling, three legacy event
+  interfaces, window.event or shadow-root propagation. All nine release medians
+  fell over 11 alternating runs; 10,000 dispatches with ten callbacks took
+  62 ms (78 before). Live Zoom captured both cameras and four audible seconds each way
+  with zero gap; the receiver verified departure and both browsers exited.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

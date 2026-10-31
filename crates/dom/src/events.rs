@@ -302,17 +302,42 @@ impl DocumentEvents {
         }
     }
 
-    pub fn snapshot_listeners(
-        &self,
+    /// Visit the target in both passes, even for a non-bubbling event. The
+    /// listener filter differs there, but callbacks see AtTarget in both.
+    pub fn dispatch_steps(
+        path: &[EventTargetId],
+        bubbles: bool,
+    ) -> impl Iterator<Item = (EventTargetId, EventPhase, EventPhase)> + '_ {
+        let outward = if bubbles { path.len() } else { 1 };
+        path.iter()
+            .rev()
+            .map(|id| (id, EventPhase::Capturing))
+            .chain(
+                path.iter()
+                    .take(outward)
+                    .map(|id| (id, EventPhase::Bubbling)),
+            )
+            .map(|(&id, pass)| {
+                let phase = if id == path[0] {
+                    EventPhase::AtTarget
+                } else {
+                    pass
+                };
+                (id, pass, phase)
+            })
+    }
+
+    pub fn matching_listeners<'a>(
+        &'a self,
         target: EventTargetId,
-        event_type: &str,
+        event_type: &'a str,
         phase: EventPhase,
-    ) -> Vec<RegisteredListener> {
-        let Some(list) = self.listeners.get(&target) else {
-            return Vec::new();
-        };
-        list.iter()
-            .filter(|entry| {
+    ) -> impl Iterator<Item = &'a RegisteredListener> {
+        self.listeners
+            .get(&target)
+            .into_iter()
+            .flatten()
+            .filter(move |entry| {
                 entry.type_name == event_type
                     && match phase {
                         EventPhase::Capturing => entry.options.capture,
@@ -321,6 +346,15 @@ impl DocumentEvents {
                         EventPhase::None => false,
                     }
             })
+    }
+
+    pub fn snapshot_listeners(
+        &self,
+        target: EventTargetId,
+        event_type: &str,
+        phase: EventPhase,
+    ) -> Vec<RegisteredListener> {
+        self.matching_listeners(target, event_type, phase)
             .cloned()
             .collect()
     }
@@ -358,26 +392,9 @@ impl DocumentEvents {
         event.target = Some(target);
         event.path = path.clone();
         event.dispatching = true;
-        event.stopped = false;
-        event.immediate_stopped = false;
-
-        // Build ordered (target, phase) steps:
-        // 1. Capturing: path[1..].rev()
-        // 2. AtTarget: path[0]
-        // 3. Bubbling (if event.bubbles): path[1..]
-        let mut steps: Vec<(EventTargetId, EventPhase)> = Vec::new();
-        for &ancestor in path.iter().skip(1).rev() {
-            steps.push((ancestor, EventPhase::Capturing));
-        }
-        steps.push((target, EventPhase::AtTarget));
-        if event.bubbles {
-            for &ancestor in path.iter().skip(1) {
-                steps.push((ancestor, EventPhase::Bubbling));
-            }
-        }
 
         let mut dispatch_result: Result<(), E> = Ok(());
-        'outer: for (step_target, phase) in steps {
+        'outer: for (step_target, pass, phase) in Self::dispatch_steps(&path, event.bubbles) {
             if event.stopped {
                 break;
             }
@@ -387,7 +404,7 @@ impl DocumentEvents {
             }
             event.current_target = Some(step_target);
             event.event_phase = phase;
-            let snapshot = self.snapshot_listeners(step_target, &event.type_name, phase);
+            let snapshot = self.snapshot_listeners(step_target, &event.type_name, pass);
             for listener in snapshot {
                 if event.immediate_stopped {
                     break;
@@ -409,6 +426,8 @@ impl DocumentEvents {
         }
 
         event.dispatching = false;
+        event.stopped = false;
+        event.immediate_stopped = false;
         event.event_phase = EventPhase::None;
         event.current_target = None;
         event.path.clear();
