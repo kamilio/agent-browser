@@ -916,7 +916,7 @@ fn supports_xhr_abort_controller_blob_worker_urls_performance_marks_and_idle_cal
         const w = new Worker(blobUrl);
         window.workerAck = false;
         w.onmessage = (ev) => {
-            if (ev.data && ev.data.ack) window.workerAck = true;
+            if (ev.data.frame === 1 && !('ack' in ev.data)) window.workerAck = true;
         };
         w.postMessage({ frame: 1 });
         URL.revokeObjectURL(blobUrl);

@@ -25,8 +25,11 @@
   Offline window encoding tests passed 11,289/11,290 TextEncoder/TextDecoder
   cases; EUC-JP recovery after a fatal streaming error still loses a byte.
   Header-dependent pages and 168 XHR decoding cases need HTTP verification.
-  Streams passed 1,165/1,193 general window cases and 102/102 standalone
-  encoding-stream cases. Cross-realm, transfer, IDL and HTTP checks remain open.
+  Streams passed 1,174/1,193 general window cases and 102/102 standalone
+  encoding-stream cases. Structured clone and window messaging each passed
+  145/152 offline; transfer errors passed 17/17 and error stacks 8/10.
+  FileList, length-tracking views, growable shared memory, stream transfer,
+  error stack slots, cross-realm, IDL and HTTP checks remain open.
 
 - Zoom guest host-end (7939/reason 8) drains the publisher and recorder before
   showing the ended state. Unexpected transport loss remains a capture failure.

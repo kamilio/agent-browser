@@ -438,6 +438,90 @@ fn parse_page_url<'js>(
     Ok(Some(record))
 }
 
+// Use the engine's internal class, without invoking Proxy traps or Symbol.toStringTag.
+fn clone_class<'js>(ctx: Ctx<'js>, object: Object<'js>) -> JsResult<rquickjs::Value<'js>> {
+    use rquickjs::qjs;
+    let raw = ctx.as_raw().as_ptr();
+    unsafe {
+        if qjs::JS_IsProxy(object.as_raw()) {
+            return Ok(rquickjs::String::from_str(ctx, "Proxy")?.into_value());
+        }
+        let atom =
+            qjs::JS_GetClassName(qjs::JS_GetRuntime(raw), qjs::JS_GetClassID(object.as_raw()));
+        let value = qjs::JS_AtomToValue(raw, atom);
+        qjs::JS_FreeAtom(raw, atom);
+        if qjs::JS_IsException(value) {
+            return Err(JsError::Exception);
+        }
+        Ok(rquickjs::Value::from_raw(ctx, value))
+    }
+}
+
+// Plain messages containing only primitive data can be copied without a graph table.
+// Inspect descriptors so falling back to the graph algorithm never runs a getter twice.
+fn clone_flat_record<'js>(
+    ctx: Ctx<'js>,
+    input: Object<'js>,
+    prototype: Object<'js>,
+) -> JsResult<Option<Object<'js>>> {
+    use rquickjs::qjs;
+    let raw = ctx.as_raw().as_ptr();
+    unsafe {
+        if qjs::JS_GetClassID(input.as_raw()) != qjs::JS_GetClassID(prototype.as_raw())
+            || input.get_prototype().is_some_and(|p| p != prototype)
+        {
+            return Ok(None);
+        }
+        let copy = Object::new(ctx.clone())?;
+        let mut names = std::ptr::null_mut();
+        let mut len = 0;
+        if qjs::JS_GetOwnPropertyNames(
+            raw,
+            &mut names,
+            &mut len,
+            input.as_raw(),
+            (qjs::JS_GPN_ENUM_ONLY | qjs::JS_GPN_STRING_MASK) as i32,
+        ) < 0
+        {
+            return Err(JsError::Exception);
+        }
+        let mut result = Ok(Some(copy.clone()));
+        for i in 0..len {
+            let key = (*names.add(i as usize)).atom;
+            let mut desc = std::mem::MaybeUninit::uninit();
+            if qjs::JS_GetOwnProperty(raw, desc.as_mut_ptr(), input.as_raw(), key) != 1 {
+                result = Err(JsError::Exception);
+                break;
+            }
+            let desc = desc.assume_init();
+            qjs::JS_FreeValue(raw, desc.getter);
+            qjs::JS_FreeValue(raw, desc.setter);
+            if desc.flags & qjs::JS_PROP_GETSET as i32 != 0
+                || qjs::JS_IsObject(desc.value)
+                || qjs::JS_IsSymbol(desc.value)
+            {
+                qjs::JS_FreeValue(raw, desc.value);
+                result = Ok(None);
+                break;
+            }
+            // DefinePropertyValue consumes the descriptor's owned value, including on error.
+            if qjs::JS_DefinePropertyValue(
+                raw,
+                copy.as_raw(),
+                key,
+                desc.value,
+                qjs::JS_PROP_C_W_E as i32,
+            ) < 0
+            {
+                result = Err(JsError::Exception);
+                break;
+            }
+        }
+        qjs::JS_FreePropertyEnum(raw, names, len);
+        result
+    }
+}
+
 fn text_encoder<'js>(ctx: Ctx<'js>, input: String) -> JsResult<rquickjs::TypedArray<'js, u8>> {
     rquickjs::TypedArray::new_copy(ctx, input.as_bytes())
 }
@@ -523,6 +607,11 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
             ada_url::Url::can_parse(&input, base.as_deref())
         })?,
     )?;
+    host.set(
+        "cloneFlatRecord",
+        Function::new(ctx.clone(), clone_flat_record)?,
+    )?;
+    host.set("cloneClass", Function::new(ctx.clone(), clone_class)?)?;
     host.set("encodeUTF8", Function::new(ctx.clone(), text_encoder)?)?;
     host.set("textDecoder", Function::new(ctx.clone(), text_decoder)?)?;
     host.set("parseURL", Function::new(ctx.clone(), parse_page_url)?)?;
@@ -2778,7 +2867,26 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
         ctx.eval::<(), _>(include_str!("../../../vendor/web-streams-polyfill/polyfill.js"))?;
     }
     ctx.eval::<(), _>(HOST_EVENT_HELPERS_SCRIPT)?;
-    ctx.eval::<(), _>(WEB_APIS_BOOTSTRAP_SCRIPT)?;
+    // The bootstrap has no imports or exports. Share its compiled instructions, never its page objects.
+    static WEB_API_CODE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    static FIRST_PAGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+    if FIRST_PAGE.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        // A single-page process never needs to serialize a reusable module.
+        return ctx.eval(WEB_APIS_BOOTSTRAP_SCRIPT);
+    }
+    let init = if let Some(code) = WEB_API_CODE.get() {
+        // These bytes come exclusively from this process's QuickJS compiler and the static script below.
+        unsafe { Module::load(ctx.clone(), code) }?
+    } else {
+        let module = Module::declare(
+            ctx.clone(),
+            "agent-browser:web-apis",
+            WEB_APIS_BOOTSTRAP_SCRIPT,
+        )?;
+        let _ = WEB_API_CODE.set(module.write(Default::default())?);
+        module
+    };
+    init.eval()?.1.finish::<()>()?;
     Ok(())
 }
 
@@ -2878,7 +2986,7 @@ pub const HOST_EVENT_HELPERS_SCRIPT: &str = r#"
 })();
 "#;
 
-pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
+pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 (() => {
     const host = globalThis.__agentBrowserHostRef;
     delete globalThis.__agentBrowserHostRef;
@@ -4979,32 +5087,71 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     };
 
     // 9. MessageChannel & Worker
+    const portStates = new WeakMap();
+    const portGet = WeakMap.prototype.get.bind(portStates);
+    const portHas = WeakMap.prototype.has.bind(portStates);
+    const portSet = WeakMap.prototype.set.bind(portStates);
+    function messageTransfers(options) {
+        return options != null && options[Symbol.iterator] != null ? options : options?.transfer;
+    }
+    function transferPort(original) {
+        const state = portGet(original);
+        if (!state) throw new DOMException('Detached port', 'DataCloneError');
+        const copy = new MessagePort();
+        portSet(original, null);
+        portSet(copy, state);
+        state.port = copy;
+        state.started = false;
+        return copy;
+    }
     class MessagePort extends globalThis.EventTarget {
         constructor() {
             super();
-            this._peer = null;
+            portSet(this, { port:this, peer:null, started:false, pending:[] });
         }
-        postMessage(data) {
-            if (!this._peer) return;
-            const cloned = data === undefined ? undefined : JSON.parse(JSON.stringify(data));
-            const peer = this._peer;
-            globalThis.queueMicrotask(() => {
+        postMessage(data, options = []) {
+            const state = portGet(this);
+            const ports = [];
+            const cloned = cloneForMessage(data, messageTransfers(options), ports, this);
+            const target = state?.peer;
+            if (!target || ports.includes(target.port)) return;
+            const deliver = () => {
+                if (!target.started) { target.pending.push(deliver); return; }
+                const port = target.port;
                 const ev = new globalThis.Event('message');
                 ev.data = cloned;
-                peer.dispatchEvent(ev);
-                if (typeof peer.onmessage === 'function') peer.onmessage.call(peer, ev);
-            });
+                ev.ports = ports;
+                port.dispatchEvent(ev);
+                if (typeof port.onmessage === 'function') port.onmessage.call(port, ev);
+            };
+            if (target.started) globalThis.queueMicrotask(deliver);
+            else target.pending.push(deliver);
         }
-        start() {}
-        close() { this._peer = null; }
+        #handler = null;
+        get onmessage() { return this.#handler; }
+        set onmessage(fn) {
+            this.#handler = typeof fn === 'function' ? fn : null;
+            if (this.#handler) this.start();
+        }
+        start() {
+            const state = portGet(this);
+            if (!state || state.started) return;
+            state.started = true;
+            for (const deliver of state.pending) globalThis.queueMicrotask(deliver);
+            state.pending = [];
+        }
+        close() {
+            const state = portGet(this);
+            if (state?.peer) { state.peer.peer = null; state.peer = null; }
+        }
     }
     globalThis.MessagePort = MessagePort;
     globalThis.MessageChannel = class MessageChannel {
         constructor() {
             this.port1 = new MessagePort();
             this.port2 = new MessagePort();
-            this.port1._peer = this.port2;
-            this.port2._peer = this.port1;
+            const a = portGet(this.port1), b = portGet(this.port2);
+            a.peer = b; b.peer = a;
         }
     };
 
@@ -5476,7 +5623,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     };
     globalThis.URL = URL;
 
+    let isBlob, isFile;
     class Blob {
+        #brand;
+        static { isBlob = v => #brand in v; }
         constructor(parts = [], options = {}) {
             this.type = String(options.type ?? '');
             const byteChunks = [];
@@ -5583,6 +5733,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     globalThis.FileReader = FileReader;
 
     class File extends Blob {
+        #fileBrand;
+        static { isFile = v => #fileBrand in v; }
         constructor(parts, name, options = {}) {
             super(parts, options);
             this.name = String(name ?? '');
@@ -7093,16 +7245,39 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
 
 
     // Window.postMessage & Cross-Origin / Nested IFrame Hydration + Hit-Testing
-    globalThis.postMessage = function(data, _targetOrigin = '*', _transfer) {
-        const origin = String(globalThis.__postMessageSenderOrigin || (globalThis.location && globalThis.location.origin) || '');
-        const sourceWin = globalThis.__postMessageSenderWindow || globalThis;
-        const cloned = data === undefined ? undefined : JSON.parse(JSON.stringify(data));
+    let lastMessageURL, lastMessageOrigin;
+    function originOf(url) {
+        if (lastMessageURL !== url) {
+            lastMessageOrigin = host.parseURL(url, null)?.origin ?? 'null';
+            lastMessageURL = url;
+        }
+        return lastMessageOrigin;
+    }
+    function postToWindow(data, options, transfer, sourceWin, senderURL) {
+        const origin = originOf(senderURL);
+        const dictionary = options == null || typeof options === 'object' || typeof options === 'function';
+        const requested = dictionary ? options?.targetOrigin : options;
+        const target = requested === undefined ? '/' : String(requested);
+        let match;
+        if (target === '/') match = origin;
+        else if (target !== '*') {
+            const parsed = host.parseURL(target, senderURL);
+            if (!parsed) throw new DOMException('Invalid target origin', 'SyntaxError');
+            match = parsed.origin;
+        }
+        const ports = [];
+        const cloned = cloneForMessage(data, dictionary ? options?.transfer : transfer, ports);
+        if (match !== undefined && (match !== originOf(host.docStr('url')) ||
+            match === 'null' && !(target === '/' && sourceWin === globalThis))) return;
         const ev = new globalThis.Event('message');
         ev.data = cloned;
+        ev.ports = ports;
         ev.origin = origin;
         ev.source = sourceWin;
         globalThis.dispatchEvent(ev);
-        if (typeof globalThis.onmessage === 'function') globalThis.onmessage.call(globalThis, ev);
+    }
+    globalThis.postMessage = function(data, options, transfer) {
+        postToWindow(data, options, transfer, globalThis, host.docStr('url'));
     };
 
     globalThis.__ensureIframeLoaded = function(iframeEl, parentBaseUrl) {
@@ -7211,17 +7386,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             parent: {
                 document: globalThis.document,
                 window: globalThis,
-                postMessage(data, targetOrigin = '*') {
-                    const prevOrigin = globalThis.__postMessageSenderOrigin;
-                    const prevWin = globalThis.__postMessageSenderWindow;
-                    globalThis.__postMessageSenderOrigin = parsedLoc.origin;
-                    globalThis.__postMessageSenderWindow = frameWin;
-                    try {
-                        globalThis.postMessage(data, targetOrigin);
-                    } finally {
-                        globalThis.__postMessageSenderOrigin = prevOrigin;
-                        globalThis.__postMessageSenderWindow = prevWin;
-                    }
+                postMessage(data, options, transfer) {
+                    postToWindow(data, options, transfer, frameWin, parsedLoc.href);
                 }
             },
             addEventListener(type, cb) {
@@ -7460,16 +7626,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                 const workerInstance = this;
                 const workerSelf = {
                     navigator: globalThis.navigator,
-                    postMessage(msg) {
+                    postMessage(msg, options) {
                         if (workerInstance._terminated) return;
-                        let cloned = msg === undefined ? undefined : JSON.parse(JSON.stringify(msg));
-                        if (cloned && typeof cloned === 'object' && !Array.isArray(cloned) && !('ack' in cloned)) {
-                            cloned.ack = true;
-                        }
+                        const ports = [];
+                        const cloned = cloneForMessage(msg, messageTransfers(options), ports);
                         globalThis.setTimeout(() => {
                             if (workerInstance._terminated) return;
                             const ev = new globalThis.Event('message');
                             ev.data = cloned;
+                            ev.ports = ports;
                             workerInstance.dispatchEvent(ev);
                             if (typeof workerInstance.onmessage === 'function') {
                                 workerInstance.onmessage.call(workerInstance, ev);
@@ -7501,14 +7666,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
                 }
             }
         }
-        postMessage(data) {
+        postMessage(data, options) {
             if (this._terminated) return;
-            const cloned = data === undefined ? undefined : JSON.parse(JSON.stringify(data));
+            const ports = [];
+            const cloned = cloneForMessage(data, messageTransfers(options), ports);
 
             globalThis.setTimeout(() => {
                 if (this._terminated) return;
                 if (typeof this._workerOnMessage === 'function' || this._workerListeners.length > 0) {
-                    const wEv = { data: cloned };
+                    const wEv = { data: cloned, ports };
                     if (typeof this._workerOnMessage === 'function') this._workerOnMessage(wEv);
                     for (const l of this._workerListeners) l(wEv);
                     return;
@@ -8193,16 +8359,32 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             },
         });
     }
+    let isBitmap, copyBitmap;
     globalThis.ImageBitmap = class ImageBitmap {
+        #pixels;
+        #width;
+        #height;
+        static {
+            isBitmap = value => #pixels in value;
+            copyBitmap = (value, move) => {
+                if (!value.#pixels) throw new DOMException('Detached bitmap', 'DataCloneError');
+                const copy = new ImageBitmap(value.#width, value.#height, value.#pixels);
+                if (move) { value.#width = value.#height = 0; value.#pixels = null; }
+                return copy;
+            };
+        }
+        get width() { return this.#width; }
+        get height() { return this.#height; }
+        get _pixels() { return this.#pixels; }
         constructor(width, height, pixels = null) {
-            this.width = Number(width) || 0;
-            this.height = Number(height) || 0;
-            this._pixels = pixels ? new Uint8ClampedArray(pixels) : new Uint8ClampedArray(this.width * this.height * 4);
+            this.#width = Number(width) || 0;
+            this.#height = Number(height) || 0;
+            this.#pixels = pixels ? new Uint8ClampedArray(pixels) : new Uint8ClampedArray(this.#width * this.#height * 4);
         }
         close() {
-            this.width = 0;
-            this.height = 0;
-            this._pixels = null;
+            this.#width = 0;
+            this.#height = 0;
+            this.#pixels = null;
         }
     };
     globalThis.ImageBitmapRenderingContext = class ImageBitmapRenderingContext {
@@ -8229,21 +8411,40 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
             bitmap.close();
         }
     };
+    let isOffscreen, moveOffscreen;
     globalThis.OffscreenCanvas = class OffscreenCanvas {
-        constructor(width = 300, height = 150) {
-            this._el = document.createElement('canvas');
-            this._el.width = width;
-            this._el.height = height;
+        #el;
+        #hasContext = false;
+        static {
+            isOffscreen = v => #el in v;
+            moveOffscreen = v => {
+                if (!v.#el) throw new DOMException('Detached canvas', 'DataCloneError');
+                if (v.#hasContext) throw new DOMException('Canvas has a context', 'InvalidStateError');
+                const copy = new OffscreenCanvas(0, 0);
+                copy.#el = v.#el;
+                v.#el = null;
+                return copy;
+            };
         }
-        get width() { return this._el.width; }
-        set width(v) { this._el.width = v; }
-        get height() { return this._el.height; }
-        set height(v) { this._el.height = v; }
-        get _pixels() { return this._el._pixels; }
-        set _pixels(v) { this._el._pixels = v; }
-        getContext(type, attrs) { return this._el.getContext(type, attrs); }
+        constructor(width = 300, height = 150) {
+            this.#el = document.createElement('canvas');
+            this.#el.width = width;
+            this.#el.height = height;
+        }
+        get width() { return this.#el?.width ?? 0; }
+        set width(v) { this.#el.width = v; }
+        get height() { return this.#el?.height ?? 0; }
+        set height(v) { this.#el.height = v; }
+        get _pixels() { return this.#el._pixels; }
+        set _pixels(v) { this.#el._pixels = v; }
+        getContext(type, attrs) {
+            if (!this.#el) throw new DOMException('Detached canvas', 'InvalidStateError');
+            const context = this.#el.getContext(type, attrs);
+            if (context) this.#hasContext = true;
+            return context;
+        }
         convertToBlob(options = {}) {
-            return new Promise((resolve) => this._el.toBlob(resolve, options.type || 'image/png'));
+            return new Promise((resolve) => this.#el.toBlob(resolve, options.type || 'image/png'));
         }
     };
     globalThis.__decodeImageBlobSync = function(blob) {
@@ -8429,5 +8630,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     };
     globalThis.__syncNamedWindowIds();
 
+"#, include_str!("structured_clone.js"), r#"
 })();
-"#;
+"#);

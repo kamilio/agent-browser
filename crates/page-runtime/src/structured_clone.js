@@ -1,0 +1,183 @@
+    // Transfer validation precedes getters; ownership changes only after serialization.
+    const cloneForMessage = (() => {
+        const { create, setPrototypeOf, keys, defineProperty, getOwnPropertyDescriptor, getPrototypeOf } = Object;
+        const { Map, Set, Array, ArrayBuffer, Uint8Array, DataView, Date, RegExp, DOMException, Error } = globalThis;
+        const uncurry = fn => Function.prototype.call.bind(fn);
+        const mapHas = uncurry(Map.prototype.has), mapGet = uncurry(Map.prototype.get), mapSet = uncurry(Map.prototype.set);
+        const setHas = uncurry(Set.prototype.has), setAdd = uncurry(Set.prototype.add);
+        const mapEach = uncurry(Map.prototype.forEach), setEach = uncurry(Set.prototype.forEach);
+        const append = uncurry(Array.prototype.push), copyBytes = uncurry(Uint8Array.prototype.set);
+        const time = uncurry(Date.prototype.getTime);
+        const plainPrototype = Object.prototype, hasOwn = Object.hasOwn;
+        const boxed = new Map([Boolean,String,Number,BigInt].map(C => [C.name, uncurry(C.prototype.valueOf)]));
+        const regexSource = uncurry(getOwnPropertyDescriptor(RegExp.prototype, 'source').get);
+        const regexFlags = Object.entries({hasIndices:'d',global:'g',ignoreCase:'i',multiline:'m',
+            dotAll:'s',unicode:'u',unicodeSets:'v',sticky:'y'}).flatMap(([key, flag]) => {
+            const getter = getOwnPropertyDescriptor(RegExp.prototype, key)?.get;
+            return getter ? [[uncurry(getter), flag]] : [];
+        });
+        const kind = host.cloneClass;
+        const get = (proto, key) => Function.prototype.call.bind(getOwnPropertyDescriptor(proto, key).get);
+        const bufferProto = ArrayBuffer.prototype;
+        const detached = get(bufferProto, 'detached'), capacity = get(bufferProto, 'maxByteLength');
+        const byteLength = get(bufferProto, 'byteLength'), resizable = get(bufferProto, 'resizable');
+        const transferBuffer = Function.prototype.call.bind(bufferProto.transfer);
+        const typed = getPrototypeOf(Uint8Array.prototype);
+        const typedOffset = get(typed, 'byteOffset'), typedLength = get(typed, 'length');
+        const typedBuffer = get(typed, 'buffer'), dataBuffer = get(DataView.prototype, 'buffer');
+        const dataOffset = get(DataView.prototype, 'byteOffset'), dataLength = get(DataView.prototype, 'byteLength');
+        const typedValues = Function.prototype.call.bind(typed.values);
+        const stackOf = get(Error.prototype, 'stack');
+        const arrayTypes = new Map([Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array,
+            Int32Array, Uint32Array, BigInt64Array, BigUint64Array, Float32Array, Float64Array,
+            ...(typeof Float16Array === 'function' ? [Float16Array] : [])].map(C => [C.name, C]));
+        const errors = new Map([Error, EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError].map(C => [C.name, C]));
+        const platform = new Set();
+        // Browser objects implemented in JS share the engine's ordinary Object class.
+        for (const name of Object.getOwnPropertyNames(globalThis)) {
+            if (!/^[A-Z]/.test(name)) continue;
+            const C = getOwnPropertyDescriptor(globalThis, name).value;
+            if (typeof C === 'function' && C.prototype && C !== Object) platform.add(C.prototype);
+        }
+        const bad = () => { throw new DOMException('The value cannot be cloned', 'DataCloneError'); };
+        const read = record => record !== null && typeof record === 'object' ? record.value : record;
+        return function cloneForMessage(input, transfer, ports = [], sender = null) {
+            if (transfer === undefined && (input === null || typeof input !== 'object' && typeof input !== 'function' && typeof input !== 'symbol')) return input;
+            if (transfer === undefined && typeof input === 'object' && input !== globalThis &&
+                !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
+                const flat = host.cloneFlatRecord(input, plainPrototype);
+                if (flat) return flat;
+            }
+            const memory = new Map(), views = [], fills = [], moves = [];
+            if (transfer !== undefined) {
+                if (transfer === null || typeof transfer !== 'object' && typeof transfer !== 'function')
+                    throw new TypeError('Expected a transfer sequence');
+                // Web IDL consumes the entire sequence before running the transfer algorithm.
+                const items = [];
+                for (const item of transfer) {
+                    if (item === null || typeof item !== 'object' && typeof item !== 'function')
+                        throw new TypeError('Expected a transferable object');
+                    append(items, item);
+                }
+                for (const item of items) {
+                    if (mapHas(memory, item) || item === sender) bad();
+                    if (kind(item) !== 'ArrayBuffer' && !portHas(item) && !isBitmap(item) && !isOffscreen(item)) bad();
+                    const record = {value:undefined};
+                    mapSet(memory, item, record);
+                    append(moves, [item, record]);
+                }
+            }
+            function visit(v) {
+                if (typeof v === 'function' || typeof v === 'symbol') bad();
+                if (v === null || typeof v !== 'object') return v;
+                if (mapHas(memory, v)) return mapGet(memory, v);
+                const r = {value:undefined};
+                mapSet(memory, v, r);
+                const type = kind(v);
+                if (type === 'Proxy' || portHas(v) || isOffscreen(v)) bad();
+                if (type === 'Array' || type === 'Object' && !isFile(v) && !isBlob(v) && !isBitmap(v)) {
+                    if (type !== 'Array') {
+                        if (v === globalThis) bad();
+                        for (let p = getPrototypeOf(v); p !== null && p !== plainPrototype; p = getPrototypeOf(p)) {
+                            if (kind(p) === 'Proxy') break;
+                            if (setHas(platform, p)) bad();
+                        }
+                    }
+                    // A null prototype lets every own string key (including __proto__) be assigned as data.
+                    const dest = type === 'Array' ? setPrototypeOf(new Array(v.length), null) : create(null);
+                    r.value = dest;
+                    const names = keys(v);
+                    for (let i = 0; i < names.length; i++) {
+                        const key = names[i];
+                        if (!hasOwn(v, key)) continue;
+                        const val = visit(v[key]);
+                        dest[key] = read(val);
+                        if (val && typeof val === 'object' && dest[key] === undefined)
+                            append(fills, () => { dest[key] = read(val); });
+                    }
+                    setPrototypeOf(dest, type === 'Array' ? Array.prototype : plainPrototype);
+                    return r;
+                }
+                if (type === 'ArrayBuffer') {
+                    if (detached(v)) bad();
+                    r.value = new ArrayBuffer(byteLength(v), resizable(v) ? {maxByteLength:capacity(v)} : undefined);
+                    copyBytes(new Uint8Array(r.value), new Uint8Array(v));
+                } else if (mapHas(arrayTypes, type) || type === 'DataView') {
+                    const data = type === 'DataView';
+                    let offset, length;
+                    try {
+                        if (!data) typedValues(v); // Validate bounds, including after resize.
+                        offset = data ? dataOffset(v) : typedOffset(v);
+                        length = data ? dataLength(v) : typedLength(v);
+                    } catch { bad(); }
+                    const buffer = visit(data ? dataBuffer(v) : typedBuffer(v));
+                    const C = data ? DataView : mapGet(arrayTypes, type);
+                    append(views, () => { r.value = new C(buffer.value, offset, length); });
+                } else if (type === 'Map' || type === 'Set') {
+                    const map = type === 'Map';
+                    r.value = map ? new Map() : new Set();
+                    const entries = [];
+                    if (map) mapEach(v, (value, key) => append(entries, [key, value]));
+                    else setEach(v, value => append(entries, value));
+                    for (const entry of entries) {
+                        if (map) {
+                            const k = visit(entry[0]), value = visit(entry[1]);
+                            append(fills, () => mapSet(r.value, read(k), read(value)));
+                        } else {
+                            const value = visit(entry);
+                            append(fills, () => setAdd(r.value, read(value)));
+                        }
+                    }
+                } else if (type === 'Error' || type === 'DOMException') {
+                    const dom = type === 'DOMException';
+                    const name = v.name;
+                    const C = dom ? DOMException : mapGet(errors, name) || Error;
+                    const message = getOwnPropertyDescriptor(v, 'message');
+                    r.value = dom ? new DOMException(v.message, name) : message && 'value' in message ? new C(`${message.value}`) : new C();
+                    const stack = dom ? getOwnPropertyDescriptor(v, 'stack') : { value:stackOf(v) };
+                    if (stack && typeof stack.value === 'string')
+                        defineProperty(r.value, 'stack', {value:stack.value, configurable:true, writable:true});
+                    const cause = getOwnPropertyDescriptor(v, 'cause');
+                    if (!dom && cause && 'value' in cause) {
+                        const val = visit(cause.value);
+                        append(fills, () => defineProperty(r.value, 'cause', {value:read(val), configurable:true, writable:true}));
+                    }
+                } else if (isBitmap(v)) r.value = copyBitmap(v, false);
+                else if (type === 'Date') r.value = new Date(time(v));
+                else if (type === 'RegExp') {
+                    let flags = '';
+                    for (const [getter, flag] of regexFlags) if (getter(v)) flags += flag;
+                    r.value = new RegExp(regexSource(v), flags);
+                } else if (mapHas(boxed, type)) {
+                    r.value = Object(mapGet(boxed, type)(v));
+                } else if (type === 'Object' && isFile(v)) {
+                    r.value = new File([v._bytes], v.name, {type:v.type, lastModified:v.lastModified});
+                } else if (type === 'Object' && isBlob(v)) {
+                    r.value = new Blob([v._bytes], {type:v.type});
+                } else bad();
+                return r;
+            }
+            const root = visit(input);
+            for (let i = 0; i < moves.length; i++) {
+                const item = moves[i][0], record = moves[i][1];
+                if (portHas(item)) {
+                    record.value = transferPort(item);
+                    append(ports, record.value);
+                } else if (isBitmap(item)) record.value = copyBitmap(item, true);
+                else if (isOffscreen(item)) record.value = moveOffscreen(item);
+                else {
+                    if (detached(item)) bad();
+                    try { record.value = transferBuffer(item); } catch { bad(); }
+                }
+            }
+            for (let i = 0; i < views.length; i++) views[i]();
+            for (let i = 0; i < fills.length; i++) fills[i]();
+            return read(root);
+        };
+    })();
+    Object.defineProperty(globalThis, 'structuredClone', {
+        configurable:true, writable:true, value:function structuredClone(value) {
+            if (!arguments.length) throw new TypeError('Missing value');
+            return cloneForMessage(value, arguments[1]?.transfer);
+        }
+    });

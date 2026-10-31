@@ -483,8 +483,8 @@
         const st = event[EV_STATE];
         if (st.dispatching) throw new Error('Event is already being dispatched');
         const rawPath = host.eventPath(targetId, st.type);
-        const objPath = rawPath.map(resolveTargetObject);
-        const targetObj = resolveTargetObject(targetId);
+        const objPath = targetId === 0 ? [globalThis] : rawPath.map(resolveTargetObject);
+        const targetObj = objPath[0];
 
         st.target = targetObj;
         st.path = objPath;
@@ -492,21 +492,16 @@
         st.stopped = false;
         st.immediate = false;
 
-        const steps = [];
-        for (let i = rawPath.length - 1; i >= 1; i--) {
-            steps.push([rawPath[i], 1]);
-        }
-        steps.push([targetId, 2]);
-        if (st.bubbles) {
-            for (let i = 1; i < rawPath.length; i++) {
-                steps.push([rawPath[i], 3]);
-            }
-        }
-
+        // Walk towards the target, then back through its ancestors if this event bubbles.
+        const pivot = rawPath.length - 1;
+        const last = st.bubbles ? 2 * pivot : pivot;
         try {
-            for (const [stepTargetId, phase] of steps) {
+            for (let i = 0; i <= last; i++) {
+                const phase = i < pivot ? 1 : i === pivot ? 2 : 3;
+                const index = i < pivot ? pivot - i : i - pivot;
+                const stepTargetId = rawPath[index];
                 if (st.stopped) break;
-                const currentTargetObj = resolveTargetObject(stepTargetId);
+                const currentTargetObj = objPath[index];
                 st.currentTarget = currentTargetObj;
                 st.eventPhase = phase;
 
