@@ -1,6 +1,6 @@
-//! Run upstream classic window scripts offline, with optional static fetch fixtures:
+//! Run upstream static testharness HTML pages and classic window scripts offline, with optional static fetch fixtures:
 //! cargo run --example wpt_window -- tmp/wpt --resource url/resources/IdnaTestV2.json tmp/wpt/url/IdnaTestV2.any.js
-use agent_browser_page_runtime::{Limits, PageRuntime};
+use agent_browser_page_runtime::{DocumentQueries, Limits, PageRuntime, parse_html_document};
 use std::{env, error::Error, fs, path::Path, time::Duration};
 
 const REPORT: &str = r#"setup({output:false});
@@ -14,9 +14,14 @@ fn static_file(root: &Path, path: &Path) -> Result<String, Box<dyn Error>> {
     let file = path.canonicalize()?;
     file.strip_prefix(root)?;
     if file
-        .file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| n.contains(".sub.") || n.ends_with(".py"))
+        .ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(root))
+        .any(|dir| dir.join("__dir__.headers").exists())
+        || file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.contains(".sub.") || n.ends_with(".py"))
         || file
             .with_file_name(format!(
                 "{}.headers",
@@ -37,12 +42,71 @@ fn run(
 ) -> Result<bool, Box<dyn Error>> {
     let path = path.canonicalize()?;
     let name = path.strip_prefix(root)?.to_str().ok_or("non-UTF8 path")?;
+    let source = static_file(root, &path)?;
+    if name.ends_with(".html") {
+        if name.contains(".https.") || name.ends_with("-manual.html") {
+            return Err("expected an automated HTTP window test".into());
+        }
+        let url = format!("http://web-platform.test/{name}");
+        let tree = parse_html_document(&source, &url, None)?;
+        let mut variants = Vec::new();
+        let mut timeout = Duration::from_secs(10);
+        for id in DocumentQueries::get_elements_by_tag_name(&tree, tree.root(), "meta")? {
+            let meta = tree.get(id)?;
+            let content = meta.get_attribute("content").unwrap_or("");
+            match meta.get_attribute("name") {
+                Some("timeout") if content == "long" => timeout = Duration::from_secs(60),
+                Some("variant") if content.is_empty() || content.starts_with(['?', '#']) => {
+                    variants.push(content)
+                }
+                Some("variant") => return Err(format!("unsupported variant: {content}").into()),
+                _ => {}
+            }
+        }
+        let base = ada_url::Url::parse(tree.first_base_href().unwrap_or(&url), Some(&url))
+            .map_err(|e| e.to_string())?;
+        let mut scripts = Vec::new();
+        for id in DocumentQueries::get_elements_by_tag_name(&tree, tree.root(), "script")? {
+            let Some(src) = tree.get(id)?.get_attribute("src") else {
+                continue;
+            };
+            let script = ada_url::Url::parse(src, Some(base.href())).map_err(|e| e.to_string())?;
+            if script.origin().as_str() != "http://web-platform.test" || !script.search().is_empty()
+            {
+                return Err(format!("script needs the WPT HTTP server: {src}").into());
+            }
+            let relative = script.pathname().trim_start_matches('/');
+            if !matches!(
+                relative,
+                "resources/testharness.js" | "resources/testharnessreport.js"
+            ) {
+                scripts.push((
+                    script.href().to_owned(),
+                    static_file(root, &root.join(relative))?,
+                ));
+            }
+        }
+        if variants.is_empty() {
+            variants.push("");
+        }
+        let mut ok = true;
+        for variant in variants {
+            ok &= run_page(
+                &format!("{name}{variant}"),
+                &source,
+                harness,
+                resources,
+                &scripts,
+                timeout,
+            )?;
+        }
+        return Ok(ok);
+    }
     let window = name
         .strip_suffix(".js")
         .filter(|s| s.ends_with(".any") || s.ends_with(".window"))
         .map(|s| format!("{s}.html"))
         .ok_or("expected .any.js or .window.js")?;
-    let source = static_file(root, &path)?;
     let mut timeout = Duration::from_secs(10);
     let mut variants = Vec::new();
     let mut scripts = Vec::new();
@@ -58,7 +122,9 @@ fn run(
             Some(("global", globals)) if globals.split(',').any(|g| g.trim() == "window") => {}
             Some(("title", text)) => title = Some(text),
             Some(("timeout", "long")) => timeout = Duration::from_secs(60),
-            Some(("variant", v)) if v.is_empty() || v.starts_with(['?', '#']) => variants.push(v),
+            Some(("variant", v)) if v.is_empty() || v.starts_with(['?', '#']) => {
+                variants.push(v.to_owned())
+            }
             Some(("script", src))
                 if !src.contains([':', '?', '#', '%', '\\']) && !src.starts_with("//") =>
             {
@@ -67,13 +133,13 @@ fn run(
                 } else {
                     path.parent().unwrap().join(src)
                 };
-                scripts.push((src, static_file(root, &file)?));
+                scripts.push((src.to_owned(), static_file(root, &file)?));
             }
             _ => return Err(format!("unsupported window metadata: {meta}").into()),
         }
     }
     if variants.is_empty() {
-        variants.push("");
+        variants.push(String::new());
     }
     let mut html = String::from("<!doctype html><meta charset=utf-8>");
     if let Some(title) = title {
@@ -99,52 +165,68 @@ fn run(
         "<div id=log></div><script src=\"/{}\"></script>",
         name.replace('&', "&amp;").replace('"', "&quot;")
     ));
+    scripts.push((format!("/{name}"), source));
     let mut ok = true;
     for variant in variants {
-        let url = format!("{window}{variant}");
-        let mut page = PageRuntime::load_html_with_setup(
-            Limits {
-                memory_bytes: 64 << 20,
-                stack_bytes: 2 << 20,
-                source_bytes: 4 << 20,
-            },
+        ok &= run_page(
+            &format!("{window}{variant}"),
             &html,
-            &format!("http://web-platform.test/{url}"),
-            None,
+            harness,
+            resources,
+            &scripts,
             timeout,
-            |page| {
-                page.register_module("/resources/testharness.js", harness)?;
-                page.register_module("/resources/testharnessreport.js", REPORT)?;
-                for (src, code) in &scripts {
-                    page.register_module(src, code)?;
-                }
-                for (src, body) in resources {
-                    page.register_virtual_response(src, 200, body)?;
-                }
-                page.register_module(&format!("/{name}"), &source)
-            },
         )?;
-        let mut elapsed = Duration::ZERO;
-        loop {
-            if page.evaluate_to_string("typeof __wptResults", "report.js", timeout)? == "string" {
-                println!(
-                    "{url}: {}",
-                    page.evaluate_to_string("__wptResults", "report.js", timeout)?
-                );
-                ok &= page.evaluate_to_string("String(__wptOK)", "report.js", timeout)? == "true";
-                break;
-            }
-            if elapsed >= timeout {
-                eprintln!("{url}: test harness did not complete");
-                ok = false;
-                break;
-            }
-            let step = Duration::from_millis(100);
-            page.advance_timers(step, timeout)?;
-            elapsed += step;
-        }
     }
     Ok(ok)
+}
+
+fn run_page(
+    url: &str,
+    html: &str,
+    harness: &str,
+    resources: &[(String, String)],
+    scripts: &[(String, String)],
+    timeout: Duration,
+) -> Result<bool, Box<dyn Error>> {
+    let mut page = PageRuntime::load_html_with_setup(
+        Limits {
+            memory_bytes: 64 << 20,
+            stack_bytes: 2 << 20,
+            source_bytes: 4 << 20,
+        },
+        html,
+        &format!("http://web-platform.test/{url}"),
+        None,
+        timeout,
+        |page| {
+            page.register_module("/resources/testharness.js", harness)?;
+            page.register_module("/resources/testharnessreport.js", REPORT)?;
+            for (src, code) in scripts {
+                page.register_module(src, code)?;
+            }
+            for (src, body) in resources {
+                page.register_virtual_response(src, 200, body)?;
+            }
+            Ok(())
+        },
+    )?;
+    let mut elapsed = Duration::ZERO;
+    loop {
+        if page.evaluate_to_string("typeof __wptResults", "report.js", timeout)? == "string" {
+            println!(
+                "{url}: {}",
+                page.evaluate_to_string("__wptResults", "report.js", timeout)?
+            );
+            return Ok(page.evaluate_to_string("String(__wptOK)", "report.js", timeout)? == "true");
+        }
+        if elapsed >= timeout {
+            eprintln!("{url}: test harness did not complete");
+            return Ok(false);
+        }
+        let step = Duration::from_millis(100);
+        page.advance_timers(step, timeout)?;
+        elapsed += step;
+    }
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
