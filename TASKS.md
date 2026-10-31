@@ -39,7 +39,10 @@
   In 15 serialization and body fixtures, 546/553 passed (418 before), including
   112/112 XML element cases and 26/26 Document.body cases. Two XMLSerializer
   namespace assertions and five scripting-dependent noscript cases still fail.
-  Across all 61 offline html5lib URL variants, 1,381/1,945 pass (1,335 before).
+  The named character reference fixture passes 2,231/2,231 (321 before).
+  Across all 61 offline html5lib URL variants, 1,394/1,945 pass (1,381 before);
+  no prior pass was lost. Tokenized attributes retain their names and a DOM
+  budget error stops parsing instead of silently dropping the attribute.
   CDATA now passes 23/23 document and 15/15 fragment cases; the adjusted
   current node's namespace determines whether the content is text or a comment.
   Whole-string and single-character document writes each pass 1,633/1,739
@@ -47,11 +50,13 @@
   insertion fixtures pass 46/62. Writes update existing nodes before close.
   Written scripts, parser-script insertion points, nested frame realms, lone
   surrogates in new input and parser mutation notifications remain open.
-  In 21 paired release runs, 30,000 cached frame reads were 11.91 ms faster,
-  200 frame creations were flat, and 40 ordinary parses were 0.27 ms slower;
-  that ordinary-parser regression remains open. 10k/20k character writes took
-  12.09/23.98 ms. Live Zoom captured both cameras and four audible seconds each
-  way with zero measured gap; departure and both process exits were verified.
+  HTML element wrappers now use the local name without copying the namespace.
+  All 596 createElementNS cases pass. In 35 paired release runs, 40 ordinary
+  parses used 0.60 ms less CPU than the streaming release and 0.50 ms less
+  than its predecessor; 200 frame creations were within 0.03 ms of both.
+  Entity-heavy markup fell from 30.80 to 5.14 ms CPU; text with literal
+  ampersands fell from 14.43 to 0.67 ms. Live Zoom captured both cameras and
+  four audible seconds each way with zero gap, no bots left and both processes gone.
   HTML response bytes now honor BOMs, HTTP charset, meta declarations and
   inherited frame encoding; XML uses its declaration when there is no BOM or
   transport charset. Ten offline DOMParser, BOM and meta fixtures pass 15/15

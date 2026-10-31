@@ -1431,17 +1431,23 @@ pub fn install_dom_bindings<'js>(
         let st = state.clone();
         host.set(
             "nodeInfo",
-            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: i64| -> JsResult<_> {
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: i64| -> JsResult<_> {
                 let dom = st.borrow();
                 let node = dom
                     .tree
                     .get(NodeId(id as u64))
                     .map_err(|e| throw_dom_err(&ctx, e))?;
-                Ok(rquickjs::prelude::List((
+                // Most wrappers need only an HTML element's original local name.
+                if node.is_html_element() {
+                    return Ok(rquickjs::String::from_str(ctx, &node.tag_name)?.into_value());
+                }
+                let info = (
                     node.kind.node_type(),
                     node.tag_name.clone(),
                     node.namespace_uri.clone(),
-                )))
+                );
+                drop(dom);
+                rquickjs::IntoJs::into_js(rquickjs::prelude::List(info), &ctx)
             })?,
         )?;
     }

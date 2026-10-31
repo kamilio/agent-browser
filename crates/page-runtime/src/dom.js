@@ -1604,8 +1604,14 @@
     class Element extends Node {
         get tagName() { return this.nodeName; }
         get prefix() { return host.getContent(this[ID], 'prefix') || null; }
-        get localName() { return host.nodeInfo(this[ID])[1]; }
-        get namespaceURI() { return host.nodeInfo(this[ID])[2] || null; }
+        get localName() {
+            const info = host.nodeInfo(this[ID]);
+            return typeof info === 'string' ? info : info[1];
+        }
+        get namespaceURI() {
+            const info = host.nodeInfo(this[ID]);
+            return typeof info === 'string' ? htmlNS : info[2] || null;
+        }
         get id() { return this.getAttribute('id') ?? ''; }
         set id(v) { this.setAttribute('id', String(v)); }
         get className() { return this.getAttribute('class') ?? ''; }
@@ -4459,10 +4465,11 @@
             host.nodeType(id);
             return existing;
         }
-        const info = typeof htmlTag === 'string' ? null : host.nodeInfo(id);
-        const kindCode = info ? info[0] : 1;
-        const ns = info ? info[2] : htmlNS;
-        const local = info ? info[1] : asciiLowerName(htmlTag);
+        const info = typeof htmlTag === 'string' ? asciiLowerName(htmlTag) : host.nodeInfo(id);
+        const html = typeof info === 'string';
+        const kindCode = html ? 1 : info[0];
+        const ns = html ? htmlNS : info[2];
+        const local = html ? info : info[1];
         let proto = Node.prototype;
         if (kindCode === 9) proto = Document.prototype;
         else if (kindCode === 11) proto = DocumentFragment.prototype;
