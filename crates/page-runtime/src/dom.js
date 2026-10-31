@@ -1461,20 +1461,22 @@
         get childElementCount() { return this.children.length; }
         get innerHTML() { return host.serializeHTML(this[ID], false); }
         set innerHTML(v) {
-            const removedNodes = this.childNodes;
-            host.setContent(this[ID], 'setInnerHTML', String(v ?? ''), '');
+            const markup = typeof v === 'string' ? v : v === null ? '' : `${v}`;
+            const target = host.hasMutationObservers ? (wrapNode(host.navOne(this[ID], 'templateContent')) ?? this) : null;
+            const removedNodes = target?.childNodes;
+            host.setContent(this[ID], 'setInnerHTML', markup, '');
             if (typeof globalThis.__syncNamedWindowIds === 'function') {
                 globalThis.__syncNamedWindowIds();
             }
-            if (typeof globalThis.__notifyMutation === 'function') {
-                globalThis.__notifyMutation('childList', this, {
-                    addedNodes: this.childNodes,
+            if (target) {
+                globalThis.__notifyMutation('childList', target, {
+                    addedNodes: target.childNodes,
                     removedNodes,
                 });
             }
         }
         get outerHTML() { return host.serializeHTML(this[ID], true); }
-        set outerHTML(v) { host.setContent(this[ID], 'setOuterHTML', String(v ?? ''), ''); }
+        set outerHTML(v) { host.setContent(this[ID], 'setOuterHTML', typeof v === 'string' ? v : v === null ? '' : `${v}`, ''); }
         insertAdjacentHTML(pos, html) {
             host.setContent(this[ID], 'insertAdjacentHTML', String(pos), String(html ?? ''));
             if (typeof globalThis.__notifyMutation === 'function') {

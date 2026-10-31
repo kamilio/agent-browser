@@ -614,6 +614,29 @@ fn html_getters_preserve_character_data_code_units_while_escaping() {
 }
 
 #[test]
+fn fragment_setters_convert_markup_before_observing_replaced_children() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<template></template>",
+        "https://example.test/",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const tpl = document.querySelector('template'), observer = new MutationObserver(() => {});
+        const old = document.createTextNode('old');
+        tpl.innerHTML = {toString() {
+            tpl.content.appendChild(old);
+            observer.observe(tpl.content, { childList:true });
+            return 'new';
+        }};
+        const [change] = observer.takeRecords();
+        if (change.target !== tpl.content || change.removedNodes[0] !== old ||
+            change.addedNodes[0] !== tpl.content.firstChild) throw Error('wrong replace-all record');
+    "#).unwrap();
+}
+
+#[test]
 fn character_data_preserves_utf16_and_updates_only_affected_range_boundaries() {
     let mut page = PageRuntime::from_html(
         default_limits(),
