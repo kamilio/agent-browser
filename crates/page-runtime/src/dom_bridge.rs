@@ -1834,6 +1834,7 @@ pub fn install_dom_bindings<'js>(
                             (node.kind != agent_browser_dom::NodeKind::Document)
                                 .then_some(dom.tree.node_document(nid))
                         }),
+                        "body" => dom.tree.document_body(nid),
                         "doctype" | "documentElement" => dom.tree.get(nid).map(|node| {
                             let kind = if op == "doctype" {
                                 agent_browser_dom::NodeKind::Doctype

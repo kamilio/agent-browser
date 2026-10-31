@@ -3555,7 +3555,18 @@
         get scrollingElement() { return this.documentElement || this.body; }
         get head() { return this === docObj ? documentNode('head') : this.querySelector('html > head'); }
         get currentScript() { return this === docObj ? wrapNode(host.docNode('currentScript')) : null; }
-        get body() { return this === docObj ? documentNode('body') : this.querySelector('html > body'); }
+        get body() { return this === docObj ? documentNode('body') : wrapNode(host.navOne(this[ID], 'body')); }
+        set body(value) {
+            if (value != null && !(value instanceof HTMLElement)) throw new TypeError('Expected an HTMLElement');
+            if (!(value instanceof HTMLBodyElement || value instanceof HTMLFrameSetElement))
+                throw new DOMException('Expected a body or frameset', 'HierarchyRequestError');
+            const current = this.body;
+            if (value === current) return;
+            const root = this.documentElement;
+            if (!root) throw new DOMException('Document has no root element', 'HierarchyRequestError');
+            if (current) root.replaceChild(value, current);
+            else root.appendChild(value);
+        }
         get forms() {
             const list = this.querySelectorAll('form');
             for (const f of list) {

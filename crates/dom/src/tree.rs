@@ -2156,10 +2156,23 @@ impl DocumentTree {
     }
 
     pub fn body(&self) -> Result<Option<NodeId>, DomError> {
-        let Some(html) = self.document_element()? else {
+        self.document_body(self.root)
+    }
+
+    pub fn document_body(&self, doc: NodeId) -> Result<Option<NodeId>, DomError> {
+        let Some(root) = self
+            .get(doc)?
+            .children
+            .iter()
+            .filter_map(|id| self.nodes.get(id))
+            .find(|node| node.kind == NodeKind::Element)
+        else {
             return Ok(None);
         };
-        Ok(self.get(html)?.children.iter().copied().find(|&id| {
+        if !root.is_html_element() || root.tag_name != "html" {
+            return Ok(None);
+        }
+        Ok(root.children.iter().copied().find(|&id| {
             self.nodes.get(&id).is_some_and(|n| {
                 n.is_html_element() && matches!(n.tag_name.as_str(), "body" | "frameset")
             })
