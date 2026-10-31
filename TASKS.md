@@ -32,6 +32,8 @@
   82/82 offline with the VP9 MP4 supplied. Video elements now use the track's
   display dimensions. These tests do not verify decoded MP4 pixels. The separate
   RGB copy fixture passes 86/354; YUV and color-space conversion remain open.
+  On the MP4 build, 12,000 camera size reads fell from 275 to 206 ms. Live Zoom
+  received both tones with 0 ms maximum gap, both camera tiles and a clean departure.
   The offline HTML runner passed 76/76 file-input, File API and drag-data
   cases. Color input passed 227/227 parsing, color-space, alpha and type-change
   cases. Input transitions passed 380/380 plus 82/82 for week/month, and input

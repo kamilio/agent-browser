@@ -2415,17 +2415,11 @@
             return new globalThis.MediaStream([track]);
         }
         get width() {
-            if (this.tagName === 'IMG') {
-                const attrW = this.getAttribute('width');
-                if (attrW !== null) return Number(attrW) || 0;
-                return this.naturalWidth;
-            }
-            const rawAttr = this.getAttribute('width');
-            if (rawAttr !== null) {
-                const w = Number(rawAttr);
-                return Number.isFinite(w) && w >= 0 ? w : 300;
-            }
-            return 300;
+            const raw = this.getAttribute('width');
+            const size = Number(raw);
+            if (raw !== null && size > 0 && Number.isFinite(size)) return size;
+            if (this.tagName === 'IMG') return raw === null ? this.naturalWidth : size || 0;
+            return raw !== null && Number.isFinite(size) && size >= 0 ? size : 300;
         }
         set width(v) {
             const nextW = Math.max(0, Math.floor(Number(v) || 0));
@@ -2436,17 +2430,11 @@
             }
         }
         get height() {
-            if (this.tagName === 'IMG') {
-                const attrH = this.getAttribute('height');
-                if (attrH !== null) return Number(attrH) || 0;
-                return this.naturalHeight;
-            }
-            const rawAttr = this.getAttribute('height');
-            if (rawAttr !== null) {
-                const h = Number(rawAttr);
-                return Number.isFinite(h) && h >= 0 ? h : 150;
-            }
-            return 150;
+            const raw = this.getAttribute('height');
+            const size = Number(raw);
+            if (raw !== null && size > 0 && Number.isFinite(size)) return size;
+            if (this.tagName === 'IMG') return raw === null ? this.naturalHeight : size || 0;
+            return raw !== null && Number.isFinite(size) && size >= 0 ? size : 150;
         }
         set height(v) {
             const nextH = Math.max(0, Math.floor(Number(v) || 0));
