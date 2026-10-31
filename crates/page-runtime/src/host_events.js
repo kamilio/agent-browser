@@ -10,6 +10,7 @@
         st.dispatching = true;
         st.stopped = false;
         st.immediate = false;
+        st.canceled = false;
         st.isTrusted = true;
         return ev;
     };
@@ -51,7 +52,7 @@
 
     globalThis.__agentBrowserEndHostDispatch = function(ev) {
         const st = ev[EV_STATE];
-        st.dispatching = false;
+        st.dispatching = st.stopped = st.immediate = false;
         st.eventPhase = 0;
         st.currentTarget = null;
         st.path = [];

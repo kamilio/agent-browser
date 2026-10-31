@@ -50,45 +50,45 @@
         return { capture: false, once: false, passive: false, signal: null };
     }
 
+    const defineEventProperty = Object.defineProperty;
+    const trustedDescriptor = {
+        __proto__: null,
+        enumerable: true,
+        get() { return this[EV_STATE].isTrusted; },
+    };
+    // Check arity before a subclass forwards an omitted type as explicit undefined.
+    function defaultEventInit(argumentCount) {
+        if (!argumentCount) throw new TypeError('Expected an event type');
+        return null;
+    }
     class Event {
-        constructor(type, init = {}) {
-            if (typeof type !== 'string' || type.length > 256) {
-                throw new TypeError('Invalid event type');
-            }
-            if (init !== undefined && (typeof init !== 'object' || init === null)) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
+            if (typeof type !== 'string') type = `${type}`;
+            if (type.length > 256) throw new TypeError('Invalid event type');
+            if (init != null && typeof init !== 'object' && typeof init !== 'function') {
                 throw new TypeError('Invalid event init dictionary');
             }
             this[EV_STATE] = {
-                type: String(type),
-                bubbles: Boolean(init && init.bubbles),
-                cancelable: Boolean(init && init.cancelable),
-                composed: Boolean(init && init.composed),
-                detail: init && 'detail' in init ? init.detail : null,
-                target: null,
-                currentTarget: null,
-                eventPhase: 0,
-                path: [],
-                dispatching: false,
-                initialized: true,
-                canceled: false,
-                stopped: false,
-                immediate: false,
-                passive: false,
-                isTrusted: Boolean(init && init.__trusted),
+                __proto__: null,
+                type,
+                bubbles: Boolean(init?.bubbles),
+                cancelable: Boolean(init?.cancelable),
+                composed: Boolean(init?.composed),
+                isTrusted: Boolean(init?.__trusted),
                 timeStamp: host.eventTime(),
             };
+            defineEventProperty(this, 'isTrusted', trustedDescriptor);
         }
         get type() { return this[EV_STATE].type; }
         get bubbles() { return this[EV_STATE].bubbles; }
         get cancelable() { return this[EV_STATE].cancelable; }
         get composed() { return this[EV_STATE].composed; }
-        get target() { return this[EV_STATE].target; }
-        get currentTarget() { return this[EV_STATE].currentTarget; }
-        get eventPhase() { return this[EV_STATE].eventPhase; }
-        get defaultPrevented() { return this[EV_STATE].canceled; }
-        get isTrusted() { return this[EV_STATE].isTrusted; }
+        get target() { return this[EV_STATE].target ?? null; }
+        get currentTarget() { return this[EV_STATE].currentTarget ?? null; }
+        get eventPhase() { return this[EV_STATE].eventPhase ?? 0; }
+        get defaultPrevented() { return this[EV_STATE].canceled ?? false; }
         get timeStamp() { return this[EV_STATE].timeStamp; }
-        get cancelBubble() { return this[EV_STATE].stopped; }
+        get cancelBubble() { return this[EV_STATE].stopped ?? false; }
         set cancelBubble(v) { if (v) this.stopPropagation(); }
         get returnValue() { return !this[EV_STATE].canceled; }
         set returnValue(v) { if (!v) this.preventDefault(); }
@@ -108,9 +108,11 @@
             return st.dispatching ? st.path.slice() : [];
         }
         initEvent(type, bubbles = false, cancelable = false) {
+            if (!arguments.length) throw new TypeError('Expected an event type');
+            type = `${type}`;
             const st = this[EV_STATE];
             if (st.dispatching) return;
-            st.type = String(type);
+            st.type = type;
             st.initialized = true;
             st.target = null;
             st.isTrusted = false;
@@ -135,8 +137,9 @@
     });
 
     class CustomEvent extends Event {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
+            this[EV_STATE].detail = init?.detail ?? null;
         }
         get detail() { return this[EV_STATE].detail; }
         initCustomEvent(type, bubbles = false, cancelable = false, detail = null) {
@@ -147,29 +150,29 @@
     }
 
     class UIEvent extends Event {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
             this.view = (init && init.view) || null;
-            this.detail = Number((init && init.detail) || 0);
+            this.detail = init?.detail | 0;
         }
     }
     class MouseEvent extends UIEvent {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
-            this.clientX = Number((init && init.clientX) || 0);
-            this.clientY = Number((init && init.clientY) || 0);
-            this.pageX = Number((init && (init.pageX ?? init.clientX)) || 0);
-            this.pageY = Number((init && (init.pageY ?? init.clientY)) || 0);
-            this.screenX = Number((init && init.screenX) || 0);
-            this.screenY = Number((init && init.screenY) || 0);
-            this.offsetX = Number((init && (init.offsetX ?? init.clientX)) || 0);
-            this.offsetY = Number((init && (init.offsetY ?? init.clientY)) || 0);
-            this.button = Number((init && init.button) || 0);
-            this.buttons = Number((init && init.buttons) || 0);
-            this.ctrlKey = Boolean(init && init.ctrlKey);
-            this.shiftKey = Boolean(init && init.shiftKey);
-            this.altKey = Boolean(init && init.altKey);
-            this.metaKey = Boolean(init && init.metaKey);
+            this.clientX = +(init?.clientX ?? 0);
+            this.clientY = +(init?.clientY ?? 0);
+            this.pageX = +(init?.pageX ?? init?.clientX ?? 0);
+            this.pageY = +(init?.pageY ?? init?.clientY ?? 0);
+            this.screenX = +(init?.screenX ?? 0);
+            this.screenY = +(init?.screenY ?? 0);
+            this.offsetX = +(init?.offsetX ?? init?.clientX ?? 0);
+            this.offsetY = +(init?.offsetY ?? init?.clientY ?? 0);
+            this.button = +(init?.button ?? 0);
+            this.buttons = +(init?.buttons ?? 0);
+            this.ctrlKey = !!init?.ctrlKey;
+            this.shiftKey = !!init?.shiftKey;
+            this.altKey = !!init?.altKey;
+            this.metaKey = !!init?.metaKey;
             this.relatedTarget = (init && init.relatedTarget) || null;
         }
         getModifierState(key) {
@@ -181,30 +184,30 @@
         }
     }
     class PointerEvent extends MouseEvent {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
-            this.pointerId = Number((init && init.pointerId) ?? 1);
+            this.pointerId = +(init?.pointerId ?? 1);
             this.pointerType = (init && 'pointerType' in init) ? String(init.pointerType ?? '') : 'mouse';
             this.isPrimary = init && 'isPrimary' in init ? Boolean(init.isPrimary) : true;
-            this.width = Number((init && init.width) ?? 1);
-            this.height = Number((init && init.height) ?? 1);
-            this.pressure = Number((init && init.pressure) ?? 0);
-            this.tangentialPressure = Number((init && init.tangentialPressure) ?? 0);
-            this.tiltX = Number((init && init.tiltX) ?? 0);
-            this.tiltY = Number((init && init.tiltY) ?? 0);
-            this.twist = Number((init && init.twist) ?? 0);
+            this.width = +(init?.width ?? 1);
+            this.height = +(init?.height ?? 1);
+            this.pressure = +(init?.pressure ?? 0);
+            this.tangentialPressure = +(init?.tangentialPressure ?? 0);
+            this.tiltX = +(init?.tiltX ?? 0);
+            this.tiltY = +(init?.tiltY ?? 0);
+            this.twist = +(init?.twist ?? 0);
             this._coalescedEvents = (init && Array.isArray(init.coalescedEvents)) ? init.coalescedEvents.slice() : null;
-            this._predictedEvents = (init && Array.isArray(init.predictedEvents)) ? init.predictedEvents.slice() : [];
+            this._predictedEvents = Array.isArray(init?.predictedEvents) ? init.predictedEvents.slice() : null;
         }
         getCoalescedEvents() {
             return this._coalescedEvents ? this._coalescedEvents.slice() : [this];
         }
         getPredictedEvents() {
-            return this._predictedEvents.slice();
+            return this._predictedEvents?.slice() ?? [];
         }
     }
     class WheelEvent extends MouseEvent {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
             this.deltaX = Number((init && init.deltaX) || 0);
             this.deltaY = Number((init && init.deltaY) || 0);
@@ -234,7 +237,7 @@
         return arr;
     }
     class TouchEvent extends UIEvent {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
             this.touches = makeTouchList(init && init.touches);
             this.targetTouches = makeTouchList(init && init.targetTouches);
@@ -246,13 +249,13 @@
         }
     }
     class FocusEvent extends UIEvent {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
             this.relatedTarget = (init && init.relatedTarget) || null;
         }
     }
     class KeyboardEvent extends UIEvent {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
             this.key = String((init && init.key) ?? '');
             this.code = String((init && init.code) ?? '');
@@ -276,7 +279,7 @@
         }
     }
     class InputEvent extends UIEvent {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
             this.data = init && init.data !== undefined ? init.data : null;
             this.inputType = String((init && init.inputType) || 'insertText');
@@ -284,25 +287,25 @@
         }
     }
     class SubmitEvent extends Event {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
             this.submitter = (init && init.submitter) || null;
         }
     }
     class ClipboardEvent extends Event {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
             this.clipboardData = (init && init.clipboardData) || (globalThis.DataTransfer ? new globalThis.DataTransfer() : null);
         }
     }
     class DragEvent extends MouseEvent {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
             this.dataTransfer = (init && init.dataTransfer) || null;
         }
     }
     class MessageEvent extends Event {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
             this.data = init && 'data' in init ? init.data : null;
             this.origin = String((init && init.origin) ?? '');
@@ -312,30 +315,30 @@
         }
     }
     class ErrorEvent extends Event {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
-            this.message = String((init && init.message) ?? '');
-            this.filename = String((init && init.filename) ?? '');
-            this.lineno = Number((init && init.lineno) || 0);
-            this.colno = Number((init && init.colno) || 0);
+            this.message = `${init?.message ?? ''}`;
+            this.filename = `${init?.filename ?? ''}`;
+            this.lineno = init?.lineno >>> 0;
+            this.colno = init?.colno >>> 0;
             this.error = init?.error;
         }
     }
     class PopStateEvent extends Event {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
             this.state = init && 'state' in init ? init.state : null;
         }
     }
     class HashChangeEvent extends Event {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
             this.oldURL = String((init && init.oldURL) ?? '');
             this.newURL = String((init && init.newURL) ?? '');
         }
     }
     class StorageEvent extends Event {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
             this.key = init && init.key !== undefined ? init.key : null;
             this.oldValue = init && init.oldValue !== undefined ? init.oldValue : null;
@@ -345,7 +348,7 @@
         }
     }
     class PromiseRejectionEvent extends Event {
-        constructor(type, init = {}) {
+        constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
             this.promise = (init && init.promise) || Promise.resolve();
             this.reason = init && 'reason' in init ? init.reason : undefined;
@@ -418,38 +421,46 @@
             if (!(event instanceof Event)) {
                 throw new TypeError('Expected an Event instance');
             }
-            if (!event[EV_STATE].initialized || event[EV_STATE].dispatching) {
+            const st = event[EV_STATE];
+            if (st.initialized === false || st.dispatching) {
                 throw new DOMException('Event is uninitialized or already dispatching', 'InvalidStateError');
             }
+            if (st.isTrusted && st.target != null) st.isTrusted = false;
             const selfObj = (this === undefined || this === null) ? globalThis : this;
             const targetId = selfObj === globalThis ? 0 : selfObj[ID];
             if (targetId === undefined) {
-                const st = event[EV_STATE];
                 st.target = selfObj;
                 st.currentTarget = selfObj;
                 st.eventPhase = 2;
-                if (selfObj[JS_LISTENERS]) {
-                    const list = (selfObj[JS_LISTENERS].get(event.type) || []).slice();
-                    for (const entry of list) {
-                        if (st.stopImmediate) break;
-                        if (entry.once) {
-                            selfObj.removeEventListener(event.type, entry.listener, { capture: entry.capture });
-                        }
-                        try {
-                            if (typeof entry.listener === 'function') {
-                                entry.listener.call(selfObj, event);
-                            } else if (entry.listener && typeof entry.listener.handleEvent === 'function') {
-                                entry.listener.handleEvent(event);
+                st.dispatching = true;
+                st.path = [selfObj];
+                try {
+                    if (!st.stopped && selfObj[JS_LISTENERS]) {
+                        const list = (selfObj[JS_LISTENERS].get(event.type) || []).slice();
+                        for (const entry of list) {
+                            if (st.immediate) break;
+                            if (entry.once) {
+                                selfObj.removeEventListener(event.type, entry.listener, { capture: entry.capture });
                             }
-                        } catch (error) {
-                            if (error && error.__cdpSuspendForDialog) throw error;
-                            reportListenerError(error);
+                            try {
+                                if (typeof entry.listener === 'function') {
+                                    entry.listener.call(selfObj, event);
+                                } else if (entry.listener && typeof entry.listener.handleEvent === 'function') {
+                                    entry.listener.handleEvent(event);
+                                }
+                            } catch (error) {
+                                if (error && error.__cdpSuspendForDialog) throw error;
+                                reportListenerError(error);
+                            }
                         }
                     }
+                } finally {
+                    st.currentTarget = null;
+                    st.eventPhase = 0;
+                    st.path = null;
+                    st.dispatching = st.stopped = st.immediate = false;
                 }
-                st.currentTarget = null;
-                st.eventPhase = 0;
-                return !st.defaultPrevented;
+                return !st.canceled;
             }
             return dispatchOnTarget(targetId, event);
         }
@@ -474,10 +485,12 @@
                     location ??= host.errorLocation(error);
                     try { message = String(error && error.message || error); } catch (_) { message = ''; }
                 }
-                canceled = !dispatchOnTarget(0, new ErrorEvent('error', {
+                const event = new ErrorEvent('error', {
                     error, message, cancelable: true,
                     filename: location?.[0], lineno: location?.[1], colno: location?.[2],
-                }));
+                });
+                event[EV_STATE].isTrusted = true;
+                canceled = !dispatchOnTarget(0, event);
             } finally {
                 reportingListenerError = false;
             }
@@ -516,18 +529,17 @@
     }
     globalThis.__agentBrowserDispatchHandler = dispatchHandler;
 
+    const windowObjects = Object.freeze([globalThis]);
     function dispatchOnTarget(targetId, event) {
         const st = event[EV_STATE];
         if (st.dispatching) throw new Error('Event is already being dispatched');
         const rawPath = host.eventPath(targetId, st.type);
-        const objPath = targetId === 0 ? [globalThis] : rawPath.map(resolveTargetObject);
+        const objPath = targetId === 0 ? windowObjects : rawPath.map(resolveTargetObject);
         const targetObj = objPath[0];
 
         st.target = targetObj;
         st.path = objPath;
         st.dispatching = true;
-        st.stopped = false;
-        st.immediate = false;
 
         // Walk towards the target, then back through its ancestors if this event bubbles.
         const pivot = rawPath.length - 1;
@@ -569,12 +581,13 @@
                 }
 
                 const snapshot = host.snapshotListeners(stepTargetId, st.type, phase);
-                for (const [listenerId, cbKey, once, passive] of snapshot) {
+                for (let j = 0; j < snapshot.length; j++) {
+                    const entry = snapshot[j];
                     if (st.immediate) break;
-                    if (!host.consumeListener(stepTargetId, listenerId, Boolean(once))) continue;
-                    const cb = callbacksByKey.get(cbKey);
+                    if (!host.consumeListener(stepTargetId, entry[0], entry[2] !== 0)) continue;
+                    const cb = callbacksByKey.get(entry[1]);
                     if (!cb) continue;
-                    st.passive = Boolean(passive);
+                    st.passive = entry[3] !== 0;
                     try {
                         if (typeof cb === 'function') {
                             cb.call(currentTargetObj, event);
@@ -599,10 +612,10 @@
                 }
             }
         } finally {
-            st.dispatching = false;
+            st.dispatching = st.stopped = st.immediate = false;
             st.eventPhase = 0;
             st.currentTarget = null;
-            st.path = [];
+            st.path = null;
         }
         return !st.canceled;
     }

@@ -582,6 +582,49 @@ fn reporting_a_classic_script_error_does_not_swallow_host_limits() {
 }
 
 #[test]
+fn reported_errors_and_native_events_lose_trust_only_on_redispatch() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r#"<body><script>
+            var original, during, stateError, loaded;
+            addEventListener('error', e => {
+                original = e;
+                try { document.dispatchEvent(e); } catch (ex) { stateError = ex.name; }
+                during = e.isTrusted;
+                e.preventDefault();
+            }, {once:true});
+            addEventListener('load', e => loaded = e);
+            throw Error('reported');
+        </script>"#,
+        "https://test.example/",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        let missing = false;
+        try { new PointerEvent(); } catch (ex) { missing = ex instanceof TypeError; }
+        if (!missing || new PointerEvent(undefined, null).type !== 'undefined')
+            throw Error('missing vs explicit undefined event type');
+        if (!during || !original.isTrusted || stateError !== 'InvalidStateError')
+            throw Error('invalid nested dispatch changed reported error');
+        if (!loaded.isTrusted || new ErrorEvent('error').isTrusted) throw Error('initial trust');
+        for (const [e, target] of [[original, new EventTarget()], [loaded, document.body]]) {
+            let calls = 0, nested;
+            target.addEventListener(e.type, current => {
+                calls++;
+                try { target.dispatchEvent(current); } catch (ex) { nested = ex.name; }
+                if (current.isTrusted || current !== e) calls++;
+            }, {once:true});
+            target.dispatchEvent(e);
+            if (e.isTrusted || nested !== 'InvalidStateError' || calls !== 1)
+                throw Error('redispatched ' + e.type);
+            if (Reflect.defineProperty(e, 'isTrusted', {value:true})) throw Error('replaceable trust');
+        }
+    "#).unwrap();
+}
+
+#[test]
 fn body_handlers_follow_parser_order_attribute_edits_and_csp() {
     let html = r#"<head><script>
         var calls = [];

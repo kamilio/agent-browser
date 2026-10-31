@@ -102,8 +102,8 @@
   document. Ten pinned WPT pages pass 22/22 assertions (nine pages previously
   aborted), including the line of a thrown string. Opaque cross-origin entries
   report only “Script error.”, including cached redirects back to the document.
-  Timer error locations, trusted error events and
-  asynchronous primitive throw locations remain open. Across 11 alternating
+  Timer error locations and asynchronous primitive throw locations remain open.
+  Across 11 alternating
   release runs, 200,000 nested primitive throws fell from 88 to 60 ms, and 2,000
   external classic scripts stayed at 28 ms; none of seven measured medians rose.
   Live Zoom captured both cameras, with 3.98/4.00 audible seconds and no gap. The
@@ -114,6 +114,13 @@
   over nine alternating runs; 8,000 body attribute edits with dispatch took
   41 ms vs 17 ms when the browser skipped all 8,000 callbacks. Live Zoom captured
   both cameras, with 4.00 audible seconds and zero gap each way; both browsers exited.
+  Browser-reported errors are trusted and redispatch clears trust. Across 30 pinned
+  event pages, 139/150 assertions pass (124 before); legacy UI initializers,
+  CompositionEvent, UIEvent view validation and capture/bubble handling remain.
+  Internal input still uses a page-visible trust flag. In 11 alternating release
+  runs, 100,000 Event constructions fell from 116 to 88 ms and 10,000 reported
+  listener exceptions from 64 to 60 ms; all eight medians fell. Live Zoom captured
+  both cameras and 4.00 audible seconds each way with zero gap; both browsers exited.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).
