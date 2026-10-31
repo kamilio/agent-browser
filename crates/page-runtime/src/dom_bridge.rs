@@ -8423,15 +8423,16 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         });
     }
     let isBitmap, copyBitmap;
-    globalThis.ImageBitmap = class ImageBitmap {
+    const PageImageBitmap = globalThis.ImageBitmap = class ImageBitmap {
         #pixels;
+        #colorSpace;
         #width;
         #height;
         static {
             isBitmap = value => #pixels in value;
             copyBitmap = (value, move) => {
                 if (!value.#pixels) throw new DOMException('Detached bitmap', 'DataCloneError');
-                const copy = new ImageBitmap(value.#width, value.#height, value.#pixels);
+                const copy = new ImageBitmap(value.#width, value.#height, value.#pixels, value.#colorSpace);
                 if (move) { value.#width = value.#height = 0; value.#pixels = null; }
                 return copy;
             };
@@ -8439,7 +8440,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         get width() { return this.#width; }
         get height() { return this.#height; }
         get _pixels() { return this.#pixels; }
-        constructor(width, height, pixels = null) {
+        get _pixelColorSpace() { return this.#colorSpace; }
+        constructor(width, height, pixels = null, colorSpace = 'srgb') {
+            this.#colorSpace = colorSpace;
             this.#width = Number(width) || 0;
             this.#height = Number(height) || 0;
             this.#pixels = pixels ? new Uint8ClampedArray(pixels) : new Uint8ClampedArray(this.#width * this.#height * 4);
@@ -8469,6 +8472,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 this.canvas._pixels = bitmap._pixels
                     ? new Uint8ClampedArray(bitmap._pixels)
                     : new Uint8ClampedArray(bitmap.width * bitmap.height * 4);
+                this.canvas._pixelColorSpace = bitmap._pixelColorSpace;
                 this.canvas._pixelsDirty = true;
             }
             bitmap.close();
@@ -8506,6 +8510,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const context = this.#el.getContext(type, attrs);
             if (context) this.#hasContext = true;
             return context;
+        }
+        transferToImageBitmap() {
+            if (!this.#el || !this.#hasContext)
+                throw new DOMException('Canvas has no rendering context', 'InvalidStateError');
+            const canvas = this.#el;
+            const bitmap = new PageImageBitmap(canvas.width, canvas.height, canvas._pixels, canvas._pixelColorSpace);
+            if (canvas._pixels) canvas._pixels.fill(0);
+            canvas._pixelsDirty = true;
+            return bitmap;
         }
         convertToBlob(options = {}) {
             return new Promise((resolve) => this.#el.toBlob(resolve, options.type || 'image/png'));
@@ -8618,7 +8631,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         if (!source) throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
         if (source instanceof globalThis.ImageBitmap) {
             if (source.width <= 0 || source.height <= 0) throw new DOMException('The source image is detached.', 'InvalidStateError');
-            return new globalThis.ImageBitmap(source.width, source.height, source._pixels);
+            return new PageImageBitmap(source.width, source.height, source._pixels, source._pixelColorSpace);
         }
         if (source instanceof globalThis.Blob) {
             const decoded = globalThis.__decodeImageBlobSync(source);
@@ -8635,11 +8648,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const w = source.naturalWidth || source.videoWidth || source.width || 0;
             const h = source.naturalHeight || source.videoHeight || source.height || 0;
             if (w <= 0 || h <= 0) throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
-            return new globalThis.ImageBitmap(w, h, source._pixels);
+            return new PageImageBitmap(w, h, source._pixels, source._pixelColorSpace);
         }
         if (source && typeof source.width === 'number' && typeof source.height === 'number') {
             if (source.width <= 0 || source.height <= 0) throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
-            return new globalThis.ImageBitmap(source.width, source.height, source._pixels || source.data);
+            const space = source._pixelColorSpace ?? source.colorSpace;
+            const target = space === 'display-p3' || space?.primaries === 'smpte432' ? 'display-p3' : 'srgb';
+            return new PageImageBitmap(source.width, source.height, host.imagePixels(source,target) || source.data, target);
         }
         throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
     };
