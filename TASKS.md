@@ -22,6 +22,9 @@
   revalidation, worker, reference rendering, WebDriver and full-suite performance remain open.
   The Zoom candidate passed two-way tone continuity, both camera tiles and
   receiver-verified departure after guarding video decoder startup.
+  Offline window encoding tests passed 11,289/11,290 TextEncoder/TextDecoder
+  cases; EUC-JP recovery after a fatal streaming error still loses a byte.
+  Header-dependent pages and 168 XHR decoding cases need HTTP verification.
 
 - Zoom guest host-end (7939/reason 8) drains the publisher and recorder before
   showing the ended state. Unexpected transport loss remains a capture failure.

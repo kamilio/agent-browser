@@ -438,6 +438,66 @@ fn parse_page_url<'js>(
     Ok(Some(record))
 }
 
+fn text_encoder<'js>(ctx: Ctx<'js>, input: String) -> JsResult<rquickjs::TypedArray<'js, u8>> {
+    rquickjs::TypedArray::new_copy(ctx, input.as_bytes())
+}
+
+fn text_decoder<'js>(
+    ctx: Ctx<'js>,
+    label: String,
+    fatal: bool,
+    ignore_bom: bool,
+) -> JsResult<Object<'js>> {
+    let encoding = encoding_rs::Encoding::for_label_no_replacement(label.as_bytes())
+        .ok_or_else(|| Exception::throw_range(&ctx, "Unknown encoding label"))?;
+    let mut pending = None;
+    let decode = rquickjs::function::MutFn::new(
+        move |ctx: Ctx<'js>,
+              view: rquickjs::TypedArray<'js, u8>,
+              stream: bool|
+              -> JsResult<String> {
+            let mut decoder = pending.take().unwrap_or_else(|| {
+                if ignore_bom {
+                    encoding.new_decoder_without_bom_handling()
+                } else {
+                    encoding.new_decoder_with_bom_removal()
+                }
+            });
+            // Page JS is single-threaded. No calls into JS while borrowing the view.
+            let bytes = unsafe { view.as_bytes() }.unwrap_or_default();
+            if bytes.is_empty() && stream {
+                pending = Some(decoder);
+                return Ok(String::new());
+            }
+            let capacity = decoder.max_utf8_buffer_length(bytes.len());
+            let mut output = String::new();
+            let Some(()) = capacity.and_then(|n| output.try_reserve_exact(n).ok()) else {
+                return Err(Exception::throw_range(&ctx, "Decoded string too large"));
+            };
+            let malformed = if fatal {
+                let (status, _) =
+                    decoder.decode_to_string_without_replacement(bytes, &mut output, !stream);
+                matches!(status, encoding_rs::DecoderResult::Malformed(..))
+            } else {
+                let (status, _, _) = decoder.decode_to_string(bytes, &mut output, !stream);
+                debug_assert_eq!(status, encoding_rs::CoderResult::InputEmpty);
+                false
+            };
+            if stream {
+                pending = Some(decoder);
+            }
+            if malformed {
+                return Err(Exception::throw_type(&ctx, "Invalid byte sequence"));
+            }
+            Ok(output)
+        },
+    );
+    let obj = Object::new_proto(ctx.clone(), None)?;
+    obj.set("encoding", encoding.name().to_ascii_lowercase())?;
+    obj.set("decode", Function::new(ctx, decode)?)?;
+    Ok(obj)
+}
+
 pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsResult<()> {
     let globals = ctx.globals();
     let host = Object::new(ctx.clone())?;
@@ -463,6 +523,8 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
             ada_url::Url::can_parse(&input, base.as_deref())
         })?,
     )?;
+    host.set("encodeUTF8", Function::new(ctx.clone(), text_encoder)?)?;
+    host.set("textDecoder", Function::new(ctx.clone(), text_decoder)?)?;
     host.set("parseURL", Function::new(ctx.clone(), parse_page_url)?)?;
     host.set(
         "parseFormQuery",
@@ -6620,86 +6682,54 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
     // 4. TextEncoder, TextDecoder, atob, btoa
     globalThis.TextEncoder = class TextEncoder {
         get encoding() { return 'utf-8'; }
-        encode(str = '') {
-            const s = String(str);
-            const bytes = [];
-            for (let i = 0; i < s.length; i++) {
-                let c = s.charCodeAt(i);
-                if (c < 0x80) bytes.push(c);
-                else if (c < 0x800) {
-                    bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
-                } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
-                    const c2 = s.charCodeAt(++i);
-                    const cp = 0x10000 + (((c & 0x3ff) << 10) | (c2 & 0x3ff));
-                    bytes.push(
-                        0xf0 | (cp >> 18),
-                        0x80 | ((cp >> 12) & 0x3f),
-                        0x80 | ((cp >> 6) & 0x3f),
-                        0x80 | (cp & 0x3f)
-                    );
-                } else {
-                    bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+        encode(str = '') { return host.encodeUTF8(scalarString(str)); }
+        encodeInto(source, destination) {
+            const s = `${source}`;
+            if (!(destination instanceof Uint8Array) || !ArrayBuffer.isView(destination)) {
+                throw new TypeError('Expected a Uint8Array destination');
+            }
+            let read = 0, written = 0;
+            const capacity = destination.length;
+            while (read < s.length && written < capacity) {
+                let cp = s.codePointAt(read);
+                if (cp >= 0xd800 && cp <= 0xdfff) cp = 0xfffd;
+                const n = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+                if (written + n > capacity) break;
+                read += cp > 0xffff ? 2 : 1;
+                if (n === 1) destination[written++] = cp;
+                else {
+                    destination[written++] = (n === 2 ? 0xc0 : n === 3 ? 0xe0 : 0xf0) | (cp >> (6 * (n - 1)));
+                    for (let shift = 6 * (n - 2); shift >= 0; shift -= 6)
+                        destination[written++] = 0x80 | ((cp >> shift) & 0x3f);
                 }
             }
-            return new Uint8Array(bytes);
+            return { read, written };
         }
     };
 
     globalThis.TextDecoder = class TextDecoder {
+        #native; #fatal; #ignoreBOM;
         constructor(label = 'utf-8', options = {}) {
-            this._encoding = String(label || 'utf-8').toLowerCase();
-            this.fatal = Boolean(options && options.fatal);
-            this.ignoreBOM = Boolean(options && options.ignoreBOM);
+            const name = scalarString(label);
+            this.#fatal = Boolean(options?.fatal);
+            this.#ignoreBOM = Boolean(options?.ignoreBOM);
+            this.#native = host.textDecoder(name, this.#fatal, this.#ignoreBOM);
         }
-        get encoding() { return this._encoding || 'utf-8'; }
-        decode(input) {
-            if (!input) return '';
-            const bytes = input instanceof Uint8Array
-                ? input
-                : ArrayBuffer.isView(input)
-                    ? new Uint8Array(input.buffer, input.byteOffset || 0, input.byteLength)
-                    : new Uint8Array(input);
-            if (!this.fatal && bytes.length > 4096) {
-                return globalThis.__bytesToBinaryString(bytes);
+        get encoding() { return this.#native.encoding; }
+        get fatal() { return this.#fatal; }
+        get ignoreBOM() { return this.#ignoreBOM; }
+        decode(input, options = {}) {
+            if (input !== undefined && !ArrayBuffer.isView(input) && !(input instanceof ArrayBuffer) &&
+                !(typeof SharedArrayBuffer === 'function' && input instanceof SharedArrayBuffer)) {
+                throw new TypeError('Expected a BufferSource');
             }
-            const parts = [];
-            let out = '';
-            let i = 0;
-            while (i < bytes.length) {
-                const b = bytes[i++];
-                if (b < 0x80) out += String.fromCharCode(b);
-                else if ((b & 0xe0) === 0xc0) {
-                    if (this.fatal && (i >= bytes.length || (bytes[i] & 0xc0) !== 0x80)) {
-                        throw new TypeError('Invalid UTF-8 byte sequence');
-                    }
-                    out += String.fromCharCode(((b & 0x1f) << 6) | (bytes[i++] & 0x3f));
-                } else if ((b & 0xf0) === 0xe0) {
-                    if (this.fatal && (i + 1 >= bytes.length || (bytes[i] & 0xc0) !== 0x80 || (bytes[i + 1] & 0xc0) !== 0x80)) {
-                        throw new TypeError('Invalid UTF-8 byte sequence');
-                    }
-                    out += String.fromCharCode(
-                        ((b & 0x0f) << 12) | ((bytes[i++] & 0x3f) << 6) | (bytes[i++] & 0x3f)
-                    );
-                } else if ((b & 0xf8) === 0xf0) {
-                    if (this.fatal && (i + 2 >= bytes.length || (bytes[i] & 0xc0) !== 0x80 || (bytes[i + 1] & 0xc0) !== 0x80 || (bytes[i + 2] & 0xc0) !== 0x80)) {
-                        throw new TypeError('Invalid UTF-8 byte sequence');
-                    }
-                    const cp =
-                        ((b & 0x07) << 18) |
-                        ((bytes[i++] & 0x3f) << 12) |
-                        ((bytes[i++] & 0x3f) << 6) |
-                        (bytes[i++] & 0x3f);
-                    out += String.fromCodePoint(cp);
-                } else if (this.fatal) {
-                    throw new TypeError('Invalid UTF-8 byte sequence');
-                }
-                if (out.length >= 2048) {
-                    parts.push(out);
-                    out = '';
-                }
-            }
-            if (out) parts.push(out);
-            return parts.join('');
+            const stream = Boolean(options?.stream);
+            let bytes;
+            if (input instanceof Uint8Array) bytes = input;
+            else if (ArrayBuffer.isView(input)) bytes = input.buffer.detached ? new Uint8Array() :
+                new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+            else bytes = new Uint8Array(input?.detached ? 0 : input);
+            return this.#native.decode(bytes, stream);
         }
     };
     globalThis.__bytesToBinaryString = function(bytes) {

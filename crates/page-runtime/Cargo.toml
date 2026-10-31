@@ -9,6 +9,7 @@ agent-browser-dom = { workspace = true }
 agent-browser-layout = { workspace = true }
 agent-browser-media = { workspace = true }
 agent-browser-net = { workspace = true }
+encoding_rs = "0.8"
 form_urlencoded = "1.2.2"
 rquickjs = { workspace = true }
 ada-url = "4"
