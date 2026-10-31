@@ -13,6 +13,15 @@
 
 ## Current status
 
+- Six offline Web Audio buffer pages at WPT `b05966edb580` pass 126/138
+  registered checks (75/115 before). Channel copies now run through the end
+  of the fixture, preserve overlapping samples, and validate views and offsets.
+  Shared Wasm memory still exposes an ordinary buffer; source-node acquisition
+  and offline rendering remain open. In 21 paired release runs, creating 8,000
+  stereo buffers used 1.2 ms less CPU; channel reads, playback and six-channel
+  processing had paired median differences within 0.21 ms. Live Zoom captured
+  both cameras and four audible seconds each way with zero gap; neither bot
+  remained and both browsers exited.
 - WPT goal: pass the full upstream suite while preserving Zoom behavior and
   performance. At WPT `b05966edb580`, the browser passed all 2,024 constructor,
   setter, origin, query, static method, JSON and setter-whitespace subtests

@@ -6092,16 +6092,78 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     globalThis.MediaDevices = MediaDevices;
     globalThis.navigator.mediaDevices = new MediaDevices();
 
-    class AudioBuffer {
-        constructor(options = {}) {
-            this.numberOfChannels = options.numberOfChannels || 1;
-            this.length = options.length || 160;
-            this.sampleRate = options.sampleRate || 48000;
-            this.duration = this.length / this.sampleRate;
-            this._channels = Array.from({ length: this.numberOfChannels }, () => new Float32Array(this.length));
-        }
-        getChannelData(channel = 0) { return this._channels[channel]; }
+    const sampleSlots = Object.getOwnPropertyDescriptors(Object.getPrototypeOf(Float32Array.prototype));
+    const resizableBuffer = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'resizable').get;
+    function audioSamples(array) {
+        if (sampleSlots[Symbol.toStringTag].get.call(array) !== 'Float32Array')
+            throw new TypeError('Expected a Float32Array');
+        const buffer = sampleSlots.buffer.get.call(array);
+        // This ArrayBuffer getter also rejects shared backing stores.
+        if (resizableBuffer.call(buffer)) throw new TypeError('Expected a fixed length buffer');
+        return new Float32Array(buffer, sampleSlots.byteOffset.get.call(array), sampleSlots.length.get.call(array));
     }
+    function invalidAudioChannel() {
+        throw new DOMException('Channel index out of range', 'IndexSizeError');
+    }
+    class AudioBuffer {
+        #first;
+        #second;
+        #others;
+        #length;
+        #sampleRate;
+        constructor(options) {
+            if (options === null || (typeof options !== 'object' && typeof options !== 'function'))
+                throw new TypeError('AudioBuffer options must be a dictionary');
+            const length = options.length;
+            if (length === undefined) throw new TypeError('AudioBuffer length is required');
+            this.#length = length >>> 0;
+            const count = options.numberOfChannels;
+            const channels = count === undefined ? 1 : count >>> 0;
+            this.#sampleRate = Math.fround(options.sampleRate);
+            if (!Number.isFinite(this.#sampleRate)) throw new TypeError('AudioBuffer requires a finite sample rate');
+            if (!this.#length || !channels || channels > 32 || this.#sampleRate < 3000 || this.#sampleRate > 384000)
+                throw new DOMException('Unsupported audio buffer dimensions or sample rate', 'NotSupportedError');
+            // Mono and stereo buffers need no separate array of channels.
+            this.#first = new Float32Array(this.#length);
+            if (channels > 1) this.#second = new Float32Array(this.#length);
+            if (channels > 2) {
+                this.#others = [];
+                for (let i = 2; i < channels; i++) this.#others.push(new Float32Array(this.#length));
+            }
+        }
+        get numberOfChannels() { return this.#others ? 2 + this.#others.length : this.#second ? 2 : 1; }
+        get length() { return this.#length; }
+        get sampleRate() { return this.#sampleRate; }
+        get duration() { return this.#length / this.#sampleRate; }
+        getChannelData(channel) {
+            if (channel === 0) return this.#first;
+            if (channel === 1) return this.#second ?? invalidAudioChannel();
+            if (channel === undefined && !arguments.length) throw new TypeError('Channel is required');
+            channel >>>= 0;
+            if (channel < 2) return channel === 0 ? this.#first : this.#second ?? invalidAudioChannel();
+            if (!this.#others || channel - 2 >= this.#others.length) invalidAudioChannel();
+            return this.#others[channel - 2];
+        }
+        copyFromChannel(destination, channel, offset = 0) {
+            if (arguments.length < 2) throw new TypeError('Expected a destination and channel');
+            destination = audioSamples(destination);
+            channel >>>= 0;
+            offset >>>= 0;
+            const data = audioSamples(audioChannel.call(this, channel));
+            if (offset < data.length)
+                destination.set(data.subarray(offset, offset + destination.length));
+        }
+        copyToChannel(source, channel, offset = 0) {
+            if (arguments.length < 2) throw new TypeError('Expected a source and channel');
+            source = audioSamples(source);
+            channel >>>= 0;
+            offset >>>= 0;
+            const data = audioSamples(audioChannel.call(this, channel));
+            if (offset < data.length)
+                data.set(source.subarray(0, data.length - offset), offset);
+        }
+    }
+    const audioChannel = AudioBuffer.prototype.getChannelData;
     globalThis.AudioBuffer = AudioBuffer;
 
     class AudioNode extends globalThis.EventTarget {
@@ -6381,7 +6443,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return node;
         }
         createBuffer(numberOfChannels, length, sampleRate) {
-            return new AudioBuffer({ numberOfChannels, length, sampleRate });
+            if (arguments.length < 3) throw new TypeError('createBuffer requires channels, length and sample rate');
+            return new AudioBuffer({ numberOfChannels: numberOfChannels >>> 0,
+                length: length >>> 0, sampleRate: Math.fround(sampleRate) });
         }
         createChannelMerger(numberOfInputs = 6) {
             const node = new AudioNode(this);
@@ -6495,7 +6559,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             // Retaining every source on the context leaks ended/cancelled PCM.
             return node;
         }
-        decodeAudioData(arrayBuffer) {
+        async decodeAudioData(arrayBuffer) {
             if (arrayBuffer && arrayBuffer.byteLength >= 44) {
                 const view = new DataView(arrayBuffer instanceof ArrayBuffer ? arrayBuffer : arrayBuffer.buffer);
                 const riff = view.getUint32(0, false);
@@ -6510,7 +6574,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     for (let i = 0; i < copyLimit && 44 + i * 2 + 1 < arrayBuffer.byteLength; i++) {
                         ch0[i] = view.getInt16(44 + i * 2, true) / 32768;
                     }
-                    return Promise.resolve(buf);
+                    return buf;
                 }
             }
             const byteLen = arrayBuffer && arrayBuffer.byteLength ? Number(arrayBuffer.byteLength) : 3200;
@@ -6525,7 +6589,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             for (let i = 0; i < ch0.length; i++) {
                 ch0[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / sr);
             }
-            return Promise.resolve(buf);
+            return buf;
         }
         createScriptProcessor(bufferSize = 1024, numberOfInputChannels = 1, numberOfOutputChannels = 1) {
             const node = new AudioNode(this);

@@ -16,6 +16,43 @@ fn page() -> PageRuntime {
 }
 
 #[test]
+fn audio_channels_copy_overlapping_views_and_validate_web_idl_arguments() {
+    let mut page = page();
+    page.evaluate(r#"
+        'use strict';
+        const buffer = new AudioBuffer({ length: 5, sampleRate: 8000 });
+        const channel = buffer.getChannelData(undefined);
+        channel.set([1,2,3,4,5]);
+        buffer.copyToChannel(channel.subarray(0,4), 0, 1);
+        if (channel.join() !== '1,1,2,3,4') throw Error('overlapping write');
+        buffer.copyFromChannel(channel.subarray(0,3), 0, 2);
+        if (channel.join() !== '2,3,4,3,4') throw Error('overlapping read');
+        const observed = new Float32Array(2);
+        channel.subarray = channel.set = () => { throw Error('used a page override'); };
+        buffer.copyFromChannel(observed, 0, 2);
+        buffer.copyToChannel(observed, 0, 0);
+        if (channel[0] !== 4 || channel[1] !== 3) throw Error('channel copy used the wrong storage');
+        if (new AudioBuffer({length: 1, sampleRate: 192000}).sampleRate !== 192000)
+            throw Error('high-rate audio buffer');
+        const impostor = new Uint32Array(1);
+        Object.defineProperty(impostor, Symbol.toStringTag, { value: 'Float32Array' });
+        const bad = [() => buffer.getChannelData(), () => buffer.copyToChannel(impostor, 0),
+            () => { buffer.length = 10; }, () => buffer.copyFromChannel(new Float32Array(1))];
+        bad.push(() => buffer.copyFromChannel(new Float32Array(new SharedArrayBuffer(8)), 0));
+        bad.push(() => buffer.copyToChannel(new Float32Array(new ArrayBuffer(8, {maxByteLength:16})), 0));
+        for (const call of bad) {
+            try { call(); throw Error('accepted invalid input'); }
+            catch (e) { if (!(e instanceof TypeError)) throw e; }
+        }
+        const order = [];
+        const n = value => ({ valueOf() { order.push(value); return value; } });
+        try { buffer.copyFromChannel(new Float32Array(1), n(9), n(1)); throw Error('bad index'); }
+        catch (e) { if (e.name !== 'IndexSizeError') throw e; }
+        if (order.join() !== '9,1') throw Error('argument conversion order');
+    "#, "audio-channels.js", Duration::from_secs(2)).unwrap();
+}
+
+#[test]
 fn completed_audio_buffers_fit_within_a_fixed_page_memory_limit() {
     let mut page = page();
     page.evaluate("globalThis.audioContext = new AudioContext({sampleRate:16000}); globalThis.completedAudio = 0;",
