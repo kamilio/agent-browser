@@ -2232,8 +2232,8 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                       callback_key: i64,
                       capture: bool,
                       once: bool,
-                      passive: bool|
-                      -> JsResult<i64> {
+                      passive: Option<bool>|
+                      -> JsResult<bool> {
                     let target = parse_target_id(&ctx, target_raw)?;
                     let mut dom = st.borrow_mut();
                     let DomState {
@@ -2241,7 +2241,29 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                         ref mut events,
                         ..
                     } = *dom;
-                    let added = events
+                    let passive = match passive {
+                        Some(value) => value,
+                        None if matches!(
+                            type_name.as_str(),
+                            "touchstart" | "touchmove" | "wheel" | "mousewheel"
+                        ) =>
+                        {
+                            match target {
+                                EventTargetId::Window => true,
+                                EventTargetId::Node(id) => {
+                                    id == tree.root()
+                                        || tree
+                                            .document_element()
+                                            .map_err(|e| throw_dom_err(&ctx, e))?
+                                            == Some(id)
+                                        || tree.body().map_err(|e| throw_dom_err(&ctx, e))?
+                                            == Some(id)
+                                }
+                            }
+                        }
+                        None => false,
+                    };
+                    events
                         .add_event_listener(
                             tree,
                             target,
@@ -2254,7 +2276,7 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                             },
                         )
                         .map_err(|e| throw_dom_err(&ctx, e))?;
-                    Ok(added.unwrap_or(0) as i64)
+                    Ok(passive)
                 },
             )?,
         )?;
@@ -3787,7 +3809,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return Math.max(_origDateNow(), _bootDateNow + host.nowMs());
     };
 
-    globalThis.performance = {
+    class Performance extends globalThis.EventTarget {
+        constructor() { throw new TypeError('Illegal constructor'); }
         now() {
             const vNow = host.nowMs();
             const wallElapsed = globalThis.performance.timeOrigin > 0 ? Math.max(0, _origDateNow() - globalThis.performance.timeOrigin) : 0;
@@ -3795,9 +3818,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 return wallElapsed;
             }
             return Math.max(vNow, wallElapsed);
-        },
-        timeOrigin: _bootDateNow,
-    };
+        }
+    }
+    globalThis.Performance = Performance;
+    globalThis.performance = Object.create(Performance.prototype);
+    globalThis.performance.timeOrigin = _bootDateNow;
 
     globalThis.console = {
         log() {},
@@ -6525,9 +6550,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     globalThis.FormData = FormData;
 
+    const abortSignals = new WeakSet();
+    host.isAbortSignal = signal => abortSignals.has(signal);
     class AbortSignal extends globalThis.EventTarget {
         constructor() {
             super();
+            abortSignals.add(this);
             this.aborted = false;
             this.reason = undefined;
             this.onabort = null;

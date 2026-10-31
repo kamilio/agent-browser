@@ -23,9 +23,6 @@
     let nextCallbackKey = 1;
 
     function getCallbackKey(fnOrObj) {
-        if ((typeof fnOrObj !== 'function' && typeof fnOrObj !== 'object') || fnOrObj === null) {
-            return 0;
-        }
         let key = callbackIds.get(fnOrObj);
         if (!key) {
             key = nextCallbackKey++;
@@ -35,19 +32,10 @@
         return key;
     }
 
-    function parseOptions(optionsOrCapture) {
-        if (typeof optionsOrCapture === 'boolean') {
-            return { capture: optionsOrCapture, once: false, passive: false, signal: null };
+    function checkListener(listener) {
+        if (listener != null && typeof listener !== 'object' && typeof listener !== 'function') {
+            throw new TypeError('Expected an event listener');
         }
-        if (optionsOrCapture && typeof optionsOrCapture === 'object') {
-            return {
-                capture: Boolean(optionsOrCapture.capture),
-                once: Boolean(optionsOrCapture.once),
-                passive: Boolean(optionsOrCapture.passive),
-                signal: optionsOrCapture.signal || null,
-            };
-        }
-        return { capture: false, once: false, passive: false, signal: null };
     }
 
     const defineEventProperty = Object.defineProperty;
@@ -468,70 +456,81 @@
     const JS_LISTENERS = Symbol('jsListeners');
     host.jsListenerKey = JS_LISTENERS;
     class EventTarget {
-        addEventListener(type, listener, options) {
-            type = `${type}`;
-            if (!listener) return;
-            const selfObj = (this === undefined || this === null) ? globalThis : this;
-            const targetId = selfObj === globalThis ? 0 : selfObj[ID];
-            const opts = parseOptions(options);
-            if (opts.signal) {
-                if (opts.signal.aborted) return;
-                if (typeof opts.signal.addEventListener === 'function') {
-                    opts.signal.addEventListener('abort', () => {
-                        selfObj.removeEventListener(type, listener, { capture: opts.capture });
-                    }, { once: true });
-                }
+        addEventListener(type, listener, options = undefined) {
+            if (arguments.length < 2) throw new TypeError('Expected a type and listener');
+            if (typeof type !== 'string') type = `${type}`;
+            checkListener(listener);
+            let capture, once = false, passive, signal;
+            if (options != null && (typeof options === 'object' || typeof options === 'function')) {
+                capture = !!options.capture;
+                once = !!options.once;
+                passive = options.passive;
+                signal = options.signal;
+                if (signal !== undefined && !host.isAbortSignal(signal)) throw new TypeError('Expected an AbortSignal');
+            } else {
+                capture = !!options;
             }
-            if (!selfObj._listenerRecords) selfObj._listenerRecords = [];
-            if (!selfObj._listenerRecords.some(r => r.type === type && r.listener === listener && r.useCapture === opts.capture)) {
-                selfObj._listenerRecords.push({
-                    type: type,
-                    listener,
-                    useCapture: opts.capture,
-                    passive: opts.passive,
-                    once: opts.once,
-                });
+            if (listener == null || signal?.aborted) return;
+            const selfObj = this ?? globalThis;
+            const targetId = selfObj === globalThis ? 0 : selfObj[ID];
+            if (passive !== undefined) passive = !!passive;
+            if (signal) {
+                signal.addEventListener('abort', () => {
+                    selfObj.removeEventListener(type, listener, capture);
+                }, { once: true });
             }
             if (targetId === undefined) {
                 if (!selfObj[JS_LISTENERS]) selfObj[JS_LISTENERS] = new Map();
                 const list = selfObj[JS_LISTENERS].get(type) || [];
-                if (!list.some(e => e.listener === listener && e.capture === opts.capture)) {
-                    if (opts.capture) captureTargets.add(selfObj);
-                    list.push({ listener, capture: opts.capture, once: opts.once, passive: opts.passive });
+                if (!list.some(e => e.listener === listener && e.capture === capture)) {
+                    if (capture) captureTargets.add(selfObj);
+                    list.push({ listener, capture, once, passive: !!passive });
                     selfObj[JS_LISTENERS].set(type, list);
                 }
                 return;
             }
             const key = getCallbackKey(listener);
-            if (!key) return;
-            host.addListener(targetId, type, key, opts.capture, opts.once, opts.passive);
-            (opts.capture ? captureTargets : bubbleTargets).add(selfObj);
+            passive = host.addListener(targetId, type, key, capture, once, passive);
+            (capture ? captureTargets : bubbleTargets).add(selfObj);
+            if (!selfObj._listenerRecords) selfObj._listenerRecords = [];
+            if (!selfObj._listenerRecords.some(r => r.type === type && r.listener === listener && r.useCapture === capture)) {
+                selfObj._listenerRecords.push({
+                    type,
+                    listener,
+                    useCapture: capture,
+                    passive,
+                    once,
+                });
+            }
         }
-        removeEventListener(type, listener, options) {
-            type = `${type}`;
-            if (!listener) return;
+        removeEventListener(type, listener, options = undefined) {
+            if (arguments.length < 2) throw new TypeError('Expected a type and listener');
+            if (typeof type !== 'string') type = `${type}`;
+            checkListener(listener);
+            const capture = options != null && (typeof options === 'object' || typeof options === 'function')
+                ? !!options.capture : !!options;
+            if (listener == null) return;
             const selfObj = (this === undefined || this === null) ? globalThis : this;
             const targetId = selfObj === globalThis ? 0 : selfObj[ID];
-            const opts = parseOptions(options);
             if (selfObj._listenerRecords) {
                 selfObj._listenerRecords = selfObj._listenerRecords.filter(
-                    r => !(r.type === type && r.listener === listener && r.useCapture === opts.capture)
+                    r => !(r.type === type && r.listener === listener && r.useCapture === capture)
                 );
             }
             if (targetId === undefined) {
                 if (!selfObj[JS_LISTENERS]) return;
                 const list = selfObj[JS_LISTENERS].get(type);
                 if (!list) return;
-                const entry = list.find(e => e.listener === listener && e.capture === opts.capture);
+                const entry = list.find(e => e.listener === listener && e.capture === capture);
                 if (entry) {
                     entry.removed = true;
                     selfObj[JS_LISTENERS].set(type, list.filter(e => e !== entry));
                 }
                 return;
             }
-            const key = getCallbackKey(listener);
+            const key = callbackIds.get(listener);
             if (!key) return;
-            host.removeListener(targetId, type, key, opts.capture);
+            host.removeListener(targetId, type, key, capture);
         }
         dispatchEvent(event) {
             if (!(event instanceof Event)) {
@@ -559,8 +558,9 @@
                     for (let capture = captureTargets.has(selfObj); !st.stopped; capture = false) {
                         const list = listeners.get(st.type);
                         if (!list) break;
-                        const snapshot = list.slice();
-                        for (let i = 0; i < snapshot.length; i++) {
+                        const length = list.length;
+                        const snapshot = length > 1 ? list.slice() : list;
+                        for (let i = 0; i < length; i++) {
                             const entry = snapshot[i];
                             if (st.immediate) break;
                             if (entry.removed || !!entry.capture !== capture) continue;
@@ -569,10 +569,11 @@
                             }
                             st.passive = !!entry.passive;
                             try {
-                                if (typeof entry.listener === 'function') {
-                                    entry.listener.call(selfObj, event);
-                                } else if (entry.listener && typeof entry.listener.handleEvent === 'function') {
-                                    entry.listener.handleEvent(event);
+                                const cb = entry.listener;
+                                if (typeof cb === 'function') {
+                                    cb.call(selfObj, event);
+                                } else if (cb) {
+                                    cb.handleEvent(event);
                                 }
                             } catch (error) {
                                 if (error && error.__cdpSuspendForDialog) throw error;
@@ -721,7 +722,7 @@
                     try {
                         if (typeof cb === 'function') {
                             cb.call(currentTargetObj, event);
-                        } else if (cb && typeof cb.handleEvent === 'function') {
+                        } else {
                             cb.handleEvent(event);
                         }
                     } catch (err) {
@@ -3279,6 +3280,14 @@
         }
     }
 
+    class HTMLHtmlElement extends HTMLElement {
+        get version() { return this.getAttribute('version') ?? ''; }
+        set version(value) { this.setAttribute('version', value); }
+    }
+    class HTMLDivElement extends HTMLElement {
+        get align() { return this.getAttribute('align') ?? ''; }
+        set align(value) { this.setAttribute('align', value); }
+    }
     class HTMLBodyElement extends HTMLElement {}
     class HTMLFrameSetElement extends HTMLElement {}
     class HTMLAnchorElement extends HTMLElement {}
@@ -3806,7 +3815,9 @@
                 proto = SVGElement.prototype;
             } else {
                 const tagUpper = String(info[1] || '').toUpperCase();
-                if (tagUpper === 'INPUT') proto = HTMLInputElement.prototype;
+                if (ns === 'http://www.w3.org/1999/xhtml' && info[1] === 'html') proto = HTMLHtmlElement.prototype;
+                else if (ns === 'http://www.w3.org/1999/xhtml' && info[1] === 'div') proto = HTMLDivElement.prototype;
+                else if (tagUpper === 'INPUT') proto = HTMLInputElement.prototype;
                 else if (ns === 'http://www.w3.org/1999/xhtml' && tagUpper === 'BODY') proto = HTMLBodyElement.prototype;
                 else if (ns === 'http://www.w3.org/1999/xhtml' && tagUpper === 'FRAMESET') proto = HTMLFrameSetElement.prototype;
                 else if (ns === 'http://www.w3.org/1999/xhtml' && tagUpper === 'A') proto = HTMLAnchorElement.prototype;
@@ -3909,6 +3920,8 @@
     globalThis.DocumentFragment = DocumentFragment;
     globalThis.Element = Element;
     globalThis.HTMLElement = HTMLElement;
+    globalThis.HTMLHtmlElement = HTMLHtmlElement;
+    globalThis.HTMLDivElement = HTMLDivElement;
     globalThis.HTMLBodyElement = HTMLBodyElement;
     globalThis.HTMLFrameSetElement = HTMLFrameSetElement;
     globalThis.HTMLAnchorElement = HTMLAnchorElement;

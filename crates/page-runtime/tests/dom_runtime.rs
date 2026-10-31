@@ -582,6 +582,60 @@ fn reporting_a_classic_script_error_does_not_swallow_host_limits() {
 }
 
 #[test]
+fn listener_options_convert_before_registration_and_host_callbacks_report_errors() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<button></button>",
+        "https://example.test/",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const trace = [];
+        const target = document.querySelector('button');
+        const type = {toString() { trace.push('type'); return 'check'; }};
+        const options = {
+            get capture() { trace.push('capture'); return true; },
+            get once() { trace.push('once'); },
+            get passive() { trace.push('passive'); },
+            get signal() { trace.push('signal'); },
+        };
+        target.addEventListener(type, null, options);
+        target.removeEventListener(type, null, options);
+        if (trace.splice(0).join() !== 'type,capture,once,passive,signal,type,capture') throw Error('option getters');
+        for (const method of ['addEventListener', 'removeEventListener']) {
+            try { target[method](type, 42, options); throw Error('accepted number'); }
+            catch (e) { if (!(e instanceof TypeError)) throw e; }
+            if (trace.splice(0).join() !== 'type') throw Error('callback conversion order');
+        }
+        const realSignal = new AbortController().signal;
+        globalThis.AbortSignal = function() {};
+        target.addEventListener('unused', null, {signal:realSignal});
+        for (const signal of [null, Object.create(Object.getPrototypeOf(realSignal))]) {
+            try { target.addEventListener('unused', null, {signal}); throw Error('accepted non-signal'); }
+            catch (e) { if (!(e instanceof TypeError)) throw e; }
+        }
+        addEventListener('error', e => { trace.push(e.error.name); e.preventDefault(); });
+        target.addEventListener('native', {get handleEvent() { trace.push('get'); return 1; }});
+        target.addEventListener('native', () => trace.push('next'));
+    "#).unwrap();
+    let button = page.query_selector("button").unwrap().unwrap();
+    page.dispatch_event(
+        EventTargetId::Node(button),
+        "native",
+        false,
+        false,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    eval(
+        &mut page,
+        "if (trace.join() !== 'get,TypeError,next') throw Error(trace)",
+    )
+    .unwrap();
+}
+
+#[test]
 fn target_passes_resnapshot_listeners_and_honor_stops() {
     let mut page = PageRuntime::from_html(
         default_limits(),

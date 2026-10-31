@@ -42,9 +42,12 @@
             const cb = globalThis.__agentBrowserGetCallback(cbKey);
             if (typeof cb === 'function') {
                 cb.call(currentTargetObj, ev);
-            } else if (cb && typeof cb.handleEvent === 'function') {
+            } else if (cb) {
                 cb.handleEvent(ev);
             }
+        } catch (error) {
+            if (error && error.__cdpSuspendForDialog) throw error;
+            globalThis.__agentBrowserReportError(error);
         } finally {
             st.passive = false;
         }

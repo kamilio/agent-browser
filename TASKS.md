@@ -134,6 +134,14 @@
   fell over 11 alternating runs; 10,000 dispatches with ten callbacks took
   62 ms (78 before). Live Zoom captured both cameras and four audible seconds each way
   with zero gap; the receiver verified departure and both browsers exited.
+  Listener option conversion, default passive wheel/touch handlers and object
+  callbacks now pass their window fixtures. Across 28 DOM event and two
+  high-resolution time pages, 195/206 assertions pass (153 before), with 26
+  pages fully passing. The remaining four pages exercise processing instructions,
+  legacy event interfaces, shadow roots and window.event. Of nine listener
+  benchmark medians over 11 alternating runs, eight fell and one was unchanged.
+  Live Zoom captured both cameras, four audible seconds each way with zero gap,
+  and receiver-verified departure; both browsers exited.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).
