@@ -1662,6 +1662,37 @@ impl DocumentTree {
         Ok(())
     }
 
+    // HTML character tokens can arrive in many pieces, especially adjacent CDATA sections.
+    // The insertion target only contains parser-created nodes at this stage.
+    pub(super) fn insert_parser_text(
+        &mut self,
+        parent: NodeId,
+        before: Option<NodeId>,
+        data: &str,
+    ) -> Result<(), DomError> {
+        let previous = match before {
+            Some(id) => self.previous_sibling(id)?,
+            None => self.last_child(parent)?,
+        };
+        if let Some(id) = previous
+            && self.get(id)?.kind == NodeKind::Text
+        {
+            let added = utf16_code_units(data);
+            if added > self.limits.max_text_code_units - self.text_code_units {
+                return Err(DomError::ResourceLimit(
+                    "DOM text code unit limit exceeded".into(),
+                ));
+            }
+            self.get_mut(id)?.data.push_str(data);
+            self.text_code_units += added;
+            self.revision += 1;
+            return Ok(());
+        }
+        let text = self.create_text(data)?;
+        self.insert(parent, text, before)?;
+        Ok(())
+    }
+
     pub fn set_data(&mut self, node_id: NodeId, data: &str) -> Result<(), DomError> {
         self.ensure_open()?;
         let node = self

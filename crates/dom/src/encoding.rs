@@ -111,13 +111,7 @@ fn scan_meta(bytes: &[u8]) -> Option<&'static Encoding> {
         pos += 1;
         let tail = &bytes[pos..];
         if let Some(comment) = tail.strip_prefix(b"!--") {
-            pos += 3 + if comment.starts_with(b">") {
-                1
-            } else if comment.starts_with(b"->") {
-                2
-            } else {
-                memchr::memmem::find(comment, b"-->")? + 3
-            };
+            pos += 3 + crate::html::comment_end(comment).1;
             continue;
         }
         if tail.first().is_some_and(|c| matches!(c, b'!' | b'?')) {
@@ -301,6 +295,10 @@ mod tests {
 
     #[test]
     fn only_complete_meta_tokens_select_the_encoding() {
+        assert_eq!(
+            prescan_html_encoding(b"<!-- <meta charset=big5> --!><meta charset=utf-8>"),
+            Some(UTF_8)
+        );
         assert_eq!(prescan_html_encoding(b"<meta charset=utf-8 bogus='>"), None);
         assert_eq!(prescan_html_encoding(b"<SCRIPT><!--<script></script><meta charset=utf-8>--></sCrIpT><meta http-equiv='content&#45;type' content='text/html; chars&#101;t=cp1251'>").unwrap().name(), "windows-1251");
     }

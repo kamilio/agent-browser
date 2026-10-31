@@ -39,9 +39,13 @@
   In 15 serialization and body fixtures, 546/553 passed (418 before), including
   112/112 XML element cases and 26/26 Document.body cases. Two XMLSerializer
   namespace assertions and five scripting-dependent noscript cases still fail.
-  The offline html5lib URL parser fixture passes 1,335/1,945 across all 61
-  variants, unchanged by charset detection (including 26/26 script-data cases).
-  The CDATA variant fails 23/23: SVG and MathML CDATA currently become comments.
+  Across all 61 offline html5lib URL variants, 1,381/1,945 pass (1,335 before).
+  CDATA now passes 23/23 document and 15/15 fragment cases; the adjusted
+  current node's namespace determines whether the content is text or a comment.
+  Both html5lib document-write fixtures pass 0/1,739: a blank frame document has
+  no open, write, writeln or close methods. In 21 paired release runs ordinary
+  HTML, SVG and long comments showed no slowdown; 4,000 adjacent CDATA sections
+  were 4.15 ms faster than before.
   HTML response bytes now honor BOMs, HTTP charset, meta declarations and
   inherited frame encoding; XML uses its declaration when there is no BOM or
   transport charset. Ten offline DOMParser, BOM and meta fixtures pass 15/15

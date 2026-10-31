@@ -258,7 +258,7 @@ fn normalize_html_input(input: &str) -> std::borrow::Cow<'_, str> {
 pub fn tokenize_html(input: &str) -> Vec<HtmlToken> {
     let mut scanner = HtmlTokenizer::new(input);
     let mut tokens = Vec::new();
-    while let Some(token) = scanner.next() {
+    while let Some(token) = scanner.next(|| false) {
         if let HtmlToken::StartTag { name, .. } = &token
             && is_html_text_tag(name)
         {
@@ -284,7 +284,7 @@ impl<'a> HtmlTokenizer<'a> {
         }
     }
 
-    fn next(&mut self) -> Option<HtmlToken> {
+    fn next(&mut self, allow_cdata: impl Fn() -> bool) -> Option<HtmlToken> {
         let input = self.input;
         let bytes = input.as_bytes();
         let len = bytes.len();
@@ -316,17 +316,9 @@ impl<'a> HtmlTokenizer<'a> {
 
             if input[pos..].starts_with("<!--") {
                 let start = pos + 4;
-                let (end, next) = if input[start..].starts_with('>') {
-                    (start, start + 1)
-                } else if input[start..].starts_with("->") {
-                    (start, start + 2)
-                } else if let Some(off) = input[start..].find("-->") {
-                    (start + off, start + off + 3)
-                } else {
-                    (len, len)
-                };
-                self.pos = next;
-                return Some(HtmlToken::Comment(input[start..end].to_owned()));
+                let (length, consumed) = comment_end(&bytes[start..]);
+                self.pos = start + consumed;
+                return Some(HtmlToken::Comment(input[start..start + length].to_owned()));
             }
 
             if bytes[pos..].len() >= 9 && bytes[pos..pos + 9].eq_ignore_ascii_case(b"<!doctype") {
@@ -370,6 +362,14 @@ impl<'a> HtmlTokenizer<'a> {
 
             let start = pos + if end_tag { 2 } else { 1 };
             if start < len && (bytes[start] == b'?' || bytes[start] == b'!') {
+                if bytes[start..].starts_with(b"![CDATA[") && allow_cdata() {
+                    let data = start + 8;
+                    let close = memchr::memmem::find(&bytes[data..], b"]]>").map(|i| data + i);
+                    self.pos = close.map_or(len, |i| i + 3);
+                    return Some(HtmlToken::Text(
+                        input[data..close.unwrap_or(len)].to_owned(),
+                    ));
+                }
                 let close = input[start..].find('>').map_or(len, |off| start + off);
                 self.pos = (close + 1).min(len);
                 let markup = &input[start..close];
@@ -400,7 +400,7 @@ impl<'a> HtmlTokenizer<'a> {
                         return Some(HtmlToken::Comment(markup.to_owned()));
                     }
                 } else {
-                    return Some(HtmlToken::Comment(markup.to_owned()));
+                    return Some(HtmlToken::Comment(markup[1..].to_owned()));
                 }
                 pos = self.pos;
                 continue;
@@ -513,6 +513,38 @@ impl<'a> HtmlTokenizer<'a> {
         self.pos = len;
         None
     }
+}
+
+// Given the bytes after "<!--", return the data length and the number of bytes consumed.
+pub(super) fn comment_end(bytes: &[u8]) -> (usize, usize) {
+    if bytes.starts_with(b">") {
+        return (0, 1);
+    }
+    if bytes.starts_with(b"->") {
+        return (0, 2);
+    }
+    let mut pos = 0;
+    while let Some(offset) = memchr::memmem::find(&bytes[pos..], b"--") {
+        let at = pos + offset;
+        pos = at + 2;
+        // In a run of dashes, only the last two can close the comment.
+        while bytes.get(pos) == Some(&b'-') {
+            pos += 1;
+        }
+        if bytes[pos..].starts_with(b">") {
+            return (pos - 2, pos + 1);
+        }
+        if bytes[pos..].starts_with(b"!>") {
+            return (pos - 2, pos + 2);
+        }
+    }
+    // At EOF the tokenizer has not emitted the pending delimiter characters.
+    let data = bytes
+        .strip_suffix(b"--!")
+        .or_else(|| bytes.strip_suffix(b"--"))
+        .or_else(|| bytes.strip_suffix(b"-"))
+        .unwrap_or(bytes);
+    (data.len(), bytes.len())
 }
 
 // In script data, <!-- enters escaped text and <script inside it enters
@@ -706,8 +738,11 @@ fn build_tree(
     // An open HTML template starts a new scope for insertion and end tags.
     let mut templates = Vec::new();
     let mut html_root_context = false;
+    let mut foreign_context = false;
     if let Some((frag_root, context)) = fragment_ctx {
         let node = tree.get(context)?;
+        foreign_context =
+            node.kind == NodeKind::Element && node.namespace_uri.as_deref() != Some(HTML_NAMESPACE);
         let (ctx_tag, ctx_ns) = match node.namespace_uri.as_deref() {
             Some(ns @ (SVG_NAMESPACE | MATHML_NAMESPACE)) => (
                 node.tag_name.as_str(),
@@ -806,7 +841,13 @@ fn build_tree(
     let mut tokens = HtmlTokenizer::new(source);
     let (mut last, mut line, mut column) = (0, 1, 1);
     let mut ignore_next_lf = false;
-    while let Some(token) = tokens.next() {
+    while let Some(token) = tokens.next(|| {
+        if is_fragment && stack.len() == 1 {
+            foreign_context
+        } else {
+            stack.last().is_some_and(|entry| entry.namespace != HTML_NAMESPACE)
+        }
+    }) {
         let scope = templates.last().copied().unwrap_or(0);
         let ignore_lf = std::mem::take(&mut ignore_next_lf);
         match token {
@@ -862,7 +903,7 @@ fn build_tree(
                         && data.chars().all(|c| c.is_ascii_whitespace())
                     {
                         if let Some(top) = stack.last() {
-                            append_or_merge_text(tree, top.id, None, data)?;
+                            tree.insert_parser_text(top.id, None, data)?;
                         }
                         continue;
                     }
@@ -884,7 +925,7 @@ fn build_tree(
                 }
                 let (parent_id, before_id) =
                     resolve_insertion_location(tree, &stack[scope..], &tag_names, true)?;
-                append_or_merge_text(tree, parent_id, before_id, data)?;
+                tree.insert_parser_text(parent_id, before_id, data)?;
             }
             HtmlToken::StartTag {
                 name,
@@ -1372,30 +1413,6 @@ fn resolve_insertion_location(
         }
     }
     Ok((insertion_target(tree, top, top_tag)?, None))
-}
-
-fn append_or_merge_text(
-    tree: &mut DocumentTree,
-    parent_id: NodeId,
-    before_id: Option<NodeId>,
-    data: &str,
-) -> Result<(), DomError> {
-    let merge_candidate = if let Some(before) = before_id {
-        tree.previous_sibling(before)?
-    } else {
-        tree.last_child(parent_id)?
-    };
-    if let Some(existing_id) = merge_candidate
-        && tree.get(existing_id)?.kind == NodeKind::Text
-    {
-        let mut combined = tree.get(existing_id)?.data.clone();
-        combined.push_str(data);
-        tree.set_data(existing_id, &combined)?;
-        return Ok(());
-    }
-    let text_id = tree.create_text(data)?;
-    tree.insert(parent_id, text_id, before_id)?;
-    Ok(())
 }
 
 fn close_if_in_button_scope(stack: &mut Vec<StackEntry>, tag_names: &[String], target: &str) {

@@ -6,6 +6,34 @@ use agent_browser_dom::{
 };
 
 #[test]
+fn fragment_cdata_uses_the_context_namespace_and_charges_merged_text() {
+    use agent_browser_dom::NodeKind;
+    let mut tree = DocumentTree::new(
+        "https://example.test/",
+        Some(DocumentLimits {
+            max_text_code_units: 64,
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    let el = tree
+        .create_element_ns(Some("urn:custom"), "example")
+        .unwrap();
+    set_inner_html(&mut tree, el, "x<![CDATA[<&😀]]>y").unwrap();
+    let children = &tree.get(el).unwrap().children;
+    assert_eq!(children.len(), 1);
+    assert_eq!(tree.get(children[0]).unwrap().kind, NodeKind::Text);
+    assert_eq!(tree.child_text_content(el).unwrap(), "x<&😀y");
+    assert_eq!(tree.text_code_units(), 6);
+    tree.create_text(&"a".repeat(56)).unwrap();
+    assert!(matches!(
+        set_inner_html(&mut tree, el, "1<![CDATA[😀]]>"),
+        Err(DomError::ResourceLimit(_))
+    ));
+    assert_eq!(tree.child_text_content(el).unwrap(), "x<&😀y");
+}
+
+#[test]
 fn script_boundaries_follow_html_text_state_and_namespace() {
     let markup = concat!(
         "<body><script/>let s='<!--<ScRiPt></script>'; // -->\n</script foo='>'>",
