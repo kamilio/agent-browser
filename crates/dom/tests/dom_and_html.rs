@@ -6,6 +6,28 @@ use agent_browser_dom::{
 };
 
 #[test]
+fn script_boundaries_follow_html_text_state_and_namespace() {
+    let markup = concat!(
+        "<body><script/>let s='<!--<ScRiPt></script>'; // -->\n</script foo='>'>",
+        "<svg><script/><title><b>x</b></title></svg><plaintext><i>literal</i>"
+    );
+    let tree = parse_html_document(markup, "https://example.test/", None).unwrap();
+    let body = tree.body().unwrap().unwrap();
+    let nodes = &tree.get(body).unwrap().children;
+    assert_eq!(nodes.len(), 3);
+    assert_eq!(
+        tree.child_text_content(nodes[0]).unwrap(),
+        "let s='<!--<ScRiPt></script>'; // -->\n"
+    );
+    let svg = &tree.get(nodes[1]).unwrap().children;
+    assert_eq!(svg.len(), 2);
+    assert!(tree.get(svg[0]).unwrap().children.is_empty());
+    let child = tree.first_child(svg[1]).unwrap().unwrap();
+    assert_eq!(tree.get(child).unwrap().tag_name, "b");
+    assert_eq!(tree.child_text_content(nodes[2]).unwrap(), "<i>literal</i>");
+}
+
+#[test]
 fn fragment_foreign_start_tags_use_the_context_and_return_to_html_at_breakout_tags() {
     let mut tree = DocumentTree::new("https://example.test/", None).unwrap();
     let svg = tree

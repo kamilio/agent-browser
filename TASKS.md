@@ -215,6 +215,16 @@
   scripts and 19.15 vs 19.25 ms for fallback scripts.
   Zoom captured both cameras, with 3.99/4.00 audible seconds, no measured gap,
   verified departure and clean exits.
+  The tree builder now consumes one token at a time and selects HTML text mode
+  after resolving the element namespace. All 26 upstream script-data trees
+  match (16 before); 1,161/1,733 document trees match without executing scripts
+  (1,083 before; no matches lost). Parser-time document.write still needs an
+  insertion point and execution while the tree is being built. Parsing 700
+  scripts took 0.85 vs 0.94 ms; peak RSS on 16,000 sections fell by 10 MiB.
+  The SVG title workload builds 220 more nodes and took 0.69 vs 0.60 ms;
+  parsing the same SVG tree took 0.47 vs 0.55 ms.
+  Zoom captured both cameras and 4.00 audible seconds each way without a
+  measured gap; departure and both browser exits were verified.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

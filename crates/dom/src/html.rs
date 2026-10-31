@@ -257,272 +257,309 @@ fn normalize_html_input(source: &str, strip_bom: bool) -> std::borrow::Cow<'_, s
 }
 
 pub fn tokenize_html(input: &str) -> Vec<HtmlToken> {
-    tokenize_with_script_offsets(input, |_| {})
+    let mut scanner = HtmlTokenizer::new(input);
+    let mut tokens = Vec::new();
+    while let Some(token) = scanner.next() {
+        if let HtmlToken::StartTag { name, .. } = &token {
+            scanner.enter_html_text(name);
+        }
+        tokens.push(token);
+    }
+    tokens
 }
 
-fn tokenize_with_script_offsets(
-    input: &str,
-    mut script_start: impl FnMut(usize),
-) -> Vec<HtmlToken> {
-    let mut tokens = Vec::new();
-    let bytes = input.as_bytes();
-    let len = bytes.len();
-    let mut pos = 0usize;
-    let mut raw_end_tag: Option<(String, bool)> = None;
+struct HtmlTokenizer<'a> {
+    input: &'a str,
+    pos: usize,
+    text_tag: Option<String>,
+}
 
-    while pos < len {
-        if let Some((ref end_tag, decode_rcdata)) = raw_end_tag {
-            let pattern = format!("</{end_tag}");
-            let mut found = None;
-            let mut search = pos;
-            while search + pattern.len() <= len {
-                if bytes[search..search + pattern.len()].eq_ignore_ascii_case(pattern.as_bytes()) {
-                    let after = bytes.get(search + pattern.len()).copied();
-                    if matches!(
-                        after,
-                        Some(b'>' | b'/' | b' ' | b'\t' | b'\n' | b'\x0C' | b'\r')
-                    ) {
-                        found = Some(search);
-                        break;
-                    }
-                }
-                search += 1;
-            }
-            let text_end = found.unwrap_or(len);
-            if text_end > pos {
-                let slice = &input[pos..text_end];
-                let content = if decode_rcdata {
-                    decode_html_entities(slice, false)
+impl<'a> HtmlTokenizer<'a> {
+    fn new(input: &'a str) -> Self {
+        Self {
+            input,
+            pos: 0,
+            text_tag: None,
+        }
+    }
+
+    fn enter_html_text(&mut self, name: &str) {
+        if is_raw_text_tag(name) || is_rcdata_tag(name) || name == "plaintext" {
+            self.text_tag = Some(name.to_owned());
+        }
+    }
+
+    fn next(&mut self) -> Option<HtmlToken> {
+        let input = self.input;
+        let bytes = input.as_bytes();
+        let len = bytes.len();
+        if let Some(tag) = self.text_tag.take() {
+            let source = &input[self.pos..];
+            let end = if tag == "plaintext" {
+                source.len()
+            } else {
+                text_end(source, &tag)
+            };
+            if end > 0 {
+                self.pos += end;
+                let text = &source[..end];
+                return Some(HtmlToken::Text(if is_rcdata_tag(&tag) {
+                    decode_html_entities(text, false)
                 } else {
-                    slice.to_owned()
+                    text.to_owned()
+                }));
+            }
+        }
+        let mut pos = self.pos;
+        while pos < len {
+            if bytes[pos] != b'<' {
+                let next_lt = input[pos..].find('<').map_or(len, |off| pos + off);
+                let slice = &input[pos..next_lt];
+                self.pos = next_lt;
+                return Some(HtmlToken::Text(decode_html_entities(slice, false)));
+            }
+
+            if input[pos..].starts_with("<!--") {
+                let start = pos + 4;
+                let (end, next) = if input[start..].starts_with('>') {
+                    (start, start + 1)
+                } else if input[start..].starts_with("->") {
+                    (start, start + 2)
+                } else if let Some(off) = input[start..].find("-->") {
+                    (start + off, start + off + 3)
+                } else {
+                    (len, len)
                 };
-                tokens.push(HtmlToken::Text(content));
+                self.pos = next;
+                return Some(HtmlToken::Comment(input[start..end].to_owned()));
             }
-            pos = text_end;
-            raw_end_tag = None;
-            continue;
-        }
 
-        if bytes[pos] != b'<' {
-            let next_lt = input[pos..].find('<').map_or(len, |off| pos + off);
-            let slice = &input[pos..next_lt];
-            tokens.push(HtmlToken::Text(decode_html_entities(slice, false)));
-            pos = next_lt;
-            continue;
-        }
-
-        // At '<'
-        if input[pos..].starts_with("<!--") {
-            let comment_start = pos + 4;
-            if input[comment_start..].starts_with('>') {
-                tokens.push(HtmlToken::Comment(String::new()));
-                pos = comment_start + 1;
-            } else if input[comment_start..].starts_with("->") {
-                tokens.push(HtmlToken::Comment(String::new()));
-                pos = comment_start + 2;
-            } else if let Some(rel_end) = input[comment_start..].find("-->") {
-                let data = &input[comment_start..comment_start + rel_end];
-                tokens.push(HtmlToken::Comment(data.to_owned()));
-                pos = comment_start + rel_end + 3;
-            } else {
-                tokens.push(HtmlToken::Comment(input[comment_start..].to_owned()));
-                pos = len;
+            if bytes[pos..].len() >= 9 && bytes[pos..pos + 9].eq_ignore_ascii_case(b"<!doctype") {
+                let after = pos + 9;
+                let close = input[after..].find('>').map_or(len, |off| after + off);
+                let inner = input[after..close].trim();
+                let name = inner
+                    .split_ascii_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let force_quirks = name != "html"
+                    || inner.to_ascii_lowercase().contains("public")
+                    || inner.to_ascii_lowercase().contains("system");
+                self.pos = (close + 1).min(len);
+                return Some(HtmlToken::Doctype {
+                    name,
+                    public_id: String::new(),
+                    system_id: String::new(),
+                    force_quirks,
+                });
             }
-            continue;
-        }
 
-        if bytes[pos..].len() >= 9 && bytes[pos..pos + 9].eq_ignore_ascii_case(b"<!doctype") {
-            let after = pos + 9;
-            let close = input[after..].find('>').map_or(len, |off| after + off);
-            let inner = input[after..close].trim();
-            let name = inner
-                .split_ascii_whitespace()
-                .next()
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            let force_quirks = name != "html"
-                || inner.to_ascii_lowercase().contains("public")
-                || inner.to_ascii_lowercase().contains("system");
-            tokens.push(HtmlToken::Doctype {
-                name,
-                public_id: String::new(),
-                system_id: String::new(),
-                force_quirks,
-            });
-            pos = (close + 1).min(len);
-            continue;
-        }
+            let end_tag = input[pos..].starts_with("</");
+            if end_tag {
+                let start = pos + 2;
+                if start >= len {
+                    self.pos = len;
+                    return Some(HtmlToken::Text("</".into()));
+                }
+                if bytes[start] == b'>' {
+                    pos = start + 1;
+                    continue;
+                }
+                if !bytes[start].is_ascii_alphabetic() {
+                    let close = input[start..].find('>').map_or(len, |off| start + off);
+                    self.pos = (close + 1).min(len);
+                    return Some(HtmlToken::Comment(input[start..close].to_owned()));
+                }
+            }
 
-        if input[pos..].starts_with("</") {
-            let start = pos + 2;
-            if start >= len {
-                tokens.push(HtmlToken::Text("</".to_owned()));
-                pos = len;
-                continue;
-            }
-            if bytes[start] == b'>' {
-                pos = start + 1;
-                continue;
-            }
-            if !bytes[start].is_ascii_alphabetic() {
+            let start = pos + if end_tag { 2 } else { 1 };
+            if start < len && (bytes[start] == b'?' || bytes[start] == b'!') {
                 let close = input[start..].find('>').map_or(len, |off| start + off);
-                tokens.push(HtmlToken::Comment(input[start..close].to_owned()));
-                pos = (close + 1).min(len);
-                continue;
-            }
-            let mut name_end = start;
-            while name_end < len
-                && !bytes[name_end].is_ascii_whitespace()
-                && bytes[name_end] != b'>'
-                && bytes[name_end] != b'/'
-            {
-                name_end += 1;
-            }
-            let name = input[start..name_end].to_ascii_lowercase();
-            let close = input[name_end..]
-                .find('>')
-                .map_or(len, |off| name_end + off);
-            tokens.push(HtmlToken::EndTag { name });
-            pos = (close + 1).min(len);
-            continue;
-        }
-
-        // Start tag `<tag ...>`
-        let start = pos + 1;
-        if start < len && (bytes[start] == b'?' || bytes[start] == b'!') {
-            let close = input[start..].find('>').map_or(len, |off| start + off);
-            let markup = &input[start..close];
-            if let Some(rest) = markup.strip_prefix('?') {
-                let end = rest
-                    .find(|c: char| c.is_ascii_whitespace() || c == '?')
-                    .unwrap_or(rest.len());
-                let target = &rest[..end];
-                let valid = target
-                    .as_bytes()
-                    .first()
-                    .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
-                    && target
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-                    && !target.eq_ignore_ascii_case("xml")
-                    && !target.eq_ignore_ascii_case("xml-stylesheet");
-                if valid {
-                    if close < len {
-                        let data =
-                            rest[end..].trim_start_matches(|c: char| c.is_ascii_whitespace());
-                        tokens.push(HtmlToken::ProcessingInstruction {
-                            target: target.to_owned(),
-                            data: data.strip_suffix('?').unwrap_or(data).to_owned(),
-                        });
+                self.pos = (close + 1).min(len);
+                let markup = &input[start..close];
+                if let Some(rest) = markup.strip_prefix('?') {
+                    let end = rest
+                        .find(|c: char| c.is_ascii_whitespace() || c == '?')
+                        .unwrap_or(rest.len());
+                    let target = &rest[..end];
+                    let valid = target
+                        .as_bytes()
+                        .first()
+                        .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+                        && target
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                        && !target.eq_ignore_ascii_case("xml")
+                        && !target.eq_ignore_ascii_case("xml-stylesheet");
+                    if valid {
+                        if close < len {
+                            let data =
+                                rest[end..].trim_start_matches(|c: char| c.is_ascii_whitespace());
+                            return Some(HtmlToken::ProcessingInstruction {
+                                target: target.to_owned(),
+                                data: data.strip_suffix('?').unwrap_or(data).to_owned(),
+                            });
+                        }
+                    } else if !rest.is_empty() || close < len {
+                        return Some(HtmlToken::Comment(markup.to_owned()));
                     }
-                } else if !rest.is_empty() || close < len {
-                    tokens.push(HtmlToken::Comment(markup.to_owned()));
+                } else {
+                    return Some(HtmlToken::Comment(markup.to_owned()));
                 }
-            } else {
-                tokens.push(HtmlToken::Comment(markup.to_owned()));
-            }
-            pos = (close + 1).min(len);
-            continue;
-        }
-        if start >= len || !bytes[start].is_ascii_alphabetic() {
-            tokens.push(HtmlToken::Text("<".to_owned()));
-            pos += 1;
-            continue;
-        }
-        let mut idx = start;
-        while idx < len
-            && !bytes[idx].is_ascii_whitespace()
-            && bytes[idx] != b'>'
-            && bytes[idx] != b'/'
-        {
-            idx += 1;
-        }
-        let tag_name = input[start..idx].to_ascii_lowercase();
-        let mut attributes: Vec<(String, String)> = Vec::new();
-        let mut self_closing = false;
-
-        while idx < len {
-            while idx < len && bytes[idx].is_ascii_whitespace() {
-                idx += 1;
-            }
-            if idx >= len {
-                break;
-            }
-            if bytes[idx] == b'>' {
-                idx += 1;
-                break;
-            }
-            if bytes[idx] == b'/' {
-                self_closing = true;
-                idx += 1;
-                if idx < len && bytes[idx] == b'>' {
-                    idx += 1;
-                    break;
-                }
+                pos = self.pos;
                 continue;
             }
-            // Parse attribute name
-            let attr_start = idx;
+            if start >= len || !bytes[start].is_ascii_alphabetic() {
+                self.pos = pos + 1;
+                return Some(HtmlToken::Text("<".to_owned()));
+            }
+            let mut idx = start;
             while idx < len
                 && !bytes[idx].is_ascii_whitespace()
-                && !matches!(bytes[idx], b'=' | b'>' | b'/')
+                && bytes[idx] != b'>'
+                && bytes[idx] != b'/'
             {
                 idx += 1;
             }
-            let attr_name = input[attr_start..idx].to_ascii_lowercase();
-            while idx < len && bytes[idx].is_ascii_whitespace() {
-                idx += 1;
-            }
-            let attr_value = if idx < len && bytes[idx] == b'=' {
-                idx += 1;
+            let tag_name = input[start..idx].to_ascii_lowercase();
+            let mut attributes: Vec<(String, String)> = Vec::new();
+            let mut self_closing = false;
+            let mut complete = false;
+
+            while idx < len {
                 while idx < len && bytes[idx].is_ascii_whitespace() {
                     idx += 1;
                 }
-                if idx < len && (bytes[idx] == b'"' || bytes[idx] == b'\'') {
-                    let quote = bytes[idx];
-                    idx += 1;
-                    let val_start = idx;
-                    while idx < len && bytes[idx] != quote {
-                        idx += 1;
-                    }
-                    let raw_val = &input[val_start..idx];
-                    if idx < len && bytes[idx] == quote {
-                        idx += 1;
-                    }
-                    decode_html_entities(raw_val, true)
-                } else {
-                    let val_start = idx;
-                    while idx < len && !bytes[idx].is_ascii_whitespace() && bytes[idx] != b'>' {
-                        idx += 1;
-                    }
-                    let raw_val = &input[val_start..idx];
-                    decode_html_entities(raw_val, true)
+                if idx >= len {
+                    break;
                 }
+                if bytes[idx] == b'>' {
+                    complete = true;
+                    idx += 1;
+                    break;
+                }
+                if bytes[idx] == b'/' {
+                    idx += 1;
+                    if idx < len && bytes[idx] == b'>' {
+                        complete = true;
+                        self_closing = true;
+                        idx += 1;
+                        break;
+                    }
+                    continue;
+                }
+                // Parse attribute name
+                let attr_start = idx;
+                if bytes[idx] == b'=' {
+                    idx += 1;
+                }
+                while idx < len
+                    && !bytes[idx].is_ascii_whitespace()
+                    && !matches!(bytes[idx], b'=' | b'>' | b'/')
+                {
+                    idx += 1;
+                }
+                let attr_name = &input[attr_start..idx];
+                while idx < len && bytes[idx].is_ascii_whitespace() {
+                    idx += 1;
+                }
+                let attr_value = if idx < len && bytes[idx] == b'=' {
+                    idx += 1;
+                    while idx < len && bytes[idx].is_ascii_whitespace() {
+                        idx += 1;
+                    }
+                    if idx < len && (bytes[idx] == b'"' || bytes[idx] == b'\'') {
+                        let quote = bytes[idx];
+                        idx += 1;
+                        let val_start = idx;
+                        while idx < len && bytes[idx] != quote {
+                            idx += 1;
+                        }
+                        let raw_val = &input[val_start..idx];
+                        if idx < len && bytes[idx] == quote {
+                            idx += 1;
+                        }
+                        raw_val
+                    } else {
+                        let val_start = idx;
+                        while idx < len && !bytes[idx].is_ascii_whitespace() && bytes[idx] != b'>' {
+                            idx += 1;
+                        }
+                        &input[val_start..idx]
+                    }
+                } else {
+                    ""
+                };
+                if !end_tag {
+                    let name = attr_name.to_ascii_lowercase();
+                    if !attributes.iter().any(|(k, _)| k == &name) {
+                        attributes.push((name, decode_html_entities(attr_value, true)));
+                    }
+                }
+            }
+            self.pos = idx;
+            if !complete {
+                return None;
+            }
+            return Some(if end_tag {
+                HtmlToken::EndTag { name: tag_name }
             } else {
-                String::new()
-            };
-            if !attr_name.is_empty() && !attributes.iter().any(|(k, _)| k == &attr_name) {
-                attributes.push((attr_name, attr_value));
-            }
+                HtmlToken::StartTag {
+                    name: tag_name,
+                    attributes,
+                    self_closing,
+                }
+            });
         }
-        pos = idx;
-        if tag_name == "script" {
-            script_start(pos);
-        }
-        if !self_closing {
-            if is_raw_text_tag(&tag_name) {
-                raw_end_tag = Some((tag_name.clone(), false));
-            } else if is_rcdata_tag(&tag_name) {
-                raw_end_tag = Some((tag_name.clone(), true));
-            }
-        }
-        tokens.push(HtmlToken::StartTag {
-            name: tag_name,
-            attributes,
-            self_closing,
-        });
+        self.pos = len;
+        None
     }
-    tokens
+}
+
+// In script data, <!-- enters escaped text and <script inside it enters
+// double-escaped text. There the first </script only leaves double escaping.
+fn text_end(source: &str, tag: &str) -> usize {
+    let bytes = source.as_bytes();
+    let mut pos = 0;
+    let mut escaped = false;
+    let mut double = false;
+    while let Some(off) = if escaped {
+        source[pos..].find(['<', '>'])
+    } else {
+        source[pos..].find('<')
+    } {
+        let at = pos + off;
+        pos = at + 1;
+        if bytes[at] == b'>' {
+            if bytes[..at].ends_with(b"--") {
+                escaped = false;
+                double = false;
+            }
+            continue;
+        }
+        let closing = bytes.get(pos) == Some(&b'/');
+        let start = pos + usize::from(closing);
+        if (closing || (escaped && !double))
+            && bytes
+                .get(start..start + tag.len())
+                .is_some_and(|word| word.eq_ignore_ascii_case(tag.as_bytes()))
+            && matches!(
+                bytes.get(start + tag.len()),
+                Some(b' ' | b'\t' | b'\n' | b'\x0c' | b'\r' | b'/' | b'>')
+            )
+        {
+            if closing && !double {
+                return at;
+            }
+            double = !closing;
+            pos = start + tag.len() + 1;
+        } else if !escaped && tag == "script" && bytes[pos..].starts_with(b"!--") {
+            escaped = true;
+            pos += 3;
+        }
+    }
+    source.len()
 }
 
 #[derive(Clone, Copy)]
@@ -544,21 +581,7 @@ pub fn parse_html_document(
         ));
     }
     let normalized = normalize_html_input(source, true);
-    let mut starts = Vec::new();
-    let (mut last, mut line, mut column) = (0, 1, 1);
-    let tokens = tokenize_with_script_offsets(&normalized, |end| {
-        let span = &normalized[last..end];
-        let mut breaks = span.match_indices('\n');
-        if let Some((at, _)) = breaks.next_back() {
-            line += 1 + breaks.count();
-            column = 1 + utf16_code_units(&span[at + 1..]);
-        } else {
-            column += utf16_code_units(span);
-        }
-        starts.push((line, column));
-        last = end;
-    });
-    build_tree(&mut tree, tokens, None, &starts, None)?;
+    build_tree(&mut tree, &normalized, None, None)?;
     Ok(tree)
 }
 
@@ -614,17 +637,20 @@ fn parse_fragment(
         }
         return Ok(fragment);
     }
-    let tokens = tokenize_html(&normalized);
     let fragment = tree.create_fragment()?;
-    build_tree(tree, tokens, Some((fragment, context_element)), &[], scripts)?;
+    build_tree(
+        tree,
+        &normalized,
+        Some((fragment, context_element)),
+        scripts,
+    )?;
     Ok(fragment)
 }
 
 fn build_tree(
     tree: &mut DocumentTree,
-    tokens: Vec<HtmlToken>,
+    source: &str,
     fragment_ctx: Option<(NodeId, NodeId)>,
-    script_starts: &[(usize, usize)],
     mut range_scripts: Option<&mut Vec<NodeId>>,
 ) -> Result<(), DomError> {
     let is_fragment = fragment_ctx.is_some();
@@ -740,9 +766,10 @@ fn build_tree(
     let body_tag_idx = intern_tag(&mut tag_names, "body");
     let tbody_tag_idx = intern_tag(&mut tag_names, "tbody");
 
-    let mut script_starts = script_starts.iter();
+    let mut tokens = HtmlTokenizer::new(source);
+    let (mut last, mut line, mut column) = (0, 1, 1);
     let mut ignore_next_lf = false;
-    for token in tokens {
+    while let Some(token) = tokens.next() {
         let ignore_lf = std::mem::take(&mut ignore_next_lf);
         match token {
             HtmlToken::Doctype {
@@ -829,11 +856,6 @@ fn build_tree(
                 if name != "html" {
                     after_html = false;
                 }
-                let start = if name == "script" {
-                    script_starts.next()
-                } else {
-                    None
-                };
                 if !seen_doctype {
                     seen_doctype = true;
                     tree.set_mode(DocumentMode::Quirks);
@@ -1141,8 +1163,20 @@ fn build_tree(
                         tree.set_force_async(el_id, false)?;
                     }
                 }
-                if let Some(&position) = start {
-                    tree.script_starts.push((el_id, position));
+                if !is_fragment && name == "script" {
+                    let span = &source[last..tokens.pos];
+                    let mut breaks = span.match_indices('\n');
+                    if let Some((at, _)) = breaks.next_back() {
+                        line += 1 + breaks.count();
+                        column = 1 + utf16_code_units(&span[at + 1..]);
+                    } else {
+                        column += utf16_code_units(span);
+                    }
+                    last = tokens.pos;
+                    tree.script_starts.push((el_id, (line, column)));
+                }
+                if element_ns == HTML_NAMESPACE {
+                    tokens.enter_html_text(&name);
                 }
                 for (attr_k, attr_v) in attributes {
                     let final_k = if element_ns == SVG_NAMESPACE {
