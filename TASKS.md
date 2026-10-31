@@ -31,16 +31,19 @@
   across 21 fixtures passed 883/888; the three template failures from that run
   now pass. Two XML namespace assertions and Windows-1252 setup remain open.
   Template contents now stay inert and retain the correct document through
-  nesting, cloning and adoption. Ten template and fragment fixtures progressed
-  from 20/38 to 29/38 and now 32/38; only six iframe load timeouts remain.
+  nesting, cloning and adoption. Ten template and fragment fixtures pass 38/38
+  (32/38 before). Same-origin HTML frames now own native documents and dispatch
+  load after navigation. Across 16 offline frame, template and namespace fixtures,
+  98/98 pass (43/97 before); that includes 40 HTML, XHTML, SVG and XML resources.
   XML element markup getters use XML serialization, including for XHTML templates.
   In 15 serialization and body fixtures, 546/553 passed (418 before), including
   112/112 XML element cases and 26/26 Document.body cases. Two XMLSerializer
   namespace assertions and five scripting-dependent noscript cases still fail.
-  XML frames lack independent script realms and byte-level encoding sniffing.
-  In 21 paired release runs of 18,000 reads, HTML outerHTML, XML outerHTML,
-  XMLSerializer and Document.body improved by 0.50, 0.75, 1.00 and 0.52 ms
-  respectively (median paired differences). Live Zoom captured both cameras,
+  Independent frame script realms, cross-origin WindowProxy behavior and
+  byte-level encoding sniffing remain open. In 21 paired release runs, 6,000
+  frame document/body reads improved by 1.72 ms, 180 frame creations by 0.70 ms,
+  450 subtree moves by 0.67 ms and 9,000 leaf edits by 13.61 ms (median paired
+  differences). Live Zoom captured both cameras,
   measured 0 ms maximum audio gap in both directions, verified departure and
   closed both browsers.
   HTTP revalidation, worker, reference rendering, WebDriver and full-suite performance remain open.

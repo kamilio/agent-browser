@@ -1944,35 +1944,38 @@ pub fn install_dom_bindings<'js>(
                       parent: i64,
                       child: i64,
                       ref_node: i64|
-                      -> JsResult<Option<Vec<u64>>> {
+                      -> JsResult<_> {
                     let mut dom = st.borrow_mut();
                     let pid = NodeId(parent as u64);
                     let cid = NodeId(child as u64);
-                    // Fragment insertion moves its children and empties it. Snapshot the
-                    // eligible scripts in tree order before mutating, then check connection
-                    // again before each one: an earlier script may have removed a later one.
-                    let scripts = if !dom.unstarted_scripts.is_empty()
-                        && matches!(op.as_str(), "append" | "insertBefore" | "replaceChild")
-                        && dom.tree.is_connected(pid)
+                    // Fragment insertion empties the fragment. Collect the post-insertion
+                    // work before moving it; run it only after the mutation succeeds.
+                    let mut scripts = Vec::new();
+                    let mut frames = Vec::new();
                     {
-                        let mut found = if dom.tree.get(cid).is_ok_and(|node| !node.children.is_empty()) {
-                            let mut scripts = DocumentQueries::get_elements_by_tag_name(&dom.tree, cid, "script")
-                                .map_err(|e| throw_dom_err(&ctx, e))?;
-                            scripts.retain(|id| dom.unstarted_scripts.contains(id));
-                            scripts
-                        } else {
-                            Vec::new()
-                        };
-                        if dom.unstarted_scripts.contains(&cid) {
-                            found.insert(0, cid);
+                        let removing = op == "removeChild";
+                        let node = dom.tree.get(cid).map_err(|e| throw_dom_err(&ctx, e))?;
+                        let pending_scripts = !removing && !dom.unstarted_scripts.is_empty();
+                        if (pending_scripts || node.tag_name == "iframe" || !node.children.is_empty())
+                            && (removing || dom.tree.contains(dom.tree.node_document(pid), pid))
+                        {
+                            let mut stack = Vec::new();
+                            let mut next = Some(node);
+                            while let Some(node) = next {
+                                if node.tag_name == "iframe" && node.is_html_element() {
+                                    frames.push(node.id.0);
+                                } else if pending_scripts && dom.unstarted_scripts.contains(&node.id) {
+                                    scripts.push(node.id.0);
+                                }
+                                stack.extend(node.children.iter().rev().copied());
+                                next = stack.pop().map(|id| dom.tree.get(id)).transpose()
+                                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                            }
+                            if pending_scripts && dom.unstarted_scripts.contains(&pid) {
+                                scripts.push(pid.0);
+                            }
                         }
-                        if dom.unstarted_scripts.contains(&pid) {
-                            found.push(pid);
-                        }
-                        found
-                    } else {
-                        Vec::new()
-                    };
+                    }
                     match op.as_str() {
                         "append" => dom.tree.append(pid, cid),
                         "insertBefore" => {
@@ -2007,7 +2010,7 @@ pub fn install_dom_bindings<'js>(
                         _ => Err(DomError::InvalidInput("Unknown mutateTree op".to_owned())),
                     }
                     .map_err(|e| throw_dom_err(&ctx, e))?;
-                    Ok((!scripts.is_empty()).then(|| scripts.into_iter().map(|id| id.0).collect()))
+                    Ok((!scripts.is_empty() || !frames.is_empty()).then_some(rquickjs::convert::List((scripts, frames))))
                 },
             )?,
         )?;
@@ -4399,9 +4402,9 @@ pub fn install_dom_bindings<'js>(
             rquickjs::String::from_str(ctx, value)
         })?)?;
         let st = state.clone();
-        host.set("parseDocument", Function::new(ctx.clone(), move |ctx: Ctx<'_>, markup: String, url: String, html: bool| {
+        host.set("parseDocument", Function::new(ctx.clone(), move |ctx: Ctx<'_>, markup: String, url: String, html: bool, scripting: bool| {
             let mut dom = st.borrow_mut();
-            if html {dom.tree.parse_secondary_html_document(&markup, &url)} else {dom.tree.parse_xml_document(&markup, &url)}
+            if html {dom.tree.parse_secondary_html_document(&markup, &url, scripting)} else {dom.tree.parse_xml_document(&markup, &url)}
                 .map(|id| id.0).map_err(|e| throw_dom_err(&ctx,e))
         })?)?;
     }
@@ -8892,23 +8895,26 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     globalThis.__ensureIframeLoaded = function(iframeEl, parentBaseUrl) {
         if (!iframeEl || typeof iframeEl.getAttribute !== 'function') return null;
+        const cached = iframeEl._frameState;
+        if (cached?.fetchOk && cached.owner === document && cached.mockHtml === iframeEl._mockHtml &&
+            !iframeEl.hasAttribute('sandbox') && document.contains(iframeEl)) return cached;
         const owner = iframeEl.ownerDocument;
-        if (owner?.defaultView === null || owner instanceof XMLDocument) return null;
-        const rawSrc = iframeEl.getAttribute('src') || 'about:blank';
-        const base = parentBaseUrl || (globalThis.location && globalThis.location.href) || 'http://127.0.0.1/';
+        if (!iframeEl.isConnected || (owner !== document && (!owner?.defaultView || owner instanceof XMLDocument))) return null;
+        const sandbox = iframeEl.getAttribute('sandbox')?.split(/\s+/);
+        if (sandbox && !sandbox.includes('allow-same-origin')) return null;
+        const rawSrc = iframeEl.hasAttribute('srcdoc') ? 'about:srcdoc' : iframeEl.getAttribute('src') || 'about:blank';
         let resolvedUrl;
         if (rawSrc === 'about:blank' || rawSrc.startsWith('about:')) {
             resolvedUrl = rawSrc;
         } else {
             try {
-                resolvedUrl = new globalThis.URL(rawSrc, base).href;
+                const base = parentBaseUrl || iframeEl.baseURI;
+                resolvedUrl = new globalThis.URL(rawSrc, base.startsWith('about:') ? globalThis.location.href : base).href;
             } catch (_) {
                 resolvedUrl = rawSrc;
             }
         }
         if (iframeEl._frameState && iframeEl._frameState.fetchOk && iframeEl._frameState.url === resolvedUrl && iframeEl._frameState.mockHtml === iframeEl._mockHtml) {
-            if (iframeEl._frameState.document instanceof XMLDocument && iframeEl.hasAttribute('sandbox') &&
-                !iframeEl.getAttribute('sandbox').split(/\s+/).includes('allow-same-origin')) return null;
             return iframeEl._frameState;
         }
         let htmlText = '', xmlType, responseUrl = resolvedUrl;
@@ -8919,16 +8925,17 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             htmlText = iframeEl.getAttribute('srcdoc') || '';
         } else if (!resolvedUrl.startsWith('about:')) {
             try {
+                const requestedOrigin = new globalThis.URL(resolvedUrl).origin;
+                if (requestedOrigin === 'null' || requestedOrigin !== globalThis.location.origin) return null;
                 const res = host.resolveAndCheckConnect(resolvedUrl, 'GET', '', '');
+                responseUrl = res[0] || resolvedUrl;
+                const origin = new globalThis.URL(responseUrl).origin;
+                if (origin === 'null' || origin !== globalThis.location.origin) return null;
                 htmlText = String(res[2] || '');
                 const contentType = /^content-type:[ \t]*([^\r\n]+)/im.exec(res[5] || '');
                 const mime = contentType && host.parseXhrMime(contentType[1])?.[0].split(';')[0];
                 if (mime === 'text/xml' || mime === 'application/xml' || mime?.endsWith('+xml')) {
                     xmlType = mime;
-                    responseUrl = res[0] || resolvedUrl;
-                    const origin = new globalThis.URL(responseUrl).origin;
-                    if (origin === 'null' || origin !== globalThis.location.origin ||
-                        (iframeEl.hasAttribute('sandbox') && !iframeEl.getAttribute('sandbox').split(/\s+/).includes('allow-same-origin'))) return null;
                 }
             } catch (_) {
                 if (xmlType) return null;
@@ -8939,10 +8946,19 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         let parsedLoc;
         try {
             parsedLoc = resolvedUrl.startsWith('about:')
-                ? { href: resolvedUrl, origin: 'null', protocol: 'about:', host: '', hostname: '', port: '', pathname: 'blank', search: '', hash: '' }
+                ? { href: resolvedUrl, origin: 'null', protocol: 'about:', host: '', hostname: '', port: '', pathname: resolvedUrl.slice(6), search: '', hash: '' }
                 : new globalThis.URL(responseUrl);
         } catch (_) {
             parsedLoc = { href: resolvedUrl, origin: 'null', protocol: 'about:', host: '', hostname: '', port: '', pathname: 'blank', search: '', hash: '' };
+        }
+        function commit(state) {
+            state.owner = owner;
+            iframeEl._frameState = state;
+            if (fetchOk) setTimeout(() => {
+                if (iframeEl._frameState === state && owner.contains(iframeEl))
+                    iframeEl.dispatchEvent(new Event('load', {__trusted: true}));
+            }, 0);
+            return state;
         }
         if (xmlType) {
             const doc = host.parsedDocument(htmlText, xmlType, responseUrl, true);
@@ -8950,21 +8966,21 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             win.window = win.self = win;
             Object.defineProperties(doc, {defaultView: {value: win}, location: {value: parsedLoc}});
             host.frameWindows.add(win);
-            return iframeEl._frameState = {url: resolvedUrl, fetchOk, mockHtml: iframeEl._mockHtml,
-                window: win, document: doc, container: doc, listeners: {}, activeElement: null};
+            return commit({url: resolvedUrl, fetchOk, mockHtml: iframeEl._mockHtml,
+                window: win, document: doc, container: doc, listeners: {}, activeElement: null});
         }
-        const frameContainer = document.createElement('div');
-        frameContainer.innerHTML = htmlText;
+        const scriptsAllowed = !sandbox || sandbox.includes('allow-scripts');
+        const frameDoc = host.parsedDocument(htmlText, 'text/html', responseUrl, scriptsAllowed);
 
-        // Parse simple CSS rules from <style> inside frameContainer for child button/iframe positioning
-        const styleTags = frameContainer.querySelectorAll('style');
+        // Parse simple CSS rules from <style> for child button/iframe positioning
+        const styleTags = /<style/i.test(htmlText) ? frameDoc.querySelectorAll('style') : [];
         let cssTextAll = '';
         for (let i = 0; i < styleTags.length; i++) {
             cssTextAll += (styleTags[i].textContent || '') + '\n';
         }
         const applyRule = (sel, propsStr) => {
             try {
-                const els = frameContainer.querySelectorAll(sel);
+                const els = frameDoc.querySelectorAll(sel);
                 for (let i = 0; i < els.length; i++) {
                     const existing = els[i].getAttribute('style') || '';
                     els[i].setAttribute('style', propsStr + ';' + existing);
@@ -8981,41 +8997,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
         }
 
-        const frameListeners = { mousemove: [], mousedown: [], mouseup: [], click: [], message: [], input: [], keydown: [], keyup: [], touchstart: [], wheel: [] };
-        const frameDoc = {
-            querySelector: (s) => frameContainer.querySelector(s),
-            querySelectorAll: (s) => frameContainer.querySelectorAll(s),
-            getElementById: (id) => frameContainer.querySelector('#' + id),
-            body: frameContainer,
-            documentElement: frameContainer,
-            addEventListener: (type, fn) => {
-                if (!frameListeners[type]) frameListeners[type] = [];
-                frameListeners[type].push(fn);
-                frameContainer.addEventListener(type, fn);
-            },
-            removeEventListener: (type, fn) => {
-                if (frameListeners[type]) {
-                    const idx = frameListeners[type].indexOf(fn);
-                    if (idx >= 0) frameListeners[type].splice(idx, 1);
-                }
-                frameContainer.removeEventListener(type, fn);
-            },
-            dispatchEvent: (ev) => frameContainer.dispatchEvent(ev),
-        };
+        const frameListeners = Object.create(null);
         const frameWin = {
             navigator: globalThis.navigator,
             getComputedStyle: globalThis.getComputedStyle,
-            location: {
-                href: parsedLoc.href,
-                origin: parsedLoc.origin,
-                protocol: parsedLoc.protocol,
-                host: parsedLoc.host,
-                hostname: parsedLoc.hostname,
-                port: parsedLoc.port,
-                pathname: parsedLoc.pathname,
-                search: parsedLoc.search,
-                hash: parsedLoc.hash,
-            },
+            location: parsedLoc,
             document: frameDoc,
             parent: {
                 document: globalThis.document,
@@ -9028,7 +9014,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const t = String(type);
                 if (!frameListeners[t]) frameListeners[t] = [];
                 frameListeners[t].push(cb);
-                frameContainer.addEventListener(t, cb);
             },
             fetch(input, init) {
                 const target = typeof input === 'string' ? new globalThis.URL(input, parsedLoc.href).href : input;
@@ -9039,7 +9024,31 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         frameWin.window = frameWin;
         frameWin.self = frameWin;
 
-        const scripts = frameContainer.querySelectorAll('script');
+        Object.defineProperties(frameDoc, {defaultView: {value: frameWin}, location: {value: frameWin.location}});
+        const autoEl = /autofocus/i.test(htmlText) ? frameDoc.querySelector('[autofocus]') : null;
+        const state = {
+            url: resolvedUrl,
+            fetchOk,
+            mockHtml: iframeEl._mockHtml,
+            container: frameDoc,
+            window: frameWin,
+            document: frameDoc,
+            listeners: frameListeners,
+            activeElement: autoEl || null,
+        };
+        Object.defineProperty(frameDoc, 'activeElement', {
+            get() { return state.activeElement || frameDoc.body; },
+            configurable: true,
+        });
+        if (autoEl) {
+            if (typeof iframeEl.focus === 'function') {
+                try { iframeEl.focus(); } catch (_) {}
+            }
+            globalThis.__iframeFocusedOwner = iframeEl;
+            globalThis.__iframeFocusedElement = autoEl;
+        }
+        commit(state);
+        const scripts = scriptsAllowed && /<script/i.test(htmlText) ? frameDoc.querySelectorAll('script') : [];
         for (let i = 0; i < scripts.length; i++) {
             const code = scripts[i].textContent || '';
             if (!code.trim()) continue;
@@ -9052,35 +9061,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             } catch (_) {}
         }
 
-        frameDoc.defaultView = frameWin;
-        for (const el of frameContainer.querySelectorAll('*')) {
-            try {
-                Object.defineProperty(el, 'ownerDocument', { value: frameDoc, configurable: true });
-            } catch (_) {}
-        }
-        const autoEl = frameContainer.querySelector('[autofocus]');
-        const state = {
-            url: resolvedUrl,
-            fetchOk,
-            mockHtml: iframeEl._mockHtml,
-            container: frameContainer,
-            window: frameWin,
-            document: frameDoc,
-            listeners: frameListeners,
-            activeElement: autoEl || null,
-        };
-        Object.defineProperty(frameDoc, 'activeElement', {
-            get() { return state.activeElement || frameContainer; },
-            configurable: true,
-        });
-        if (autoEl) {
-            if (typeof iframeEl.focus === 'function') {
-                try { iframeEl.focus(); } catch (_) {}
-            }
-            globalThis.__iframeFocusedOwner = iframeEl;
-            globalThis.__iframeFocusedElement = autoEl;
-        }
-        iframeEl._frameState = state;
         return state;
     };
     globalThis.__loadAllConnectedIframes = function() {
@@ -9090,18 +9070,16 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
     };
     // Iframes are loaded by PageRuntime::load_html_with_setup after live_socket_enabled is configured
-    Object.defineProperty(HTMLElement.prototype, 'contentWindow', {
+    Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
         configurable: true,
         get() {
-            if (String(this.tagName || '').toUpperCase() !== 'IFRAME') return null;
             const st = globalThis.__ensureIframeLoaded(this);
             return st ? st.window : null;
         },
     });
-    Object.defineProperty(HTMLElement.prototype, 'contentDocument', {
+    Object.defineProperty(HTMLIFrameElement.prototype, 'contentDocument', {
         configurable: true,
         get() {
-            if (String(this.tagName || '').toUpperCase() !== 'IFRAME') return null;
             const st = globalThis.__ensureIframeLoaded(this);
             return st ? st.document : null;
         },

@@ -585,8 +585,9 @@ impl DocumentTree {
         &mut self,
         markup: &str,
         url: &str,
+        scripting: bool,
     ) -> Result<NodeId, DomError> {
-        let parsed = parse_document(markup, url, Some(self.limits()), None, false)?;
+        let parsed = parse_document(markup, url, Some(self.limits()), None, scripting)?;
         self.import_parsed_document(parsed, true)
     }
 }

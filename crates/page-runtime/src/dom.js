@@ -776,7 +776,7 @@
         const observed = host.hasMutationObservers;
         const fragment = observed && child instanceof DocumentFragment;
         const added = observed ? (fragment ? child.childNodes : [child]) : null;
-        const scripts = host.mutateTree(op, parent[ID], child[ID], ref ? ref[ID] : 0);
+        const inserted = host.mutateTree(op, parent[ID], child[ID], ref ? ref[ID] : 0);
         if (observed) {
             if (fragment && added.length) globalThis.__notifyMutation('childList', child, { removedNodes: added });
             if (op === 'replaceChild') {
@@ -785,7 +785,10 @@
                 globalThis.__notifyMutation('childList', parent, { addedNodes: added });
             }
         }
-        if (scripts) host.prepareScripts(scripts);
+        if (inserted) {
+            if (inserted[0].length) host.prepareScripts(inserted[0]);
+            for (const id of inserted[1]) globalThis.__ensureIframeLoaded?.(nodeCache.get(id) ?? wrapNode(id));
+        }
     }
 
     class Node extends EventTarget {
@@ -877,26 +880,21 @@
         }
         removeChild(child) {
             if (!child || !(ID in child)) throw new TypeError('Expected a DOM Node');
-            if (child.nodeType === 1) {
-                const iframes = [];
-                if (child.localName === 'iframe') iframes.push(child);
-                if (typeof child.querySelectorAll === 'function') {
-                    for (const f of child.querySelectorAll('iframe')) iframes.push(f);
+            const removed = host.mutateTree('removeChild', this[ID], child[ID], 0);
+            if (removed) for (const id of removed[1]) {
+                const f = nodeCache.get(id) ?? wrapNode(id);
+                delete f._frameState;
+                if (globalThis.__iframeFocusedOwner === f) {
+                    globalThis.__iframeFocusedOwner = null;
+                    globalThis.__iframeFocusedElement = null;
                 }
-                for (const f of iframes) {
-                    if (globalThis.__iframeFocusedOwner === f) {
-                        globalThis.__iframeFocusedOwner = null;
-                        globalThis.__iframeFocusedElement = null;
-                    }
-                    globalThis.__cdpFrameEventsQueue = globalThis.__cdpFrameEventsQueue || [];
-                    globalThis.__cdpFrameEventsQueue.push({
-                        type: 'frameDetached',
-                        frameId: (typeof f.getAttribute === 'function' && f.getAttribute('id')) || 'child-frame-0',
-                        url: '',
-                    });
-                }
+                globalThis.__cdpFrameEventsQueue = globalThis.__cdpFrameEventsQueue || [];
+                globalThis.__cdpFrameEventsQueue.push({
+                    type: 'frameDetached',
+                    frameId: (typeof f.getAttribute === 'function' && f.getAttribute('id')) || 'child-frame-0',
+                    url: '',
+                });
             }
-            host.mutateTree('removeChild', this[ID], child[ID], 0);
             return child;
         }
         replaceChild(newChild, oldChild) {
@@ -1566,6 +1564,24 @@
     Object.defineProperty(NamedNodeMap.prototype, Symbol.toStringTag, {value:'NamedNodeMap', configurable:true});
     globalThis.Attr = Attr;
     globalThis.NamedNodeMap = NamedNodeMap;
+    function frameSourceChanged(el, name, value) {
+        if (name === 'src' && el.hasAttribute('srcdoc')) return;
+        const hadState = Boolean(el._frameState);
+        delete el._frameState;
+        if (globalThis.__iframeFocusedOwner === el) {
+            globalThis.__iframeFocusedOwner = null;
+            globalThis.__iframeFocusedElement = null;
+        }
+        if (hadState) {
+            globalThis.__cdpFrameEventsQueue = globalThis.__cdpFrameEventsQueue || [];
+            globalThis.__cdpFrameEventsQueue.push({
+                type: 'frameNavigated',
+                frameId: el.getAttribute('id') || 'child-frame-0',
+                url: value,
+            });
+        }
+        if (el.isConnected) globalThis.__ensureIframeLoaded?.(el);
+    }
     function writeAttributeNS(el, op, ns, name, localName, v, attached) {
         const observed = host.hasMutationObservers;
         const typeChange = !ns && name === 'type' && el instanceof HTMLInputElement;
@@ -1574,6 +1590,7 @@
         if (attached) attached();
         if ((!ns && name === 'src' && el instanceof HTMLScriptElement) ||
             (localName === 'href' && (!ns || ns === xlinkNS) && el instanceof SVGScriptElement)) host.prepareScripts([el[ID]]);
+        if (!ns && (name === 'src' || name === 'srcdoc') && el instanceof HTMLIFrameElement) frameSourceChanged(el, name, v);
         if (!ns && name.startsWith('on')) updateHandler(el, name, v);
         if (typeChange) inputTypeChanged(el, oldValue, v);
         if (observed) globalThis.__notifyMutation('attributes', el, {attributeName: localName, attributeNamespace: ns, oldValue});
@@ -1775,25 +1792,8 @@
             if (lower.startsWith('on')) updateHandler(this, lower, v);
             if (typeChange) inputTypeChanged(this, oldType, v);
             if ((lower === 'src' && this instanceof HTMLScriptElement) || (k === 'href' && this instanceof SVGScriptElement)) host.prepareScripts([this[ID]]);
-            if (lower === 'src' && this.localName === 'iframe') {
-                const hadState = Boolean(this._frameState);
-                delete this._frameState;
-                if (globalThis.__iframeFocusedOwner === this) {
-                    globalThis.__iframeFocusedOwner = null;
-                    globalThis.__iframeFocusedElement = null;
-                }
-                if (hadState) {
-                    globalThis.__cdpFrameEventsQueue = globalThis.__cdpFrameEventsQueue || [];
-                    globalThis.__cdpFrameEventsQueue.push({
-                        type: 'frameNavigated',
-                        frameId: this.getAttribute('id') || 'child-frame-0',
-                        url: v,
-                    });
-                }
-                if (typeof globalThis.__ensureIframeLoaded === 'function') {
-                    try { globalThis.__ensureIframeLoaded(this); } catch (_) {}
-                }
-            }
+            if ((lower === 'src' || lower === 'srcdoc') && this instanceof HTMLIFrameElement)
+                frameSourceChanged(this, lower, v);
         }
         removeAttribute(name) {
             const key = String(name);
@@ -1801,7 +1801,9 @@
             const oldType = typeChange && this.getAttribute(key);
             const handler = key.toLowerCase();
             const removedHandler = handlerValues.has(handler) && this.hasAttribute(key);
+            const frameSource = (handler === 'src' || handler === 'srcdoc') && this instanceof HTMLIFrameElement && this.hasAttribute(key);
             host.removeAttr(this[ID], key);
+            if (frameSource) frameSourceChanged(this, handler, this.src);
             if (removedHandler) updateHandler(this, handler, null);
             if (typeChange) inputTypeChanged(this, oldType, '');
         }
@@ -1821,6 +1823,8 @@
             const ns = namespace == null || namespace === '' ? null : String(namespace);
             const name = String(localName), oldValue = this.getAttributeNS(ns, name);
             host.attrNS('remove', this[ID], ns, name, '');
+            if (!ns && oldValue !== null && (name === 'src' || name === 'srcdoc') && this instanceof HTMLIFrameElement)
+                frameSourceChanged(this, name, this.src);
             if (!ns && oldValue !== null && name.startsWith('on')) updateHandler(this, name, null);
             if (!ns && name === 'type' && this instanceof HTMLInputElement) inputTypeChanged(this, oldValue, '');
             if (oldValue !== null && typeof globalThis.__notifyMutation === 'function') globalThis.__notifyMutation('attributes', this, {attributeName: name, attributeNamespace: ns, oldValue});
@@ -3466,8 +3470,8 @@
         return doc;
     }
     host.parsedDocument = (markup, type, url, frame) => initDocument(
-        Object.create(frame ? XMLDocument.prototype : Document.prototype), type,
-        host.parseDocument(markup.toWellFormed(), url, type === 'text/html'));
+        Object.create(frame && type !== 'text/html' ? XMLDocument.prototype : Document.prototype), type,
+        host.parseDocument(markup.toWellFormed(), url, type === 'text/html', frame));
     function owned(doc, node) {
         if (doc !== docObj) host.setNodeDocument(node[ID], doc[ID]);
         return node;
@@ -3555,7 +3559,11 @@
         get scrollingElement() { return this.documentElement || this.body; }
         get head() { return this === docObj ? documentNode('head') : this.querySelector('html > head'); }
         get currentScript() { return this === docObj ? wrapNode(host.docNode('currentScript')) : null; }
-        get body() { return this === docObj ? documentNode('body') : wrapNode(host.navOne(this[ID], 'body')); }
+        get body() {
+            if (this === docObj) return documentNode('body');
+            const id = host.navOne(this[ID], 'body');
+            return nodeCache.get(id) ?? wrapNode(id);
+        }
         set body(value) {
             if (value != null && !(value instanceof HTMLElement)) throw new TypeError('Expected an HTMLElement');
             if (!(value instanceof HTMLBodyElement || value instanceof HTMLFrameSetElement))
@@ -4051,7 +4059,10 @@
         get height() { return host.canvasSize(this[ID])[1]; }
         set height(value) { super.height = value; }
     }
-    class HTMLIFrameElement extends HTMLElement {}
+    class HTMLIFrameElement extends HTMLElement {
+        get srcdoc() { return this.getAttribute('srcdoc') ?? ''; }
+        set srcdoc(value) { this.setAttribute('srcdoc', value); }
+    }
 
     Object.defineProperties(HTMLElement.prototype, {
         paused: {

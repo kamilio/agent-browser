@@ -122,3 +122,53 @@ fn xml_markup_getters_follow_the_owner_document_and_require_well_formed_nodes() 
         if (br.outerHTML !== '<br>') throw Error(br.outerHTML);
     "#, "xml-markup.js", timeout).unwrap();
 }
+
+#[test]
+fn html_frame_loads_observe_the_current_navigation_and_native_document() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html_with_setup(
+        Limits { memory_bytes: 24 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<!doctype html><body></body>", "https://example.test/page", None, timeout, |page| {
+            page.register_virtual_response_with_headers("https://other.test/x", 200,
+                vec![("Content-Type".into(), "text/html".into())],
+                "<script>parent.document.body.id='leaked'</script>")?;
+            Ok(())
+        },
+    ).unwrap();
+    page.evaluate(r#"
+        const f = document.createElement('iframe'), seen = [];
+        f.srcdoc = '<p>discarded</p>';
+        if (f.contentDocument !== null) throw Error('detached frame loaded');
+        f.onload = e => seen.push([e.target === f, f.contentDocument.body.textContent]);
+        document.body.appendChild(f);
+        const old = f.contentDocument;
+        f.srcdoc = '<p>current</p><template><i>inert</i></template>';
+        const d = f.contentWindow.document;
+        if (d === old || d !== f.contentDocument || d.URL !== 'about:srcdoc' ||
+            d.defaultView !== f.contentWindow || d.body.ownerDocument !== d ||
+            d.querySelector('template').content.ownerDocument === d || seen.length)
+            throw Error('frame identity or task ordering');
+        const frag = document.createDocumentFragment(), section = document.createElement('section');
+        const nested = document.createElement('iframe');
+        nested.srcdoc = '<p>subtree</p>';
+        nested.onload = () => seen.push(nested.contentDocument.body.textContent);
+        section.appendChild(nested);
+        frag.appendChild(section);
+        document.body.appendChild(frag);
+        const removed = document.createElement('iframe');
+        removed.onload = () => seen.push('removed');
+        document.body.appendChild(removed);
+        removed.remove();
+        const opaque = document.createElement('iframe');
+        opaque.src = 'https://other.test/x';
+        document.body.appendChild(opaque);
+        if (opaque.contentDocument || document.body.id) throw Error('cross-origin HTML exposed');
+        f.setAttribute('sandbox', '');
+        if (f.contentDocument !== null) throw Error('opaque sandbox exposed cached document');
+        f.removeAttribute('sandbox');
+    "#, "frame-load.js", timeout).unwrap();
+    page.advance_timers(Duration::from_millis(20), timeout).unwrap();
+    page.evaluate(r#"
+        if (JSON.stringify(seen) !== '[[true,"current"],"subtree"]') throw Error(JSON.stringify(seen));
+    "#, "frame-events.js", timeout).unwrap();
+}
