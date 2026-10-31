@@ -8,6 +8,7 @@
         writable: false,
     });
 
+    const xmlName = /^[:A-Z_a-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}][:A-Z_a-z0-9.\-\u00B7\u0300-\u036F\u203F-\u2040\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}]*$/u;
     const ID = Symbol('nodeId');
     globalThis.__setHoveredElement = function(el) {
         host.setHoveredNode(el && (ID in el) ? el[ID] : 0);
@@ -752,8 +753,8 @@
     }
 
     class Node extends EventTarget {
-        get nodeType() { return Number(host.nodeInfo(this[ID])[0]); }
-        get nodeName() { return host.nodeInfo(this[ID])[3]; }
+        get nodeType() { return host.nodeType(this[ID]); }
+        get nodeName() { return host.getContent(this[ID], 'nodeName'); }
         get parentNode() { return wrapNode(host.navOne(this[ID], 'parentNode')); }
         get parentElement() { return wrapNode(host.navOne(this[ID], 'parentElement')); }
         get firstChild() { return wrapNode(host.navOne(this[ID], 'firstChild')); }
@@ -784,12 +785,8 @@
         set textContent(val) {
             const nt = this.nodeType;
             if (nt === 9 || nt === 10) return;
-            if (nt === 3 || nt === 8) {
-                const oldVal = host.getContent(this[ID], 'getData');
-                host.setContent(this[ID], 'setText', val === null || val === undefined ? '' : String(val), '');
-                if (typeof globalThis.__notifyMutation === 'function') {
-                    globalThis.__notifyMutation('characterData', this, { oldValue: oldVal });
-                }
+            if (nt === 3 || nt === 7 || nt === 8) {
+                setCharacterData(this, val == null ? '' : `${val}`);
                 return;
             }
             const removedNodes = this.childNodes;
@@ -803,13 +800,13 @@
         }
         get nodeValue() {
             const nt = this.nodeType;
-            if (nt === 3 || nt === 8) return host.getContent(this[ID], 'getData');
+            if (nt === 3 || nt === 7 || nt === 8) return host.getContent(this[ID], 'getData');
             return null;
         }
         set nodeValue(val) {
             const nt = this.nodeType;
-            if (nt === 3 || nt === 8) {
-                host.setContent(this[ID], 'setData', val === null || val === undefined ? '' : String(val), '');
+            if (nt === 3 || nt === 7 || nt === 8) {
+                setCharacterData(this, val == null ? '' : `${val}`);
             }
         }
         hasChildNodes() { return host.navOne(this[ID], 'firstChild') !== 0; }
@@ -951,15 +948,15 @@
         walk(this);
     };
 
+    function setCharacterData(node, data) {
+        const id = node[ID];
+        const observed = host.mutationObservers.size !== 0;
+        const oldValue = host.setData(id, data, observed);
+        if (observed) globalThis.__notifyMutation('characterData', node, {oldValue});
+    }
     class CharacterData extends Node {
         get data() { return host.getContent(this[ID], 'getData'); }
-        set data(v) {
-            const oldVal = host.getContent(this[ID], 'getData');
-            host.setContent(this[ID], 'setData', String(v ?? ''), '');
-            if (typeof globalThis.__notifyMutation === 'function') {
-                globalThis.__notifyMutation('characterData', this, { oldValue: oldVal });
-            }
-        }
+        set data(v) { setCharacterData(this, v === null ? '' : `${v}`); }
         get length() { return this.data.length; }
         remove() { host.mutateTree('removeSelf', 0, this[ID], 0); }
         before(...nodes) {
@@ -1000,6 +997,10 @@
     }
 
     class Text extends CharacterData {}
+    class ProcessingInstruction extends CharacterData {
+        constructor() { throw new TypeError('Illegal constructor'); }
+        get target() { return host.getContent(this[ID], 'nodeName'); }
+    }
     class Comment extends CharacterData {}
     class DocumentType extends Node {
         get name() { return this.nodeName; }
@@ -1507,7 +1508,6 @@
         setAttributeNS(namespace, qualifiedName, value) {
             const ns = namespace == null || namespace === '' ? null : String(namespace);
             const name = String(qualifiedName), v = String(value);
-            const xmlName = /^[:A-Z_a-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}][:A-Z_a-z0-9.\-\u00B7\u0300-\u036F\u203F-\u2040\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}]*$/u;
             if (!xmlName.test(name)) throw new DOMException('Invalid attribute name', 'InvalidCharacterError');
             const parts = name.split(':'), prefix = parts.length === 2 ? parts[0] : null;
             if (parts.length > 2 || parts.some(part => !xmlName.test(part)) || (prefix && !ns) ||
@@ -2133,7 +2133,7 @@
         get type() { return (this.getAttribute('type') ?? (this.localName === 'button' ? 'submit' : 'text')).toLowerCase(); }
         set type(v) { this.setAttribute('type', String(v)); }
         get content() {
-            const tplId = Number(host.nodeInfo(this[ID])[5]);
+            const tplId = host.navOne(this[ID], 'templateContent');
             return tplId ? wrapNode(tplId) : undefined;
         }
         get required() { return this.hasAttribute('required'); }
@@ -3194,6 +3194,12 @@
             return wrapNode(host.createNode('elementNS', ns === null || ns === undefined ? '' : String(ns), String(tag)));
         }
         createTextNode(data) { return wrapNode(host.createNode('text', String(data ?? ''), '')); }
+        createProcessingInstruction(target, data) {
+            if (arguments.length < 2) throw new TypeError('Expected target and data');
+            target = `${target}`; data = `${data}`;
+            if (!xmlName.test(target) || data.includes('?>')) throw new DOMException('Invalid processing instruction', 'InvalidCharacterError');
+            return wrapNode(host.createNode('processingInstruction', target, data));
+        }
         createComment(data) { return wrapNode(host.createNode('comment', String(data ?? ''), '')); }
         createDocumentFragment() { return wrapNode(host.createNode('fragment', '', '')); }
         createEvent(interfaceName) {
@@ -3238,7 +3244,7 @@
             const acceptNode = (node) => {
                 const nt = node.nodeType;
                 if (whatToShow !== 0xFFFFFFFF) {
-                    const mask = nt === 1 ? 1 : nt === 3 ? 4 : nt === 8 ? 128 : nt === 9 ? 256 : nt === 11 ? 1024 : 0;
+                    const mask = 1 << (nt - 1);
                     if ((whatToShow & mask) === 0) return false;
                 }
                 if (typeof filter === "function") return filter(node) === 1;
@@ -3798,17 +3804,18 @@
         if (!id || id <= 0) return null;
         let existing = nodeCache.get(id);
         if (existing) {
-            host.nodeInfo(id);
+            host.nodeType(id);
             return existing;
         }
         const info = host.nodeInfo(id);
-        const kindCode = Number(info[0]);
+        const kindCode = info[0];
         const ns = info[2];
         let proto = Node.prototype;
         if (kindCode === 9) proto = Document.prototype;
         else if (kindCode === 11) proto = DocumentFragment.prototype;
         else if (kindCode === 10) proto = DocumentType.prototype;
         else if (kindCode === 3) proto = Text.prototype;
+        else if (kindCode === 7) proto = ProcessingInstruction.prototype;
         else if (kindCode === 8) proto = Comment.prototype;
         else if (kindCode === 1) {
             if (ns === 'http://www.w3.org/2000/svg') {
@@ -3913,6 +3920,7 @@
         return img;
     };
     globalThis.Node = Node;
+    globalThis.ProcessingInstruction = ProcessingInstruction;
     globalThis.CharacterData = CharacterData;
     globalThis.Text = Text;
     globalThis.Comment = Comment;
@@ -3940,6 +3948,7 @@
         SHOW_ALL: 0xFFFFFFFF,
         SHOW_ELEMENT: 1,
         SHOW_TEXT: 4,
+        SHOW_PROCESSING_INSTRUCTION: 64,
         SHOW_COMMENT: 128,
         FILTER_ACCEPT: 1,
         FILTER_REJECT: 2,

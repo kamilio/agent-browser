@@ -812,7 +812,11 @@ impl Loader for PageModuleLoader {
 }
 
 fn throw_dom_err(ctx: &Ctx<'_>, err: DomError) -> JsError {
-    Exception::throw_message(ctx, &err.to_string())
+    match err {
+        DomError::HierarchyRequest(msg) => Exception::throw_dom(ctx, "HierarchyRequestError", &msg),
+        DomError::NotFound(msg) => Exception::throw_dom(ctx, "NotFoundError", &msg),
+        other => Exception::throw_message(ctx, &other.to_string()),
+    }
 }
 
 fn throw_net_err(ctx: &Ctx<'_>, err: NetError) -> JsError {
@@ -1184,29 +1188,32 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
     {
         let st = state.clone();
         host.set(
+            "nodeType",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64| {
+                st.borrow()
+                    .tree
+                    .get(NodeId(id))
+                    .map(|n| n.kind.node_type())
+                    .map_err(|e| throw_dom_err(&ctx, e))
+            })?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
             "nodeInfo",
-            Function::new(
-                ctx.clone(),
-                move |ctx: Ctx<'_>, id: i64| -> JsResult<Vec<String>> {
-                    let dom = st.borrow();
-                    let node = dom
-                        .tree
-                        .get(NodeId(id as u64))
-                        .map_err(|e| throw_dom_err(&ctx, e))?;
-                    Ok(vec![
-                        node.kind.node_type().to_string(),
-                        node.tag_name.clone(),
-                        node.namespace_uri.clone().unwrap_or_default(),
-                        node.node_name(),
-                        node.parent
-                            .map_or(0i64, |NodeId(pid)| pid as i64)
-                            .to_string(),
-                        node.template_content
-                            .map_or(0i64, |NodeId(tid)| tid as i64)
-                            .to_string(),
-                    ])
-                },
-            )?,
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: i64| -> JsResult<_> {
+                let dom = st.borrow();
+                let node = dom
+                    .tree
+                    .get(NodeId(id as u64))
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                Ok(rquickjs::prelude::List((
+                    node.kind.node_type(),
+                    node.tag_name.clone(),
+                    node.namespace_uri.clone(),
+                )))
+            })?,
         )?;
     }
 
@@ -1433,6 +1440,9 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                             dom.tree.create_element_ns(ns, &arg2)
                         }
                         "text" => dom.tree.create_text(&arg1),
+                        "processingInstruction" => {
+                            dom.tree.create_processing_instruction(&arg1, &arg2)
+                        }
                         "comment" => dom.tree.create_comment(&arg1),
                         "fragment" => dom.tree.create_fragment(),
                         _ => Err(DomError::InvalidInput("Invalid createNode kind".to_owned())),
@@ -1475,6 +1485,7 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                     let opt = match op.as_str() {
                         "parentNode" => dom.tree.parent_of(nid),
                         "parentElement" => dom.tree.parent_element_of(nid),
+                        "templateContent" => dom.tree.template_content(nid),
                         "firstChild" => dom.tree.first_child(nid),
                         "lastChild" => dom.tree.last_child(nid),
                         "previousSibling" => dom.tree.previous_sibling(nid),
@@ -1808,6 +1819,11 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                     let dom = st.borrow();
                     let nid = NodeId(id as u64);
                     match op.as_str() {
+                        "nodeName" => Ok(dom
+                            .tree
+                            .get(nid)
+                            .map_err(|e| throw_dom_err(&ctx, e))?
+                            .node_name()),
                         "getData" => Ok(dom
                             .tree
                             .get(nid)
@@ -1836,6 +1852,35 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
     {
         let st = state.clone();
         host.set(
+            "setData",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, id: u64, data: String, observed: bool| {
+                    let mut dom = st.borrow_mut();
+                    let id = NodeId(id);
+                    let old = if observed {
+                        Some(
+                            dom.tree
+                                .get(id)
+                                .map_err(|e| throw_dom_err(&ctx, e))?
+                                .data
+                                .clone(),
+                        )
+                    } else {
+                        None
+                    };
+                    dom.tree
+                        .set_data(id, &data)
+                        .map_err(|e| throw_dom_err(&ctx, e))?;
+                    Ok::<_, JsError>(old)
+                },
+            )?,
+        )?;
+    }
+
+    {
+        let st = state.clone();
+        host.set(
             "setContent",
             Function::new(
                 ctx.clone(),
@@ -1848,7 +1893,6 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                     let mut dom = st.borrow_mut();
                     let nid = NodeId(id as u64);
                     match op.as_str() {
-                        "setData" => dom.tree.set_data(nid, &arg1),
                         "setText" => dom.tree.set_text_content(nid, &arg1),
                         "setInnerHTML" => set_inner_html(&mut dom.tree, nid, &arg1),
                         "setOuterHTML" => set_outer_html(&mut dom.tree, nid, &arg1),
@@ -3726,6 +3770,9 @@ fn copy_node_between_trees(
             el
         }
         agent_browser_dom::NodeKind::Text => dst.create_text(&node.data)?,
+        agent_browser_dom::NodeKind::ProcessingInstruction => {
+            dst.create_processing_instruction(&node.tag_name, &node.data)?
+        }
         agent_browser_dom::NodeKind::Comment => dst.create_comment(&node.data)?,
         agent_browser_dom::NodeKind::Fragment => dst.create_fragment()?,
         _ => dst.create_fragment()?,
@@ -4170,6 +4217,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     globalThis.XMLSerializer = class XMLSerializer {
         serializeToString(node) {
             if (!node) return '';
+            if (node instanceof ProcessingInstruction) return `<?${node.target} ${node.data}?>`;
             if (typeof node.outerHTML === 'string') return node.outerHTML;
             if (typeof node.innerHTML === 'string') return node.innerHTML;
             return String(node.textContent || '');
@@ -5900,7 +5948,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
 
     // 10. MutationObserver, Range, and Selection
-    const activeMutationObservers = new Set();
+    const activeMutationObservers = host.mutationObservers = new Set();
 
     class MutationRecord {
         constructor(type, target, init = {}) {
@@ -6160,7 +6208,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this.startContainer = node;
             this.endContainer = node;
             this.startOffset = 0;
-            this.endOffset = node ? (node.nodeType === 3 ? (node.textContent || "").length : (node.childNodes ? node.childNodes.length : 0)) : 0;
+            this.endOffset = node ? (node instanceof CharacterData ? node.length : (node.childNodes ? node.childNodes.length : 0)) : 0;
             this.collapsed = this.startOffset === this.endOffset;
         }
         collapse(toStart = false) {

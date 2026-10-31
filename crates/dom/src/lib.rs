@@ -8755,8 +8755,12 @@ pub fn script_node_brand_matches(
         "SVGElement" => kind == NodeKind::Element && ns == SVG_NAMESPACE,
         "Document" => kind == NodeKind::Document,
         "DocumentFragment" => kind == NodeKind::Fragment,
-        "CharacterData" => matches!(kind, NodeKind::Text | NodeKind::Comment),
+        "CharacterData" => matches!(
+            kind,
+            NodeKind::Text | NodeKind::Comment | NodeKind::ProcessingInstruction
+        ),
         "Text" => kind == NodeKind::Text,
+        "ProcessingInstruction" => kind == NodeKind::ProcessingInstruction,
         "Comment" => kind == NodeKind::Comment,
         "DocumentType" => kind == NodeKind::Doctype,
         _ => false,

@@ -582,6 +582,36 @@ fn reporting_a_classic_script_error_does_not_swallow_host_limits() {
 }
 
 #[test]
+fn processing_instructions_preserve_target_and_character_data() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<body><div><?mixed-Case k='v'?></div></body>",
+        "https://example.test/",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const parent = document.querySelector('div'), parsed = parent.firstChild;
+        if (!(parsed instanceof ProcessingInstruction) || parsed.target !== 'mixed-Case' ||
+            parsed.nodeValue !== "k='v'" || parent.textContent !== '') throw Error('parsed instruction');
+        const pi = document.createProcessingInstruction('a:b', '');
+        parent.appendChild(pi);
+        const obs = new MutationObserver(() => {}); obs.observe(pi, {characterDataOldValue:true});
+        pi.nodeValue = '?>';
+        const clone = pi.cloneNode(true);
+        if (!pi.isEqualNode(clone) || clone === pi || clone.target !== 'a:b' ||
+            clone.nodeType !== 7 || clone.textContent !== '?>') throw Error('clone after mutation');
+        pi.textContent = 'next';
+        if (obs.takeRecords().map(r => r.oldValue).join('|') !== '|?>') throw Error('mutation records');
+        const it = document.createTreeWalker(parent, NodeFilter.SHOW_PROCESSING_INSTRUCTION);
+        if (it.nextNode() !== parsed || it.nextNode() !== pi || it.nextNode() !== null) throw Error('filtered traversal');
+        if (new XMLSerializer().serializeToString(pi) !== '<?a:b next?>') throw Error('XML serialization');
+        const range = document.createRange(); range.selectNodeContents(pi);
+        if (range.endOffset !== 4) throw Error('range length');
+    "#).unwrap();
+}
+
+#[test]
 fn listener_options_convert_before_registration_and_host_callbacks_report_errors() {
     let mut page = PageRuntime::from_html(
         default_limits(),

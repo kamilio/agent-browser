@@ -6,6 +6,25 @@ use agent_browser_dom::{
 };
 
 #[test]
+fn html_processing_instructions_preserve_position_and_leave_invalid_targets_as_comments() {
+    let tree = parse_html_document(
+        "<?xml version='1.0'?><html><?before><head></head><body><?script   value?><?a:b?><textarea><?raw?></textarea></body></html><?after>",
+        "https://example.test/",
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        serialize_html(&tree, tree.root(), false, None).unwrap(),
+        "<!--?xml version='1.0'?--><html><?before ?><head></head><body><?script value?><!--?a:b?--><textarea>&lt;?raw?&gt;</textarea></body></html><?after ?>"
+    );
+    assert!(
+        DocumentQueries::get_elements_by_tag_name(&tree, tree.root(), "script")
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
 fn owns_document_tree_and_preserves_references_across_moves() {
     let mut tree = DocumentTree::new("https://example.com", None).unwrap();
     let body = tree.create_element("BODY").unwrap();

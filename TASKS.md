@@ -142,6 +142,14 @@
   benchmark medians over 11 alternating runs, eight fell and one was unchanged.
   Live Zoom captured both cameras, four audible seconds each way with zero gap,
   and receiver-verified departure; both browsers exited.
+  ProcessingInstruction factory and listener pages now pass 18/18; the HTML
+  parser matches 123/124 upstream instruction trees (40 before). The remaining
+  tree needs scripting disabled. On 16 related pages, 176/430 assertions pass
+  (115/407 before; two fixtures now reach more assertions). XML parsing and
+  instruction attributes remain open. All ten release medians fell in 11
+  alternating runs; 65,000 nodeValue writes took 32 ms (59 before).
+  Live Zoom captured both cameras and 3.99/4.00 audible seconds with no gap;
+  the receiver verified departure and both browsers exited.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

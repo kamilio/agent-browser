@@ -53,6 +53,7 @@ pub enum NodeKind {
     Fragment,
     Element,
     Text,
+    ProcessingInstruction,
     Comment,
     Doctype,
 }
@@ -62,6 +63,7 @@ impl NodeKind {
         match self {
             Self::Element => 1,
             Self::Text => 3,
+            Self::ProcessingInstruction => 7,
             Self::Comment => 8,
             Self::Document => 9,
             Self::Doctype => 10,
@@ -252,6 +254,7 @@ impl DocumentNode {
             NodeKind::Document => "#document".to_owned(),
             NodeKind::Fragment => "#document-fragment".to_owned(),
             NodeKind::Text => "#text".to_owned(),
+            NodeKind::ProcessingInstruction => self.tag_name.clone(),
             NodeKind::Comment => "#comment".to_owned(),
             NodeKind::Doctype => self
                 .doctype
@@ -730,6 +733,20 @@ impl DocumentTree {
         self.allocate_node(NodeKind::Text, String::new(), None, data.to_owned(), None)
     }
 
+    pub fn create_processing_instruction(
+        &mut self,
+        target: &str,
+        data: &str,
+    ) -> Result<NodeId, DomError> {
+        self.allocate_node(
+            NodeKind::ProcessingInstruction,
+            target.to_owned(),
+            None,
+            data.to_owned(),
+            None,
+        )
+    }
+
     pub fn create_comment(&mut self, data: &str) -> Result<NodeId, DomError> {
         self.allocate_node(
             NodeKind::Comment,
@@ -1088,9 +1105,12 @@ impl DocumentTree {
 
     pub fn set_data(&mut self, node_id: NodeId, data: &str) -> Result<(), DomError> {
         let node = self.get(node_id)?;
-        if !matches!(node.kind, NodeKind::Text | NodeKind::Comment) {
+        if !matches!(
+            node.kind,
+            NodeKind::Text | NodeKind::Comment | NodeKind::ProcessingInstruction
+        ) {
             return Err(DomError::InvalidInput(
-                "Character data requires a Text or Comment node".to_owned(),
+                "Node does not contain character data".to_owned(),
             ));
         }
         let old_units = utf16_code_units(&node.data);
@@ -1320,6 +1340,9 @@ impl DocumentTree {
                 el
             }
             NodeKind::Text => self.create_text(&node.data)?,
+            NodeKind::ProcessingInstruction => {
+                self.create_processing_instruction(&node.tag_name, &node.data)?
+            }
             NodeKind::Comment => self.create_comment(&node.data)?,
             NodeKind::Doctype => {
                 let dt = node.doctype.as_ref().unwrap();
@@ -1348,7 +1371,9 @@ impl DocumentTree {
         let node = self.get(id)?;
         match node.kind {
             NodeKind::Document | NodeKind::Doctype => Ok(String::new()),
-            NodeKind::Text | NodeKind::Comment => Ok(node.data.clone()),
+            NodeKind::Text | NodeKind::Comment | NodeKind::ProcessingInstruction => {
+                Ok(node.data.clone())
+            }
             NodeKind::Element | NodeKind::Fragment => {
                 let mut out = String::new();
                 self.collect_text(id, &mut out);
@@ -1374,7 +1399,9 @@ impl DocumentTree {
         let kind = self.get(id)?.kind;
         match kind {
             NodeKind::Document | NodeKind::Doctype => Ok(()),
-            NodeKind::Text | NodeKind::Comment => self.set_data(id, text),
+            NodeKind::Text | NodeKind::Comment | NodeKind::ProcessingInstruction => {
+                self.set_data(id, text)
+            }
             NodeKind::Element | NodeKind::Fragment => {
                 let new_text_node = if text.is_empty() {
                     None

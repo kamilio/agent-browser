@@ -24,6 +24,10 @@ pub enum HtmlToken {
     EndTag {
         name: String,
     },
+    ProcessingInstruction {
+        target: String,
+        data: String,
+    },
     Comment(String),
     Text(String),
 }
@@ -387,7 +391,36 @@ fn tokenize_with_script_offsets(
         let start = pos + 1;
         if start < len && (bytes[start] == b'?' || bytes[start] == b'!') {
             let close = input[start..].find('>').map_or(len, |off| start + off);
-            tokens.push(HtmlToken::Comment(input[start..close].to_owned()));
+            let markup = &input[start..close];
+            if let Some(rest) = markup.strip_prefix('?') {
+                let end = rest
+                    .find(|c: char| c.is_ascii_whitespace() || c == '?')
+                    .unwrap_or(rest.len());
+                let target = &rest[..end];
+                let valid = target
+                    .as_bytes()
+                    .first()
+                    .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+                    && target
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                    && !target.eq_ignore_ascii_case("xml")
+                    && !target.eq_ignore_ascii_case("xml-stylesheet");
+                if valid {
+                    if close < len {
+                        let data =
+                            rest[end..].trim_start_matches(|c: char| c.is_ascii_whitespace());
+                        tokens.push(HtmlToken::ProcessingInstruction {
+                            target: target.to_owned(),
+                            data: data.strip_suffix('?').unwrap_or(data).to_owned(),
+                        });
+                    }
+                } else if !rest.is_empty() || close < len {
+                    tokens.push(HtmlToken::Comment(markup.to_owned()));
+                }
+            } else {
+                tokens.push(HtmlToken::Comment(markup.to_owned()));
+            }
             pos = (close + 1).min(len);
             continue;
         }
@@ -574,6 +607,7 @@ fn build_tree(
     let mut head_id: Option<NodeId> = None;
     let mut body_id: Option<NodeId> = None;
     let mut seen_doctype = is_fragment;
+    let mut after_html = false;
     let mut stack: Vec<StackEntry> = Vec::new();
 
     if let Some((frag_root, ctx_tag, ctx_ns)) = fragment_ctx {
@@ -618,8 +652,7 @@ fn build_tree(
         }
         let html = ensure_html(tree, html_id, stack, html_tag_idx)?;
         let id = tree.create_element("head")?;
-        let first = tree.first_child(html)?;
-        tree.insert(html, id, first)?;
+        tree.append(html, id)?;
         *head_id = Some(id);
         Ok(id)
     };
@@ -674,20 +707,29 @@ fn build_tree(
                     });
                 }
             }
-            HtmlToken::Comment(data) => {
-                let c = tree.create_comment(&data)?;
-                let target = if let Some(top) = stack.last() {
+            HtmlToken::Comment(ref data) | HtmlToken::ProcessingInstruction { ref data, .. } => {
+                let node = if let HtmlToken::ProcessingInstruction { target, .. } = &token {
+                    tree.create_processing_instruction(target, data)?
+                } else {
+                    tree.create_comment(data)?
+                };
+                let target = if after_html {
+                    tree.root()
+                } else if let Some(top) = stack.last() {
                     insertion_target(tree, top.id)?
                 } else if is_fragment {
                     fragment_ctx.unwrap().0
                 } else {
                     tree.root()
                 };
-                tree.append(target, c)?;
+                tree.append(target, node)?;
             }
             HtmlToken::Text(data) => {
                 if data.is_empty() {
                     continue;
+                }
+                if after_html && !data.bytes().all(|b| b.is_ascii_whitespace()) {
+                    after_html = false;
                 }
                 if !is_fragment && body_id.is_none() {
                     let top_tag = stack.last().map(|s| tag_names[s.tag_index].as_str());
@@ -724,6 +766,9 @@ fn build_tree(
                 attributes,
                 self_closing,
             } => {
+                if name != "html" {
+                    after_html = false;
+                }
                 let start = if name == "script" {
                     script_starts.next()
                 } else {
@@ -982,6 +1027,7 @@ fn build_tree(
                     .rposition(|e| tag_names[e.tag_index].eq_ignore_ascii_case(&name))
                 {
                     if pos > 0 || !is_fragment {
+                        after_html = !is_fragment && pos == 0 && name == "html";
                         let min_keep = usize::from(!is_fragment && pos == 0);
                         stack.truncate(pos.max(min_keep));
                     }
@@ -1150,9 +1196,9 @@ pub fn serialize_html(
         Ok(())
     };
 
-    enum Task {
+    enum Task<'a> {
         Open { id: NodeId, include: bool },
-        Close(String),
+        Close(&'a str),
     }
 
     let mut pending = vec![Task::Open {
@@ -1162,7 +1208,11 @@ pub fn serialize_html(
 
     while let Some(task) = pending.pop() {
         match task {
-            Task::Close(close_tag) => append(&close_tag)?,
+            Task::Close(tag) => {
+                append("</")?;
+                append(tag)?;
+                append(">")?;
+            }
             Task::Open { id, include } => {
                 let node = tree.get(id)?;
                 match node.kind {
@@ -1185,6 +1235,15 @@ pub fn serialize_html(
                             }
                         }
                     }
+                    NodeKind::ProcessingInstruction => {
+                        if include {
+                            append("<?")?;
+                            append(&node.tag_name)?;
+                            append(" ")?;
+                            append(&node.data)?;
+                            append("?>")?;
+                        }
+                    }
                     NodeKind::Comment => {
                         if include {
                             append("<!--")?;
@@ -1195,13 +1254,14 @@ pub fn serialize_html(
                     NodeKind::Element => {
                         let is_void = node.is_html_element() && is_void_tag(&node.tag_name);
                         if include {
-                            append(&format!("<{}", node.tag_name))?;
+                            append("<")?;
+                            append(&node.tag_name)?;
                             for (name, val) in &node.attributes {
                                 append(&format!(" {name}=\"{}\"", escape_html_text(val, true)))?;
                             }
                             append(">")?;
                             if !is_void {
-                                pending.push(Task::Close(format!("</{}>", node.tag_name)));
+                                pending.push(Task::Close(&node.tag_name));
                             }
                         }
                         if is_void {
