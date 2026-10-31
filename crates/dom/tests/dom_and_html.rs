@@ -6,6 +6,43 @@ use agent_browser_dom::{
 };
 
 #[test]
+fn fragment_foreign_start_tags_use_the_context_and_return_to_html_at_breakout_tags() {
+    let mut tree = DocumentTree::new("https://example.test/", None).unwrap();
+    let svg = tree
+        .create_element_ns(Some(SVG_NAMESPACE), "svg:path")
+        .unwrap();
+    set_inner_html(
+        &mut tree,
+        svg,
+        "<g><font/></g><g><font face=x>text</font></g>",
+    )
+    .unwrap();
+    let children = &tree.get(svg).unwrap().children;
+    assert_eq!(children.len(), 3);
+    let font = tree
+        .get(tree.get(children[0]).unwrap().children[0])
+        .unwrap();
+    assert_eq!(font.namespace_uri.as_deref(), Some(SVG_NAMESPACE));
+    let font = tree.get(children[2]).unwrap();
+    assert_eq!(
+        (&*font.tag_name, font.namespace_uri.as_deref()),
+        ("font", Some(HTML_NAMESPACE))
+    );
+
+    let annotation = tree
+        .create_element_ns(Some(agent_browser_dom::MATHML_NAMESPACE), "annotation-xml")
+        .unwrap();
+    tree.set_attribute(annotation, "encoding", "TEXT/HTML")
+        .unwrap();
+    set_inner_html(&mut tree, annotation, "<x-example></x-example>").unwrap();
+    let child = tree.first_child(annotation).unwrap().unwrap();
+    assert_eq!(
+        tree.get(child).unwrap().namespace_uri.as_deref(),
+        Some(HTML_NAMESPACE)
+    );
+}
+
+#[test]
 fn html_start_tags_ignore_only_the_immediately_following_line_feed() {
     let markup = "<pre>\r\n\nA</pre><listing>&#10;B</listing><textarea>\n</textarea>\n<pre><!--keep-->\nC</pre><pre> \nD</pre>";
     let expected = "<pre>\nA</pre><listing>B</listing><textarea></textarea>\n<pre><!--keep-->\nC</pre><pre> \nD</pre>";

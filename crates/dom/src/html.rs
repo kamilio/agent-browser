@@ -575,8 +575,8 @@ pub fn parse_html_fragment(
     let ctx_node = tree.get(context_element)?;
     let normalized = normalize_html_input(source, false);
     let tag = ctx_node.tag_name.as_str();
-    if ctx_node.namespace_uri.as_deref() == Some(HTML_NAMESPACE)
-        && (is_rcdata_tag(tag) || is_raw_text_tag(tag) || tag == "plaintext")
+    if (is_rcdata_tag(tag) || is_raw_text_tag(tag) || tag == "plaintext")
+        && ctx_node.namespace_uri.as_deref() == Some(HTML_NAMESPACE)
     {
         // A fragment has no preceding start-tag token, so even its context
         // element's end tag is literal text.
@@ -592,26 +592,20 @@ pub fn parse_html_fragment(
         }
         return Ok(fragment);
     }
-    let ctx_tag = ctx_node.tag_name.clone();
-    let ctx_ns = match ctx_node.namespace_uri.as_deref() {
-        Some(SVG_NAMESPACE) => SVG_NAMESPACE,
-        Some(MATHML_NAMESPACE) => MATHML_NAMESPACE,
-        _ => HTML_NAMESPACE,
-    };
     let tokens = tokenize_html(&normalized);
     let fragment = tree.create_fragment()?;
-    build_tree(tree, tokens, Some((fragment, &ctx_tag, ctx_ns)), &[])?;
+    build_tree(tree, tokens, Some((fragment, context_element)), &[])?;
     Ok(fragment)
 }
 
 fn build_tree(
     tree: &mut DocumentTree,
     tokens: Vec<HtmlToken>,
-    fragment_ctx: Option<(NodeId, &str, &'static str)>,
+    fragment_ctx: Option<(NodeId, NodeId)>,
     script_starts: &[(usize, usize)],
 ) -> Result<(), DomError> {
     let is_fragment = fragment_ctx.is_some();
-    let mut tag_names: Vec<String> = Vec::new();
+    let mut tag_names = Vec::with_capacity(8);
     fn intern_tag(tag_names: &mut Vec<String>, name: &str) -> usize {
         if let Some(pos) = tag_names.iter().position(|t| t == name) {
             pos
@@ -628,7 +622,25 @@ fn build_tree(
     let mut after_html = false;
     let mut stack: Vec<StackEntry> = Vec::new();
 
-    if let Some((frag_root, ctx_tag, ctx_ns)) = fragment_ctx {
+    let mut html_root_context = false;
+    if let Some((frag_root, context)) = fragment_ctx {
+        let node = tree.get(context)?;
+        let (ctx_tag, ctx_ns) = match node.namespace_uri.as_deref() {
+            Some(ns @ (SVG_NAMESPACE | MATHML_NAMESPACE)) => (
+                node.tag_name.rsplit(':').next().unwrap_or(&node.tag_name),
+                if ns == SVG_NAMESPACE {
+                    SVG_NAMESPACE
+                } else {
+                    MATHML_NAMESPACE
+                },
+            ),
+            Some(HTML_NAMESPACE) => {
+                html_root_context = node.tag_name == "html";
+                (node.tag_name.as_str(), HTML_NAMESPACE)
+            }
+            // No context element (Range on a document) uses the body insertion mode.
+            _ => ("body", HTML_NAMESPACE),
+        };
         let t_idx = intern_tag(&mut tag_names, ctx_tag);
         stack.push(StackEntry {
             id: frag_root,
@@ -881,8 +893,111 @@ fn build_tree(
                 }
 
                 // Implicit end-tag rules in HTML namespace
-                let current_ns = stack.last().map_or(HTML_NAMESPACE, |e| e.namespace);
+                let mut current_ns = stack.last().map_or(HTML_NAMESPACE, |e| e.namespace);
+                if current_ns != HTML_NAMESPACE {
+                    let integration = |entry: &StackEntry| {
+                        let tag = tag_names[entry.tag_index].as_str();
+                        if entry.namespace == SVG_NAMESPACE {
+                            return matches!(tag, "foreignObject" | "desc" | "title");
+                        }
+                        if entry.namespace == MATHML_NAMESPACE && tag == "annotation-xml" {
+                            let id = fragment_ctx
+                                .filter(|c| c.0 == entry.id)
+                                .map_or(entry.id, |c| c.1);
+                            return tree
+                                .get(id)
+                                .ok()
+                                .and_then(|n| n.get_attribute("encoding"))
+                                .is_some_and(|v| {
+                                    v.eq_ignore_ascii_case("text/html")
+                                        || v.eq_ignore_ascii_case("application/xhtml+xml")
+                                });
+                        }
+                        false
+                    };
+                    let math_text = |entry: &StackEntry| {
+                        entry.namespace == MATHML_NAMESPACE
+                            && matches!(
+                                tag_names[entry.tag_index].as_str(),
+                                "mi" | "mo" | "mn" | "ms" | "mtext"
+                            )
+                    };
+                    let top = stack.last().unwrap();
+                    if integration(top)
+                        || (math_text(top) && !matches!(name.as_str(), "mglyph" | "malignmark"))
+                        || (current_ns == MATHML_NAMESPACE
+                            && tag_names[top.tag_index] == "annotation-xml"
+                            && name == "svg")
+                    {
+                        current_ns = HTML_NAMESPACE;
+                    } else if matches!(
+                        name.as_str(),
+                        "b" | "big"
+                            | "blockquote"
+                            | "body"
+                            | "br"
+                            | "center"
+                            | "code"
+                            | "dd"
+                            | "div"
+                            | "dl"
+                            | "dt"
+                            | "em"
+                            | "embed"
+                            | "h1"
+                            | "h2"
+                            | "h3"
+                            | "h4"
+                            | "h5"
+                            | "h6"
+                            | "head"
+                            | "hr"
+                            | "i"
+                            | "img"
+                            | "li"
+                            | "listing"
+                            | "menu"
+                            | "meta"
+                            | "nobr"
+                            | "ol"
+                            | "p"
+                            | "pre"
+                            | "ruby"
+                            | "s"
+                            | "small"
+                            | "span"
+                            | "strong"
+                            | "strike"
+                            | "sub"
+                            | "sup"
+                            | "table"
+                            | "tt"
+                            | "u"
+                            | "ul"
+                            | "var"
+                    ) || (name == "font"
+                        && attributes
+                            .iter()
+                            .any(|(k, _)| matches!(k.as_str(), "color" | "face" | "size")))
+                    {
+                        while stack.len() > 1
+                            && stack.last().is_some_and(|e| {
+                                e.namespace != HTML_NAMESPACE && !integration(e) && !math_text(e)
+                            })
+                        {
+                            stack.pop();
+                        }
+                        current_ns = HTML_NAMESPACE;
+                    }
+                }
                 if current_ns == HTML_NAMESPACE {
+                    // In a fragment there is no body on the stack to merge attributes into.
+                    if is_fragment
+                        && matches!(name.as_str(), "html" | "head" | "body")
+                        && !(html_root_context && name != "html")
+                    {
+                        continue;
+                    }
                     if is_block_tag(&name) {
                         close_if_in_button_scope(&mut stack, &tag_names, "p");
                     }
@@ -960,12 +1075,14 @@ fn build_tree(
                     }
                 }
 
-                let element_ns = if name == "svg" {
-                    SVG_NAMESPACE
-                } else if name == "math" {
-                    MATHML_NAMESPACE
+                let element_ns = if current_ns == HTML_NAMESPACE {
+                    match name.as_str() {
+                        "svg" => SVG_NAMESPACE,
+                        "math" => MATHML_NAMESPACE,
+                        _ => HTML_NAMESPACE,
+                    }
                 } else {
-                    stack.last().map_or(HTML_NAMESPACE, |e| e.namespace)
+                    current_ns
                 };
 
                 let adjusted_tag = if element_ns == SVG_NAMESPACE {
