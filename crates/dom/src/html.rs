@@ -558,7 +558,7 @@ pub fn parse_html_document(
         starts.push((line, column));
         last = end;
     });
-    build_tree(&mut tree, tokens, None, &starts)?;
+    build_tree(&mut tree, tokens, None, &starts, None)?;
     Ok(tree)
 }
 
@@ -566,6 +566,28 @@ pub fn parse_html_fragment(
     tree: &mut DocumentTree,
     source: &str,
     context_element: NodeId,
+) -> Result<NodeId, DomError> {
+    parse_fragment(tree, source, context_element, None)
+}
+
+/// Parse in Range fragment scripting mode, collecting the scripts that may run on insertion.
+pub fn parse_range_fragment(
+    tree: &mut DocumentTree,
+    source: &str,
+    context_element: NodeId,
+) -> Result<(NodeId, Vec<NodeId>), DomError> {
+    let mut scripts = Vec::new();
+    let fragment = parse_fragment(tree, source, context_element, Some(&mut scripts))?;
+    // Template contents belong to separate fragments.
+    scripts.retain(|&id| tree.contains(fragment, id));
+    Ok((fragment, scripts))
+}
+
+fn parse_fragment(
+    tree: &mut DocumentTree,
+    source: &str,
+    context_element: NodeId,
+    scripts: Option<&mut Vec<NodeId>>,
 ) -> Result<NodeId, DomError> {
     if utf16_code_units(source) > tree.limits().max_text_code_units {
         return Err(DomError::ResourceLimit(
@@ -594,7 +616,7 @@ pub fn parse_html_fragment(
     }
     let tokens = tokenize_html(&normalized);
     let fragment = tree.create_fragment()?;
-    build_tree(tree, tokens, Some((fragment, context_element)), &[])?;
+    build_tree(tree, tokens, Some((fragment, context_element)), &[], scripts)?;
     Ok(fragment)
 }
 
@@ -603,6 +625,7 @@ fn build_tree(
     tokens: Vec<HtmlToken>,
     fragment_ctx: Option<(NodeId, NodeId)>,
     script_starts: &[(usize, usize)],
+    mut range_scripts: Option<&mut Vec<NodeId>>,
 ) -> Result<(), DomError> {
     let is_fragment = fragment_ctx.is_some();
     let mut tag_names = Vec::with_capacity(8);
@@ -1111,6 +1134,13 @@ fn build_tree(
                     resolve_insertion_location(tree, &stack, &tag_names, is_foster_candidate)?;
 
                 let el_id = tree.create_element_ns(Some(element_ns), adjusted_tag)?;
+                if adjusted_tag == "script" && element_ns == HTML_NAMESPACE && is_fragment {
+                    if let Some(scripts) = range_scripts.as_deref_mut() {
+                        scripts.push(el_id);
+                    } else {
+                        tree.set_force_async(el_id, false)?;
+                    }
+                }
                 if let Some(&position) = start {
                     tree.script_starts.push((el_id, position));
                 }

@@ -3356,6 +3356,14 @@
         get version() { return this.getAttribute('version') ?? ''; }
         set version(value) { this.setAttribute('version', value); }
     }
+    class HTMLScriptElement extends HTMLElement {
+        get async() { return host.scriptAsync(this[ID]); }
+        set async(value) {
+            host.clearForceAsync(this[ID]);
+            if (value) this.setAttributeNS(null, 'async', '');
+            else this.removeAttributeNS(null, 'async');
+        }
+    }
     class HTMLDivElement extends HTMLElement {
         get align() { return this.getAttribute('align') ?? ''; }
         set align(value) { this.setAttribute('align', value); }
@@ -3890,11 +3898,15 @@
         else if (kindCode === 1) {
             if (ns === 'http://www.w3.org/2000/svg') {
                 proto = SVGElement.prototype;
+            } else if (ns === 'http://www.w3.org/1999/xhtml' && info[1] === 'div') {
+                proto = HTMLDivElement.prototype;
+            } else if (ns === 'http://www.w3.org/1999/xhtml' && info[1] === 'html') {
+                proto = HTMLHtmlElement.prototype;
+            } else if (ns === 'http://www.w3.org/1999/xhtml' && info[1] === 'script') {
+                proto = HTMLScriptElement.prototype;
             } else {
                 const tagUpper = String(info[1] || '').toUpperCase();
-                if (ns === 'http://www.w3.org/1999/xhtml' && info[1] === 'html') proto = HTMLHtmlElement.prototype;
-                else if (ns === 'http://www.w3.org/1999/xhtml' && info[1] === 'div') proto = HTMLDivElement.prototype;
-                else if (tagUpper === 'INPUT') proto = HTMLInputElement.prototype;
+                if (tagUpper === 'INPUT') proto = HTMLInputElement.prototype;
                 else if (ns === 'http://www.w3.org/1999/xhtml' && tagUpper === 'BODY') proto = HTMLBodyElement.prototype;
                 else if (ns === 'http://www.w3.org/1999/xhtml' && tagUpper === 'FRAMESET') proto = HTMLFrameSetElement.prototype;
                 else if (ns === 'http://www.w3.org/1999/xhtml' && tagUpper === 'A') proto = HTMLAnchorElement.prototype;
@@ -4000,6 +4012,7 @@
     globalThis.Element = Element;
     globalThis.HTMLElement = HTMLElement;
     globalThis.HTMLHtmlElement = HTMLHtmlElement;
+    globalThis.HTMLScriptElement = HTMLScriptElement;
     globalThis.HTMLDivElement = HTMLDivElement;
     globalThis.HTMLBodyElement = HTMLBodyElement;
     globalThis.HTMLFrameSetElement = HTMLFrameSetElement;

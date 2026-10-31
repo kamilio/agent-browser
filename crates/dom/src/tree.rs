@@ -115,6 +115,7 @@ pub struct DocumentNode {
     pub control: ControlState,
     pub doctype: Option<Doctype>,
     pub template_content: Option<NodeId>,
+    pub force_async: bool,
 }
 
 // In the default and default/on modes the value IDL attribute reflects markup.
@@ -390,6 +391,7 @@ impl DocumentTree {
                 control: ControlState::default(),
                 doctype: None,
                 template_content: None,
+                force_async: false,
             },
         );
         Ok(Self {
@@ -647,6 +649,7 @@ impl DocumentTree {
                     control: ControlState::default(),
                     doctype: None,
                     template_content: None,
+                    force_async: false,
                 },
             );
             Some(frag_id)
@@ -661,6 +664,8 @@ impl DocumentTree {
             DocumentNode {
                 id,
                 kind,
+                force_async: tag_name == "script"
+                    && namespace_uri.as_deref() == Some(HTML_NAMESPACE),
                 tag_name,
                 namespace_uri,
                 attributes: Vec::new(),
@@ -676,6 +681,11 @@ impl DocumentTree {
         self.text_code_units += data_units;
         self.revision += 1;
         Ok(id)
+    }
+
+    pub fn set_force_async(&mut self, script: NodeId, force: bool) -> Result<(), DomError> {
+        self.get_mut(script)?.force_async = force;
+        Ok(())
     }
 
     pub fn create_element(&mut self, tag_name: &str) -> Result<NodeId, DomError> {
@@ -944,6 +954,9 @@ impl DocumentTree {
                 != value.eq_ignore_ascii_case("file");
         self.text_code_units = self.text_code_units + new_units - old_units;
         let node_mut = self.nodes.get_mut(&element).unwrap();
+        if is_html && tag_name == "script" && stored_name == "async" {
+            node_mut.force_async = false;
+        }
         if file_mode_changed {
             node_mut.control.value = value.eq_ignore_ascii_case("file").then(String::new);
             node_mut.control.dirty_value = false;

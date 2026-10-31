@@ -36,3 +36,59 @@ fn live_page_keeps_script_created_nodes_when_ssr_controls_are_removed() {
     )
     .unwrap();
 }
+
+#[test]
+fn script_async_tracks_preparation_and_the_null_namespace_attribute() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html(
+        Limits {
+            memory_bytes: 32 * 1024 * 1024,
+            stack_bytes: 512 * 1024,
+            source_bytes: 1024 * 1024,
+        },
+        "<body><script id=empty></script><script id=prepared>void 0</script>\
+         <script id=data type=text/plain>data</script><script id=explicit async></script>",
+        "https://example.test/",
+        None,
+        timeout,
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
+        function check(value, label) { if (!value) throw Error(label); }
+        const byId = id => document.getElementById(id);
+        check(byId('empty').async === true, 'empty parser script');
+        check(byId('data').async === true, 'parser data block');
+        check(byId('prepared').async === false, 'prepared parser script');
+        byId('explicit').removeAttribute('async');
+        check(byId('explicit').async === false, 'removed parser attribute');
+        const s = document.createElement('script');
+        check(s instanceof HTMLScriptElement && s.async && !s.hasAttribute('async'), 'fresh script');
+        const observer = new MutationObserver(() => {});
+        observer.observe(s, {attributes: true, attributeOldValue: true});
+        s.async = false;
+        check(s.async === false && !observer.takeRecords().length, 'flag is not an attribute');
+        check(s.cloneNode(false).async === true, 'clone starts with its own flag');
+        s.setAttributeNS('urn:example', 'async', 'foreign');
+        check(s.async === false, 'namespaced attribute');
+        s.async = true;
+        check(s.async && s.getAttributeNS(null, 'async') === '', 'reflected attribute added');
+        s.setAttributeNS(null, 'async', 'old');
+        s.async = true;
+        check(s.getAttributeNS(null, 'async') === '', 'boolean setter clears attribute value');
+        s.async = false;
+        check(!s.async && s.getAttributeNS('urn:example', 'async') === 'foreign', 'attribute removed');
+        const container = document.createElement('div');
+        container.innerHTML = '<script><\/script>';
+        check(container.firstChild.async === false, 'ordinary fragment parser');
+        const fragment = document.createRange().createContextualFragment('<script><\/script><script async><\/script>');
+        check(fragment.firstChild.async === true, 'Range fragment parser');
+        fragment.lastChild.removeAttribute('async');
+        check(fragment.lastChild.async === false, 'explicit Range async removed');
+        check(!(document.createElementNS('http://www.w3.org/2000/svg', 'script') instanceof HTMLScriptElement), 'SVG script');
+        "#,
+        "script-async.js",
+        timeout,
+    )
+    .unwrap();
+}

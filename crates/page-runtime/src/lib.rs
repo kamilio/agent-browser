@@ -377,7 +377,7 @@ impl PageRuntime {
             },
         }
 
-        let (scripts, mut pending_body) = page.with_tree(|tree| {
+        let (scripts, mut pending_body) = page.with_tree_mut(|tree| {
             let ids = DocumentQueries::get_elements_by_tag_name(tree, tree.root(), "script")
                 .unwrap_or_default();
             let mut sync_list = Vec::new();
@@ -402,16 +402,20 @@ impl PageRuntime {
                         .unwrap_or("")
                         .trim()
                         .to_ascii_lowercase();
+                    let classic =
+                        type_attr.is_empty() || is_javascript_module_mime_type(&type_attr);
+                    if (src.is_some() || !code.is_empty())
+                        && (classic
+                            || matches!(type_attr.as_str(), "module" | "importmap" | "speculationrules"))
+                    {
+                        tree.set_force_async(id, false)
+                            .expect("script is in the document tree");
+                    }
                     if type_attr == "importmap" {
                         sync_list.push(ScriptItem::ImportMap(code));
                     } else if type_attr == "module" {
                         defer_list.push(ScriptItem::Module { node_id: id, src, nonce, code });
-                    } else if type_attr.is_empty()
-                        || type_attr == "text/javascript"
-                        || type_attr == "application/javascript"
-                        || type_attr == "text/ecmascript"
-                        || type_attr == "application/ecmascript"
-                    {
+                    } else if classic {
                         let item = ScriptItem::Classic {
                             node_id: id,
                             src,

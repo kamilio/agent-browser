@@ -1976,6 +1976,28 @@ pub fn install_dom_bindings<'js>(
         )?;
     }
 
+    {
+        let st = state.clone();
+        host.set(
+            "scriptAsync",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64| {
+                let dom = st.borrow();
+                let node = dom.tree.get(NodeId(id)).map_err(|e| throw_dom_err(&ctx, e))?;
+                Ok::<_, JsError>(node.force_async || node.attribute_index_ns(None, "async").is_some())
+            })?,
+        )?;
+        let st = state.clone();
+        host.set(
+            "clearForceAsync",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64| {
+                st.borrow_mut()
+                    .tree
+                    .set_force_async(NodeId(id), false)
+                    .map_err(|e| throw_dom_err(&ctx, e))
+            })?,
+        )?;
+    }
+
     // 7. Content & HTML parsing/serialization
     {
         use agent_browser_dom::NodeKind;
@@ -2003,7 +2025,7 @@ pub fn install_dom_bindings<'js>(
         )?;
     }
     {
-        use agent_browser_dom::{HTML_NAMESPACE, NodeKind, parse_html_fragment};
+        use agent_browser_dom::{HTML_NAMESPACE, NodeKind, html::parse_range_fragment};
         let st = state.clone();
         host.set(
             "parseRangeFragment",
@@ -2026,9 +2048,7 @@ pub fn install_dom_bindings<'js>(
                                 && el.namespace_uri.as_deref() == Some(HTML_NAMESPACE))
                         })
                         .map_or(dom.tree.root(), |el| el.id);
-                    let fragment = parse_html_fragment(&mut dom.tree, &markup, context)?;
-                    let scripts =
-                        DocumentQueries::get_elements_by_tag_name(&dom.tree, fragment, "script")?;
+                    let (fragment, scripts) = parse_range_fragment(&mut dom.tree, &markup, context)?;
                     dom.fragment_scripts.extend(scripts);
                     Ok(fragment)
                 };

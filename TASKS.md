@@ -184,6 +184,12 @@
   took 40 ms (85 before).
   Live Zoom captured both cameras and 3.99/4.00 audible seconds with no gap;
   the receiver verified departure and both browsers exited.
+  HTMLScriptElement.async passes 4/4 assertions across async_001, 002 and 011
+  (1/4 before). Range's external-script test now reaches the wait for both
+  scripts; fetching and ordering them is still open. Across 11 alternating
+  release runs, creating 12,000 scripts took 33 ms (37 before); the other
+  four benchmark medians held or improved. Live Zoom captured both cameras
+  and 3.99/4.01 audible seconds with no gap; departure and both exits passed.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).
