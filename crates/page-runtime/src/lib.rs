@@ -247,6 +247,7 @@ impl PageRuntime {
         let module_slot: Rc<RefCell<Option<Rc<RefCell<DomState>>>>> = Rc::new(RefCell::new(None));
         runtime.set_loader(
             PageModuleResolver {
+                last_base: None,
                 slot: module_slot.clone(),
             },
             PageModuleLoader {

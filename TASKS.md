@@ -59,11 +59,15 @@
   URL cases: a Request or opened XHR retains the Blob when the URL is revoked.
   In 11 alternating release runs, 2,500 Request construction/clone pairs took 5 vs
   10 ms, 4,500 Blob range XHRs took 48 vs 50 ms and 5,000 data URL XHRs took
-  44 vs 45 ms. Blob dynamic imports now pass 5/6 upstream window cases (before: 0/6).
-  Immediate revocation after import() still fails: QuickJS defers source lookup until
-  its queued import job. Cached reimports, MIME and CSP checks, and module script
-  elements are verified offline. In 11 alternating release runs, 10,000 cached module
-  imports, 4,500 Blob range XHRs and 3,500 data URL XHRs held at 17/51/33 ms.
+  44 vs 45 ms. All six Blob dynamic-import window cases now pass, including revocation
+  immediately after import(). A pending import retains its root Blob while compilation
+  and evaluation remain asynchronous. The 30 adjacent URL and 62 range cases still
+  pass. In 11 alternating release runs, 30,000 cached HTTP/Blob imports took
+  47/39 ms (49/45 before); 1,000 new small modules took 8 vs 9 ms and 150
+  new 256 KiB modules stayed at 31 ms. Bare module specifiers without an import-map
+  match are still incorrectly treated as relative paths. The patched engine passed
+  live Zoom with two camera tiles, four seconds each way with no audio gap, verified
+  departure, and both browsers closed.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

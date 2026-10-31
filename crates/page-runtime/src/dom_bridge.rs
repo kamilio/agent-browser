@@ -123,6 +123,20 @@ struct BlobUrl {
 }
 
 impl BlobUrl {
+    fn module_source(&self, limit: usize) -> Result<String, NetError> {
+        if !crate::is_javascript_module_mime_type(self.mime.split(';').next().unwrap_or("")) {
+            return Err(NetError::InvalidUrl(
+                "Blob module requires a JavaScript MIME type".into(),
+            ));
+        }
+        if self.bytes.len() > limit {
+            return Err(NetError::ResourceLimit(
+                "Module exceeds the source byte limit".into(),
+            ));
+        }
+        Ok(self.script_text())
+    }
+
     fn script_text(&self) -> String {
         let bytes = self
             .bytes
@@ -201,17 +215,7 @@ impl DomState {
             .blob_urls
             .get(key)
             .ok_or_else(|| NetError::InvalidUrl("Revoked or unknown Blob module URL".into()))?;
-        if !crate::is_javascript_module_mime_type(blob.mime.split(';').next().unwrap_or("")) {
-            return Err(NetError::InvalidUrl(
-                "Blob module requires a JavaScript MIME type".into(),
-            ));
-        }
-        if blob.bytes.len() > limit {
-            return Err(NetError::ResourceLimit(
-                "Module exceeds the source byte limit".into(),
-            ));
-        }
-        Ok(blob.script_text())
+        blob.module_source(limit)
     }
 
     pub(crate) fn script_source(&self, url: &str) -> Option<String> {
@@ -307,29 +311,44 @@ impl DomState {
         ParsedUrl::parse(raw)
     }
 
-    pub fn resolve_module_specifier(
+    fn resolve_module_specifier(
         &self,
         base: &str,
-        specifier: &str,
+        name: &str,
+        last_base: &mut Option<(String, ParsedUrl)>,
     ) -> Result<ParsedUrl, NetError> {
         if self.is_closed() {
             return Err(NetError::InvalidUrl("Document is closed".to_owned()));
         }
-        let doc_url = self.document_parsed_url()?;
-        let mapped = self
-            .import_map
-            .get(specifier)
-            .map_or(specifier, String::as_str);
-        let base_url = if !base.contains(':') {
-            doc_url.clone()
+        let mapped = self.import_map.get(name).map_or(name, String::as_str);
+        // Absolute Blob URLs have no base and never go through network transport.
+        let resolved = if mapped.starts_with("blob:") {
+            let url = ParsedUrl::parse(mapped)?;
+            if !self.csp.is_empty() {
+                self.csp
+                    .allows_script_url(&self.document_parsed_url()?, &url, None)?;
+            }
+            url
         } else {
-            ParsedUrl::parse(base).unwrap_or_else(|_| doc_url.clone())
+            let doc_url = self.document_parsed_url()?;
+            let mut base_url = &doc_url;
+            if base.contains(':') {
+                if last_base.as_ref().is_none_or(|(key, _)| key != base) {
+                    *last_base = ParsedUrl::parse(base)
+                        .ok()
+                        .map(|url| (base.to_owned(), url));
+                }
+                if let Some((_, url)) = last_base.as_ref() {
+                    base_url = url;
+                }
+            }
+            let resolved = base_url.resolve(mapped)?;
+            if resolved.scheme != "blob" {
+                self.network_policy.check_subresource(&doc_url, &resolved)?;
+            }
+            self.csp.allows_script_url(&doc_url, &resolved, None)?;
+            resolved
         };
-        let resolved = base_url.resolve(mapped)?;
-        if resolved.scheme != "blob" {
-            self.network_policy.check_subresource(&doc_url, &resolved)?;
-        }
-        self.csp.allows_script_url(&doc_url, &resolved, None)?;
         Ok(resolved)
     }
 
@@ -397,8 +416,26 @@ impl DomState {
     }
 }
 
+// The job owns an Rc to native bytes; it has no JS references or lifetime to trace.
+struct ImportBlob(Rc<BlobUrl>);
+
+unsafe impl<'js> rquickjs::JsLifetime<'js> for ImportBlob {
+    type Changed<'to> = ImportBlob;
+}
+impl<'js> rquickjs::class::Trace<'js> for ImportBlob {
+    fn trace<'a>(&self, _: rquickjs::class::Tracer<'a, 'js>) {}
+}
+impl<'js> rquickjs::class::JsClass<'js> for ImportBlob {
+    const NAME: &'static str = "ImportBlob";
+    type Mutable = rquickjs::class::Readable;
+    fn constructor(_: &Ctx<'js>) -> JsResult<Option<rquickjs::function::Constructor<'js>>> {
+        Ok(None)
+    }
+}
+
 pub struct PageModuleResolver {
     pub slot: Rc<RefCell<Option<Rc<RefCell<DomState>>>>>,
+    pub last_base: Option<(String, ParsedUrl)>,
 }
 
 impl Resolver for PageModuleResolver {
@@ -417,9 +454,25 @@ impl Resolver for PageModuleResolver {
         };
         let dom = state_rc.borrow();
         let resolved = dom
-            .resolve_module_specifier(base, name)
+            .resolve_module_specifier(base, name, &mut self.last_base)
             .map_err(|e| Exception::throw_type(ctx, &e.to_string()))?;
-        Ok(resolved.href())
+        let href = resolved.href();
+        if resolved.scheme == "blob" {
+            // Only a dynamic root has a slot. QuickJS owns its value through the queued load.
+            let slot = unsafe { rquickjs::qjs::JS_GetModuleRequestDataSlot(ctx.as_raw().as_ptr()) };
+            if !slot.is_null() {
+                let key = href.split('#').next().unwrap_or(&href);
+                if let Some(blob) = dom.blob_urls.get(key) {
+                    let snapshot =
+                        rquickjs::Class::instance(ctx.clone(), ImportBlob(blob.clone()))?;
+                    // The engine provides an empty owned slot in this context.
+                    unsafe {
+                        *slot = rquickjs::qjs::JS_DupValue(ctx.as_raw().as_ptr(), snapshot.as_raw())
+                    };
+                }
+            }
+        }
+        Ok(href)
     }
 }
 
@@ -448,8 +501,31 @@ impl Loader for PageModuleLoader {
             }
             dom.evaluated_modules.insert(name.to_owned());
             if name.starts_with("blob:") {
-                dom.blob_module_source(name, self.source_bytes_limit)
-                    .map_err(|e| Exception::throw_type(ctx, &e.to_string()))?
+                let slot = unsafe { rquickjs::qjs::JS_GetModuleRequestDataSlot(ctx.as_raw().as_ptr()) };
+                if slot.is_null() {
+                    dom.blob_module_source(name, self.source_bytes_limit)
+                        .map_err(|e| Exception::throw_type(ctx, &e.to_string()))?
+                } else {
+                    // The value was captured by the normalizer, never supplied by page code.
+                    let data = unsafe {
+                        rquickjs::Value::from_raw(
+                            ctx.clone(),
+                            rquickjs::qjs::JS_DupValue(ctx.as_raw().as_ptr(), *slot),
+                        )
+                    };
+                    if data.is_undefined() {
+                        return Err(Exception::throw_type(
+                            ctx,
+                            "Revoked or unknown Blob module URL",
+                        ));
+                    }
+                    let snapshot = rquickjs::Class::<ImportBlob>::from_value(&data)?;
+                    snapshot
+                        .borrow()
+                        .0
+                        .module_source(self.source_bytes_limit)
+                        .map_err(|e| Exception::throw_type(ctx, &e.to_string()))?
+                }
             } else if let Some(code) = dom.script_source(name) {
                 code
             } else if dom.live_socket_enabled {

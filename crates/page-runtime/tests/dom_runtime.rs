@@ -323,6 +323,36 @@ fn loads_a_blob_module_script_element_with_a_nonce() {
 }
 
 #[test]
+fn pending_blob_import_retains_only_its_root_and_evaluates_asynchronously() {
+    let mut page =
+        PageRuntime::from_html(default_limits(), "", "https://modules.test/", None).unwrap();
+    let url = page.evaluate_to_string(
+        "globalThis.mappedURL=URL.createObjectURL(new Blob(['globalThis.runs++; export default 4'],{type:'text/javascript'}))",
+        "create.js", Duration::from_secs(2)).unwrap();
+    page.register_import_map_entry("mapped", &url).unwrap();
+    eval(&mut page, r#"
+        globalThis.runs=0;
+        const make=src=>URL.createObjectURL(new Blob([src],{type:'text/javascript'}));
+        const dep=make("globalThis.runs+=100");
+        const parent=make("import "+JSON.stringify(dep));
+        const mapped=import("mapped").then(m=>m.default);
+        URL.revokeObjectURL(globalThis.mappedURL);
+        const graph=import(parent).catch(e=>e instanceof TypeError);
+        URL.revokeObjectURL(dep);
+        URL.revokeObjectURL(parent);
+        const late=Promise.resolve().then(()=>import(dep+'#fresh')).catch(e=>e instanceof TypeError);
+        if (runs!==0) throw Error('Module evaluated inside import()');
+        globalThis.values=null;
+        Promise.all([mapped,graph,late]).then(r=>values=r);
+    "#).unwrap();
+    eval(
+        &mut page,
+        "if (runs!==1 || values?.join()!=='4,true,true') throw Error([runs,values])",
+    )
+    .unwrap();
+}
+
+#[test]
 fn blob_modules_enforce_mime_csp_and_opaque_base_urls() {
     let mut page =
         PageRuntime::from_html(default_limits(), "", "https://modules.test/", None).unwrap();

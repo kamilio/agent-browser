@@ -1224,6 +1224,11 @@ JS_EXTERN void JS_SetModuleLoaderFunc2(JSRuntime *rt,
 JS_EXTERN void JS_SetModuleNormalizeFunc2(JSRuntime *rt,
                                           JSModuleNormalizeFunc2 *module_normalize);
 
+/* During dynamic import normalization the host may store one owned JSValue
+   in this initially undefined slot. Its queued root loader can read it on a
+   cache miss. Static dependencies have no slot. Do not retain the pointer. */
+JS_EXTERN JSValue *JS_GetModuleRequestDataSlot(JSContext *ctx);
+
 /* return the import.meta object of a module */
 JS_EXTERN JSValue JS_GetImportMeta(JSContext *ctx, JSModuleDef *m);
 JS_EXTERN JSAtom JS_GetModuleName(JSContext *ctx, JSModuleDef *m);

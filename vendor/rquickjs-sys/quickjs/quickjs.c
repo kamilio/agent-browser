@@ -617,6 +617,7 @@ struct JSContext {
                              const char *input, size_t input_len,
                              const char *filename, int line, int flags, int scope_idx);
     void *user_opaque;
+    JSValue *module_request_data; /* scoped to the host normalizer or root loader */
 };
 
 typedef union JSFloat64Union {
@@ -30734,51 +30735,49 @@ static JSModuleDef *js_find_loaded_module_by_name(JSContext *ctx, JSAtom name)
     return NULL;
 }
 
-/* return NULL in case of exception (e.g. module could not be loaded) */
-/* `base_cname` and `cname1` may be pure ASCII or UTF-8 encoded */
-static JSModuleDef *js_host_resolve_imported_module(JSContext *ctx,
-                                                    const char *base_cname,
-                                                    const char *cname1,
-                                                    JSValueConst attributes)
+JSValue *JS_GetModuleRequestDataSlot(JSContext *ctx)
+{
+    return ctx->module_request_data;
+}
+
+static char *js_normalize_module(JSContext *ctx, const char *base_cname,
+                                 const char *cname1, JSValueConst attributes)
 {
     JSRuntime *rt = ctx->rt;
-    JSModuleDef *m;
-    char *cname;
-    JSAtom module_name;
-
     if (!rt->normalize_u.module_normalize_func && !rt->normalize_u.module_normalize_func2) {
-        cname = js_default_module_normalize_name(ctx, base_cname, cname1);
+        return js_default_module_normalize_name(ctx, base_cname, cname1);
     } else if (rt->module_normalize_has_attr) {
-        cname = rt->normalize_u.module_normalize_func2(ctx, base_cname, cname1,
+        return rt->normalize_u.module_normalize_func2(ctx, base_cname, cname1,
                                                        attributes,
                                                        rt->module_loader_opaque);
     } else {
-        cname = rt->normalize_u.module_normalize_func(ctx, base_cname, cname1,
+        return rt->normalize_u.module_normalize_func(ctx, base_cname, cname1,
                                                       rt->module_loader_opaque);
     }
-    if (!cname)
-        return NULL;
+}
 
-    module_name = JS_NewAtom(ctx, cname);
-    if (module_name == JS_ATOM_NULL) {
-        js_free(ctx, cname);
-        return NULL;
-    }
+/* Pass request data only to the root loader;
+   imports discovered while compiling that module resolve independently. */
+static JSModuleDef *js_load_normalized_module(JSContext *ctx, JSAtom module_name,
+                                              JSValueConst attributes, JSValue *data)
+{
+    JSRuntime *rt = ctx->rt;
+    JSModuleDef *m;
+    const char *cname;
+    JSValue *saved;
 
     /* first look at the loaded modules */
     m = js_find_loaded_module(ctx, module_name, attributes);
     if (m) {
-        js_free(ctx, cname);
-        JS_FreeAtom(ctx, module_name);
         return m;
     }
     if (JS_HasException(ctx)) {
-        js_free(ctx, cname);
-        JS_FreeAtom(ctx, module_name);
         return NULL;
     }
 
-    JS_FreeAtom(ctx, module_name);
+    cname = JS_AtomToCString(ctx, module_name);
+    if (!cname)
+        return NULL;
 
     /* load the module */
     if (!rt->u.module_loader_func) {
@@ -30786,21 +30785,44 @@ static JSModuleDef *js_host_resolve_imported_module(JSContext *ctx,
         // XXX: update JS_DetectModule when you change this
         JS_ThrowReferenceError(ctx, "could not load module '%s'",
                                cname);
-        js_free(ctx, cname);
+        JS_FreeCString(ctx, cname);
         return NULL;
     }
 
+    saved = ctx->module_request_data;
+    ctx->module_request_data = data;
     if (rt->module_loader_has_attr) {
         m = rt->u.module_loader_func2(ctx, cname, rt->module_loader_opaque, attributes);
     } else {
         m = rt->u.module_loader_func(ctx, cname, rt->module_loader_opaque);
     }
+    ctx->module_request_data = saved;
     /* remember the attributes the module was requested with so that
        js_find_loaded_module() can tell apart e.g. a text module and a
        JS module with the same name */
     if (m && JS_IsObject(attributes) && JS_IsUndefined(m->attributes))
         m->attributes = js_dup(attributes);
-    js_free(ctx, cname);
+    JS_FreeCString(ctx, cname);
+    return m;
+}
+
+static JSModuleDef *js_host_resolve_imported_module(JSContext *ctx,
+                                                    const char *base_cname,
+                                                    const char *cname1,
+                                                    JSValueConst attributes)
+{
+    JSValue *saved = ctx->module_request_data;
+    ctx->module_request_data = NULL;
+    char *name = js_normalize_module(ctx, base_cname, cname1, attributes);
+    ctx->module_request_data = saved;
+    if (!name)
+        return NULL;
+    JSAtom atom = JS_NewAtom(ctx, name);
+    js_free(ctx, name);
+    if (atom == JS_ATOM_NULL)
+        return NULL;
+    JSModuleDef *m = js_load_normalized_module(ctx, atom, attributes, NULL);
+    JS_FreeAtom(ctx, atom);
     return m;
 }
 
@@ -31816,17 +31838,13 @@ static JSValue js_load_module_fulfilled(JSContext *ctx, JSValueConst this_val,
     return JS_UNDEFINED;
 }
 
-static void JS_LoadModuleInternal(JSContext *ctx, const char *basename,
-                                  const char *filename,
-                                  JSValueConst *resolving_funcs,
-                                  JSValueConst attributes)
+static void JS_LoadModuleInternal(JSContext *ctx, JSModuleDef *m,
+                                  JSValueConst *resolving_funcs)
 {
     JSValue evaluate_promise;
-    JSModuleDef *m;
     JSValue ret, err, func_obj, evaluate_resolving_funcs[2];
     JSValueConst func_data[3];
 
-    m = js_host_resolve_imported_module(ctx, basename, filename, attributes);
     if (!m)
         goto fail;
 
@@ -31871,7 +31889,8 @@ JSValue JS_LoadModule(JSContext *ctx, const char *basename,
     promise = JS_NewPromiseCapability(ctx, resolving_funcs);
     if (JS_IsException(promise))
         return JS_EXCEPTION;
-    JS_LoadModuleInternal(ctx, basename, filename, vc(resolving_funcs), JS_UNDEFINED);
+    JSModuleDef *m = js_host_resolve_imported_module(ctx, basename, filename, JS_UNDEFINED);
+    JS_LoadModuleInternal(ctx, m, vc(resolving_funcs));
     JS_FreeValue(ctx, resolving_funcs[0]);
     JS_FreeValue(ctx, resolving_funcs[1]);
     return promise;
@@ -31881,34 +31900,11 @@ static JSValue js_dynamic_import_job(JSContext *ctx,
                                      int argc, JSValueConst *argv)
 {
     JSValueConst *resolving_funcs = argv;
-    JSValueConst basename_val = argv[2];
-    JSValueConst specifier = argv[3];
-    JSValueConst attributes = argv[4];
-    const char *basename = NULL, *filename;
-    JSValue ret, err;
-
-    if (!JS_IsString(basename_val)) {
-        JS_ThrowTypeError(ctx, "no function filename for import()");
-        goto exception;
-    }
-    basename = JS_ToCString(ctx, basename_val);
-    if (!basename)
-        goto exception;
-
-    filename = JS_ToCString(ctx, specifier);
-    if (!filename)
-        goto exception;
-
-    JS_LoadModuleInternal(ctx, basename, filename, resolving_funcs, attributes);
-    JS_FreeCString(ctx, filename);
-    JS_FreeCString(ctx, basename);
-    return JS_UNDEFINED;
- exception:
-    err = JS_GetException(ctx);
-    ret = JS_Call(ctx, resolving_funcs[1], JS_UNDEFINED, 1, vc(&err));
-    JS_FreeValue(ctx, ret); /* XXX: what to do if exception ? */
-    JS_FreeValue(ctx, err);
-    JS_FreeCString(ctx, basename);
+    JSAtom name = JS_ValueToAtom(ctx, argv[2]);
+    JSValue data = argv[4];
+    JSModuleDef *m = name != JS_ATOM_NULL ? js_load_normalized_module(ctx, name, argv[3], &data) : NULL;
+    JS_FreeAtom(ctx, name);
+    JS_LoadModuleInternal(ctx, m, resolving_funcs);
     return JS_UNDEFINED;
 }
 
@@ -31919,7 +31915,7 @@ static JSValue js_dynamic_import(JSContext *ctx, JSValueConst specifier,
     JSValue promise, resolving_funcs[2], basename_val, err, ret;
     JSValue specifier_str = JS_UNDEFINED, attributes = JS_UNDEFINED;
     JSValue attributes_obj = JS_UNDEFINED;
-    JSValue args[5];
+    JSValue args[5], data = JS_UNDEFINED, normalized = JS_UNDEFINED;
 
     basename = JS_GetScriptOrModuleName(ctx, 0);
     if (basename == JS_ATOM_NULL)
@@ -31991,16 +31987,47 @@ static JSValue js_dynamic_import(JSContext *ctx, JSValueConst specifier,
         }
     }
 
+    if (!JS_IsString(basename_val)) {
+        JS_ThrowTypeError(ctx, "no function filename for import()");
+        goto exception;
+    }
+    const char *base = JS_ToCString(ctx, basename_val);
+    if (!base)
+        goto exception;
+    const char *spec = JS_ToCString(ctx, specifier_str);
+    if (!spec) {
+        JS_FreeCString(ctx, base);
+        goto exception;
+    }
+    JSValue *saved = ctx->module_request_data;
+    ctx->module_request_data = &data;
+    char *name = js_normalize_module(ctx, base, spec, attributes);
+    ctx->module_request_data = saved;
+    JS_FreeCString(ctx, base);
+    JS_FreeCString(ctx, spec);
+    if (!name)
+        goto exception;
+    JSAtom atom = JS_NewAtom(ctx, name);
+    js_free(ctx, name);
+    if (atom == JS_ATOM_NULL)
+        goto exception;
+    normalized = JS_AtomToValue(ctx, atom);
+    JS_FreeAtom(ctx, atom);
+    if (JS_IsException(normalized))
+        goto exception;
     args[0] = resolving_funcs[0];
     args[1] = resolving_funcs[1];
-    args[2] = basename_val;
-    args[3] = specifier_str;
-    args[4] = attributes;
+    args[2] = normalized;
+    args[3] = attributes;
+    args[4] = data;
 
     /* cannot run JS_LoadModuleInternal synchronously because it would
        cause an unexpected recursion in js_evaluate_module() */
-    JS_EnqueueJob(ctx, js_dynamic_import_job, 5, vc(args));
+    if (JS_EnqueueJob(ctx, js_dynamic_import_job, 5, vc(args)) < 0)
+        goto exception;
 done:
+    JS_FreeValue(ctx, data);
+    JS_FreeValue(ctx, normalized);
     JS_FreeValue(ctx, basename_val);
     JS_FreeValue(ctx, resolving_funcs[0]);
     JS_FreeValue(ctx, resolving_funcs[1]);

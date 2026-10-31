@@ -25,3 +25,8 @@ include!("inlines/ptr_64.rs");
 include!("inlines/ptr_32_nan_boxing.rs");
 
 include!("inlines/common.rs");
+
+#[cfg(not(feature = "bindgen"))]
+extern "C" {
+    pub fn JS_GetModuleRequestDataSlot(ctx: *mut JSContext) -> *mut JSValue;
+}
