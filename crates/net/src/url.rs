@@ -45,8 +45,11 @@ impl ParsedUrl {
         if trimmed.is_empty() {
             return Err(NetError::InvalidUrl("Empty URL".to_owned()));
         }
-        if let Some((scheme_raw, rest)) = trimmed.split_once("://") {
-            let scheme = scheme_raw.to_ascii_lowercase();
+        let (scheme_raw, rest) = trimmed
+            .split_once(':')
+            .ok_or_else(|| NetError::InvalidUrl(format!("Invalid URL: {raw:?}")))?;
+        let scheme = scheme_raw.to_ascii_lowercase();
+        if let Some(rest) = rest.strip_prefix("//") {
             if scheme.is_empty()
                 || !scheme
                     .bytes()
@@ -82,22 +85,17 @@ impl ParsedUrl {
                 query,
                 fragment,
             })
-        } else if let Some((scheme_raw, opaque)) = trimmed.split_once(':') {
-            let scheme = scheme_raw.to_ascii_lowercase();
-            if matches!(scheme.as_str(), "about" | "data" | "blob" | "javascript") {
-                Ok(Self {
-                    scheme,
-                    host: String::new(),
-                    port: None,
-                    path: opaque.to_owned(),
-                    query: None,
-                    fragment: None,
-                })
-            } else {
-                Err(NetError::InvalidUrl(format!("Unsupported URL: {raw:?}")))
-            }
+        } else if matches!(scheme.as_str(), "about" | "data" | "blob" | "javascript") {
+            Ok(Self {
+                scheme,
+                host: String::new(),
+                port: None,
+                path: rest.to_owned(),
+                query: None,
+                fragment: None,
+            })
         } else {
-            Err(NetError::InvalidUrl(format!("Invalid URL: {raw:?}")))
+            Err(NetError::InvalidUrl(format!("Unsupported URL: {raw:?}")))
         }
     }
 

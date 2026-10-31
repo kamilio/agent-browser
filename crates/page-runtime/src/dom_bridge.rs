@@ -123,6 +123,14 @@ struct BlobUrl {
 }
 
 impl BlobUrl {
+    fn script_text(&self) -> String {
+        let bytes = self
+            .bytes
+            .strip_prefix(b"\xef\xbb\xbf")
+            .unwrap_or(&self.bytes);
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+
     fn fetch(
         &self,
         ctx: &Ctx<'_>,
@@ -187,12 +195,33 @@ pub struct DomState {
 }
 
 impl DomState {
+    pub(crate) fn blob_module_source(&self, url: &str, limit: usize) -> Result<String, NetError> {
+        let key = url.split('#').next().unwrap_or(url);
+        let blob = self
+            .blob_urls
+            .get(key)
+            .ok_or_else(|| NetError::InvalidUrl("Revoked or unknown Blob module URL".into()))?;
+        if !crate::is_javascript_module_mime_type(blob.mime.split(';').next().unwrap_or("")) {
+            return Err(NetError::InvalidUrl(
+                "Blob module requires a JavaScript MIME type".into(),
+            ));
+        }
+        if blob.bytes.len() > limit {
+            return Err(NetError::ResourceLimit(
+                "Module exceeds the source byte limit".into(),
+            ));
+        }
+        Ok(blob.script_text())
+    }
+
     pub(crate) fn script_source(&self, url: &str) -> Option<String> {
-        self.modules.get(url).cloned().or_else(|| {
-            let bytes = &self.blob_urls.get(url)?.bytes;
-            let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
-            Some(String::from_utf8_lossy(bytes).into_owned())
-        })
+        if url.starts_with("blob:") {
+            self.blob_urls
+                .get(url.split('#').next().unwrap_or(url))
+                .map(|blob| blob.script_text())
+        } else {
+            self.modules.get(url).cloned()
+        }
     }
 
     pub fn new(tree: DocumentTree) -> Self {
@@ -291,13 +320,15 @@ impl DomState {
             .import_map
             .get(specifier)
             .map_or(specifier, String::as_str);
-        let base_url = if base.is_empty() || !base.contains("://") {
+        let base_url = if !base.contains(':') {
             doc_url.clone()
         } else {
             ParsedUrl::parse(base).unwrap_or_else(|_| doc_url.clone())
         };
         let resolved = base_url.resolve(mapped)?;
-        self.network_policy.check_subresource(&doc_url, &resolved)?;
+        if resolved.scheme != "blob" {
+            self.network_policy.check_subresource(&doc_url, &resolved)?;
+        }
         self.csp.allows_script_url(&doc_url, &resolved, None)?;
         Ok(resolved)
     }
@@ -387,7 +418,7 @@ impl Resolver for PageModuleResolver {
         let dom = state_rc.borrow();
         let resolved = dom
             .resolve_module_specifier(base, name)
-            .map_err(|e| Exception::throw_message(ctx, &e.to_string()))?;
+            .map_err(|e| Exception::throw_type(ctx, &e.to_string()))?;
         Ok(resolved.href())
     }
 }
@@ -416,7 +447,10 @@ impl Loader for PageModuleLoader {
                 return Err(Exception::throw_message(ctx, "Document is closed"));
             }
             dom.evaluated_modules.insert(name.to_owned());
-            if let Some(code) = dom.script_source(name) {
+            if name.starts_with("blob:") {
+                dom.blob_module_source(name, self.source_bytes_limit)
+                    .map_err(|e| Exception::throw_type(ctx, &e.to_string()))?
+            } else if let Some(code) = dom.script_source(name) {
                 code
             } else if dom.live_socket_enabled {
                 if dom.modules.len() >= 6 {

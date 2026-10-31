@@ -17,6 +17,14 @@ fn resolves_relative_urls_and_normalizes_origins() {
 
     let scheme_rel = base.resolve("//st1.zoom.us/fe-static/app.js").unwrap();
     assert_eq!(scheme_rel.href(), "https://st1.zoom.us/fe-static/app.js");
+
+    for url in ["blob:https://example.org/id#module", "data:,https://example.org"] {
+        let opaque = base.resolve(url).unwrap();
+        assert!(opaque.host.is_empty());
+        assert_eq!(opaque.href(), url);
+        assert!(opaque.resolve("./dep.js").is_err());
+        assert!(NetworkPolicy::default().check_url(&opaque).is_err());
+    }
 }
 
 #[test]

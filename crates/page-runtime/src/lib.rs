@@ -476,7 +476,7 @@ impl PageRuntime {
                         if is_live_socket && script_budget_start.elapsed() >= total_live_budget {
                             continue;
                         }
-                        match page.resolve_and_load_script(&src_spec, nonce.as_deref()) {
+                        match page.resolve_and_load_script(&src_spec, nonce.as_deref(), false) {
                             Ok((resolved_href, ext_code)) => {
                                 let eval_timeout = if is_live_socket {
                                     total_live_budget
@@ -541,7 +541,7 @@ impl PageRuntime {
                         if is_live_socket && (is_non_essential_tracker_script(&src_spec) || script_budget_start.elapsed() >= total_live_budget) {
                             continue;
                         }
-                        match page.resolve_and_load_script(&src_spec, nonce.as_deref()) {
+                        match page.resolve_and_load_script(&src_spec, nonce.as_deref(), true) {
                             Ok((resolved_href, ext_code)) => {
                                 let eval_timeout = if is_live_socket {
                                     total_live_budget
@@ -846,13 +846,27 @@ impl PageRuntime {
         &mut self,
         specifier: &str,
         nonce: Option<&str>,
+        module: bool,
     ) -> Result<(String, String), RuntimeError> {
+        let limit = self.limits.source_bytes;
         self.with_dom_mut(|dom| -> Result<(String, String), NetError> {
             let doc_url = dom.document_parsed_url()?;
             let resolved = doc_url.resolve(specifier)?;
-            dom.network_policy.check_subresource(&doc_url, &resolved)?;
+            if resolved.scheme != "blob" {
+                dom.network_policy.check_subresource(&doc_url, &resolved)?;
+            }
             dom.csp.allows_script_url(&doc_url, &resolved, nonce)?;
             let href = resolved.href();
+            if resolved.scheme == "blob" {
+                let code = if module {
+                    dom.blob_module_source(&href, limit)?
+                } else {
+                    dom.script_source(&href).ok_or_else(|| {
+                        NetError::InvalidUrl("Revoked or unknown Blob script URL".into())
+                    })?
+                };
+                return Ok((href, code));
+            }
             if let Some(code) = dom.script_source(&href) {
                 return Ok((href, code));
             }

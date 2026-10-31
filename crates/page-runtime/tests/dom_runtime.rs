@@ -306,6 +306,53 @@ fn load_html_executes_inline_classic_scripts_and_dispatches_lifecycle_events() {
 }
 
 #[test]
+fn loads_a_blob_module_script_element_with_a_nonce() {
+    let mut page = PageRuntime::load_html_with_setup(
+        default_limits(), r#"<script id="entry" type="module" nonce="entry"></script>"#,
+        "https://modules.test/", None, Duration::from_secs(2),
+        |page| {
+            eval(page, "const src=URL.createObjectURL(new Blob(['globalThis.entryURL=import.meta.url'],{type:'text/javascript'})); document.getElementById('entry').setAttribute('src',src)")?;
+            page.set_csp_header("script-src 'nonce-entry'")
+        }
+    ).unwrap();
+    eval(
+        &mut page,
+        "if (globalThis.entryURL!==src) throw Error('Blob entry did not execute')",
+    )
+    .unwrap();
+}
+
+#[test]
+fn blob_modules_enforce_mime_csp_and_opaque_base_urls() {
+    let mut page =
+        PageRuntime::from_html(default_limits(), "", "https://modules.test/", None).unwrap();
+    page.register_module("/dep.js", "export default 7").unwrap();
+    page.set_csp_header("script-src blob: 'self'").unwrap();
+    eval(&mut page, r#"
+        const url = (src,type) => URL.createObjectURL(new Blob([src],{type}));
+        const good = url("import n from 'https://modules.test/dep.js'; export default [n,import.meta.url]","text/javascript;charset=utf-8");
+        const bad = url("throw Error('executed non-JavaScript MIME')","text/plain");
+        const relative = url("import './dep.js'","text/javascript");
+        let result, badError, relativeError;
+        import(good+'#one').then(m=>result=m.default);
+        import(bad).catch(e=>badError=e);
+        import(relative).catch(e=>relativeError=e);
+    "#).unwrap();
+    eval(&mut page, "if (result?.join()!=='7,'+good+'#one' || !(badError instanceof TypeError) || !(relativeError instanceof TypeError)) throw Error([result,badError,relativeError])").unwrap();
+    page.set_csp_header("script-src 'self'").unwrap();
+    eval(
+        &mut page,
+        "let blocked; import(good+'#two').catch(e=>blocked=e)",
+    )
+    .unwrap();
+    eval(
+        &mut page,
+        "if (!(blocked instanceof TypeError)) throw Error('Executed Blob despite script-src')",
+    )
+    .unwrap();
+}
+
+#[test]
 fn executes_es_modules_import_maps_and_enforces_csp_and_cookies() {
     let mut page = PageRuntime::load_html_with_setup(
         default_limits(),
