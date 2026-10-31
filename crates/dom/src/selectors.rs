@@ -888,9 +888,9 @@ impl DocumentQueries {
                 let matched = if match_all {
                     true
                 } else if node.is_html_element() {
-                    node.tag_name == lower
+                    node.qualified_name() == lower
                 } else {
-                    node.tag_name == qualified_name
+                    node.qualified_name() == qualified_name
                 };
                 if matched {
                     out.push(node_id);

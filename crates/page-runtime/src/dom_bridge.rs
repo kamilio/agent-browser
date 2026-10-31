@@ -939,6 +939,7 @@ impl Loader for PageModuleLoader {
 
 fn throw_dom_err(ctx: &Ctx<'_>, err: DomError) -> JsError {
     match err {
+        DomError::Namespace(msg) => Exception::throw_dom(ctx, "NamespaceError", &msg),
         DomError::HierarchyRequest(msg) => Exception::throw_dom(ctx, "HierarchyRequestError", &msg),
         DomError::NotFound(msg) => Exception::throw_dom(ctx, "NotFoundError", &msg),
         other => Exception::throw_message(ctx, &other.to_string()),
@@ -1447,6 +1448,7 @@ pub fn install_dom_bindings<'js>(
                         let a = dom.tree.get(left).map_err(|e| throw_dom_err(&ctx, e))?;
                         let b = dom.tree.get(right).map_err(|e| throw_dom_err(&ctx, e))?;
                         if a.kind != b.kind
+                            || a.prefixed_name != b.prefixed_name
                             || a.tag_name != b.tag_name
                             || a.namespace_uri != b.namespace_uri
                             || a.data != b.data
@@ -1706,11 +1708,23 @@ pub fn install_dom_bindings<'js>(
                         "fragment" => dom.tree.create_fragment(),
                         _ => Err(DomError::InvalidInput("Invalid createNode kind".to_owned())),
                     }
-                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                    .map_err(|e| match (kind.as_str(), e) {
+                        ("element" | "elementNS", DomError::InvalidInput(msg)) => {
+                            Exception::throw_dom(&ctx, "InvalidCharacterError", &msg)
+                        }
+                        (_, other) => throw_dom_err(&ctx, other),
+                    })?;
                     if (kind == "element" && arg1.eq_ignore_ascii_case("script"))
                         || (kind == "elementNS"
-                            && arg2 == "script"
-                            && matches!(arg1.as_str(), agent_browser_dom::HTML_NAMESPACE | agent_browser_dom::SVG_NAMESPACE))
+                            && arg2
+                                .split_once(':')
+                                .map_or(arg2.as_str(), |(_, local)| local)
+                                == "script"
+                            && matches!(
+                                arg1.as_str(),
+                                agent_browser_dom::HTML_NAMESPACE
+                                    | agent_browser_dom::SVG_NAMESPACE
+                            ))
                     {
                         dom.unstarted_scripts.insert(id);
                     }
@@ -2340,6 +2354,10 @@ pub fn install_dom_bindings<'js>(
                     let dom = st.borrow();
                     let nid = NodeId(id as u64);
                     match op.as_str() {
+                        "prefix" => {
+                            let node = dom.tree.get(nid).map_err(|e| throw_dom_err(&ctx, e))?;
+                            Ok(node.prefix().unwrap_or("").to_owned())
+                        }
                         "nodeName" => Ok(dom
                             .tree
                             .get(nid)
@@ -4326,7 +4344,11 @@ fn copy_node_between_trees(
     let node = src.get(src_id)?;
     let new_id = match node.kind {
         agent_browser_dom::NodeKind::Element => {
-            let el = dst.create_element_ns(node.namespace_uri.as_deref(), &node.tag_name)?;
+            let el = dst.create_element_from_parts(
+                node.namespace_uri.as_deref(),
+                node.prefixed_name.as_deref(),
+                node.tag_name.clone(),
+            )?;
             dst.copy_attributes_from(el, src, src_id)?;
             el
         }

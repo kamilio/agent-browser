@@ -1568,6 +1568,7 @@
     }
     class Element extends Node {
         get tagName() { return this.nodeName; }
+        get prefix() { return host.getContent(this[ID], 'prefix') || null; }
         get localName() { return host.nodeInfo(this[ID])[1]; }
         get namespaceURI() { return host.nodeInfo(this[ID])[2] || null; }
         get id() { return this.getAttribute('id') ?? ''; }
@@ -3526,9 +3527,13 @@
             const local = attributeLocalName(ns, name);
             return makeAttr(this, null, name, '', ns, local, local === name ? null : name.slice(0, name.indexOf(':')));
         }
-        createElement(tag) { return wrapNode(host.createNode('element', String(tag), '')); }
+        createElement(tag) {
+            if (!arguments.length) throw new TypeError('Missing local name');
+            return wrapNode(host.createNode('element', typeof tag === 'string' ? tag : `${tag}`, ''));
+        }
         createElementNS(ns, tag) {
-            return wrapNode(host.createNode('elementNS', ns === null || ns === undefined ? '' : String(ns), String(tag)));
+            if (arguments.length < 2) throw new TypeError('Expected namespace and qualified name');
+            return wrapNode(host.createNode('elementNS', ns == null ? '' : `${ns}`, `${tag}`));
         }
         createTextNode(data) {
             if (!arguments.length) throw new TypeError('Expected text data');
@@ -3664,6 +3669,8 @@
     }
     Object.defineProperty(HTMLScriptElement.prototype, 'crossOrigin', Object.getOwnPropertyDescriptor(SVGScriptElement.prototype, 'crossOrigin'));
     Object.defineProperty(SVGScriptElement.prototype, 'async', Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, 'async'));
+    class HTMLSpanElement extends HTMLElement {}
+    class HTMLUnknownElement extends HTMLElement {}
     class HTMLDivElement extends HTMLElement {
         get align() { return this.getAttribute('align') ?? ''; }
         set align(value) { this.setAttribute('align', value); }
@@ -4199,29 +4206,29 @@
         else if (kindCode === 1) {
             if (ns === 'http://www.w3.org/2000/svg') {
                 proto = info[1] === 'script' ? SVGScriptElement.prototype : SVGElement.prototype;
-            } else if (ns === 'http://www.w3.org/1999/xhtml' && info[1] === 'div') {
-                proto = HTMLDivElement.prototype;
-            } else if (ns === 'http://www.w3.org/1999/xhtml' && info[1] === 'html') {
-                proto = HTMLHtmlElement.prototype;
-            } else if (ns === 'http://www.w3.org/1999/xhtml' && info[1] === 'script') {
-                proto = HTMLScriptElement.prototype;
-            } else if (ns === 'http://www.w3.org/1999/xhtml' && info[1] === 'link') {
-                proto = HTMLLinkElement.prototype;
+            } else if (ns !== 'http://www.w3.org/1999/xhtml') {
+                proto = Element.prototype;
             } else {
-                const tagUpper = String(info[1] || '').toUpperCase();
-                if (tagUpper === 'INPUT') proto = HTMLInputElement.prototype;
-                else if (ns === 'http://www.w3.org/1999/xhtml' && tagUpper === 'BODY') proto = HTMLBodyElement.prototype;
-                else if (ns === 'http://www.w3.org/1999/xhtml' && tagUpper === 'FRAMESET') proto = HTMLFrameSetElement.prototype;
-                else if (ns === 'http://www.w3.org/1999/xhtml' && tagUpper === 'A') proto = HTMLAnchorElement.prototype;
-                else if (ns === 'http://www.w3.org/1999/xhtml' && tagUpper === 'AREA') proto = HTMLAreaElement.prototype;
-                else if (tagUpper === 'TEXTAREA') proto = HTMLTextAreaElement.prototype;
-                else if (tagUpper === 'BUTTON') proto = HTMLButtonElement.prototype;
-                else if (tagUpper === 'SELECT') proto = HTMLSelectElement.prototype;
-                else if (tagUpper === 'OPTION') proto = HTMLOptionElement.prototype;
-                else if (tagUpper === 'FORM') proto = HTMLFormElement.prototype;
-                else if (tagUpper === 'IFRAME') proto = HTMLIFrameElement.prototype;
-                else if (tagUpper === 'CANVAS' && typeof HTMLCanvasElement === 'function') proto = HTMLCanvasElement.prototype;
-                else proto = HTMLElement.prototype;
+                switch (info[1]) {
+                case 'div': proto = HTMLDivElement.prototype; break;
+                case 'input': proto = HTMLInputElement.prototype; break;
+                case 'span': proto = HTMLSpanElement.prototype; break;
+                case 'html': proto = HTMLHtmlElement.prototype; break;
+                case 'script': proto = HTMLScriptElement.prototype; break;
+                case 'link': proto = HTMLLinkElement.prototype; break;
+                case 'body': proto = HTMLBodyElement.prototype; break;
+                case 'frameset': proto = HTMLFrameSetElement.prototype; break;
+                case 'a': proto = HTMLAnchorElement.prototype; break;
+                case 'area': proto = HTMLAreaElement.prototype; break;
+                case 'textarea': proto = HTMLTextAreaElement.prototype; break;
+                case 'button': proto = HTMLButtonElement.prototype; break;
+                case 'select': proto = HTMLSelectElement.prototype; break;
+                case 'option': proto = HTMLOptionElement.prototype; break;
+                case 'form': proto = HTMLFormElement.prototype; break;
+                case 'iframe': proto = HTMLIFrameElement.prototype; break;
+                case 'canvas': proto = typeof HTMLCanvasElement === 'function' ? HTMLCanvasElement.prototype : HTMLElement.prototype; break;
+                default: proto = /[A-Z]/.test(info[1]) ? HTMLUnknownElement.prototype : HTMLElement.prototype;
+                }
             }
         }
         const obj = Object.create(proto);
@@ -4317,6 +4324,8 @@
     globalThis.HTMLHtmlElement = HTMLHtmlElement;
     globalThis.HTMLLinkElement = HTMLLinkElement;
     globalThis.HTMLScriptElement = HTMLScriptElement;
+    globalThis.HTMLSpanElement = HTMLSpanElement;
+    globalThis.HTMLUnknownElement = HTMLUnknownElement;
     globalThis.HTMLDivElement = HTMLDivElement;
     globalThis.HTMLBodyElement = HTMLBodyElement;
     globalThis.HTMLFrameSetElement = HTMLFrameSetElement;

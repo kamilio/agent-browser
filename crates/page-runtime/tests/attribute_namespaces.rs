@@ -33,6 +33,18 @@ fn namespaced_svg_attributes_survive_replacement_cloning_and_parsing() {
         clone.removeAttributeNS(ns, 'href');
         if (clone.hasAttributeNS(ns, 'href') || clone.getAttribute('href') !== '#ordinary' || use.isEqualNode(clone)) throw Error('Namespace removal failed');
         const x = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+        const prefixed = document.createElementNS('urn:one', 'a:b:c');
+        const copy = prefixed.cloneNode(false);
+        if (copy.prefix !== 'a' || copy.localName !== 'b:c' || copy.outerHTML !== '<a:b:c></a:b:c>' ||
+            !copy.isEqualNode(prefixed) || copy.isEqualNode(document.createElementNS('urn:one', 'b:b:c')))
+            throw Error('Clone lost qualified name');
+        const literal = document.createElement('a:b');
+        if (literal.prefix !== null || literal.cloneNode(false).localName !== 'a:b') throw Error('Spurious prefix');
+        literal.innerHTML = '<x:y></x:y><a\0b></a\0b>';
+        if (literal.firstChild.prefix !== null || literal.firstChild.localName !== 'x:y' ||
+            literal.lastChild.localName !== 'a\ufffdb') throw Error('Parser reinterpreted local name');
+        literal.appendChild(prefixed);
+        if (literal.getElementsByTagName('a:b:c')[0] !== prefixed) throw Error('Lost qualified name in tag lookup');
         const y = x.cloneNode(false);
         x.setAttributeNS('urn:one', 'a:value', 'v'); y.setAttributeNS('urn:one', 'b:value', 'v');
         if (!x.isEqualNode(y)) throw Error('Attribute prefixes affected equality');

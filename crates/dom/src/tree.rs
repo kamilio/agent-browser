@@ -105,6 +105,8 @@ pub struct DocumentNode {
     pub id: NodeId,
     pub kind: NodeKind,
     pub tag_name: String,
+    /// Full qualified name for prefixed elements; tag_name holds the local name.
+    pub prefixed_name: Option<Box<str>>,
     pub namespace_uri: Option<String>,
     pub attributes: Vec<(String, String)>,
     /// Namespace URI for each entry in `attributes`; ordinary attributes use None.
@@ -113,7 +115,7 @@ pub struct DocumentNode {
     pub parent: Option<NodeId>,
     pub children: Vec<NodeId>,
     pub control: ControlState,
-    pub doctype: Option<Doctype>,
+    pub doctype: Option<Box<Doctype>>,
     pub template_content: Option<NodeId>,
     pub force_async: bool,
 }
@@ -254,19 +256,26 @@ impl DocumentNode {
     }
 
     pub fn is_html_element(&self) -> bool {
-        self.kind == NodeKind::Element
-            && self
-                .namespace_uri
-                .as_deref()
-                .is_none_or(|ns| ns == HTML_NAMESPACE)
+        self.kind == NodeKind::Element && self.namespace_uri.as_deref() == Some(HTML_NAMESPACE)
+    }
+
+    pub fn qualified_name(&self) -> &str {
+        self.prefixed_name.as_deref().unwrap_or(&self.tag_name)
+    }
+
+    pub fn prefix(&self) -> Option<&str> {
+        self.prefixed_name
+            .as_deref()?
+            .split_once(':')
+            .map(|(prefix, _)| prefix)
     }
 
     pub fn reflected_tag_name(&self) -> String {
+        let mut name = self.qualified_name().to_owned();
         if self.is_html_element() {
-            self.tag_name.to_ascii_uppercase()
-        } else {
-            self.tag_name.clone()
+            name.make_ascii_uppercase();
         }
+        name
     }
 
     pub fn node_name(&self) -> String {
@@ -318,6 +327,7 @@ pub enum DomError {
     InvalidLimits(String),
     InvalidInput(String),
     NotFound(String),
+    Namespace(String),
     HierarchyRequest(String),
     ResourceLimit(String),
     SyntaxError(String),
@@ -330,6 +340,7 @@ impl fmt::Display for DomError {
             Self::InvalidLimits(msg)
             | Self::InvalidInput(msg)
             | Self::NotFound(msg)
+            | Self::Namespace(msg)
             | Self::HierarchyRequest(msg)
             | Self::ResourceLimit(msg)
             | Self::SyntaxError(msg) => f.write_str(msg),
@@ -419,6 +430,7 @@ impl DocumentTree {
             DocumentNode {
                 id: root_id,
                 kind: NodeKind::Document,
+                prefixed_name: None,
                 tag_name: String::new(),
                 namespace_uri: None,
                 attributes: Vec::new(),
@@ -681,6 +693,7 @@ impl DocumentTree {
                 DocumentNode {
                     id: frag_id,
                     kind: NodeKind::Fragment,
+                    prefixed_name: None,
                     tag_name: String::new(),
                     namespace_uri: None,
                     attributes: Vec::new(),
@@ -712,6 +725,7 @@ impl DocumentTree {
                         Some(HTML_NAMESPACE | SVG_NAMESPACE)
                     ),
                 tag_name,
+                prefixed_name: None,
                 namespace_uri,
                 attributes: Vec::new(),
                 attribute_namespaces: Vec::new(),
@@ -719,7 +733,7 @@ impl DocumentTree {
                 parent: None,
                 children: Vec::new(),
                 control: ControlState::default(),
-                doctype,
+                doctype: doctype.map(Box::new),
                 template_content,
             },
         );
@@ -733,8 +747,29 @@ impl DocumentTree {
         Ok(())
     }
 
+    fn validate_element_name(name: &str) -> Result<(), DomError> {
+        let bytes = name.as_bytes();
+        let valid = match bytes.split_first() {
+            Some((first, rest)) if first.is_ascii_alphabetic() => !rest
+                .iter()
+                .any(|b| matches!(b, 0 | b'\t' | b'\n' | b'\x0c' | b'\r' | b' ' | b'/' | b'>')),
+            Some((b':' | b'_' | 0x80..=0xff, rest)) => rest.iter().all(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b':' | b'_' | 0x80..=0xff)
+            }),
+            _ => false,
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(DomError::InvalidInput(format!(
+                "Invalid element name: {name:?}"
+            )))
+        }
+    }
+
     pub fn create_element(&mut self, tag_name: &str) -> Result<NodeId, DomError> {
-        self.create_element_ns(Some(HTML_NAMESPACE), tag_name)
+        Self::validate_element_name(tag_name)?;
+        self.create_element_from_parts(Some(HTML_NAMESPACE), None, tag_name.to_ascii_lowercase())
     }
 
     pub fn create_element_with_attributes<'a, I>(
@@ -763,29 +798,53 @@ impl DocumentTree {
         namespace_uri: Option<&str>,
         qualified_name: &str,
     ) -> Result<NodeId, DomError> {
-        let trimmed = qualified_name.trim();
-        if trimmed.is_empty()
-            || trimmed
-                .chars()
-                .any(|c| c.is_whitespace() || c == '<' || c == '>' || c == '\0')
+        let ns = namespace_uri.filter(|s| !s.is_empty());
+        let (prefix, local) = match qualified_name.split_once(':') {
+            Some((prefix, local)) => {
+                if prefix.is_empty()
+                    || prefix.bytes().any(|b| {
+                        matches!(b, 0 | b'\t' | b'\n' | b'\x0c' | b'\r' | b' ' | b'/' | b'>')
+                    })
+                {
+                    return Err(DomError::InvalidInput(format!(
+                        "Invalid element prefix: {prefix:?}"
+                    )));
+                }
+                (Some(prefix), local)
+            }
+            None => (None, qualified_name),
+        };
+        Self::validate_element_name(local)?;
+        if (prefix.is_some() && ns.is_none())
+            || (prefix == Some("xml") && ns != Some(crate::XML_NAMESPACE))
+            || ((prefix == Some("xmlns") || qualified_name == "xmlns")
+                != (ns == Some(crate::XMLNS_NAMESPACE)))
         {
-            return Err(DomError::InvalidInput(format!(
-                "Invalid element tag name: {qualified_name:?}"
+            return Err(DomError::Namespace(format!(
+                "Invalid namespace for {qualified_name:?}"
             )));
         }
-        let is_html = namespace_uri == Some(HTML_NAMESPACE);
-        let normalized_tag = if is_html {
-            trimmed.to_ascii_lowercase()
-        } else {
-            trimmed.to_owned()
-        };
-        self.allocate_node(
+        self.create_element_from_parts(ns, prefix.map(|_| qualified_name), local.to_owned())
+    }
+
+    /// Parser tokens and clones already have a local name and an optional prefix.
+    pub fn create_element_from_parts(
+        &mut self,
+        namespace: Option<&str>,
+        prefixed_name: Option<&str>,
+        local: String,
+    ) -> Result<NodeId, DomError> {
+        let id = self.allocate_node(
             NodeKind::Element,
-            normalized_tag,
-            namespace_uri.map(str::to_owned),
+            local,
+            namespace.map(str::to_owned),
             String::new(),
             None,
-        )
+        )?;
+        if let Some(name) = prefixed_name {
+            self.nodes.get_mut(&id).unwrap().prefixed_name = Some(name.into());
+        }
+        Ok(id)
     }
 
     pub fn create_text(&mut self, data: &str) -> Result<NodeId, DomError> {
@@ -1619,7 +1678,11 @@ impl DocumentTree {
             }
             NodeKind::Fragment => self.create_fragment()?,
             NodeKind::Element => {
-                let el = self.create_element_ns(node.namespace_uri.as_deref(), &node.tag_name)?;
+                let el = self.create_element_from_parts(
+                    node.namespace_uri.as_deref(),
+                    node.prefixed_name.as_deref(),
+                    node.tag_name.clone(),
+                )?;
                 let saved = self.unpaired_attributes.get(&id).cloned();
                 self.copy_attribute_values(el, &node, saved.as_deref().unwrap_or_default())?;
                 self.nodes.get_mut(&el).unwrap().control = ControlState {

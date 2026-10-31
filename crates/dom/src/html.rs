@@ -422,7 +422,10 @@ impl<'a> HtmlTokenizer<'a> {
             {
                 idx += 1;
             }
-            let tag_name = input[start..idx].to_ascii_lowercase();
+            let mut tag_name = input[start..idx].to_ascii_lowercase();
+            if tag_name.as_bytes().contains(&0) {
+                tag_name = tag_name.replace('\0', "\u{fffd}");
+            }
             let mut attributes: Vec<(String, String)> = Vec::new();
             let mut self_closing = false;
             let mut complete = false;
@@ -694,7 +697,7 @@ fn build_tree(
         let node = tree.get(context)?;
         let (ctx_tag, ctx_ns) = match node.namespace_uri.as_deref() {
             Some(ns @ (SVG_NAMESPACE | MATHML_NAMESPACE)) => (
-                node.tag_name.rsplit(':').next().unwrap_or(&node.tag_name),
+                node.tag_name.as_str(),
                 if ns == SVG_NAMESPACE {
                     SVG_NAMESPACE
                 } else {
@@ -1173,7 +1176,11 @@ fn build_tree(
                 let (parent_id, before_id) =
                     resolve_insertion_location(tree, &stack, &tag_names, is_foster_candidate)?;
 
-                let el_id = tree.create_element_ns(Some(element_ns), adjusted_tag)?;
+                let el_id = tree.create_element_from_parts(
+                    Some(element_ns),
+                    None,
+                    adjusted_tag.to_owned(),
+                )?;
                 if adjusted_tag == "script" {
                     if matches!(element_ns, HTML_NAMESPACE | SVG_NAMESPACE)
                         && is_fragment
@@ -1636,7 +1643,13 @@ pub fn serialize_html_dom_string(
                         let is_void = node.is_html_element() && is_void_tag(&node.tag_name);
                         if include {
                             out.append("<")?;
-                            out.append(&node.tag_name)?;
+                            let tag = match node.namespace_uri.as_deref() {
+                                Some(HTML_NAMESPACE | SVG_NAMESPACE | MATHML_NAMESPACE) => {
+                                    node.tag_name.as_str()
+                                }
+                                _ => node.qualified_name(),
+                            };
+                            out.append(tag)?;
                             for (index, (name, val)) in node.attributes.iter().enumerate() {
                                 out.append(" ")?;
                                 let prefix = match node.attribute_namespace(index) {
@@ -1663,7 +1676,7 @@ pub fn serialize_html_dom_string(
                             }
                             out.append(">")?;
                             if !is_void {
-                                pending.push(Task::Close(&node.tag_name));
+                                pending.push(Task::Close(tag));
                             }
                         }
                         if is_void {

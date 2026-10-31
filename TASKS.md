@@ -22,14 +22,16 @@
   lone UTF-16 surrogates; URL parsing replaces them. ASCII hosts passed 784/784.
   In 27 paired runs, attribute reads/writes took 81.26 vs 81.77 ms and cloning
   with serialization took 46.88 vs 47.36 ms. Hyperlink updates took 56.45 vs
-  56.35 ms (paired 95% interval −0.01 to +0.20 ms). On 14 DOM attribute fixtures, 98/104 assertions pass
-  (32/104 before); one additional XML setup in that selection registers no tests.
-  NamedNodeMap stays live across native edits and detached Attrs retain their value.
-  Remaining failures concern XML document creation, cross-document ownership and
-  element names. Across 25 paired runs, ordinary reads/writes took 58 vs 63 ms,
-  repeated map reads 31 vs 108 ms, and reads during mutation 52 vs 91 ms.
-  Zoom captured both cameras and 3.99/3.96 audible seconds with zero measured
-  gaps; the receiver verified departure and both browser processes exited.
+  56.35 ms (paired 95% interval −0.01 to +0.20 ms). On 14 attribute fixtures, 99/104
+  assertions pass; one XML setup registers no tests. NamedNodeMap stays live
+  across native edits and detached Attrs retain their value. The two element
+  creation fixtures now pass all 255 HTML-document cases (20 before); the 488
+  XML/XHTML-frame cases still fail because those frames parse as HTML.
+  XML document creation, doctype creation and cross-document ownership remain open.
+  Across 25 paired runs, median changes for plain creation, namespaced creation,
+  parsing/serialization and qualified tag lookup were −1.88, −0.82, +0.06 and
+  −0.33 ms. Zoom captured both cameras and 3.98/4.00 audible seconds with zero
+  measured gaps; the receiver verified departure and both browsers exited.
   HTTP revalidation, worker, reference rendering, WebDriver and full-suite performance remain open.
   The Zoom candidate passed two-way tone continuity, both camera tiles and
   receiver-verified departure after guarding video decoder startup.

@@ -3533,6 +3533,7 @@ pub fn is_equal_node(doc: &DocumentTree, first_id: NodeId, second_id: NodeId) ->
         return false;
     };
     if first.kind != second.kind
+        || first.prefixed_name != second.prefixed_name
         || first.tag_name != second.tag_name
         || first.namespace_uri != second.namespace_uri
         || first.data != second.data
