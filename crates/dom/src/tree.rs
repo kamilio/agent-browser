@@ -850,7 +850,18 @@ impl DocumentTree {
             .map_or(DocumentMode::NoQuirks, |(_, mode)| *mode)
     }
 
-    pub(crate) fn charge_xml_name(
+    pub fn set_document_mode(&mut self, doc: NodeId, mode: DocumentMode) {
+        if doc == self.root {
+            self.set_mode(mode);
+        } else {
+            self.parsed_documents
+                .entry(doc)
+                .or_insert_with(|| ("about:blank".into(), mode))
+                .1 = mode;
+        }
+    }
+
+    pub fn charge_parser_name(
         &mut self,
         local: &str,
         namespace: Option<&str>,
@@ -861,7 +872,7 @@ impl DocumentTree {
             + qualified.map_or(0, utf16_code_units);
         if units > self.limits.max_text_code_units - self.text_code_units {
             return Err(DomError::ResourceLimit(
-                "XML name text limit exceeded".into(),
+                "Parser name text limit exceeded".into(),
             ));
         }
         self.text_code_units += units;
@@ -1259,6 +1270,18 @@ impl DocumentTree {
         )
     }
 
+    pub fn set_parser_attribute(
+        &mut self,
+        element: NodeId,
+        namespace: Option<&str>,
+        name: &str,
+        value: &str,
+    ) -> Result<(), DomError> {
+        self.set_attribute_impl(
+            element, namespace, name, (value, None), AttributeMatch::Namespace, true,
+        )
+    }
+
     fn set_attribute_impl(
         &mut self,
         element: NodeId,
@@ -1279,11 +1302,12 @@ impl DocumentTree {
         } else {
             name
         };
-        if local_name.is_empty()
+        if (local_name.is_empty()
             || local_name.contains('=')
             || name
                 .bytes()
-                .any(|b| matches!(b, 0 | b'\t' | b'\n' | b'\x0c' | b'\r' | b' ' | b'/' | b'>'))
+                .any(|b| matches!(b, 0 | b'\t' | b'\n' | b'\x0c' | b'\r' | b' ' | b'/' | b'>')))
+            && !(initial && lookup == AttributeMatch::Namespace)
         {
             return Err(DomError::InvalidInput(format!(
                 "Invalid attribute name: {name:?}"
@@ -1663,8 +1687,7 @@ impl DocumentTree {
     }
 
     // HTML character tokens can arrive in many pieces, especially adjacent CDATA sections.
-    // The insertion target only contains parser-created nodes at this stage.
-    pub(super) fn insert_parser_text(
+    pub fn insert_parser_text(
         &mut self,
         parent: NodeId,
         before: Option<NodeId>,
@@ -1682,6 +1705,9 @@ impl DocumentTree {
                 return Err(DomError::ResourceLimit(
                     "DOM text code unit limit exceeded".into(),
                 ));
+            }
+            if let Some(units) = self.unpaired_data.get_mut(&id) {
+                units.extend(data.encode_utf16());
             }
             self.get_mut(id)?.data.push_str(data);
             self.text_code_units += added;

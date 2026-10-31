@@ -10,6 +10,7 @@
 
     const xmlName = /^[:A-Z_a-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}][:A-Z_a-z0-9.\-\u00B7\u0300-\u036F\u203F-\u2040\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}]*$/u;
     const ID = Symbol('nodeId');
+    host.canReuseFrame = el => host.canReuseMainFrame(el[ID]);
     globalThis.__setHoveredElement = function(el) {
         host.setHoveredNode(el && (ID in el) ? el[ID] : 0);
     };
@@ -662,6 +663,11 @@
     function attributeHandler(target, prop) {
         const source = target instanceof Element ? host.getAttr(target[ID], prop) : target.getAttribute(prop);
         if (source == null || !host.allowsInlineHandler()) return null;
+        // The frame cannot compile a written handler in its own realm yet.
+        if (hasSecondaryDocuments && target instanceof Element) {
+            const doc = nodeCache.get(host.navOne(target[ID], 'ownerDocument'));
+            if (doc !== docObj && writtenDocuments.has(doc)) return null;
+        }
         let cache = compiledHandlers.get(target);
         const cached = cache?.get(prop);
         if (cached?.source === source) return cached.fn;
@@ -3518,8 +3524,105 @@
             return doc;
         }
     }
+    const streams = new WeakMap(), writtenDocuments = host.writtenDocuments = new WeakSet();
+    const streamFrames = host.streamFrames = new WeakMap();
+    function checkStreamDocument(doc) {
+        if (doc !== docObj && !secondaryTypes.has(doc)) throw new TypeError('Expected a Document');
+        if (doc !== docObj && secondaryTypes.get(doc) !== 'text/html')
+            throw new DOMException('Expected an HTML document', 'InvalidStateError');
+    }
+    function clearStreamListeners(target) {
+        for (const r of target._listenerRecords || [])
+            EventTarget.prototype.removeEventListener.call(target, r.type, r.listener, r.useCapture);
+        for (const values of handlerValues.values()) values.delete(target);
+    }
+    function openStream(doc) {
+        const frame = streamFrames.get(doc);
+        if ((doc === docObj && host.docNode('currentScript')) || frame?.parsing) return;
+        // Release a superseded tokenizer, even if it was waiting for the rest of a token.
+        const previous = streams.get(doc);
+        if (previous?.feed) previous.feed(null, true);
+        const feed = host.openDocumentStream(doc[ID], doc === docObj || !!frame?.scripting);
+        streams.set(doc, {feed, ready: 'loading', high: ''});
+        writtenDocuments.add(doc);
+        if (frame) {
+            frame.state.activeElement = null;
+            for (const type of Object.keys(frame.listeners)) delete frame.listeners[type];
+            for (const name of Object.keys(doc.defaultView)) {
+                if (handlerValues.has(name)) doc.defaultView[name] = null;
+            }
+        }
+        if (doc === docObj) clearStreamListeners(globalThis);
+        const stack = [doc];
+        while (stack.length) {
+            const node = stack.pop();
+            for (const id of host.navList(node[ID], 'childNodes')) stack.push(wrapNode(id));
+            clearStreamListeners(node);
+            if (node._attachedShadow instanceof DocumentFragment) clearStreamListeners(node._attachedShadow);
+            if (node instanceof Element) {
+                for (const name of host.attrNames(node[ID])) handlerValues.get(name)?.set(node, null);
+            }
+        }
+        while (doc.lastChild) doc.removeChild(doc.lastChild);
+    }
+    function writeStream(doc, parts, newline) {
+        const text = parts.map(v => `${v}`).join('') + (newline ? '\n' : '');
+        checkStreamDocument(doc);
+        if (!streams.get(doc)?.feed) openStream(doc);
+        const stream = streams.get(doc);
+        if (!stream?.feed) return;
+        let input = stream.high + text;
+        const last = input.charCodeAt(input.length - 1);
+        stream.high = last >= 0xd800 && last <= 0xdbff ? input.slice(-1) : '';
+        if (stream.high) input = input.slice(0, -1);
+        try { stream.feed(input.toWellFormed(), false); }
+        catch (e) { streams.delete(doc); throw e; }
+    }
     class Document extends Node {
         constructor() { super(); initDocument(this, 'application/xml'); }
+        open() {
+            checkStreamDocument(this);
+            if (arguments.length > 2) {
+                if (this !== docObj) throw new DOMException('Window opening unavailable', 'InvalidAccessError');
+                return host.openWindow(...arguments);
+            }
+            openStream(this);
+            return this;
+        }
+        write(...parts) { writeStream(this, parts, false); }
+        writeln(...parts) { writeStream(this, parts, true); }
+        close() {
+            checkStreamDocument(this);
+            const stream = streams.get(this);
+            if (!stream?.feed) return;
+            try {
+                if (stream.high) stream.feed('\uFFFD', false);
+                stream.feed(null, false);
+            } catch (e) { streams.delete(this); throw e; }
+            stream.feed = null;
+            const frame = streamFrames.get(this);
+            stream.ready = 'interactive';
+            this.dispatchEvent(new Event('readystatechange', {__trusted: true}));
+            if (streams.get(this) !== stream) return;
+            this.dispatchEvent(new Event('DOMContentLoaded', {bubbles: true, __trusted: true}));
+            if (streams.get(this) !== stream) return;
+            stream.ready = 'complete';
+            this.dispatchEvent(new Event('readystatechange', {__trusted: true}));
+            if (streams.get(this) !== stream) return;
+            if (this === docObj) globalThis.dispatchEvent(new Event('load', {__trusted: true}));
+            else if (frame) {
+                const active = () => frame.element._frameState === frame.state && frame.element.isConnected;
+                if (!active()) return;
+                const win = this.defaultView, event = new Event('load', {__trusted: true});
+                for (const fn of (frame.listeners.load || []).slice()) {
+                    try { fn.call(win, event); } catch (err) { reportListenerError(err); }
+                }
+                if (typeof win.onload === 'function') {
+                    try { win.onload(event); } catch (err) { reportListenerError(err); }
+                }
+                if (streams.get(this) === stream && active()) frame.element.dispatchEvent(new Event('load', {__trusted: true}));
+            }
+        }
         get implementation() {
             let impl = implementations.get(this);
             if (!impl) {
@@ -3540,7 +3643,7 @@
         get compatMode() { return this === docObj ? host.docStr('compatMode') : host.parsedDocumentInfo(this[ID], true); }
         get characterSet() { return this === docObj ? (mainEncoding ??= host.docStr('encoding')) : responseEncodings.get(this) ?? 'UTF-8'; }
         get contentType() { return this === docObj ? 'text/html' : secondaryTypes.get(this) ?? host.getContent(this[ID], 'documentType'); }
-        get readyState() { return 'complete'; }
+        get readyState() { return streams.get(this)?.ready ?? 'complete'; }
         get cookie() { return this === docObj ? host.docStr('cookie') : ''; }
         set cookie(v) { if (this === docObj) host.setDocCookie(String(v ?? '')); }
         get defaultView() {
@@ -4311,7 +4414,7 @@
         };
         for (const proto of prototypes) Object.defineProperty(proto, prop, descriptor);
     }
-    for (const prop of ['onclick', 'oninput', 'onchange', 'onsubmit', 'onload', 'onerror',
+    for (const prop of ['onreadystatechange', 'onclick', 'oninput', 'onchange', 'onsubmit', 'onload', 'onerror',
                         'onfocus', 'onblur', 'onkeydown', 'onkeyup']) {
         defineHandler(prop, [EventTarget.prototype, Node.prototype, HTMLElement.prototype, Document.prototype]);
     }

@@ -1360,6 +1360,9 @@ fn build_tree(
     }
 
     if !is_fragment {
+        if !seen_doctype {
+            tree.set_mode(DocumentMode::Quirks);
+        }
         let _ = ensure_html(tree, &mut html_id, &mut stack, html_tag_idx)?;
         let _ = ensure_head(tree, &mut html_id, &mut head_id, &mut stack, html_tag_idx)?;
         let _ = ensure_body(

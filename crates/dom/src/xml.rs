@@ -88,7 +88,7 @@ fn parse(markup: &str, url: &str, limits: DocumentLimits) -> Result<DocumentTree
                     ));
                 }
                 let qualified = name.prefix.as_ref().map(|_| name.borrow().to_repr());
-                tree.charge_xml_name(
+                tree.charge_parser_name(
                     &name.local_name,
                     name.namespace.as_deref(),
                     qualified.as_deref(),

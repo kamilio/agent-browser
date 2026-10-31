@@ -42,10 +42,16 @@
   Across all 61 offline html5lib URL variants, 1,381/1,945 pass (1,335 before).
   CDATA now passes 23/23 document and 15/15 fragment cases; the adjusted
   current node's namespace determines whether the content is text or a comment.
-  Both html5lib document-write fixtures pass 0/1,739: a blank frame document has
-  no open, write, writeln or close methods. In 21 paired release runs ordinary
-  HTML, SVG and long comments showed no slowdown; 4,000 adjacent CDATA sections
-  were 4.15 ms faster than before.
+  Whole-string and single-character document writes each pass 1,633/1,739
+  (previously zero), with identical results across 56 variants. Nine dynamic
+  insertion fixtures pass 46/62. Writes update existing nodes before close.
+  Written scripts, parser-script insertion points, nested frame realms, lone
+  surrogates in new input and parser mutation notifications remain open.
+  In 21 paired release runs, 30,000 cached frame reads were 11.91 ms faster,
+  200 frame creations were flat, and 40 ordinary parses were 0.27 ms slower;
+  that ordinary-parser regression remains open. 10k/20k character writes took
+  12.09/23.98 ms. Live Zoom captured both cameras and four audible seconds each
+  way with zero measured gap; departure and both process exits were verified.
   HTML response bytes now honor BOMs, HTTP charset, meta declarations and
   inherited frame encoding; XML uses its declaration when there is no BOM or
   transport charset. Ten offline DOMParser, BOM and meta fixtures pass 15/15

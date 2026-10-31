@@ -1,5 +1,7 @@
 //! QuickJS <-> Rust DOM, Network/CSP/Cookies, ES6 Module Loader, and Event Loop bridge.
 
+#[path = "document_stream.rs"]
+mod document_stream;
 #[path = "inserted_scripts.rs"]
 mod inserted_scripts;
 pub(crate) use inserted_scripts::PreparedKind;
@@ -1335,6 +1337,7 @@ pub fn install_dom_bindings<'js>(
     }
     let globals = ctx.globals();
     let host = Object::new(ctx.clone())?;
+    document_stream::install(ctx, &host, state.clone(), source_limit)?;
     let error_state = state.clone();
     host.set(
         "errorLocation",
@@ -1900,6 +1903,14 @@ pub fn install_dom_bindings<'js>(
         )?;
     }
 
+    {
+        let st = state.clone();
+        host.set("canReuseMainFrame", Function::new(ctx.clone(), move |id: u64| {
+            let dom = st.borrow();
+            let id = NodeId(id);
+            dom.tree.get(id).is_ok_and(|node| !node.has_attribute("sandbox")) && dom.tree.is_connected(id)
+        })?)?;
+    }
     {
         let st = state.clone();
         host.set(
@@ -5525,7 +5536,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         [Symbol.iterator]() { return this._map.entries(); }
     }
     globalThis.close = function() {};
-    globalThis.open = function(url, _target, _features) {
+    host.openWindow = globalThis.open = function(url, _target, _features) {
         let resolvedUrl = String(url || 'about:blank');
         if (resolvedUrl && resolvedUrl !== 'about:blank') {
             try {
@@ -8960,12 +8971,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         if (!iframeEl || typeof iframeEl.getAttribute !== 'function') return null;
         const cached = iframeEl._frameState;
         if (cached?.fetchOk && cached.owner === document && cached.mockHtml === iframeEl._mockHtml &&
-            !iframeEl.hasAttribute('sandbox') && document.contains(iframeEl)) return cached;
+            host.canReuseFrame(iframeEl)) return cached;
         const owner = iframeEl.ownerDocument;
+        // Nested browsing contexts need the written document's realm and policy container.
+        if (host.writtenDocuments.has(owner)) return null;
         if (!iframeEl.isConnected || (owner !== document && (!owner?.defaultView || owner instanceof XMLDocument))) return null;
         const sandbox = iframeEl.getAttribute('sandbox')?.split(/\s+/);
         if (sandbox && !sandbox.includes('allow-same-origin')) return null;
-        const rawSrc = iframeEl.hasAttribute('srcdoc') ? 'about:srcdoc' : iframeEl.getAttribute('src') || 'about:blank';
+        const srcdoc = iframeEl.getAttribute('srcdoc');
+        const rawSrc = srcdoc !== null ? 'about:srcdoc' : iframeEl.getAttribute('src') || 'about:blank';
         let resolvedUrl;
         if (rawSrc === 'about:blank' || rawSrc.startsWith('about:')) {
             resolvedUrl = rawSrc;
@@ -8980,16 +8994,21 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         if (iframeEl._frameState && iframeEl._frameState.fetchOk && iframeEl._frameState.url === resolvedUrl && iframeEl._frameState.mockHtml === iframeEl._mockHtml) {
             return iframeEl._frameState;
         }
+        const about = resolvedUrl.startsWith('about:');
         let htmlText = '', xmlType, responseUrl = resolvedUrl, responseSource, charset;
         let fetchOk = true;
+        if (!about) {
+            try {
+                const origin = new globalThis.URL(resolvedUrl).origin;
+                if (origin === 'null' || origin !== globalThis.location.origin) return null;
+            } catch (_) { return null; }
+        }
         if (typeof iframeEl._mockHtml === 'string') {
             htmlText = iframeEl._mockHtml;
-        } else if (iframeEl.hasAttribute('srcdoc')) {
-            htmlText = iframeEl.getAttribute('srcdoc') || '';
-        } else if (!resolvedUrl.startsWith('about:')) {
+        } else if (srcdoc !== null) {
+            htmlText = srcdoc;
+        } else if (!about) {
             try {
-                const requestedOrigin = new globalThis.URL(resolvedUrl).origin;
-                if (requestedOrigin === 'null' || requestedOrigin !== globalThis.location.origin) return null;
                 const res = host.resolveAndCheckConnect(resolvedUrl, 'GET', '', '');
                 responseUrl = res[0] || resolvedUrl;
                 const origin = new globalThis.URL(responseUrl).origin;
@@ -9011,7 +9030,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         let parsedLoc;
         try {
-            parsedLoc = resolvedUrl.startsWith('about:')
+            parsedLoc = about
                 ? { href: resolvedUrl, origin: 'null', protocol: 'about:', host: '', hostname: '', port: '', pathname: resolvedUrl.slice(6), search: '', hash: '' }
                 : new globalThis.URL(responseUrl);
         } catch (_) {
@@ -9021,7 +9040,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             state.owner = owner;
             iframeEl._frameState = state;
             if (fetchOk) setTimeout(() => {
-                if (iframeEl._frameState === state && owner.contains(iframeEl))
+                if (iframeEl._frameState === state && owner.contains(iframeEl) && !host.writtenDocuments.has(state.document))
                     iframeEl.dispatchEvent(new Event('load', {__trusted: true}));
             }, 0);
             return state;
@@ -9117,6 +9136,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             globalThis.__iframeFocusedOwner = iframeEl;
             globalThis.__iframeFocusedElement = autoEl;
         }
+        const streamFrame = {element: iframeEl, state, listeners: frameListeners, scripting: scriptsAllowed, parsing: true};
+        host.streamFrames.set(frameDoc, streamFrame);
         commit(state);
         const scripts = scriptsAllowed && (wideEncoding || /<script/i.test(htmlText)) ? frameDoc.querySelectorAll('script') : [];
         for (let i = 0; i < scripts.length; i++) {
@@ -9131,6 +9152,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             } catch (_) {}
         }
 
+        streamFrame.parsing = false;
         return state;
     };
     globalThis.__loadAllConnectedIframes = function() {

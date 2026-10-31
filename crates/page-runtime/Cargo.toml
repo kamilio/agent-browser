@@ -12,6 +12,7 @@ agent-browser-net = { workspace = true }
 color = "0.3.3"
 data-url = "0.3.2"
 encoding_rs = "0.8"
+html5ever = "0.40.1"
 form_urlencoded = "1.2.2"
 rquickjs = { workspace = true }
 ada-url = "4"
