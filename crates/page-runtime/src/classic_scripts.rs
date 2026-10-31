@@ -59,7 +59,7 @@ impl DomState {
         }
         let node = self.tree.get(id)?;
         let attr = |name| script_attribute(node, name);
-        let src = attr("src").unwrap_or("");
+        let src = node.script_src().unwrap_or("");
         let document = self
             .document_parsed_url()
             .map_err(|e| agent_browser_dom::DomError::InvalidInput(e.to_string()))?;
@@ -494,10 +494,12 @@ mod tests {
         page.evaluate(
             r#"var count=0;
             for (const ns of ['urn:foreign', null]) {
-                const s=document.createElement('script');
-                s.setAttributeNS(ns, 'nonce','real');
-                s.text='count++';
-                document.body.appendChild(s);
+                for (const namespace of ['http://www.w3.org/1999/xhtml', 'http://www.w3.org/2000/svg']) {
+                    const s=document.createElementNS(namespace, 'script');
+                    s.setAttributeNS(ns, 'nonce','real');
+                    s.textContent='count++';
+                    document.body.appendChild(s);
+                }
             }"#,
             "nonce.js",
             timeout,
@@ -506,7 +508,7 @@ mod tests {
         assert_eq!(
             page.evaluate_to_string("count", "read.js", timeout)
                 .unwrap(),
-            "1"
+            "2"
         );
     }
 

@@ -233,6 +233,12 @@
   and 3.99/4.00 audible seconds with no measured gap; departure and exits passed.
   In 21 alternating runs, loading 900 templates directly took 8.47 ms on both
   builds; the offline runner that parses each page twice took 20.06 vs 19.78 ms.
+  Dynamically inserted SVG classic scripts use the native loader and run once.
+  On 11 related WPT pages, 20/20 assertions pass (13 before). In 21 alternating
+  runs, attribute writes took 68 vs 87 ms, SVG insertion 26 vs 27 ms, and HTML
+  script insertion 19 ms on both builds. Dynamic modules remain unsupported.
+  Zoom outbound audio was short on one run (3.78 s); the same binary repeated
+  at 4.00/4.01 s with zero gaps, both cameras, verified departure and both exits.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

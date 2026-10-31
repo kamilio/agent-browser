@@ -814,14 +814,14 @@
                 return;
             }
             const removedNodes = host.hasMutationObservers ? this.childNodes : null;
-            host.setContent(this[ID], 'setText', text, '');
+            const prepare = host.setContent(this[ID], 'setText', text, '');
             if (removedNodes) {
                 globalThis.__notifyMutation('childList', this, {
                     addedNodes: this.childNodes,
                     removedNodes,
                 });
             }
-            if (this instanceof HTMLScriptElement) host.prepareScripts([this[ID]]);
+            if (prepare) host.prepareScripts([this[ID]]);
         }
         get nodeValue() {
             const nt = this.nodeType;
@@ -1537,7 +1537,7 @@
             host.setAttr(this[ID], k, v);
             if (lower.startsWith('on')) updateHandler(this, lower, v);
             if (typeChange) inputTypeChanged(this, oldType, v);
-            if (lower === 'src' && this instanceof HTMLScriptElement) host.prepareScripts([this[ID]]);
+            if ((lower === 'src' && this instanceof HTMLScriptElement) || (k === 'href' && this instanceof SVGScriptElement)) host.prepareScripts([this[ID]]);
             if (lower === 'src' && this.localName === 'iframe') {
                 const hadState = Boolean(this._frameState);
                 delete this._frameState;
@@ -1585,12 +1585,15 @@
                 (ns === 'http://www.w3.org/2000/xmlns/' && prefix !== 'xmlns' && name !== 'xmlns')) {
                 throw new DOMException('Invalid attribute namespace', 'NamespaceError');
             }
-            const localName = parts.at(-1), oldValue = this.getAttributeNS(ns, localName);
+            const localName = parts.at(-1), observed = host.hasMutationObservers;
+            const typeChange = !ns && name === 'type' && this instanceof HTMLInputElement;
+            const oldValue = observed || typeChange ? this.getAttributeNS(ns, localName) : null;
             host.attrNS('set', this[ID], ns, name, v);
-            if (!ns && name === 'src' && this instanceof HTMLScriptElement) host.prepareScripts([this[ID]]);
+            if ((!ns && name === 'src' && this instanceof HTMLScriptElement) ||
+                (localName === 'href' && (!ns || ns === xlinkNS) && this instanceof SVGScriptElement)) host.prepareScripts([this[ID]]);
             if (!ns && name.startsWith('on')) updateHandler(this, name, v);
-            if (!ns && name === 'type' && this instanceof HTMLInputElement) inputTypeChanged(this, oldValue, v);
-            if (typeof globalThis.__notifyMutation === 'function') globalThis.__notifyMutation('attributes', this, {attributeName: localName, attributeNamespace: ns, oldValue});
+            if (typeChange) inputTypeChanged(this, oldValue, v);
+            if (observed) globalThis.__notifyMutation('attributes', this, {attributeName: localName, attributeNamespace: ns, oldValue});
         }
         removeAttributeNS(namespace, localName) {
             const ns = namespace == null || namespace === '' ? null : String(namespace);
@@ -3192,6 +3195,49 @@
     }
 
     class SVGElement extends Element {}
+    const xlinkNS = 'http://www.w3.org/1999/xlink';
+    const svgHrefs = new WeakMap();
+    const referrerPolicies = new Set(['no-referrer', 'no-referrer-when-downgrade', 'same-origin', 'origin',
+        'strict-origin', 'origin-when-cross-origin', 'strict-origin-when-cross-origin', 'unsafe-url']);
+    class SVGAnimatedString {
+        #element;
+        constructor(token, element) {
+            if (token !== host) throw new TypeError('Illegal constructor');
+            this.#element = element;
+        }
+        get baseVal() {
+            return this.#element.getAttributeNS(null, 'href') ?? this.#element.getAttributeNS(xlinkNS, 'href') ?? '';
+        }
+        set baseVal(value) {
+            const element = this.#element;
+            const ns = !element.hasAttributeNS(null, 'href') && element.hasAttributeNS(xlinkNS, 'href') ? xlinkNS : null;
+            element.setAttributeNS(ns, 'href', value);
+        }
+        get animVal() { return this.baseVal; }
+    }
+    class SVGScriptElement extends SVGElement {
+        constructor() { throw new TypeError('Illegal constructor'); }
+        get type() { return this.getAttributeNS(null, 'type') ?? ''; }
+        set type(value) { this.setAttributeNS(null, 'type', value); }
+        get crossOrigin() {
+            const value = this.getAttributeNS(null, 'crossorigin');
+            return value === null ? null : value.toLowerCase() === 'use-credentials' ? 'use-credentials' : 'anonymous';
+        }
+        set crossOrigin(value) {
+            if (value == null) this.removeAttributeNS(null, 'crossorigin');
+            else this.setAttributeNS(null, 'crossorigin', value);
+        }
+        get referrerPolicy() {
+            const value = this.getAttributeNS(null, 'referrerpolicy')?.toLowerCase();
+            return referrerPolicies.has(value) ? value : '';
+        }
+        set referrerPolicy(value) { this.setAttributeNS(null, 'referrerpolicy', value); }
+        get href() {
+            let href = svgHrefs.get(this);
+            if (!href) svgHrefs.set(this, href = new SVGAnimatedString(host, this));
+            return href;
+        }
+    }
 
     function documentNode(field) {
         const id = host.docNode(field);
@@ -3399,6 +3445,7 @@
             else this.removeAttributeNS(null, 'async');
         }
     }
+    Object.defineProperty(SVGScriptElement.prototype, 'async', Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, 'async'));
     class HTMLDivElement extends HTMLElement {
         get align() { return this.getAttribute('align') ?? ''; }
         set align(value) { this.setAttribute('align', value); }
@@ -3932,7 +3979,7 @@
         else if (kindCode === 8) proto = Comment.prototype;
         else if (kindCode === 1) {
             if (ns === 'http://www.w3.org/2000/svg') {
-                proto = SVGElement.prototype;
+                proto = info[1] === 'script' ? SVGScriptElement.prototype : SVGElement.prototype;
             } else if (ns === 'http://www.w3.org/1999/xhtml' && info[1] === 'div') {
                 proto = HTMLDivElement.prototype;
             } else if (ns === 'http://www.w3.org/1999/xhtml' && info[1] === 'html') {
@@ -4065,6 +4112,8 @@
     globalThis.HTMLCanvasElement = HTMLCanvasElement;
     globalThis.HTMLIFrameElement = HTMLIFrameElement;
     globalThis.SVGElement = SVGElement;
+    globalThis.SVGScriptElement = SVGScriptElement;
+    globalThis.SVGAnimatedString = SVGAnimatedString;
     globalThis.Document = Document;
     globalThis.NodeFilter = {
         SHOW_ALL: 0xFFFFFFFF,

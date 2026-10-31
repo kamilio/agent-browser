@@ -213,3 +213,49 @@ fn parser_prepares_only_completed_scripts_in_end_tag_order() {
     );
     assert!(page.first_missing_offline_resource().unwrap().is_none());
 }
+
+#[test]
+fn dynamic_svg_scripts_use_the_connected_element_and_its_effective_href_once() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html_with_setup(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        r#"<body><svg id="root"></svg><script>
+            const svg = root.namespaceURI, xlink = 'http://www.w3.org/1999/xlink';
+            const make = () => document.createElementNS(svg, 'script');
+            globalThis.log = [];
+            const inline = make();
+            inline.setAttribute('nomodule', '');
+            root.appendChild(inline);
+            inline.textContent = "log.push(document.currentScript === inline)";
+            root.appendChild(inline);
+            const external = make(), href = external.href;
+            external.setAttributeNS(xlink, 'p:href', '/old.js');
+            href.baseVal = '/new.js';
+            log.push(href === external.href && href.animVal === '/new.js' &&
+                !external.hasAttributeNS(null, 'href') && external.getAttribute('p:href') === '/new.js');
+            external.onload = e => log.push(e.isTrusted);
+            root.appendChild(external);
+            href.baseVal = '/ignored.js';
+            root.appendChild(external.cloneNode(true));
+            const foreign = document.createElementNS('urn:other', 'script');
+            foreign.textContent = "log.push('foreign')";
+            root.appendChild(foreign);
+        </script></body>"#,
+        "https://example.test/",
+        None,
+        timeout,
+        |page| page.register_module("/new.js", "log.push(document.currentScript === external)"),
+    )
+    .unwrap();
+    page.advance_timers(Duration::ZERO, timeout).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("log.join(',')", "check.js", timeout)
+            .unwrap(),
+        "true,true,true,true"
+    );
+    assert!(page.first_missing_offline_resource().unwrap().is_none());
+}

@@ -1558,7 +1558,7 @@ pub fn install_dom_bindings<'js>(
                     if (kind == "element" && arg1.eq_ignore_ascii_case("script"))
                         || (kind == "elementNS"
                             && arg2 == "script"
-                            && arg1 == agent_browser_dom::HTML_NAMESPACE)
+                            && matches!(arg1.as_str(), agent_browser_dom::HTML_NAMESPACE | agent_browser_dom::SVG_NAMESPACE))
                     {
                         dom.unstarted_scripts.insert(id);
                     }
@@ -1777,24 +1777,24 @@ pub fn install_dom_bindings<'js>(
                         }
                         let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
                         let attr = |name| classic_scripts::script_attribute(node, name);
-                        if node.namespace_uri.as_deref() != Some(agent_browser_dom::HTML_NAMESPACE)
-                        {
-                            continue;
-                        }
+                        let src = node.script_src();
                         let kind = crate::script_kind(node);
                         // Empty src fails before the module and classic fetch paths diverge.
                         if kind != Some(crate::ScriptKind::Classic)
-                            && !(kind == Some(crate::ScriptKind::Module) && attr("src") == Some(""))
+                            && !(kind == Some(crate::ScriptKind::Module) && src == Some(""))
                         {
                             continue;
                         }
-                        if kind == Some(crate::ScriptKind::Classic) && attr("nomodule").is_some() {
-                            if attr("src").is_some() || crate::has_script_text(&dom.tree, node) {
+                        if kind == Some(crate::ScriptKind::Classic)
+                            && node.is_html_element()
+                            && attr("nomodule").is_some()
+                        {
+                            if src.is_some() || crate::has_script_text(&dom.tree, node) {
                                 dom.unstarted_scripts.remove(&id);
                             }
                             continue;
                         }
-                        if attr("src").is_some() {
+                        if src.is_some() {
                             dom.queue_classic(id, source_limit)
                                 .map_err(|e| throw_dom_err(&ctx, e))?;
                             dom.unstarted_scripts.remove(&id);
@@ -2223,7 +2223,7 @@ pub fn install_dom_bindings<'js>(
                       op: String,
                       arg1: rquickjs::String<'js>,
                       arg2: String|
-                      -> JsResult<()> {
+                      -> JsResult<bool> {
                     let mut dom = st.borrow_mut();
                     let nid = NodeId(id as u64);
                     let arg1 = match arg1.to_string() {
@@ -2242,7 +2242,7 @@ pub fn install_dom_bindings<'js>(
                                     .set_data_utf16(child, units)
                                     .map_err(|e| throw_dom_err(&ctx, e))?;
                             }
-                            return Ok(());
+                            return Ok(dom.unstarted_scripts.contains(&nid));
                         }
                         Err(err) => return Err(err),
                     };
@@ -2255,7 +2255,8 @@ pub fn install_dom_bindings<'js>(
                         }
                         _ => return Err(Exception::throw_type(&ctx, "Unknown setContent op")),
                     }
-                    .map_err(|e| throw_dom_err(&ctx, e))
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                    Ok(op == "setText" && dom.unstarted_scripts.contains(&nid))
                 },
             )?,
         )?;

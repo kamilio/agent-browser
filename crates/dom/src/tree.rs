@@ -676,7 +676,10 @@ impl DocumentTree {
                 id,
                 kind,
                 force_async: tag_name == "script"
-                    && namespace_uri.as_deref() == Some(HTML_NAMESPACE),
+                    && matches!(
+                        namespace_uri.as_deref(),
+                        Some(HTML_NAMESPACE | SVG_NAMESPACE)
+                    ),
                 tag_name,
                 namespace_uri,
                 attributes: Vec::new(),
@@ -965,7 +968,14 @@ impl DocumentTree {
                 != value.eq_ignore_ascii_case("file");
         self.text_code_units = self.text_code_units + new_units - old_units;
         let node_mut = self.nodes.get_mut(&element).unwrap();
-        if is_html && tag_name == "script" && stored_name == "async" {
+        if tag_name == "script"
+            && stored_name == "async"
+            && stored_namespace.is_none()
+            && matches!(
+                node_mut.namespace_uri.as_deref(),
+                Some(HTML_NAMESPACE | SVG_NAMESPACE)
+            )
+        {
             node_mut.force_async = false;
         }
         if file_mode_changed {

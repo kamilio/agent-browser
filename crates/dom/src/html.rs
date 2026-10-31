@@ -1175,7 +1175,10 @@ fn build_tree(
 
                 let el_id = tree.create_element_ns(Some(element_ns), adjusted_tag)?;
                 if adjusted_tag == "script" {
-                    if element_ns == HTML_NAMESPACE && is_fragment && scripts.is_none() {
+                    if matches!(element_ns, HTML_NAMESPACE | SVG_NAMESPACE)
+                        && is_fragment
+                        && scripts.is_none()
+                    {
                         tree.set_force_async(el_id, false)?;
                     } else if element_ns == SVG_NAMESPACE
                         && self_closing
