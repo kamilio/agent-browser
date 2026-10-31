@@ -117,6 +117,42 @@ fn blob_range(header: &str, len: usize) -> Option<std::ops::Range<usize>> {
     (start < end).then_some(start..end)
 }
 
+struct BlobUrl {
+    bytes: Vec<u8>,
+    mime: String,
+}
+
+impl BlobUrl {
+    fn fetch(
+        &self,
+        ctx: &Ctx<'_>,
+        url: String,
+        method: &str,
+        range: Option<&str>,
+    ) -> JsResult<Vec<String>> {
+        if method != "GET" {
+            return Err(Exception::throw_type(ctx, "Blob URLs require GET"));
+        }
+        let bytes = &self.bytes;
+        let len = bytes.len();
+        let mut headers = format!("content-type: {}", self.mime);
+        let (status, body) = if let Some(value) = range {
+            let range = blob_range(value, len)
+                .ok_or_else(|| Exception::throw_type(ctx, "Invalid blob range"))?;
+            headers.push_str(&format!(
+                "\ncontent-range: bytes {}-{}/{len}",
+                range.start,
+                range.end - 1
+            ));
+            (206, &bytes[range])
+        } else {
+            (200, bytes.as_slice())
+        };
+        headers.push_str(&format!("\ncontent-length: {}", body.len()));
+        Ok(fetch_result(url, String::new(), status, body, headers))
+    }
+}
+
 pub struct DomState {
     pub(crate) async_fetch: crate::async_fetch::AsyncFetchResponses,
     pub tree: DocumentTree,
@@ -126,7 +162,7 @@ pub struct DomState {
     pub network_policy: NetworkPolicy,
     pub modules: HashMap<String, String>,
     pub import_map: HashMap<String, String>,
-    blob_urls: HashMap<String, (Vec<u8>, String)>,
+    blob_urls: HashMap<String, Rc<BlobUrl>>,
     pub virtual_responses: HashMap<String, VirtualResponse>,
     pub(crate) first_missing_offline_resource: Option<String>,
     pub local_storage: BTreeMap<String, String>,
@@ -153,7 +189,7 @@ pub struct DomState {
 impl DomState {
     pub(crate) fn script_source(&self, url: &str) -> Option<String> {
         self.modules.get(url).cloned().or_else(|| {
-            let (bytes, _) = self.blob_urls.get(url)?;
+            let bytes = &self.blob_urls.get(url)?.bytes;
             let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
             Some(String::from_utf8_lossy(bytes).into_owned())
         })
@@ -733,7 +769,7 @@ fn text_decoder<'js>(
     Ok(obj)
 }
 
-pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsResult<()> {
+pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -> JsResult<()> {
     let globals = ctx.globals();
     let host = Object::new(ctx.clone())?;
 
@@ -2482,38 +2518,21 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                             return Err(throw_dom_err(&ctx, DomError::Closed));
                         }
                         if raw_url.starts_with("blob:") {
-                            if method_opt.as_deref() != Some("GET") {
-                                return Err(Exception::throw_type(&ctx, "Blob URLs require GET"));
-                            }
-                            let url = raw_url.split('#').next().unwrap_or(&raw_url);
-                            let (bytes, mime) = dom.blob_urls.get(url).ok_or_else(|| {
-                                Exception::throw_type(&ctx, "Revoked or unknown blob URL")
-                            })?;
-                            let len = bytes.len();
+                            let blob = dom
+                                .blob_urls
+                                .get(raw_url.split('#').next().unwrap())
+                                .ok_or_else(|| Exception::throw_type(&ctx, "Revoked or unknown blob URL"))?;
                             let mut ranges = headers_raw_opt
                                 .as_deref()
                                 .unwrap_or("")
                                 .lines()
                                 .filter_map(|line| line.split_once(':'))
                                 .filter(|(name, _)| name.eq_ignore_ascii_case("range"));
-                            let mut headers = format!("content-type: {mime}");
-                            let (status, body) = if let Some((_, value)) = ranges.next() {
-                                let range = blob_range(value, len)
-                                    .filter(|_| ranges.next().is_none())
-                                    .ok_or_else(|| {
-                                        Exception::throw_type(&ctx, "Invalid blob range")
-                                    })?;
-                                headers.push_str(&format!(
-                                    "\ncontent-range: bytes {}-{}/{len}",
-                                    range.start,
-                                    range.end - 1
-                                ));
-                                (206, &bytes[range])
-                            } else {
-                                (200, bytes.as_slice())
-                            };
-                            headers.push_str(&format!("\ncontent-length: {}", body.len()));
-                            return Ok(fetch_result(raw_url, String::new(), status, body, headers));
+                            let range = ranges.next().map(|(_, value)| value);
+                            if ranges.next().is_some() {
+                                return Err(Exception::throw_type(&ctx, "Invalid blob range"));
+                            }
+                            return blob.fetch(&ctx, raw_url, method_opt.as_deref().unwrap_or(""), range);
                         }
                         let doc_url = dom
                             .document_parsed_url()
@@ -2991,15 +3010,20 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
             "registerBlobUrl",
             Function::new(
                 ctx.clone(),
-                move |_ctx: Ctx<'_>,
+                move |ctx: Ctx<'js>,
                       blob_url: String,
-                      view: rquickjs::TypedArray<'_, u8>,
-                      mime: String|
-                      -> JsResult<()> {
-                    // Copy the view before returning to JavaScript.
-                    let body = unsafe { view.as_bytes() }.unwrap_or_default().to_vec();
-                    st.borrow_mut().blob_urls.insert(blob_url, (body, mime));
-                    Ok(())
+                      view: rquickjs::TypedArray<'js, u8>,
+                      mime: String| {
+                    // Copy the view before returning to JavaScript. Requests share this snapshot.
+                    let bytes = unsafe { view.as_bytes() }.unwrap_or_default().to_vec();
+                    let blob = Rc::new(BlobUrl { bytes, mime });
+                    st.borrow_mut().blob_urls.insert(blob_url, blob.clone());
+                    Function::new(
+                        ctx,
+                        move |ctx: Ctx<'_>, url: String, method: String, range: Option<String>| {
+                            blob.fetch(&ctx, url, &method, range.as_deref())
+                        },
+                    )
                 },
             )?,
         )?;
@@ -4339,19 +4363,33 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         };
     };
     globalThis.Headers = Headers;
+    const blobResponses = new Map();
+    let getRequestBlob;
+    const missingBlob = () => { throw new TypeError('Revoked or unknown blob URL'); };
+    const retainBlob = url => blobResponses.get(url.includes('#') ? url.slice(0,url.indexOf('#')) : url) || missingBlob;
     class Request {
+        #blob;
+        static { getRequestBlob = obj => #blob in obj ? obj.#blob : undefined; }
         constructor(input, init = {}) {
             if (input instanceof Request) {
                 this.url = input.url;
+                this.#blob = input.#blob;
                 this.method = String(init.method || input.method || "GET").toUpperCase();
                 this.headers = new Headers(init.headers || input.headers);
                 this._body = init.body !== undefined ? init.body : input._body;
             } else {
                 const raw = String(input ?? "");
-                try {
-                    this.url = new globalThis.URL(raw, globalThis.location ? globalThis.location.href : "http://localhost/").href;
-                } catch (_) {
+                const blob = raw.startsWith('blob:') && blobResponses.get(raw);
+                if (blob) {
                     this.url = raw;
+                    this.#blob = blob;
+                } else {
+                    try {
+                        this.url = new globalThis.URL(raw, globalThis.location ? globalThis.location.href : "http://localhost/").href;
+                    } catch (_) {
+                        this.url = raw;
+                    }
+                    if (this.url.startsWith('blob:')) this.#blob = retainBlob(this.url);
                 }
                 this.method = String(init.method || "GET").toUpperCase();
                 this.headers = new Headers(init.headers);
@@ -4513,54 +4551,60 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 } else if (rawBodyVal != null) {
                     reqBody = String(rawBodyVal);
                 }
-                let reqHeaders = serializeJsHeaders((_init && _init.headers) || (isReqObj && input.headers));
-                const lowerHdrs = reqHeaders.toLowerCase();
-                if (!lowerHdrs.includes('user-agent:') && globalThis.navigator && globalThis.navigator.userAgent) {
-                    reqHeaders += (reqHeaders ? '\n' : '') + 'User-Agent: ' + globalThis.navigator.userAgent;
-                }
-                if (globalThis.navigator && globalThis.navigator.userAgentData) {
-                    const uad = globalThis.navigator.userAgentData;
-                    if (!lowerHdrs.includes('sec-ch-ua:') && Array.isArray(uad.brands)) {
-                        const brandsHdr = uad.brands.map(b => `"${b.brand}";v="${b.version}"`).join(', ');
-                        reqHeaders += (reqHeaders ? '\n' : '') + 'sec-ch-ua: ' + brandsHdr;
-                    }
-                    if (!lowerHdrs.includes('sec-ch-ua-mobile:')) {
-                        reqHeaders += (reqHeaders ? '\n' : '') + 'sec-ch-ua-mobile: ' + (uad.mobile ? '?1' : '?0');
-                    }
-                    if (!lowerHdrs.includes('sec-ch-ua-platform:') && uad.platform) {
-                        reqHeaders += (reqHeaders ? '\n' : '') + 'sec-ch-ua-platform: ' + JSON.stringify(uad.platform);
-                    }
-                }
-                const asyncReqId = (typeof host.startAsyncFetch === 'function')
-                    ? host.startAsyncFetch(rawUrl, reqMethod, reqBody, reqHeaders)
-                    : 0;
+                const blob = isReqObj && getRequestBlob(input);
                 let resTuple;
-                if (asyncReqId > 0) {
-                    const immediate = host.pollAsyncFetch(asyncReqId);
-                    if (immediate && immediate.length > 0) {
-                        if (immediate[0] === '__ERR__') throw new TypeError(immediate[1] || 'Failed to fetch');
-                        resTuple = immediate;
-                    } else {
-                        resTuple = await new Promise((resolveFetch, rejectFetch) => {
-                            const pollFetch = () => {
-                                if (sig && sig.aborted) {
-                                    host.cancelAsyncFetch(asyncReqId);
-                                    rejectFetch(new DOMException('The operation was aborted.', 'AbortError'));
-                                    return;
-                                }
-                                const r = host.pollAsyncFetch(asyncReqId);
-                                if (r && r.length > 0) {
-                                    if (r[0] === '__ERR__') rejectFetch(new TypeError(r[1] || 'Failed to fetch'));
-                                    else resolveFetch(r);
-                                } else {
-                                    globalThis.setTimeout(pollFetch, 10);
-                                }
-                            };
-                            globalThis.setTimeout(pollFetch, 5);
-                        });
-                    }
+                if (blob) {
+                    const headers = _init?.headers || input.headers;
+                    resTuple = blob(rawUrl, reqMethod, (headers instanceof Headers ? headers : new Headers(headers)).get('range'));
                 } else {
-                    resTuple = host.resolveAndCheckConnect(rawUrl, reqMethod, reqBody, reqHeaders);
+                    let reqHeaders = serializeJsHeaders((_init && _init.headers) || (isReqObj && input.headers));
+                    const lowerHdrs = reqHeaders.toLowerCase();
+                    if (!lowerHdrs.includes('user-agent:') && globalThis.navigator && globalThis.navigator.userAgent) {
+                        reqHeaders += (reqHeaders ? '\n' : '') + 'User-Agent: ' + globalThis.navigator.userAgent;
+                    }
+                    if (globalThis.navigator && globalThis.navigator.userAgentData) {
+                        const uad = globalThis.navigator.userAgentData;
+                        if (!lowerHdrs.includes('sec-ch-ua:') && Array.isArray(uad.brands)) {
+                            const brandsHdr = uad.brands.map(b => `"${b.brand}";v="${b.version}"`).join(', ');
+                            reqHeaders += (reqHeaders ? '\n' : '') + 'sec-ch-ua: ' + brandsHdr;
+                        }
+                        if (!lowerHdrs.includes('sec-ch-ua-mobile:')) {
+                            reqHeaders += (reqHeaders ? '\n' : '') + 'sec-ch-ua-mobile: ' + (uad.mobile ? '?1' : '?0');
+                        }
+                        if (!lowerHdrs.includes('sec-ch-ua-platform:') && uad.platform) {
+                            reqHeaders += (reqHeaders ? '\n' : '') + 'sec-ch-ua-platform: ' + JSON.stringify(uad.platform);
+                        }
+                    }
+                    const asyncReqId = (typeof host.startAsyncFetch === 'function')
+                        ? host.startAsyncFetch(rawUrl, reqMethod, reqBody, reqHeaders)
+                        : 0;
+                    if (asyncReqId > 0) {
+                        const immediate = host.pollAsyncFetch(asyncReqId);
+                        if (immediate && immediate.length > 0) {
+                            if (immediate[0] === '__ERR__') throw new TypeError(immediate[1] || 'Failed to fetch');
+                            resTuple = immediate;
+                        } else {
+                            resTuple = await new Promise((resolveFetch, rejectFetch) => {
+                                const pollFetch = () => {
+                                    if (sig && sig.aborted) {
+                                        host.cancelAsyncFetch(asyncReqId);
+                                        rejectFetch(new DOMException('The operation was aborted.', 'AbortError'));
+                                        return;
+                                    }
+                                    const r = host.pollAsyncFetch(asyncReqId);
+                                    if (r && r.length > 0) {
+                                        if (r[0] === '__ERR__') rejectFetch(new TypeError(r[1] || 'Failed to fetch'));
+                                        else resolveFetch(r);
+                                    } else {
+                                        globalThis.setTimeout(pollFetch, 10);
+                                    }
+                                };
+                                globalThis.setTimeout(pollFetch, 5);
+                            });
+                        }
+                    } else {
+                        resTuple = host.resolveAndCheckConnect(rawUrl, reqMethod, reqBody, reqHeaders);
+                    }
                 }
                 const [href, statusStr, body, cookieHdr, bodyB64, respHeadersRaw] = resTuple;
                 const status = Number(statusStr) || 200;
@@ -5926,12 +5970,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         const url = `blob:${origin}/blob-${nextBlobId++}`;
         const bytes = obj?._bytes instanceof Uint8Array ? obj._bytes : new TextEncoder().encode(obj?._text ?? String(obj ?? ''));
         const type = String(obj?.type ?? '');
-        host.registerBlobUrl(url, bytes, /[^\x20-\x7e]/.test(type) ? '' : type);
+        blobResponses.set(url, host.registerBlobUrl(url, bytes, /[^\x20-\x7e]/.test(type) ? '' : type));
         globalThis.__blobObjectMap.set(url, obj);
         return url;
     };
     URL.revokeObjectURL = function(url) {
         const u = String(url ?? '');
+        blobResponses.delete(u);
         globalThis.__blobObjectMap.delete(u);
         host.revokeBlobUrl(u);
     };
@@ -6236,6 +6281,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     class XMLHttpRequest extends XMLHttpRequestEventTarget {
         #state=0;
         #pending=null;
+        #blob;
         #headers; #respHeaders;
         #text=''; #base64=''; #value; #decoded; #override;
         #credentials=false;
@@ -6317,6 +6363,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
             url=String(url);
             this.#cancel();
+            this.#blob=url.startsWith('blob:') ? retainBlob(url) : null;
             this._method=method; this._url=url; this._async=Boolean(async);
             this.#headers=null; this.#resetResponse();
             if (this.#state!==1) this.#stateChange(1);
@@ -6399,7 +6446,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
             const route=matchNetworkRoute(this._url);
             globalThis.__networkRequests.push({ method:this._method, url:this._url, status:route ? Number(route.status)||200 : 200, mocked:Boolean(route) });
-            const headers=serializeJsHeaders(this.#headers);
+            const headers=this.#blob ? this.#headers?.range : serializeJsHeaders(this.#headers);
             const data=body==null || this._method==='GET' || this._method==='HEAD' ? '' : String(body);
             const receive=() => {
                 if (this.#pending!==req) return;
@@ -6412,6 +6459,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         if (res[0]==='__ERR__') throw new Error(res[1]);
                     } else res=route ? [this._url,String(route.status||200),String(route.body??''),'','',
                         'content-type: '+(route.contentType||'application/json')] :
+                        this.#blob ? this.#blob(this._url,this._method,headers) :
                         host.resolveAndCheckConnect(this._url,this._method,data,headers);
                 } catch {
                     if (!this._async) { this.#cancel(); this.#resetResponse(); this.#state=4; throw new DOMException('Request failed','NetworkError'); }
@@ -6420,7 +6468,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 this.#receive(req,res);
             };
             if (this._async) {
-                try { if (!route) req.ticket=host.startAsyncFetch(this._url,this._method,data,headers); }
+                try { if (!this.#blob && !route) req.ticket=host.startAsyncFetch(this._url,this._method,data,headers); }
                 catch { req.timer=setTimeout(()=>{ if (this.#pending===req) this.#fail('error'); },0); return; }
                 req.timer=setTimeout(receive,0);
             } else receive();

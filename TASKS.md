@@ -55,8 +55,11 @@
   its XHR variant needs the WPT server. Median times for 800 registered async XHRs
   were 5 ms to send and 15 ms to finish (6/16 ms before, 11 alternating runs).
   Blob URL byte ranges now pass 62/62 upstream Fetch and XHR window cases (previously
-  0/62), including invalid ranges. Of 30 adjacent File API URL cases, three still fail:
-  revoking a URL after constructing or cloning a Request or opening an XHR.
+  0/62), including invalid ranges. Fetch and XHR now pass all 30 adjacent File API
+  URL cases: a Request or opened XHR retains the Blob when the URL is revoked.
+  In 11 alternating release runs, 2,500 Request construction/clone pairs took 5 vs
+  10 ms, 4,500 Blob range XHRs took 48 vs 50 ms and 5,000 data URL XHRs took
+  44 vs 45 ms. All six Blob dynamic-import cases still fail at URL resolution.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).
