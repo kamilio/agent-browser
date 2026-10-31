@@ -958,12 +958,12 @@ typedef struct JSProxyData {
 
 typedef struct JSArrayBuffer {
     int byte_length; /* 0 if detached */
-    int max_byte_length; /* -1 if not resizable; >= byte_length otherwise */
     uint8_t detached;
     uint8_t immutable;
-    uint8_t wasm_default_maximum; /* Memory32 without a declared maximum: 4 GiB logical limit. */
-    uint8_t wasm_owned; /* Host-owned memory cannot be transferred by script. */
+    uint8_t wasm_default_maximum : 1; /* Memory32 without a declared maximum: 4 GiB logical limit. */
+    uint8_t wasm_owned : 1; /* Host-owned memory cannot be transferred by script. */
     uint8_t shared; /* if shared, the array buffer cannot be detached */
+    int64_t max_byte_length; /* Logical limit; -1 for fixed-length buffers. */
     uint8_t *data; /* NULL if detached */
     struct list_head array_list;
     void *opaque;
@@ -14631,7 +14631,9 @@ static bool is_safe_integer(double d)
 int JS_ToIndex(JSContext *ctx, uint64_t *plen, JSValueConst val)
 {
     int64_t v;
-    if (JS_ToInt64Sat(ctx, &v, val))
+    if (JS_VALUE_GET_TAG(val) == JS_TAG_INT)
+        v = JS_VALUE_GET_INT(val);
+    else if (JS_ToInt64Sat(ctx, &v, val))
         return -1;
     if (v < 0 || v > MAX_SAFE_INTEGER) {
         JS_ThrowRangeError(ctx, "invalid array index");
@@ -38875,6 +38877,7 @@ typedef enum BCTagEnum {
     BC_TAG_MAP,
     BC_TAG_SET,
     BC_TAG_SYMBOL,
+    BC_TAG_ARRAY_BUFFER_WIDE_MAX,
 } BCTagEnum;
 
 #define BC_VERSION 28
@@ -39403,9 +39406,14 @@ static int JS_WriteArrayBuffer(BCWriterState *s, JSValueConst obj)
         JS_ThrowTypeErrorDetachedArrayBuffer(s->ctx);
         return -1;
     }
-    bc_put_u8(s, BC_TAG_ARRAY_BUFFER);
+    int64_t maximum = abuf->wasm_default_maximum ? INT64_C(1) << 32 : abuf->max_byte_length;
+    bool wide = maximum > INT32_MAX;
+    bc_put_u8(s, wide ? BC_TAG_ARRAY_BUFFER_WIDE_MAX : BC_TAG_ARRAY_BUFFER);
     bc_put_leb128(s, abuf->byte_length);
-    bc_put_leb128(s, abuf->max_byte_length);
+    if (wide)
+        bc_put_u64(s, maximum);
+    else
+        bc_put_leb128(s, maximum);
     dbuf_put(&s->dbuf, abuf->data, abuf->byte_length);
     return 0;
 }
@@ -40576,23 +40584,30 @@ static JSValue JS_ReadTypedArray(BCReaderState *s)
     return JS_EXCEPTION;
 }
 
-static JSValue JS_ReadArrayBuffer(BCReaderState *s)
+static JSValue JS_ReadArrayBuffer(BCReaderState *s, bool wide)
 {
     JSContext *ctx = s->ctx;
-    uint32_t byte_length, max_byte_length;
-    uint64_t max_byte_length_u64, *pmax_byte_length = NULL;
+    uint32_t byte_length;
+    uint64_t maximum, *pmax_byte_length = NULL;
     JSValue obj;
 
     if (bc_get_leb128(s, &byte_length))
         return JS_EXCEPTION;
-    if (bc_get_leb128(s, &max_byte_length))
-        return JS_EXCEPTION;
-    if (max_byte_length < byte_length)
-        return JS_ThrowTypeError(ctx, "invalid array buffer");
-    if (max_byte_length != UINT32_MAX) {
-        max_byte_length_u64 = max_byte_length;
-        pmax_byte_length = &max_byte_length_u64;
+    if (wide) {
+        if (bc_get_u64(s, &maximum))
+            return JS_EXCEPTION;
+        pmax_byte_length = &maximum;
+    } else {
+        uint32_t narrow;
+        if (bc_get_leb128(s, &narrow))
+            return JS_EXCEPTION;
+        if (narrow != UINT32_MAX) {
+            maximum = narrow;
+            pmax_byte_length = &maximum;
+        }
     }
+    if (pmax_byte_length && maximum < byte_length)
+        return JS_ThrowTypeError(ctx, "invalid array buffer");
     if (unlikely(s->buf_end - s->ptr < byte_length)) {
         bc_read_error_end(s);
         return JS_EXCEPTION;
@@ -40811,7 +40826,8 @@ static JSValue JS_ReadObjectRec(BCReaderState *s)
         obj = JS_ReadTypedArray(s);
         break;
     case BC_TAG_ARRAY_BUFFER:
-        obj = JS_ReadArrayBuffer(s);
+    case BC_TAG_ARRAY_BUFFER_WIDE_MAX:
+        obj = JS_ReadArrayBuffer(s, tag == BC_TAG_ARRAY_BUFFER_WIDE_MAX);
         break;
     case BC_TAG_SHARED_ARRAY_BUFFER:
         if (!s->allow_sab || !ctx->rt->sab_funcs.sab_dup)
@@ -59484,7 +59500,8 @@ static JSValue js_array_buffer_constructor3(JSContext *ctx,
                                      "resizable ArrayBuffers require a "
                                      "realloc function");
     }
-    obj = js_create_from_ctor(ctx, new_target, class_id);
+    obj = JS_IsUndefined(new_target) ? JS_NewObjectClass(ctx, class_id)
+                                     : js_create_from_ctor(ctx, new_target, class_id);
     if (JS_IsException(obj))
         return obj;
     /* XXX: we are currently limited to 2 GB */
@@ -59492,7 +59509,11 @@ static JSValue js_array_buffer_constructor3(JSContext *ctx,
         JS_ThrowRangeError(ctx, "invalid array buffer length");
         goto fail;
     }
-    if (max_len && *max_len > INT32_MAX) {
+    /* Ordinary buffers allocate their current length only. They can preserve
+       the whole Wasm32 address space as a maximum without reserving 4 GiB.
+       Shared buffers allocate their maximum up front. */
+    if (max_len && *max_len > (class_id == JS_CLASS_SHARED_ARRAY_BUFFER
+                               ? (uint64_t)INT32_MAX : UINT64_C(1) << 32)) {
         JS_ThrowRangeError(ctx, "invalid max array buffer length");
         goto fail;
     }
@@ -59507,7 +59528,7 @@ static JSValue js_array_buffer_constructor3(JSContext *ctx,
     if (!abuf)
         goto fail;
     abuf->byte_length = len;
-    abuf->max_byte_length = max_len ? *max_len : -1;
+    abuf->max_byte_length = max_len ? (int64_t)*max_len : -1;
     if (alloc_flag) {
         if (class_id == JS_CLASS_SHARED_ARRAY_BUFFER &&
             rt->sab_funcs.sab_alloc) {
@@ -59871,7 +59892,6 @@ static JSValue js_array_buffer_constructor0(JSContext *ctx, JSValueConst new_tar
 {
     uint64_t len, max_len, *pmax_len = NULL;
     JSValue obj, val;
-    int64_t i;
 
     if (JS_ToIndex(ctx, &len, argv[0]))
         return JS_EXCEPTION;
@@ -59888,12 +59908,12 @@ static JSValue js_array_buffer_constructor0(JSContext *ctx, JSValueConst new_tar
         return JS_EXCEPTION;
     if (JS_IsUndefined(val))
         goto next;
-    if (JS_ToInt64Free(ctx, &i, val))
+    int rc = JS_ToIndex(ctx, &max_len, val);
+    JS_FreeValue(ctx, val);
+    if (rc)
         return JS_EXCEPTION;
-    // don't have to check i < 0 because len >= 0
-    if (len > i || i > MAX_SAFE_INTEGER)
+    if (len > max_len)
         return JS_ThrowRangeError(ctx, "invalid array buffer max length");
-    max_len = i;
     pmax_len = &max_len;
 next:
     return js_array_buffer_constructor2(ctx, new_target, len, pmax_len,
@@ -60030,7 +60050,7 @@ static JSValue js_array_buffer_get_maxByteLength(JSContext *ctx,
     if (abuf->wasm_default_maximum)
         return JS_NewInt64(ctx, INT64_C(1) << 32);
     if (array_buffer_is_resizable(abuf))
-        return js_uint32(abuf->max_byte_length);
+        return JS_NewInt64(ctx, abuf->max_byte_length);
     return js_uint32(abuf->byte_length);
 }
 
@@ -60339,11 +60359,10 @@ enum {
 static JSValue js_array_buffer_transfer(JSContext *ctx, JSValueConst this_val,
                                         int argc, JSValueConst *argv, int magic)
 {
-    JSArrayBuffer *abuf;
-    uint64_t new_len, old_len, max_len, *pmax_len;
+    JSArrayBuffer *abuf, *dest;
+    uint64_t new_len, old_len;
+    int64_t maximum = -1;
     uint8_t *bs, *new_bs;
-    JSReallocArrayBufferDataFunc *realloc_func;
-    void *opaque;
     JSValue ret;
 
     abuf = JS_GetOpaque2(ctx, this_val, JS_CLASS_ARRAY_BUFFER);
@@ -60364,61 +60383,39 @@ static JSValue js_array_buffer_transfer(JSContext *ctx, JSValueConst this_val,
         return JS_ThrowTypeError(ctx, "cannot transfer WebAssembly memory");
     if (abuf->detached)
         return JS_ThrowTypeErrorDetachedArrayBuffer(ctx);
-    pmax_len = NULL;
-    if (magic == JS_ARRAY_BUFFER_TRANSFER) {
-        if (array_buffer_is_resizable(abuf)) { // carry over maxByteLength
-            max_len = abuf->max_byte_length;
-            if (new_len > max_len)
-                return JS_ThrowTypeError(ctx, "invalid array buffer length");
-            pmax_len = &max_len;
-        }
-    }
-    /* create an empty AB */
-    if (new_len == 0) {
-        JS_DetachArrayBuffer(ctx, this_val);
-        ret = js_array_buffer_constructor2(ctx, JS_UNDEFINED, 0, pmax_len,
-                                           JS_CLASS_ARRAY_BUFFER);
-        goto fini;
-    }
-    bs = abuf->data;
+    if (magic == JS_ARRAY_BUFFER_TRANSFER)
+        maximum = abuf->max_byte_length;
+    if (new_len > INT32_MAX || (maximum >= 0 && new_len > maximum))
+        return JS_ThrowRangeError(ctx, "invalid array buffer length");
     old_len = abuf->byte_length;
-    realloc_func = abuf->realloc_func;
-    opaque = abuf->opaque;
-    /* if length mismatch, realloc. Otherwise, use the same backing buffer. */
-    if (new_len != old_len) {
-        if (!realloc_func)
-            return JS_ThrowTypeError(ctx, "array buffer is not resizable");
-        /* XXX: we are currently limited to 2 GB; check before reallocating,
-           new_len does not necessarily fit in a size_t */
-        if (new_len > INT32_MAX)
-            return JS_ThrowRangeError(ctx, "invalid array buffer length");
-        new_bs = realloc_func(ctx->rt, opaque, bs, new_len);
-        if (!new_bs)
-            return JS_ThrowOutOfMemory(ctx);
-        bs = new_bs;
-        if (new_len > old_len)
-            memset(bs + old_len, 0, new_len - old_len);
+    if (new_len && new_len != old_len && !abuf->realloc_func)
+        return JS_ThrowTypeError(ctx, "array buffer is not resizable");
+    bs = new_len ? abuf->data : NULL;
+    ret = js_array_buffer_constructor3(ctx, JS_UNDEFINED, new_len, NULL,
+                                       JS_CLASS_ARRAY_BUFFER, bs, abuf->realloc_func,
+                                       new_len ? abuf->opaque : NULL, false);
+    if (JS_IsException(ret))
+        return ret;
+    dest = JS_VALUE_GET_OBJ(ret)->u.array_buffer;
+    if (new_len) {
+        if (new_len != old_len) {
+            new_bs = abuf->realloc_func(ctx->rt, abuf->opaque, bs, new_len);
+            if (!new_bs) {
+                /* The source still owns the original backing store. */
+                dest->realloc_func = NULL;
+                JS_FreeValue(ctx, ret);
+                return JS_ThrowRangeError(ctx, "not enough memory to transfer ArrayBuffer");
+            }
+            if (new_len > old_len)
+                memset(new_bs + old_len, 0, new_len - old_len);
+            dest->data = new_bs;
+        }
+        abuf->realloc_func = NULL;
+        abuf->opaque = NULL;
     }
-    /* neuter the source */
-    abuf->data = NULL;
-    abuf->byte_length = 0;
-    abuf->detached = true;
-    abuf->realloc_func = NULL;
-    abuf->opaque = NULL;
-    js_array_buffer_update_typed_arrays(abuf);
-    ret = js_array_buffer_constructor3(ctx, JS_UNDEFINED, new_len, pmax_len,
-                                       JS_CLASS_ARRAY_BUFFER, bs,
-                                       realloc_func, opaque,
-                                       /*alloc_flag*/false);
-fini:
-    if (magic == JS_ARRAY_BUFFER_TRANSFER_TO_IMMUTABLE) {
-        if (JS_IsException(ret))
-            return JS_EXCEPTION;
-        abuf = JS_GetOpaque2(ctx, ret, JS_CLASS_ARRAY_BUFFER);
-        if (!abuf)
-            return JS_EXCEPTION;
-        abuf->immutable = true;
-    }
+    dest->max_byte_length = maximum;
+    dest->immutable = magic == JS_ARRAY_BUFFER_TRANSFER_TO_IMMUTABLE;
+    JS_DetachArrayBuffer(ctx, this_val);
     return ret;
 }
 
@@ -60427,63 +60424,50 @@ static JSValue js_array_buffer_resize(JSContext *ctx, JSValueConst this_val,
 {
     JSArrayBuffer *abuf;
     uint8_t *data;
-    int64_t len;
+    uint64_t len;
 
     abuf = JS_GetOpaque2(ctx, this_val, class_id);
     if (!abuf)
         return JS_EXCEPTION;
     if (abuf->immutable)
         return JS_ThrowTypeErrorImmutableArrayBuffer(ctx);
+    if (!array_buffer_is_resizable(abuf))
+        return JS_ThrowTypeError(ctx, "array buffer is not resizable");
+    if (JS_ToIndex(ctx, &len, argv[0]))
+        return JS_EXCEPTION;
+    if (abuf->detached)
+        return JS_ThrowTypeErrorDetachedArrayBuffer(ctx);
+    if (len > INT32_MAX || len > abuf->max_byte_length)
+        return JS_ThrowRangeError(ctx, "invalid array buffer length");
     if (abuf->realloc_func == js_free_wasm_view) {
         JSWasmGrowableView *view = abuf->opaque;
-        uint64_t size;
-        if (JS_ToIndex(ctx, &size, argv[0]))
-            return JS_EXCEPTION;
-        if ((size & 65535) || size < abuf->byte_length || size > abuf->max_byte_length)
+        if ((len & 65535) || len < abuf->byte_length)
             return JS_ThrowRangeError(ctx, "invalid shared WebAssembly memory growth");
-        if (size == abuf->byte_length)
+        if (len == abuf->byte_length)
             return JS_UNDEFINED;
 #if defined(MAP_ANONYMOUS) || defined(_WIN32)
         JSArrayBuffer *storage = view->owner->u.array_buffer;
         if (storage->realloc_func == js_free_wasm_mapping &&
-            !js_commit_wasm_mapping(ctx, storage, size))
+            !js_commit_wasm_mapping(ctx, storage, len))
             return JS_ThrowRangeError(ctx, "not enough memory to grow WebAssembly.Memory");
 #endif
         struct list_head *link = &view->link;
         do {
             JSArrayBuffer *alias = list_entry(link, JSWasmGrowableView, link)->buffer;
-            alias->byte_length = size;
+            alias->byte_length = len;
             js_array_buffer_update_typed_arrays(alias);
             link = link->next;
         } while (link != &view->link);
         return JS_UNDEFINED;
     }
-    if (abuf->wasm_owned && array_buffer_is_resizable(abuf)) {
-        uint64_t size;
-        if (JS_ToIndex(ctx, &size, argv[0]))
-            return JS_EXCEPTION;
-        if (abuf->detached)
-            return JS_ThrowTypeErrorDetachedArrayBuffer(ctx);
-        if (js_grow_wasm_buffer(ctx, abuf, size) < 0)
-            return JS_EXCEPTION;
-        return JS_UNDEFINED;
-    }
-    if (JS_ToInt64(ctx, &len, argv[0]))
-        return JS_EXCEPTION;
-    if (abuf->detached)
-        return JS_ThrowTypeErrorDetachedArrayBuffer(ctx);
-    if (!array_buffer_is_resizable(abuf))
-        return JS_ThrowTypeError(ctx, "array buffer is not resizable");
-    if (len < 0 || len > abuf->max_byte_length) {
-    bad_length:
-        return JS_ThrowRangeError(ctx, "invalid array buffer length");
-    }
+    if (abuf->wasm_owned)
+        return js_grow_wasm_buffer(ctx, abuf, len) < 0 ? JS_EXCEPTION : JS_UNDEFINED;
     // SABs can only grow and we don't need to realloc because
     // js_array_buffer_constructor3 commits all memory upfront;
     // regular RABs are resizable both ways and realloc
     if (abuf->shared) {
         if (len < abuf->byte_length)
-            goto bad_length;
+            return JS_ThrowRangeError(ctx, "invalid array buffer length");
         // Note this is off-spec; there's supposed to be a single atomic
         // |byteLength| property that's shared across SABs but we store
         // it per SAB instead. That means when thread A calls sab.grow(2)
@@ -60499,7 +60483,7 @@ static JSValue js_array_buffer_resize(JSContext *ctx, JSValueConst this_val,
         data = abuf->realloc_func(ctx->rt, abuf->opaque, abuf->data,
                                   max_int(len, 1));
         if (!data)
-            return JS_ThrowOutOfMemory(ctx);
+            return JS_ThrowRangeError(ctx, "not enough memory to resize ArrayBuffer");
         if (len > abuf->byte_length)
             memset(&data[abuf->byte_length], 0, len - abuf->byte_length);
         abuf->byte_length = len;
