@@ -2038,7 +2038,9 @@
                     if (t === 'checkbox' || t === 'radio') {
                         ctrl.checked = ctrl.hasAttribute('checked');
                     } else {
-                        ctrl.value = t === 'file' ? '' : ctrl.getAttribute('value') || '';
+                        if (t === 'file') clearSelection(ctrl);
+                        host.resetInputValue(ctrl[ID]);
+                        ctrl._selectionStart = ctrl._selectionEnd = ctrl.value.length;
                     }
                 } else if (ctrl.localName === 'textarea') {
                     ctrl.value = ctrl.textContent || '';
@@ -3087,6 +3089,12 @@
             this._selectionStart = str.length;
             this._selectionEnd = str.length;
         }
+        get alpha() { return this.hasAttribute('alpha'); }
+        set alpha(v) { this.toggleAttribute('alpha', Boolean(v)); }
+        get colorSpace() {
+            return /^display-p3$/i.test(this.getAttribute('colorspace')) ? 'display-p3' : 'limited-srgb';
+        }
+        set colorSpace(v) { this.setAttribute('colorspace', `${v}`); }
         get defaultValue() { return this.getAttribute('value') ?? ''; }
         set defaultValue(v) { this.setAttribute('value', String(v ?? '')); }
         get checked() { return Boolean(host.getControlFlag(this[ID], 'checked')); }

@@ -29,7 +29,8 @@
   encoding-stream cases. Structured clone and window messaging each passed
   148/152 offline; transfer errors passed 17/17 and error stacks 8/10.
   The offline HTML runner passed 76/76 file-input, File API and drag-data
-  cases; two adjacent color-input cases still fail. Length-tracking views,
+  cases. Color input passed 227/227 parsing, color-space, alpha and type-change
+  cases. Across all input types, transitions passed 188/380. Length-tracking views,
   growable shared memory, stream transfer, error stack slots, cross-realm,
   IDL and HTTP checks remain open.
 

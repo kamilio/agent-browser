@@ -1295,6 +1295,19 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
     {
         let st = state.clone();
         host.set(
+            "resetInputValue",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: i64| {
+                st.borrow_mut()
+                    .tree
+                    .reset_input_value(NodeId(id as u64))
+                    .map_err(|e| throw_dom_err(&ctx, e))
+            })?,
+        )?;
+    }
+
+    {
+        let st = state.clone();
+        host.set(
             "setControlValue",
             Function::new(
                 ctx.clone(),

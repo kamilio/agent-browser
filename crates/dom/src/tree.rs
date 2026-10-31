@@ -776,6 +776,11 @@ impl DocumentTree {
                 "DOM text code unit limit exceeded".to_owned(),
             ));
         }
+        let leaving_color = is_html
+            && tag_name == "input"
+            && stored_name == "type"
+            && index.is_some_and(|i| node.attributes[i].1.eq_ignore_ascii_case("color"))
+            && !value.eq_ignore_ascii_case("color");
         let file_mode_changed = is_html
             && tag_name == "input"
             && stored_name == "type"
@@ -796,9 +801,23 @@ impl DocumentTree {
             node_mut.attribute_namespaces.push(stored_namespace);
         }
         let normalized_name = stored_name;
-        // Synchronize default control state when non-dirty.
+        // A clean value is derived from the content attribute. A dirty value is
+        // re-sanitized from its current value when the color settings change.
         if is_html {
-            if sync_default_value {
+            if tag_name == "input"
+                && matches!(
+                    normalized_name.as_str(),
+                    "type" | "alpha" | "colorspace" | "value"
+                )
+                && (normalized_name != "value" || sync_default_value)
+                && node_mut
+                    .get_attribute("type")
+                    .is_some_and(|ty| ty.eq_ignore_ascii_case("color"))
+            {
+                crate::input_color::resanitize(node_mut);
+            } else if leaving_color && !file_mode_changed && !node_mut.control.dirty_value {
+                node_mut.control.value = None;
+            } else if sync_default_value {
                 node_mut.control.value = Some(value.to_owned());
             } else if tag_name == "input"
                 && normalized_name == "checked"
@@ -879,7 +898,24 @@ impl DocumentTree {
             + namespace.as_deref().map_or(0, utf16_code_units);
         self.text_code_units = self.text_code_units.saturating_sub(units);
         if is_html {
-            if node.tag_name == "input" && name == "type" && value.eq_ignore_ascii_case("file") {
+            if node.tag_name == "input"
+                && matches!(name.as_str(), "alpha" | "colorspace" | "value")
+                && (name != "value" || !node.control.dirty_value)
+                && node
+                    .get_attribute("type")
+                    .is_some_and(|ty| ty.eq_ignore_ascii_case("color"))
+            {
+                crate::input_color::resanitize(node);
+            } else if node.tag_name == "input"
+                && name == "type"
+                && value.eq_ignore_ascii_case("color")
+                && !node.control.dirty_value
+            {
+                node.control.value = None;
+            } else if node.tag_name == "input"
+                && name == "type"
+                && value.eq_ignore_ascii_case("file")
+            {
                 node.control.value = None;
                 node.control.dirty_value = false;
             } else if node.tag_name == "input" && name == "checked" && !node.control.dirty_checked {
@@ -1534,9 +1570,33 @@ impl DocumentTree {
         Ok(String::new())
     }
 
+    pub fn reset_input_value(&mut self, id: NodeId) -> Result<(), DomError> {
+        let node = self.get_mut(id)?;
+        node.control.dirty_value = false;
+        let ty = node.get_attribute("type").unwrap_or("");
+        if ty.eq_ignore_ascii_case("color") {
+            crate::input_color::resanitize(node);
+        } else {
+            node.control.value = ty.eq_ignore_ascii_case("file").then(String::new);
+        }
+        self.revision += 1;
+        Ok(())
+    }
+
     pub fn set_control_value(&mut self, id: NodeId, value: &str) -> Result<(), DomError> {
         let node_mut = self.get_mut(id)?;
-        node_mut.control.value = Some(value.to_owned());
+        node_mut.control.value = Some(
+            if node_mut.tag_name == "input"
+                && node_mut.is_html_element()
+                && node_mut
+                    .get_attribute("type")
+                    .is_some_and(|ty| ty.eq_ignore_ascii_case("color"))
+            {
+                crate::input_color::serialize(node_mut, value)
+            } else {
+                value.to_owned()
+            },
+        );
         node_mut.control.dirty_value = true;
         self.revision += 1;
         Ok(())

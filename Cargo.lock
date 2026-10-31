@@ -38,6 +38,9 @@ dependencies = [
 [[package]]
 name = "agent-browser-dom"
 version = "0.1.0"
+dependencies = [
+ "color",
+]
 
 [[package]]
 name = "agent-browser-layout"
@@ -113,6 +116,12 @@ name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
+
+[[package]]
+name = "color"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ec7c5eb7a16992b1904d76c517d170ab353b0e0b3d5a0c81a8a0cd1037893cf"
 
 [[package]]
 name = "encoding_rs"
