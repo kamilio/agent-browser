@@ -1,6 +1,7 @@
 //! Run upstream static testharness HTML pages and classic window scripts offline, with optional static fetch fixtures:
 //! cargo run --example wpt_window -- tmp/wpt --resource url/resources/IdnaTestV2.json tmp/wpt/url/IdnaTestV2.any.js
-use agent_browser_page_runtime::{DocumentQueries, Limits, PageRuntime, parse_html_document};
+use agent_browser_dom::html::parse_html_document_with_scripts;
+use agent_browser_page_runtime::{DocumentQueries, Limits, PageRuntime};
 use std::{
     env,
     error::Error,
@@ -71,7 +72,7 @@ fn run(
             return Err("expected an automated HTTP window test".into());
         }
         let url = format!("http://web-platform.test/{name}");
-        let tree = parse_html_document(&source, &url, None)?;
+        let (tree, script_ids) = parse_html_document_with_scripts(&source, &url, None)?;
         let mut variants = Vec::new();
         let mut timeout = Duration::from_secs(10);
         for id in DocumentQueries::get_elements_by_tag_name(&tree, tree.root(), "meta")? {
@@ -89,8 +90,8 @@ fn run(
         let base = ada_url::Url::parse(tree.first_base_href().unwrap_or(&url), Some(&url))
             .map_err(|e| e.to_string())?;
         let mut scripts = Vec::new();
-        for id in DocumentQueries::get_elements_by_tag_name(&tree, tree.root(), "script")? {
-            let Some(src) = tree.get(id)?.get_attribute("src") else {
+        for id in script_ids {
+            let Some(src) = tree.get(id)?.script_src() else {
                 continue;
             };
             let script = ada_url::Url::parse(src, Some(base.href())).map_err(|e| e.to_string())?;

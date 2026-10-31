@@ -225,6 +225,14 @@
   parsing the same SVG tree took 0.47 vs 0.55 ms.
   Zoom captured both cameras and 4.00 audible seconds each way without a
   measured gap; departure and both browser exits were verified.
+  The parser reports scripts at their closing tags. Unclosed document and Range
+  scripts stay inert; self-closing SVG scripts load href or the XLink fallback.
+  unclosed-svg-script.html passes 5/5 (2 before). Of 323 related pages, 103
+  pass offline (98 before), with no former pass lost. The Range EOF page passes
+  2/4; its other two cases require setHTMLUnsafe. Zoom captured both cameras
+  and 3.99/4.00 audible seconds with no measured gap; departure and exits passed.
+  In 21 alternating runs, loading 900 templates directly took 8.47 ms on both
+  builds; the offline runner that parses each page twice took 20.06 vs 19.78 ms.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

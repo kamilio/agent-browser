@@ -316,7 +316,7 @@ impl PageRuntime {
 
     /// Parse an HTML document, attach DOM bindings, apply `<meta http-equiv="Content-Security-Policy">`
     /// and `<script type="importmap">`, execute connected classic and module `<script>` elements
-    /// in document order, and dispatch `DOMContentLoaded` and `load`.
+    /// in parser order (with deferred scripts last), and dispatch `DOMContentLoaded` and `load`.
     pub fn load_html(
         limits: Limits,
         html: &str,
@@ -335,7 +335,10 @@ impl PageRuntime {
         timeout: Duration,
         setup: impl FnOnce(&mut Self) -> Result<(), RuntimeError>,
     ) -> Result<Self, RuntimeError> {
-        let mut page = Self::from_html(limits, html, url, dom_limits)?;
+        let (tree, ids) =
+            agent_browser_dom::html::parse_html_document_with_scripts(html, url, dom_limits)?;
+        let parsed_revision = tree.revision();
+        let mut page = Self::with_document(limits, tree)?;
         let source_url = page.with_tree(|tree| tree.url().map(str::to_owned))??;
         setup(&mut page)?;
 
@@ -380,8 +383,6 @@ impl PageRuntime {
 
         let (scripts, mut pending_body) = page.with_dom_mut(|dom| {
             let tree = &mut dom.tree;
-            let ids = DocumentQueries::get_elements_by_tag_name(tree, tree.root(), "script")
-                .unwrap_or_default();
             let mut sync_list = Vec::new();
             let mut defer_list = Vec::new();
             let body = tree.body().ok().flatten().filter(|&id| {
@@ -389,7 +390,11 @@ impl PageRuntime {
                     .is_ok_and(|node| node.attributes.iter().any(|(name, _)| name.starts_with("on")))
             });
             let mut body_at = None;
+            let setup_changed_tree = tree.revision() != parsed_revision;
             for id in ids {
+                if setup_changed_tree && !tree.is_connected(id) {
+                    continue;
+                }
                 if body_at.is_none() && body.is_some_and(|body| tree.contains(body, id)) {
                     body_at = Some(sync_list.len());
                 }
@@ -397,7 +402,7 @@ impl PageRuntime {
                     let attr = |name| {
                         node.attribute_index_ns(None, name).map(|i| node.attributes[i].1.as_str())
                     };
-                    let src = attr("src");
+                    let src = node.script_src();
                     let code = tree.child_text_content(id).unwrap_or_default();
                     if src.is_none() && code.is_empty() {
                         dom.unstarted_scripts.insert(id);

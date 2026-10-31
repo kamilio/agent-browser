@@ -164,3 +164,52 @@ fn skipped_classic_scripts_cannot_be_restarted() {
     );
     assert!(page.first_missing_offline_resource().unwrap().is_none());
 }
+
+#[test]
+fn parser_prepares_only_completed_scripts_in_end_tag_order() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html_with_setup(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        r#"<body><script>order.push('html')</script>
+           <svg><script>order.push('outer')<script>order.push('inner')</script></script>
+             <script href="/preferred.js" xlink:href="/ignored.js"/>
+             <script xlink:href="/legacy.js"></script>
+           </svg>
+           <math><script>order.push('math')</script></math>
+           <template><script src="/inert.js"></script></template>
+           <script id="open" src="/never.js">still in the DOM"#,
+        "https://example.test/",
+        None,
+        timeout,
+        |page| {
+            page.register_module("/preferred.js", "order.push('preferred')")?;
+            page.register_module("/legacy.js", "order.push('legacy')")?;
+            page.evaluate(
+                "globalThis.order = []; const s = document.createElement('script');\
+                 s.text = \"order.push('setup')\"; document.body.appendChild(s);",
+                "setup.js",
+                timeout,
+            )
+        },
+    )
+    .unwrap();
+    page.evaluate(
+        "const unfinished = document.getElementById('open');\
+         if (unfinished.text !== 'still in the DOM') throw Error('lost text at EOF');\
+         unfinished.removeAttribute('src'); unfinished.text = \"order.push('restarted')\";\
+         document.body.appendChild(unfinished);",
+        "check.js",
+        timeout,
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("order.join(',')", "result.js", timeout)
+            .unwrap(),
+        "setup,html,inner,outer,preferred,legacy"
+    );
+    assert!(page.first_missing_offline_resource().unwrap().is_none());
+}

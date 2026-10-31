@@ -230,6 +230,17 @@ impl DocumentNode {
             .map(|(_, v)| v.as_str())
     }
 
+    /// HTML script src, or SVG href with the legacy XLink fallback.
+    pub fn script_src(&self) -> Option<&str> {
+        let index = match self.namespace_uri.as_deref() {
+            Some(HTML_NAMESPACE) => self.attribute_index_ns(None, "src"),
+            Some(SVG_NAMESPACE) => self.attribute_index_ns(None, "href")
+                .or_else(|| self.attribute_index_ns(Some(crate::XLINK_NAMESPACE), "href")),
+            _ => None,
+        }?;
+        Some(self.attributes[index].1.as_str())
+    }
+
     pub fn has_attribute(&self, name: &str) -> bool {
         self.get_attribute(name).is_some()
     }

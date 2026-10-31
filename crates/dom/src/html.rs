@@ -67,6 +67,10 @@ pub fn is_rcdata_tag(tag: &str) -> bool {
     matches!(tag, "title" | "textarea")
 }
 
+fn is_html_text_tag(tag: &str) -> bool {
+    is_raw_text_tag(tag) || is_rcdata_tag(tag) || tag == "plaintext"
+}
+
 fn is_head_tag(tag: &str) -> bool {
     matches!(
         tag,
@@ -260,8 +264,10 @@ pub fn tokenize_html(input: &str) -> Vec<HtmlToken> {
     let mut scanner = HtmlTokenizer::new(input);
     let mut tokens = Vec::new();
     while let Some(token) = scanner.next() {
-        if let HtmlToken::StartTag { name, .. } = &token {
-            scanner.enter_html_text(name);
+        if let HtmlToken::StartTag { name, .. } = &token
+            && is_html_text_tag(name)
+        {
+            scanner.text_tag = Some(name.clone());
         }
         tokens.push(token);
     }
@@ -280,12 +286,6 @@ impl<'a> HtmlTokenizer<'a> {
             input,
             pos: 0,
             text_tag: None,
-        }
-    }
-
-    fn enter_html_text(&mut self, name: &str) {
-        if is_raw_text_tag(name) || is_rcdata_tag(name) || name == "plaintext" {
-            self.text_tag = Some(name.to_owned());
         }
     }
 
@@ -574,6 +574,26 @@ pub fn parse_html_document(
     url: &str,
     limits: Option<DocumentLimits>,
 ) -> Result<DocumentTree, DomError> {
+    parse_document(source, url, limits, None)
+}
+
+/// Return connected scripts in the order the parser finished their elements.
+pub fn parse_html_document_with_scripts(
+    source: &str,
+    url: &str,
+    limits: Option<DocumentLimits>,
+) -> Result<(DocumentTree, Vec<NodeId>), DomError> {
+    let mut scripts = Vec::new();
+    let tree = parse_document(source, url, limits, Some(&mut scripts))?;
+    Ok((tree, scripts))
+}
+
+fn parse_document(
+    source: &str,
+    url: &str,
+    limits: Option<DocumentLimits>,
+    scripts: Option<&mut Vec<NodeId>>,
+) -> Result<DocumentTree, DomError> {
     let mut tree = DocumentTree::new(url, limits)?;
     if utf16_code_units(source) > tree.limits().max_text_code_units {
         return Err(DomError::ResourceLimit(
@@ -581,7 +601,7 @@ pub fn parse_html_document(
         ));
     }
     let normalized = normalize_html_input(source, true);
-    build_tree(&mut tree, &normalized, None, None)?;
+    build_tree(&mut tree, &normalized, None, scripts)?;
     Ok(tree)
 }
 
@@ -601,8 +621,6 @@ pub fn parse_range_fragment(
 ) -> Result<(NodeId, Vec<NodeId>), DomError> {
     let mut scripts = Vec::new();
     let fragment = parse_fragment(tree, source, context_element, Some(&mut scripts))?;
-    // Template contents belong to separate fragments.
-    scripts.retain(|&id| tree.contains(fragment, id));
     Ok((fragment, scripts))
 }
 
@@ -620,7 +638,7 @@ fn parse_fragment(
     let ctx_node = tree.get(context_element)?;
     let normalized = normalize_html_input(source, false);
     let tag = ctx_node.tag_name.as_str();
-    if (is_rcdata_tag(tag) || is_raw_text_tag(tag) || tag == "plaintext")
+    if is_html_text_tag(tag)
         && ctx_node.namespace_uri.as_deref() == Some(HTML_NAMESPACE)
     {
         // A fragment has no preceding start-tag token, so even its context
@@ -651,7 +669,7 @@ fn build_tree(
     tree: &mut DocumentTree,
     source: &str,
     fragment_ctx: Option<(NodeId, NodeId)>,
-    mut range_scripts: Option<&mut Vec<NodeId>>,
+    mut scripts: Option<&mut Vec<NodeId>>,
 ) -> Result<(), DomError> {
     let is_fragment = fragment_ctx.is_some();
     let mut tag_names = Vec::with_capacity(8);
@@ -1156,11 +1174,14 @@ fn build_tree(
                     resolve_insertion_location(tree, &stack, &tag_names, is_foster_candidate)?;
 
                 let el_id = tree.create_element_ns(Some(element_ns), adjusted_tag)?;
-                if adjusted_tag == "script" && element_ns == HTML_NAMESPACE && is_fragment {
-                    if let Some(scripts) = range_scripts.as_deref_mut() {
-                        scripts.push(el_id);
-                    } else {
+                if adjusted_tag == "script" {
+                    if element_ns == HTML_NAMESPACE && is_fragment && scripts.is_none() {
                         tree.set_force_async(el_id, false)?;
+                    } else if element_ns == SVG_NAMESPACE
+                        && self_closing
+                        && let Some(ids) = scripts.as_deref_mut()
+                    {
+                        ids.push(el_id);
                     }
                 }
                 if !is_fragment && name == "script" {
@@ -1174,9 +1195,6 @@ fn build_tree(
                     }
                     last = tokens.pos;
                     tree.script_starts.push((el_id, (line, column)));
-                }
-                if element_ns == HTML_NAMESPACE {
-                    tokens.enter_html_text(&name);
                 }
                 for (attr_k, attr_v) in attributes {
                     let final_k = if element_ns == SVG_NAMESPACE {
@@ -1214,6 +1232,9 @@ fn build_tree(
                         namespace: element_ns,
                     });
                 }
+                if element_ns == HTML_NAMESPACE && is_html_text_tag(&name) {
+                    tokens.text_tag = Some(name);
+                }
             }
             HtmlToken::EndTag { name } => {
                 if name == "br" {
@@ -1235,6 +1256,13 @@ fn build_tree(
                     .rposition(|e| tag_names[e.tag_index].eq_ignore_ascii_case(&name))
                 {
                     if pos > 0 || !is_fragment {
+                        if name == "script"
+                            && pos + 1 == stack.len()
+                            && matches!(stack[pos].namespace, HTML_NAMESPACE | SVG_NAMESPACE)
+                            && let Some(ids) = scripts.as_deref_mut()
+                        {
+                            ids.push(stack[pos].id);
+                        }
                         after_html = !is_fragment && pos == 0 && name == "html";
                         let min_keep = usize::from(!is_fragment && pos == 0);
                         stack.truncate(pos.max(min_keep));
@@ -1256,6 +1284,14 @@ fn build_tree(
             html_tag_idx,
             body_tag_idx,
         )?;
+    }
+    // Only template contents are parsed into a separate, disconnected fragment.
+    if let Some(ids) = scripts
+        && !ids.is_empty()
+        && tag_names.iter().any(|tag| tag == "template")
+    {
+        let root = fragment_ctx.map_or(tree.root(), |(fragment, _)| fragment);
+        ids.retain(|&id| tree.contains(root, id));
     }
     Ok(())
 }
