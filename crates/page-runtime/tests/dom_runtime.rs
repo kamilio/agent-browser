@@ -383,6 +383,139 @@ fn blob_modules_enforce_mime_csp_and_opaque_base_urls() {
 }
 
 #[test]
+fn importing_a_cached_module_ignores_the_pages_promise_species() {
+    let mut page =
+        PageRuntime::from_html(default_limits(), "", "https://modules.test/", None).unwrap();
+    page.register_module("/ok.js", "export default 17").unwrap();
+    eval(
+        &mut page,
+        r#"
+        let imported = 0, speciesReads = 0;
+        (async () => {
+            await import("./ok.js");
+            const previous = Object.getOwnPropertyDescriptor(Promise, Symbol.species);
+            Object.defineProperty(Promise, Symbol.species, { configurable: true, get() {
+                speciesReads++; throw Error("page species called during import");
+            } });
+            try { imported = (await import("./ok.js")).default; }
+            finally { Object.defineProperty(Promise, Symbol.species, previous); }
+        })();
+    "#,
+    )
+    .unwrap();
+    eval(
+        &mut page,
+        "if (imported !== 17 || speciesReads) throw Error([imported,speciesReads])",
+    )
+    .unwrap();
+}
+
+#[test]
+fn completed_blob_module_survives_revocation_for_later_script_elements() {
+    let mut page = PageRuntime::load_html_with_setup(
+        default_limits(),
+        r#"<script type="module"></script><script type="module"></script>"#,
+        "https://modules.test/",
+        None,
+        Duration::from_secs(2),
+        |page| eval(page, r#"
+            let runs = 0, loads = 0;
+            const url = URL.createObjectURL(new Blob(["runs++; URL.revokeObjectURL(import.meta.url)"], {type:"text/javascript"}));
+            for (const entry of document.querySelectorAll("script")) {
+                entry.setAttribute("src", url);
+                entry.addEventListener("load", () => loads++);
+            }
+        "#),
+    ).unwrap();
+    eval(
+        &mut page,
+        "if (runs !== 1 || loads !== 2) throw Error([runs, loads])",
+    )
+    .unwrap();
+}
+
+#[test]
+fn repeated_script_elements_observe_the_same_pending_module() {
+    let mut page = PageRuntime::load_html_with_setup(
+        default_limits(),
+        r#"<script>let runs = 0; const reason = {}, seen = [];
+            addEventListener("error", e => { seen.push(e.error); e.preventDefault() });</script>
+            <script type="module" src="/entry.js"></script>
+            <script type="module" src="/entry.js"></script>"#,
+        "https://modules.test/",
+        None,
+        Duration::from_secs(2),
+        |page| {
+            page.register_module(
+                "/entry.js",
+                "runs++; await new Promise(resolve => setTimeout(resolve,500)); throw reason",
+            )
+        },
+    )
+    .unwrap();
+    eval(
+        &mut page,
+        "if (runs !== 1 || seen.length) throw Error('premature completion')",
+    )
+    .unwrap();
+    page.advance_timers(Duration::from_millis(500), Duration::from_secs(2))
+        .unwrap();
+    eval(&mut page, "import('./entry.js').catch(e => seen.push(e));").unwrap();
+    eval(&mut page, "if (runs !== 1 || seen.length !== 3 || !seen.every(e => e === reason)) throw Error('lost or reran module')").unwrap();
+}
+
+#[test]
+fn failed_module_cycles_keep_parse_errors_and_retry_missing_dependencies() {
+    let mut page =
+        PageRuntime::from_html(default_limits(), "", "https://modules.test/", None).unwrap();
+    for (url, source) in [
+        ("/a.js", "import './b.js'; import './bad-a.js';"),
+        ("/b.js", "import './a.js'; import './bad-b.js';"),
+        ("/bad-a.js", "export const a = ;"),
+        ("/bad-b.js", "export const b = ;"),
+        ("/wait.js", "import './ready.js'; export const value = 7"),
+        ("/missing-export.js", "export { absent } from './ready.js'"),
+    ] {
+        page.register_module(url, source).unwrap();
+    }
+    eval(&mut page, r#"
+        const err = name => import(name).then(() => { throw Error("unexpected success") }, e => e);
+        let checked = false;
+        (async () => {
+            const a = await err("./a.js"), b = await err("./b.js");
+            if (!(a instanceof SyntaxError) || !(b instanceof SyntaxError) || a === b ||
+                a !== await err("./bad-b.js") || b !== await err("./bad-a.js") ||
+                a !== await err("./a.js") || b !== await err("./b.js")) throw Error("parse error identity");
+            checked = (await err("./wait.js")) instanceof TypeError;
+        })();
+    "#).unwrap();
+    eval(
+        &mut page,
+        "if (!checked) throw Error('wrong module errors')",
+    )
+    .unwrap();
+    page.register_module("/ready.js", "export default 1")
+        .unwrap();
+    eval(
+        &mut page,
+        r#"
+        let result;
+        (async () => {
+            const first = await err("./missing-export.js");
+            if (first instanceof SyntaxError && first === await err("./missing-export.js"))
+                result = (await import("./wait.js")).value;
+        })();
+    "#,
+    )
+    .unwrap();
+    eval(
+        &mut page,
+        "if (result !== 7) throw Error('failed retry or link error identity')",
+    )
+    .unwrap();
+}
+
+#[test]
 fn module_errors_preserve_thrown_values_and_import_attribute_order() {
     let mut page = PageRuntime::load_html(
         default_limits(),

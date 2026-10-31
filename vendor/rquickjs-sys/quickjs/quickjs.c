@@ -617,6 +617,7 @@ struct JSContext {
                              const char *input, size_t input_len,
                              const char *filename, int line, int flags, int scope_idx);
     void *user_opaque;
+    bool web_module_map;
     JSAtom supported_import_attribute; /* 0: unrestricted host */
     JSValue *module_request_data; /* scoped to the host normalizer or root loader */
 };
@@ -1049,11 +1050,13 @@ struct JSModuleDef {
     JSModuleInitFunc *init_func; /* only used for C modules */
     bool has_tla; /* true if func_obj contains await */
     bool resolved;
+    bool parse_failed;
     bool func_created;
     JSModuleStatus status : 8;
-    /* temp use during js_module_link() & js_module_evaluate() */
+    /* Stack links used by graph resolution, linking and evaluation in turn. */
     int dfs_index, dfs_ancestor_index;
     JSModuleDef *stack_prev;
+    JSValue module_error; /* parse error, or linking error for this root */
     /* temp use during js_module_evaluate() */
     JSModuleDef **async_parent_modules;
     int async_parent_modules_count;
@@ -2968,6 +2971,8 @@ typedef enum JSFreeModuleEnum {
 static void js_free_modules(JSContext *ctx, JSFreeModuleEnum flag)
 {
     struct list_head *el, *el1;
+    if (flag == JS_FREE_MODULE_NOT_RESOLVED && ctx->web_module_map)
+        return;
     list_for_each_safe(el, el1, &ctx->loaded_modules) {
         JSModuleDef *m = list_entry(el, JSModuleDef, link);
         if (flag == JS_FREE_MODULE_ALL ||
@@ -30287,6 +30292,7 @@ static JSModuleDef *js_new_module_def(JSContext *ctx, JSAtom name)
     m->module_ns = JS_UNDEFINED;
     m->func_obj = JS_UNDEFINED;
     m->eval_exception = JS_UNDEFINED;
+    m->module_error = JS_UNDEFINED;
     m->meta_obj = JS_UNDEFINED;
     m->promise = JS_UNDEFINED;
     m->resolving_funcs[0] = JS_UNDEFINED;
@@ -30318,6 +30324,7 @@ static void js_mark_module_def(JSRuntime *rt, JSModuleDef *m,
     JS_MarkValue(rt, m->module_ns, mark_func);
     JS_MarkValue(rt, m->func_obj, mark_func);
     JS_MarkValue(rt, m->eval_exception, mark_func);
+    JS_MarkValue(rt, m->module_error, mark_func);
     JS_MarkValue(rt, m->meta_obj, mark_func);
     JS_MarkValue(rt, m->promise, mark_func);
     JS_MarkValue(rt, m->resolving_funcs[0], mark_func);
@@ -30360,6 +30367,7 @@ static void js_free_module_def(JSContext *ctx, JSModuleDef *m)
     JS_FreeValue(ctx, m->module_ns);
     JS_FreeValue(ctx, m->func_obj);
     JS_FreeValue(ctx, m->eval_exception);
+    JS_FreeValue(ctx, m->module_error);
     JS_FreeValue(ctx, m->meta_obj);
     JS_FreeValue(ctx, m->promise);
     JS_FreeValue(ctx, m->resolving_funcs[0]);
@@ -30747,6 +30755,11 @@ int JS_SetSupportedImportAttribute(JSContext *ctx, const char *name)
     return 0;
 }
 
+void JS_EnableWebModuleMap(JSContext *ctx)
+{
+    ctx->web_module_map = true;
+}
+
 JSValue *JS_GetModuleRequestDataSlot(JSContext *ctx)
 {
     return ctx->module_request_data;
@@ -31067,27 +31080,30 @@ static void js_resolve_export_throw_error(JSContext *ctx,
                                           JSModuleDef *m, JSAtom export_name)
 {
     char buf1[ATOM_GET_STR_BUF_SIZE];
-    char buf2[ATOM_GET_STR_BUF_SIZE];
+    if (res == JS_RESOLVE_RES_EXCEPTION)
+        return;
+    const char *name = JS_AtomToCString(ctx, m->module_name);
+    if (!name)
+        return;
     switch(res) {
-    case JS_RESOLVE_RES_EXCEPTION:
-        break;
     default:
     case JS_RESOLVE_RES_NOT_FOUND:
         JS_ThrowSyntaxError(ctx, "Could not find export '%s' in module '%s'",
                             JS_AtomGetStr(ctx, buf1, sizeof(buf1), export_name),
-                            JS_AtomGetStr(ctx, buf2, sizeof(buf2), m->module_name));
+                            name);
         break;
     case JS_RESOLVE_RES_CIRCULAR:
         JS_ThrowSyntaxError(ctx, "circular reference when looking for export '%s' in module '%s'",
                             JS_AtomGetStr(ctx, buf1, sizeof(buf1), export_name),
-                            JS_AtomGetStr(ctx, buf2, sizeof(buf2), m->module_name));
+                            name);
         break;
     case JS_RESOLVE_RES_AMBIGUOUS:
         JS_ThrowSyntaxError(ctx, "export '%s' in module '%s' is ambiguous",
                             JS_AtomGetStr(ctx, buf1, sizeof(buf1), export_name),
-                            JS_AtomGetStr(ctx, buf2, sizeof(buf2), m->module_name));
+                            name);
         break;
     }
+    JS_FreeCString(ctx, name);
 }
 
 
@@ -31353,7 +31369,8 @@ JSValue JS_GetModuleNamespace(JSContext *ctx, JSModuleDef *m)
 #endif
 
 /* Load all the required modules for module 'm' */
-static int js_resolve_module(JSContext *ctx, JSModuleDef *m)
+static int js_resolve_module_graph(JSContext *ctx, JSModuleDef *m,
+                                   JSModuleDef **visited, JSModuleDef **first_parse_error)
 {
     int i;
     JSModuleDef *m1;
@@ -31366,22 +31383,68 @@ static int js_resolve_module(JSContext *ctx, JSModuleDef *m)
         printf("resolving module '%s':\n", JS_AtomGetStr(ctx, buf1, sizeof(buf1), m->module_name));
     }
 #endif
+    if (js_check_stack_overflow(ctx->rt, 0)) {
+        JS_ThrowStackOverflow(ctx);
+        return -1;
+    }
     m->resolved = true;
+    if (ctx->web_module_map) {
+        m->stack_prev = *visited;
+        *visited = m;
+        if (m->parse_failed) {
+            if (!*first_parse_error)
+                *first_parse_error = m;
+            return 0; /* A parse failure has no module requests. Fetch the remaining siblings. */
+        }
+    }
     /* resolve each requested module */
     for(i = 0; i < m->req_module_entries_count; i++) {
         JSReqModuleEntry *rme = &m->req_module_entries[i];
-        m1 = js_host_resolve_imported_module_atom(ctx, m->module_name,
-                                                  rme->module_name,
-                                                  rme->attributes);
-        if (!m1)
-            return -1;
-        rme->module = m1;
-        /* already done in js_host_resolve_imported_module() except if
-           the module was loaded with JS_EvalBinary() */
-        if (js_resolve_module(ctx, m1) < 0)
+        m1 = rme->module;
+        if (!m1) {
+            m1 = js_host_resolve_imported_module_atom(ctx, m->module_name,
+                                                      rme->module_name, rme->attributes);
+            if (!m1)
+                return -1;
+            rme->module = m1;
+        }
+        if (js_resolve_module_graph(ctx, m1, visited, first_parse_error) < 0)
             return -1;
     }
     return 0;
+}
+
+static int js_create_module_own_function(JSContext *ctx, JSModuleDef *m);
+
+static int js_resolve_module(JSContext *ctx, JSModuleDef *m)
+{
+    if (m->resolved)
+        return 0;
+    JSModuleDef *visited = NULL, *first_parse_error = NULL;
+    int ret = js_resolve_module_graph(ctx, m, &visited, &first_parse_error);
+    if (ret == 0 && first_parse_error) {
+        JS_Throw(ctx, js_dup(first_parse_error->module_error));
+        ret = -1;
+    }
+    /* Prepare each fetched record once. If allocation fails partway, a retry
+       must still prepare the remaining dependencies before attempting to link. */
+    if (ret == 0) {
+        for (JSModuleDef *p = visited; p; p = p->stack_prev) {
+            if (js_create_module_own_function(ctx, p) < 0) {
+                ret = -1;
+                break;
+            }
+        }
+    }
+    /* Another root of a failed cycle can reach a different parse error first.
+       Keep its fetched records, but do not treat the graph as successfully resolved. */
+    if (ret < 0) {
+        while (visited) {
+            visited->resolved = false;
+            visited = visited->stack_prev;
+        }
+    }
+    return ret;
 }
 
 static JSVarRef *js_create_module_var(JSContext *ctx, bool is_lexical)
@@ -31454,8 +31517,7 @@ static int js_create_module_bytecode_function(JSContext *ctx, JSModuleDef *m)
     return -1;
 }
 
-/* must be done before js_link_module() because of cyclic references */
-static int js_create_module_function(JSContext *ctx, JSModuleDef *m)
+static int js_create_module_own_function(JSContext *ctx, JSModuleDef *m)
 {
     bool is_c_module;
     int i;
@@ -31471,6 +31533,8 @@ static int js_create_module_function(JSContext *ctx, JSModuleDef *m)
         for(i = 0; i < m->export_entries_count; i++) {
             JSExportEntry *me = &m->export_entries[i];
             if (me->export_type == JS_EXPORT_TYPE_LOCAL) {
+                if (me->u.local.var_ref)
+                    continue;
                 var_ref = js_create_module_var(ctx, false);
                 if (!var_ref)
                     return -1;
@@ -31482,6 +31546,18 @@ static int js_create_module_function(JSContext *ctx, JSModuleDef *m)
             return -1;
     }
     m->func_created = true;
+
+    return 0;
+}
+
+/* Non-page embeddings resolve eagerly and create the functions at eval time. */
+static int js_create_module_function(JSContext *ctx, JSModuleDef *m)
+{
+    int i;
+    if (m->func_created)
+        return 0;
+    if (js_create_module_own_function(ctx, m) < 0)
+        return -1;
 
     /* do it on the dependencies */
 
@@ -31640,6 +31716,8 @@ static int js_inner_module_linking(JSContext *ctx, JSModuleDef *m,
                         goto fail;
                     }
                     set_value(ctx, &var_ref->value, val);
+                    if (var_refs[mi->var_idx])
+                        free_var_ref(ctx->rt, var_refs[mi->var_idx]);
                     var_refs[mi->var_idx] = var_ref;
 
                     module_trace(ctx, "namespace from\n");
@@ -31658,6 +31736,8 @@ static int js_inner_module_linking(JSContext *ctx, JSModuleDef *m,
                         goto fail;
                     }
                     JS_REF_COUNT(var_ref)++;
+                    if (var_refs[mi->var_idx])
+                        free_var_ref(ctx->rt, var_refs[mi->var_idx]);
                     var_refs[mi->var_idx] = var_ref;
 
                     module_trace(ctx, "local export (var_ref=%p)\n", (void *)var_ref);
@@ -31673,6 +31753,8 @@ static int js_inner_module_linking(JSContext *ctx, JSModuleDef *m,
             if (me->export_type == JS_EXPORT_TYPE_LOCAL) {
                 var_ref = var_refs[me->u.local.var_idx];
                 JS_REF_COUNT(var_ref)++;
+                if (me->u.local.var_ref)
+                    free_var_ref(ctx->rt, me->u.local.var_ref);
                 me->u.local.var_ref = var_ref;
             }
         }
@@ -31811,22 +31893,17 @@ static JSValue JS_NewModuleValue(JSContext *ctx, JSModuleDef *m)
     return js_dup(JS_MKPTR(JS_TAG_MODULE, m));
 }
 
-static JSValue js_load_module_rejected(JSContext *ctx, JSValueConst this_val,
-                                       int argc, JSValueConst *argv, int magic,
-                                       JSValueConst *func_data)
+/* Return undefined on a cache miss, otherwise evaluate the existing JS module. */
+JSValue JS_EvalCachedModule(JSContext *ctx, const char *name)
 {
-    JSValueConst *resolving_funcs = func_data;
-    JSValueConst error;
-    JSValue ret;
-
-    /* XXX: check if the test is necessary */
-    if (argc >= 1)
-        error = argv[0];
-    else
-        error = JS_UNDEFINED;
-    ret = JS_Call(ctx, resolving_funcs[1], JS_UNDEFINED, 1, &error);
-    JS_FreeValue(ctx, ret);
-    return JS_UNDEFINED;
+    JSAtom atom = JS_NewAtom(ctx, name);
+    if (atom == JS_ATOM_NULL)
+        return JS_EXCEPTION;
+    JSModuleDef *m = js_find_loaded_module(ctx, atom, JS_UNDEFINED);
+    JS_FreeAtom(ctx, atom);
+    if (!m)
+        return JS_HasException(ctx) ? JS_EXCEPTION : JS_UNDEFINED;
+    return JS_EvalFunction(ctx, JS_NewModuleValue(ctx, m));
 }
 
 static JSValue js_load_module_fulfilled(JSContext *ctx, JSValueConst this_val,
@@ -31836,15 +31913,14 @@ static JSValue js_load_module_fulfilled(JSContext *ctx, JSValueConst this_val,
     JSValueConst *resolving_funcs = func_data;
     JSModuleDef *m = JS_VALUE_GET_PTR(func_data[2]);
     JSValue ret, ns;
+    JSValueConst settle = resolving_funcs[0];
 
-    /* return the module namespace */
     ns = JS_GetModuleNamespace(ctx, m);
     if (JS_IsException(ns)) {
-        JSValue err = JS_GetException(ctx);
-        js_load_module_rejected(ctx, JS_UNDEFINED, 1, vc(&err), 0, func_data);
-        return JS_UNDEFINED;
+        ns = JS_GetException(ctx);
+        settle = resolving_funcs[1];
     }
-    ret = JS_Call(ctx, resolving_funcs[0], JS_UNDEFINED, 1, vc(&ns));
+    ret = JS_Call(ctx, settle, JS_UNDEFINED, 1, vc(&ns));
     JS_FreeValue(ctx, ret);
     JS_FreeValue(ctx, ns);
     return JS_UNDEFINED;
@@ -31854,7 +31930,7 @@ static void JS_LoadModuleInternal(JSContext *ctx, JSModuleDef *m,
                                   JSValueConst *resolving_funcs)
 {
     JSValue evaluate_promise;
-    JSValue ret, err, func_obj, evaluate_resolving_funcs[2];
+    JSValue ret, err, func_obj, fulfilled;
     JSValueConst func_data[3];
 
     if (!m)
@@ -31881,14 +31957,21 @@ static void JS_LoadModuleInternal(JSContext *ctx, JSModuleDef *m,
     func_data[0] = resolving_funcs[0];
     func_data[1] = resolving_funcs[1];
     func_data[2] = func_obj;
-    evaluate_resolving_funcs[0] = JS_NewCFunctionData(ctx, js_load_module_fulfilled, 0, 0, 3, func_data);
-    evaluate_resolving_funcs[1] = JS_NewCFunctionData(ctx, js_load_module_rejected, 0, 0, 3, func_data);
+    fulfilled = JS_NewCFunctionData(ctx, js_load_module_fulfilled, 0, 0, 3, func_data);
     JS_FreeValue(ctx, func_obj);
-    ret = js_promise_then(ctx, evaluate_promise, 2, vc(evaluate_resolving_funcs));
-    JS_FreeValue(ctx, ret);
-    JS_FreeValue(ctx, evaluate_resolving_funcs[0]);
-    JS_FreeValue(ctx, evaluate_resolving_funcs[1]);
+    if (JS_IsException(fulfilled)) {
+        JS_FreeValue(ctx, evaluate_promise);
+        goto fail;
+    }
+    /* This is a host reaction. The caller already owns the import promise;
+       no derived promise or user-defined Promise species is involved. */
+    JSValueConst handlers[2] = { fulfilled, resolving_funcs[1] };
+    JSValueConst no_capability[2] = { JS_UNDEFINED, JS_UNDEFINED };
+    int res = perform_promise_then(ctx, evaluate_promise, handlers, no_capability);
+    JS_FreeValue(ctx, fulfilled);
     JS_FreeValue(ctx, evaluate_promise);
+    if (res < 0)
+        goto fail;
 }
 
 /* Return a promise or an exception in case of memory error. Used by
@@ -38137,6 +38220,12 @@ static void js_parse_init(JSContext *ctx, JSParseState *s,
     s->token.col_num = 1;
 }
 
+static bool js_is_syntax_error(JSContext *ctx, JSValueConst error)
+{
+    return JS_IsError(error) && JS_VALUE_GET_OBJ(error)->shape->proto ==
+           JS_VALUE_GET_OBJ(ctx->native_error_proto[JS_SYNTAX_ERROR]);
+}
+
 static JSValue JS_EvalFunctionInternal(JSContext *ctx, JSValue fun_obj,
                                        JSValueConst this_obj,
                                        JSVarRef **var_refs, JSStackFrame *sf)
@@ -38153,10 +38242,22 @@ static JSValue JS_EvalFunctionInternal(JSContext *ctx, JSValue fun_obj,
         m = JS_VALUE_GET_PTR(fun_obj);
         /* the module refcount should be >= 2 */
         JS_FreeValue(ctx, fun_obj);
-        if (js_create_module_function(ctx, m) < 0)
+        if (m->status == JS_MODULE_STATUS_EVALUATED ||
+            m->status == JS_MODULE_STATUS_EVALUATING_ASYNC)
+            return js_evaluate_module(ctx, m);
+        if (ctx->web_module_map) {
+            if (!m->resolved && js_resolve_module(ctx, m) < 0)
+                goto fail;
+        } else if (js_create_module_function(ctx, m) < 0) {
             goto fail;
-        if (js_link_module(ctx, m) < 0)
+        }
+        if (!JS_IsUndefined(m->module_error))
+            return JS_Throw(ctx, js_dup(m->module_error));
+        if (js_link_module(ctx, m) < 0) {
+            if (ctx->web_module_map && js_is_syntax_error(ctx, ctx->rt->current_exception))
+                m->module_error = js_dup(ctx->rt->current_exception);
             goto fail;
+        }
         ret_val = js_evaluate_module(ctx, m);
         if (JS_IsException(ret_val)) {
         fail:
@@ -38272,10 +38373,10 @@ static JSValue __JS_EvalInternal(JSContext *ctx, JSValueConst this_obj,
     fun_obj = js_create_function(ctx, fd);
     if (JS_IsException(fun_obj))
         goto fail1;
-    /* Could add a flag to avoid resolution if necessary */
     if (m) {
         m->func_obj = fun_obj;
-        if (js_resolve_module(ctx, m) < 0)
+        /* Page module records enter the map before any dependencies are requested. */
+        if (!ctx->web_module_map && js_resolve_module(ctx, m) < 0)
             goto fail1;
         fun_obj = JS_NewModuleValue(ctx, m);
     }
@@ -38286,6 +38387,15 @@ static JSValue __JS_EvalInternal(JSContext *ctx, JSValueConst this_obj,
     }
     return ret_val;
  fail1:
+    /* A page keeps a fetched module's parse error, not transient resource failures. */
+    if (m && ctx->web_module_map && (flags & JS_EVAL_FLAG_COMPILE_ONLY)) {
+        JSValue error = ctx->rt->current_exception;
+        if (js_is_syntax_error(ctx, error)) {
+            m->parse_failed = true;
+            m->module_error = JS_GetException(ctx);
+            return JS_NewModuleValue(ctx, m);
+        }
+    }
     /* XXX: should free all the unresolved dependencies */
     if (m)
         js_free_module_def(ctx, m);

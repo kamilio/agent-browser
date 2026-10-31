@@ -23,21 +23,35 @@ fn static_file(root: &Path, path: &Path) -> Result<PathBuf, Box<dyn Error>> {
         .ancestors()
         .skip(1)
         .take_while(|dir| dir.starts_with(root))
-        .any(|dir| dir.join("__dir__.headers").exists())
+        .any(|dir| dir.join("__dir__.headers").exists() || dir.join("__dir__.sub.headers").exists())
         || file
             .file_name()
             .and_then(|n| n.to_str())
             .is_some_and(|n| n.contains(".sub.") || n.ends_with(".py") || n.ends_with(".asis"))
-        || file
-            .with_file_name(format!(
-                "{}.headers",
+        || [".headers", ".sub.headers"].iter().any(|suffix| {
+            file.with_file_name(format!(
+                "{}{suffix}",
                 file.file_name().unwrap().to_string_lossy()
             ))
             .exists()
+        })
     {
         return Err(format!("{} needs the WPT HTTP server", path.display()).into());
     }
     Ok(file)
+}
+
+// wptserve serves the static file unchanged unless a query selects a response pipeline.
+fn static_request_path(url: &str) -> Result<&str, Box<dyn Error>> {
+    let url = url.split('#').next().unwrap_or(url);
+    if let Some((path, query)) = url.split_once('?') {
+        if form_urlencoded::parse(query.as_bytes()).any(|(key, _)| key == "pipe") {
+            return Err(format!("response pipeline needs the WPT HTTP server: {url}").into());
+        }
+        Ok(path)
+    } else {
+        Ok(url)
+    }
 }
 
 fn run(
@@ -217,7 +231,8 @@ fn run_page(
                 page.register_module(src, code)?;
             }
             for (src, body) in resources {
-                if (src.ends_with(".mjs") || src.ends_with(".js"))
+                let path = src.split(['?', '#']).next().unwrap_or(src);
+                if (path.ends_with(".mjs") || path.ends_with(".js"))
                     && let Ok(code) = std::str::from_utf8(body)
                 {
                     page.register_module(src, code)?;
@@ -266,7 +281,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     while let Some(arg) = args.next() {
         if arg == "--resource" {
             let name = args.next().ok_or("missing resource path")?;
-            let body = fs::read(static_file(&root, &root.join(&name))?)?;
+            let body = fs::read(static_file(&root, &root.join(static_request_path(&name)?))?)?;
             resources.push((format!("/{name}"), body));
         } else {
             paths.push(arg)

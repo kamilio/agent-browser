@@ -80,9 +80,17 @@
   Test262 script cases pass. In 11 alternating release runs, 30,000 cached HTTP,
   Blob and empty-attribute imports took 43/35/43 ms (44/35/46 before); 3,000
   synchronous/awaiting inline modules took 10/14 ms (13/15 before). JSON/CSS
-  module loading and error reuse remain open: compilation-error-1 reports 2 of 5 errors.
+  module loading remains open.
   Live Zoom passed with two cameras, 4 seconds each way without a gap, receiver-verified
   departure and both browsers closed.
+  Module records now preserve errors across imports and script elements. The offline
+  runner passes 16/18 upstream module-error pages and all 18 adjacent cases. Inline
+  exceptions still report line 0 instead of 16, and dynamically appended inline
+  module scripts still time out. Across 11 alternating release runs, 30,000 cached
+  HTTP/Blob imports fell from 44/35 to 36/27 ms; 150 fresh 256 KiB Blob imports
+  fell from 33 to 31 ms. None of the seven measured medians increased. Live Zoom
+  captured both cameras, with 3.97/4.00 audible seconds and zero gap each way. The
+  receiver verified departure and both browser processes exited.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

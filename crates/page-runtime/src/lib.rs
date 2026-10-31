@@ -478,7 +478,7 @@ impl PageRuntime {
                             continue;
                         }
                         match page.resolve_and_load_script(&src_spec, nonce.as_deref(), false) {
-                            Ok((resolved_href, ext_code)) => {
+                            Ok(Some((resolved_href, ext_code))) => {
                                 let eval_timeout = if is_live_socket {
                                     total_live_budget
                                         .saturating_sub(script_budget_start.elapsed())
@@ -507,6 +507,7 @@ impl PageRuntime {
                                     load_evt_timeout,
                                 );
                             }
+                            Ok(None) => unreachable!("classic scripts are never skipped"),
                             Err(RuntimeError::Net(NetError::CspViolation(_))) => continue,
                             Err(_) if is_live_socket => continue,
                             Err(err) => return Err(err),
@@ -543,7 +544,7 @@ impl PageRuntime {
                             continue;
                         }
                         match page.resolve_and_load_script(&src_spec, nonce.as_deref(), true) {
-                            Ok((resolved_href, ext_code)) => {
+                            Ok(script) => {
                                 let eval_timeout = if is_live_socket {
                                     total_live_budget
                                         .saturating_sub(script_budget_start.elapsed())
@@ -554,12 +555,13 @@ impl PageRuntime {
                                 if is_live_socket && eval_timeout.is_zero() {
                                     break;
                                 }
-                                if let Err(err) = page.evaluate_module_with_reporting(
-                                    &ext_code,
-                                    &resolved_href,
-                                    eval_timeout,
-                                    true,
-                                ) && !is_live_socket
+                                if let Some((resolved_href, ext_code)) = script
+                                    && let Err(err) = page.evaluate_module_with_reporting(
+                                        &ext_code,
+                                        &resolved_href,
+                                        eval_timeout,
+                                        true,
+                                    ) && !is_live_socket
                                 {
                                     return Err(err);
                                 }
@@ -876,9 +878,9 @@ impl PageRuntime {
         specifier: &str,
         nonce: Option<&str>,
         module: bool,
-    ) -> Result<(String, String), RuntimeError> {
+    ) -> Result<Option<(String, String)>, RuntimeError> {
         let limit = self.limits.source_bytes;
-        self.with_dom_mut(|dom| -> Result<(String, String), NetError> {
+        self.with_dom_mut(|dom| -> Result<Option<(String, String)>, NetError> {
             let doc_url = dom.document_parsed_url()?;
             let resolved = doc_url.resolve(specifier)?;
             if resolved.scheme != "blob" {
@@ -886,6 +888,9 @@ impl PageRuntime {
             }
             dom.csp.allows_script_url(&doc_url, &resolved, nonce)?;
             let href = resolved.href();
+            if module && dom.evaluated_modules.contains(&href) {
+                return Ok(None);
+            }
             if resolved.scheme == "blob" {
                 let code = if module {
                     dom.blob_module_source(&href, limit)?
@@ -894,17 +899,17 @@ impl PageRuntime {
                         NetError::InvalidUrl("Revoked or unknown Blob script URL".into())
                     })?
                 };
-                return Ok((href, code));
+                return Ok(Some((href, code)));
             }
             if let Some(code) = dom.script_source(&href) {
-                return Ok((href, code));
+                return Ok(Some((href, code)));
             }
             if dom.live_socket_enabled {
                 if let Ok(cache) = live_script_cache().lock()
                     && let Some(cached) = cache.get(&href).cloned()
                 {
                     dom.modules.insert(href.clone(), cached.clone());
-                    return Ok((href, cached));
+                    return Ok(Some((href, cached)));
                 }
                 let client = agent_browser_net::HttpClient::new_local_dev();
                 let mut transport =
@@ -929,13 +934,12 @@ impl PageRuntime {
                         cache.insert(href.clone(), body.clone());
                     }
                     dom.modules.insert(href.clone(), body.clone());
-                    return Ok((href, body));
+                    return Ok(Some((href, body)));
                 }
             }
-            let code = Err(NetError::InvalidUrl(format!(
+            Err(NetError::InvalidUrl(format!(
                 "External script not found: {href}"
-            )))?;
-            Ok((href, code))
+            )))
         })?
         .map_err(RuntimeError::from)
     }
@@ -1521,38 +1525,77 @@ impl PageRuntime {
         if let Some(error) = self.stop_reason() {
             return Err(error);
         }
-        if let Some(ref dom_rc) = self.dom {
+        let external = if let Some(dom_rc) = &self.dom {
             let mut dom = dom_rc.borrow_mut();
-            if dom.evaluated_modules.contains(module_url) {
-                return Ok(());
+            if dom.inline_module_bases.contains_key(module_url) {
+                false
+            } else {
+                // Only completed, successful entries can skip the engine entirely.
+                if dom.evaluated_modules.contains(module_url) {
+                    return Ok(());
+                }
+                dom.modules
+                    .entry(module_url.to_owned())
+                    .or_insert_with(|| source.to_owned());
+                true
             }
-            dom.evaluated_modules.insert(module_url.to_owned());
-            dom.modules
-                .entry(module_url.to_owned())
-                .or_insert_with(|| source.to_owned());
-        }
+        } else {
+            false
+        };
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
         let promise_res = engine.context.with(|ctx| -> Result<_, RuntimeError> {
             let compiled = (|| -> rquickjs::Result<_> {
-                let module = Module::declare(ctx.clone(), module_url, source)?;
-                // As in the loader, only source with an import keyword can access import.meta.
-                if source.contains("import") {
-                    if let Some(dom) = &self.dom {
-                        let state = dom.borrow();
-                        let url = state
-                            .inline_module_bases
-                            .get(module_url)
-                            .map_or(module_url, String::as_str);
-                        dom_bridge::set_module_meta(&ctx, &module, url, dom)?;
-                    } else {
-                        module.meta()?.set("url", module_url)?;
+                let cached = if external {
+                    let name = std::ffi::CString::new(module_url)?;
+                    // QuickJS returns an owned evaluation promise, an exception, or undefined on a miss.
+                    let value = unsafe {
+                        Value::from_raw(
+                            ctx.clone(),
+                            rquickjs::qjs::JS_EvalCachedModule(
+                                ctx.as_raw().as_ptr(),
+                                name.as_ptr(),
+                            ),
+                        )
+                    };
+                    if value.is_exception() {
+                        return Err(rquickjs::Error::Exception);
                     }
+                    value.into_promise()
+                } else {
+                    None
+                };
+                let promise = if let Some(promise) = cached {
+                    promise
+                } else {
+                    let module = Module::declare(ctx.clone(), module_url, source)?;
+                    // As in the loader, only source with an import keyword can access import.meta.
+                    if source.contains("import") {
+                        if let Some(dom) = &self.dom {
+                            let state = dom.borrow();
+                            let url = state
+                                .inline_module_bases
+                                .get(module_url)
+                                .map_or(module_url, String::as_str);
+                            dom_bridge::set_module_meta(&ctx, &module, url, dom)?;
+                        } else {
+                            module.meta()?.set("url", module_url)?;
+                        }
+                    }
+                    module.eval()?.1
+                };
+                let resolved = promise.state() == rquickjs::promise::PromiseState::Resolved;
+                if external
+                    && resolved
+                    && let Some(dom) = &self.dom
+                {
+                    dom.borrow_mut()
+                        .evaluated_modules
+                        .insert(module_url.to_owned());
                 }
-                let promise = module.eval()?.1;
                 if !report_to_window {
                     return Ok(Some(Persistent::save(&ctx, promise)));
                 }
-                if promise.state() != rquickjs::promise::PromiseState::Resolved {
+                if !resolved {
                     let report: Function = ctx.globals().get("__agentBrowserReportError")?;
                     // Observe even a top-level await that rejects in a later task.
                     // The intrinsic ignores page overrides of then and Symbol.species.

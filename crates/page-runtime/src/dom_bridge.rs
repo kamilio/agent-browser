@@ -142,7 +142,10 @@ impl BlobUrl {
             .bytes
             .strip_prefix(b"\xef\xbb\xbf")
             .unwrap_or(&self.bytes);
-        String::from_utf8(bytes.to_vec())
+        // QuickJS appends a NUL when compiling the source.
+        let mut source = Vec::with_capacity(bytes.len() + 1);
+        source.extend_from_slice(bytes);
+        String::from_utf8(source)
             .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
     }
 
@@ -624,7 +627,6 @@ impl Loader for PageModuleLoader {
             if dom.is_closed() {
                 return Err(Exception::throw_message(ctx, "Document is closed"));
             }
-            dom.evaluated_modules.insert(name.to_owned());
             if name.starts_with("blob:") {
                 let slot = unsafe { rquickjs::qjs::JS_GetModuleRequestDataSlot(ctx.as_raw().as_ptr()) };
                 if slot.is_null() {
@@ -1012,6 +1014,7 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
     // The engine checks keys during parsing for static imports and after reading
     // all option values for dynamic imports, before resolving either request.
     if unsafe {
+        rquickjs::qjs::JS_EnableWebModuleMap(ctx.as_raw().as_ptr());
         rquickjs::qjs::JS_SetSupportedImportAttribute(ctx.as_raw().as_ptr(), c"type".as_ptr())
     } < 0
     {
