@@ -944,7 +944,7 @@ fn build_tree(
                         let html = ensure_html(tree, &mut html_id, &mut stack, html_tag_idx)?;
                         for (k, v) in attributes {
                             if !tree.has_attribute(html, &k)? {
-                                let _ = tree.set_attribute(html, &k, &v);
+                                tree.set_parser_attribute(html, None, &k, &v)?;
                             }
                         }
                         continue;
@@ -959,7 +959,7 @@ fn build_tree(
                         )?;
                         for (k, v) in attributes {
                             if !tree.has_attribute(head, &k)? {
-                                let _ = tree.set_attribute(head, &k, &v);
+                                tree.set_parser_attribute(head, None, &k, &v)?;
                             }
                         }
                         if !stack.iter().any(|e| e.id == head) {
@@ -983,7 +983,7 @@ fn build_tree(
                         )?;
                         for (k, v) in attributes {
                             if !tree.has_attribute(body, &k)? {
-                                let _ = tree.set_attribute(body, &k, &v);
+                                tree.set_parser_attribute(body, None, &k, &v)?;
                             }
                         }
                         continue;
@@ -1279,18 +1279,12 @@ fn build_tree(
                     } else {
                         attr_k.as_str()
                     };
-                    if element_ns != HTML_NAMESPACE
-                        && let Some(attribute) = crate::foreign_attribute_namespace(final_k)
-                    {
-                        tree.set_attribute_ns(
-                            el_id,
-                            Some(attribute.namespace_uri),
-                            final_k,
-                            &attr_v,
-                        )?;
-                        continue;
-                    }
-                    let _ = tree.set_initial_attribute(el_id, final_k, &attr_v);
+                    let namespace = if element_ns == HTML_NAMESPACE {
+                        None
+                    } else {
+                        crate::foreign_attribute_namespace(final_k).map(|attr| attr.namespace_uri)
+                    };
+                    tree.set_parser_attribute(el_id, namespace, final_k, &attr_v)?;
                 }
                 if element_ns == HTML_NAMESPACE && adjusted_tag == "input" {
                     tree.reset_input_value(el_id)?;

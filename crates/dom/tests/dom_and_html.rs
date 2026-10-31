@@ -32,6 +32,33 @@ fn character_references_use_the_longest_match_and_respect_attribute_context() {
 }
 
 #[test]
+fn html_parser_keeps_tokenized_attribute_names_and_rejects_over_budget_values() {
+    let mut tree = parse_html_document(
+        "<html =h><body =b><p =a v:first=x =a=ignored>old",
+        "https://example.test/",
+        Some(DocumentLimits {
+            max_text_code_units: 80,
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    let root = tree.document_element().unwrap().unwrap();
+    let body = tree.body().unwrap().unwrap();
+    let p = tree.first_child(body).unwrap().unwrap();
+    assert_eq!(tree.get(root).unwrap().get_attribute("=h"), Some(""));
+    assert_eq!(tree.get(body).unwrap().get_attribute("=b"), Some(""));
+    assert_eq!(tree.get(p).unwrap().get_attribute("=a"), Some(""));
+    assert_eq!(tree.get(p).unwrap().get_attribute("v:first"), Some("x"));
+    tree.create_text(&"x".repeat(80 - tree.text_code_units() - 2))
+        .unwrap();
+    assert!(matches!(
+        set_inner_html(&mut tree, body, "<i title='too long'>"),
+        Err(DomError::ResourceLimit(_))
+    ));
+    assert_eq!(tree.first_child(body).unwrap(), Some(p));
+}
+
+#[test]
 fn fragment_cdata_uses_the_context_namespace_and_charges_merged_text() {
     use agent_browser_dom::NodeKind;
     let mut tree = DocumentTree::new(
