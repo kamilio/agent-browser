@@ -335,6 +335,8 @@ pub struct DocumentTree {
     limits: DocumentLimits,
     root: NodeId,
     nodes: BTreeMap<NodeId, DocumentNode>,
+    // Native rendering uses scalar text; the DOM also preserves unpaired UTF-16 units.
+    unpaired_data: BTreeMap<NodeId, Vec<u16>>,
     html_bases: Vec<NodeId>,
     text_code_units: usize,
     revision: u64,
@@ -398,6 +400,7 @@ impl DocumentTree {
             limits,
             root: root_id,
             nodes,
+            unpaired_data: BTreeMap::new(),
             html_bases: Vec::new(),
             text_code_units: 0,
             revision: 0,
@@ -504,6 +507,7 @@ impl DocumentTree {
         }
         self.closed = true;
         self.nodes.clear();
+        self.unpaired_data.clear();
         self.script_starts.clear();
         self.html_bases.clear();
         self.text_code_units = 0;
@@ -1103,8 +1107,30 @@ impl DocumentTree {
         Ok(self.get(element)?.has_attribute(name))
     }
 
+    pub fn unpaired_data(&self, id: NodeId) -> Option<&[u16]> {
+        self.unpaired_data.get(&id).map(Vec::as_slice)
+    }
+
+    pub fn set_data_utf16(&mut self, id: NodeId, units: Vec<u16>) -> Result<(), DomError> {
+        if let Ok(text) = String::from_utf16(&units) {
+            return self.set_data(id, &text);
+        }
+        if self.unpaired_data(id) == Some(&units) {
+            return Ok(());
+        }
+        let revision = self.revision;
+        self.set_data(id, &String::from_utf16_lossy(&units))?;
+        self.unpaired_data.insert(id, units);
+        self.revision = revision + 1;
+        Ok(())
+    }
+
     pub fn set_data(&mut self, node_id: NodeId, data: &str) -> Result<(), DomError> {
-        let node = self.get(node_id)?;
+        self.ensure_open()?;
+        let node = self
+            .nodes
+            .get_mut(&node_id)
+            .ok_or_else(|| DomError::NotFound(format!("Unknown DOM node {node_id}")))?;
         if !matches!(
             node.kind,
             NodeKind::Text | NodeKind::Comment | NodeKind::ProcessingInstruction
@@ -1121,7 +1147,8 @@ impl DocumentTree {
             ));
         }
         self.text_code_units = self.text_code_units + new_units - old_units;
-        self.nodes.get_mut(&node_id).unwrap().data = data.to_owned();
+        self.unpaired_data.remove(&node_id);
+        data.clone_into(&mut node.data);
         self.revision += 1;
         Ok(())
     }
@@ -1349,6 +1376,9 @@ impl DocumentTree {
                 self.create_doctype(&dt.name, &dt.public_id, &dt.system_id)?
             }
         };
+        if let Some(units) = self.unpaired_data.get(&id) {
+            self.unpaired_data.insert(cloned_id, units.clone());
+        }
         if deep {
             for child_id in node.children {
                 let cloned_child = self.clone_node(child_id, true)?;
@@ -1380,6 +1410,31 @@ impl DocumentTree {
                 Ok(out)
             }
         }
+    }
+
+    pub fn text_content_utf16(&self, id: NodeId) -> Result<Option<Vec<u16>>, DomError> {
+        if self.unpaired_data.is_empty() {
+            return Ok(None);
+        }
+        let node = self.get(id)?;
+        if !matches!(node.kind, NodeKind::Element | NodeKind::Fragment) {
+            return Ok(self.unpaired_data.get(&id).cloned());
+        }
+        let mut out = Vec::new();
+        let mut pending: Vec<_> = node.children.iter().rev().copied().collect();
+        while let Some(child) = pending.pop() {
+            let node = self.get(child)?;
+            if node.kind == NodeKind::Text {
+                if let Some(units) = self.unpaired_data(child) {
+                    out.extend_from_slice(units);
+                } else {
+                    out.extend(node.data.encode_utf16());
+                }
+            } else {
+                pending.extend(node.children.iter().rev().copied());
+            }
+        }
+        Ok(Some(out))
     }
 
     fn collect_text(&self, id: NodeId, out: &mut String) {

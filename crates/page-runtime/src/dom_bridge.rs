@@ -819,6 +819,49 @@ fn throw_dom_err(ctx: &Ctx<'_>, err: DomError) -> JsError {
     }
 }
 
+// QuickJS returns WTF-8 for an unpaired surrogate. Keep that exceptional case
+// in UTF-16 without converting ordinary browser strings twice.
+fn unpaired_units(ctx: &Ctx<'_>, text: &rquickjs::String<'_>) -> JsResult<Vec<u16>> {
+    unsafe {
+        let mut len = 0;
+        let raw =
+            rquickjs::qjs::JS_ToCStringLenUTF16(ctx.as_raw().as_ptr(), &mut len, text.as_raw());
+        if raw.is_null() {
+            return Err(JsError::Exception);
+        }
+        let units = std::slice::from_raw_parts(raw, len as usize).to_vec();
+        rquickjs::qjs::JS_FreeCStringUTF16(ctx.as_raw().as_ptr(), raw);
+        Ok(units)
+    }
+}
+
+fn js_utf16<'js>(ctx: Ctx<'js>, units: &[u16]) -> JsResult<rquickjs::Value<'js>> {
+    // QuickJS copies the slice into its own string.
+    unsafe {
+        let raw = rquickjs::qjs::JS_NewStringUTF16(
+            ctx.as_raw().as_ptr(),
+            units.as_ptr(),
+            units.len() as _,
+        );
+        if rquickjs::qjs::JS_IsException(raw) {
+            return Err(JsError::Exception);
+        }
+        Ok(rquickjs::Value::from_raw(ctx, raw))
+    }
+}
+
+fn js_node_data<'js>(
+    ctx: Ctx<'js>,
+    tree: &DocumentTree,
+    id: NodeId,
+) -> JsResult<rquickjs::Value<'js>> {
+    if let Some(units) = tree.unpaired_data(id) {
+        return js_utf16(ctx, units);
+    }
+    let node = tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+    Ok(rquickjs::String::from_str(ctx, &node.data)?.into_value())
+}
+
 fn throw_net_err(ctx: &Ctx<'_>, err: NetError) -> JsError {
     Exception::throw_message(ctx, &err.to_string())
 }
@@ -1233,6 +1276,7 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                             || a.tag_name != b.tag_name
                             || a.namespace_uri != b.namespace_uri
                             || a.data != b.data
+                            || dom.tree.unpaired_data(left) != dom.tree.unpaired_data(right)
                             || a.doctype != b.doctype
                             || a.attributes.len() != b.attributes.len()
                             || a.attributes.iter().enumerate().any(|(index, (_, value))| {
@@ -1424,6 +1468,50 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
     {
         let st = state.clone();
         host.set(
+            "createDataNode",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>,
+                      kind: u8,
+                      text: rquickjs::String<'_>,
+                      target: rquickjs::function::Opt<String>| {
+                    let mut dom = st.borrow_mut();
+                    let (data, units) = match text.to_string() {
+                        Ok(data) => (data, None),
+                        Err(JsError::Utf8(_)) => {
+                            let units = unpaired_units(&ctx, &text)?;
+                            (String::from_utf16_lossy(&units), Some(units))
+                        }
+                        Err(err) => return Err(err),
+                    };
+                    let id = match kind {
+                        3 => dom.tree.create_text(&data),
+                        7 => dom.tree.create_processing_instruction(
+                            target.0.as_deref().unwrap_or(""),
+                            &data,
+                        ),
+                        8 => dom.tree.create_comment(&data),
+                        _ => {
+                            return Err(Exception::throw_type(
+                                &ctx,
+                                "Invalid character data node type",
+                            ));
+                        }
+                    }
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                    if let Some(units) = units {
+                        dom.tree
+                            .set_data_utf16(id, units)
+                            .map_err(|e| throw_dom_err(&ctx, e))?;
+                    }
+                    Ok(id.0)
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
             "createNode",
             Function::new(
                 ctx.clone(),
@@ -1439,11 +1527,6 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                             };
                             dom.tree.create_element_ns(ns, &arg2)
                         }
-                        "text" => dom.tree.create_text(&arg1),
-                        "processingInstruction" => {
-                            dom.tree.create_processing_instruction(&arg1, &arg2)
-                        }
-                        "comment" => dom.tree.create_comment(&arg1),
                         "fragment" => dom.tree.create_fragment(),
                         _ => Err(DomError::InvalidInput("Invalid createNode kind".to_owned())),
                     }
@@ -1824,19 +1907,9 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                             .get(nid)
                             .map_err(|e| throw_dom_err(&ctx, e))?
                             .node_name()),
-                        "getData" => Ok(dom
-                            .tree
-                            .get(nid)
-                            .map_err(|e| throw_dom_err(&ctx, e))?
-                            .data
-                            .clone()),
                         "getChildText" => dom
                             .tree
                             .child_text_content(nid)
-                            .map_err(|e| throw_dom_err(&ctx, e)),
-                        "getText" => dom
-                            .tree
-                            .text_content(nid)
                             .map_err(|e| throw_dom_err(&ctx, e)),
                         "getInnerHTML" => serialize_html(&dom.tree, nid, false, None)
                             .map_err(|e| throw_dom_err(&ctx, e)),
@@ -1852,26 +1925,59 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
     {
         let st = state.clone();
         host.set(
+            "getData",
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64| {
+                js_node_data(ctx, &st.borrow().tree, NodeId(id))
+            })?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "textContent",
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64| {
+                let dom = st.borrow();
+                let id = NodeId(id);
+                if let Some(units) = dom
+                    .tree
+                    .text_content_utf16(id)
+                    .map_err(|e| throw_dom_err(&ctx, e))?
+                {
+                    return js_utf16(ctx, &units);
+                }
+                let text = dom
+                    .tree
+                    .text_content(id)
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                Ok(rquickjs::String::from_str(ctx, &text)?.into_value())
+            })?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
             "setData",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, id: u64, data: String, observed: bool| {
+                move |ctx: Ctx<'js>, id: u64, data: rquickjs::String<'js>, observed: bool| {
                     let mut dom = st.borrow_mut();
                     let id = NodeId(id);
                     let old = if observed {
-                        Some(
-                            dom.tree
-                                .get(id)
-                                .map_err(|e| throw_dom_err(&ctx, e))?
-                                .data
-                                .clone(),
-                        )
+                        Some(js_node_data(ctx.clone(), &dom.tree, id)?)
                     } else {
                         None
                     };
-                    dom.tree
-                        .set_data(id, &data)
-                        .map_err(|e| throw_dom_err(&ctx, e))?;
+                    let buffer = data.clone().to_cstring()?;
+                    // The buffer owns these bytes until drop. Validate them: QuickJS
+                    // represents lone surrogates with three bytes that are not UTF-8.
+                    let bytes = unsafe {
+                        std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), buffer.len())
+                    };
+                    match std::str::from_utf8(bytes) {
+                        Ok(text) => dom.tree.set_data(id, text),
+                        Err(_) => dom.tree.set_data_utf16(id, unpaired_units(&ctx, &data)?),
+                    }
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
                     Ok::<_, JsError>(old)
                 },
             )?,
@@ -1887,11 +1993,31 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                 move |ctx: Ctx<'_>,
                       id: i64,
                       op: String,
-                      arg1: String,
+                      arg1: rquickjs::String<'js>,
                       arg2: String|
                       -> JsResult<()> {
                     let mut dom = st.borrow_mut();
                     let nid = NodeId(id as u64);
+                    let arg1 = match arg1.to_string() {
+                        Ok(text) => text,
+                        Err(JsError::Utf8(_)) if op == "setText" => {
+                            let units = unpaired_units(&ctx, &arg1)?;
+                            dom.tree
+                                .set_text_content(nid, &String::from_utf16_lossy(&units))
+                                .map_err(|e| throw_dom_err(&ctx, e))?;
+                            if let Some(child) = dom
+                                .tree
+                                .first_child(nid)
+                                .map_err(|e| throw_dom_err(&ctx, e))?
+                            {
+                                dom.tree
+                                    .set_data_utf16(child, units)
+                                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                            }
+                            return Ok(());
+                        }
+                        Err(err) => return Err(err),
+                    };
                     match op.as_str() {
                         "setText" => dom.tree.set_text_content(nid, &arg1),
                         "setInnerHTML" => set_inner_html(&mut dom.tree, nid, &arg1),
@@ -3777,6 +3903,9 @@ fn copy_node_between_trees(
         agent_browser_dom::NodeKind::Fragment => dst.create_fragment()?,
         _ => dst.create_fragment()?,
     };
+    if let Some(units) = src.unpaired_data(src_id) {
+        dst.set_data_utf16(new_id, units.to_vec())?;
+    }
     for &child in &node.children {
         let copied_child = copy_node_between_trees(src, child, dst)?;
         dst.append(new_id, copied_child)?;
@@ -5948,7 +6077,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
 
     // 10. MutationObserver, Range, and Selection
-    const activeMutationObservers = host.mutationObservers = new Set();
+    const activeMutationObservers = new Set();
+    host.hasMutationObservers = false;
 
     class MutationRecord {
         constructor(type, target, init = {}) {
@@ -5989,14 +6119,16 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 attributeFilter: Array.isArray(options.attributeFilter) ? options.attributeFilter.map(String) : null,
             });
             activeMutationObservers.add(this);
+            host.hasMutationObservers = true;
         }
         disconnect() {
             this._targets.clear();
             this._records = [];
             activeMutationObservers.delete(this);
+            host.hasMutationObservers = activeMutationObservers.size !== 0;
         }
         takeRecords() {
-            const out = this._records.slice();
+            const out = this._records;
             this._records = [];
             return out;
         }
@@ -6170,56 +6302,62 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return { root, charOffset: foundOffset, order: foundStep };
     }
 
-    class Range {
-        constructor() {
-            this.startContainer = globalThis.document;
-            this.startOffset = 0;
-            this.endContainer = globalThis.document;
-            this.endOffset = 0;
-            this.collapsed = true;
+    // Index character-data boundaries by node. Editing one node never walks
+    // unrelated ranges, and a retained node does not keep a Range alive.
+    const deadEndpoints = new FinalizationRegistry(({points, ref}) => points.delete(ref));
+    function moveBoundary(point, node, offset) {
+        if (point.node !== node) {
+            if (point.ref) {
+                host.rangeEndpoints.get(point.node).delete(point.ref);
+                deadEndpoints.unregister(point);
+                point.ref = null;
+            }
+            if (node instanceof CharacterData) {
+                const index = host.rangeEndpoints ??= new WeakMap();
+                let points = index.get(node);
+                if (!points) index.set(node, points = new Set());
+                const ref = point.ref = new WeakRef(point);
+                points.add(ref);
+                deadEndpoints.register(point, {points, ref}, point);
+            }
+            point.node = node;
         }
+        point.offset = offset;
+    }
+    class Range {
+        #start = {node: globalThis.document, offset: 0};
+        #end = {node: globalThis.document, offset: 0};
+        get startContainer() { return this.#start.node; }
+        get startOffset() { return this.#start.offset; }
+        get endContainer() { return this.#end.node; }
+        get endOffset() { return this.#end.offset; }
+        get collapsed() { return this.#start.node === this.#end.node && this.#start.offset === this.#end.offset; }
         setStart(node, offset) {
-            this.startContainer = node;
-            this.startOffset = Number(offset) || 0;
-            this.collapsed = this.startContainer === this.endContainer && this.startOffset === this.endOffset;
+            const point = this.#start;
+            offset >>>= 0;
+            if (point.node === node) point.offset = offset;
+            else moveBoundary(point, node, offset);
         }
         setEnd(node, offset) {
-            this.endContainer = node;
-            this.endOffset = Number(offset) || 0;
-            this.collapsed = this.startContainer === this.endContainer && this.startOffset === this.endOffset;
+            const point = this.#end;
+            offset >>>= 0;
+            if (point.node === node) point.offset = offset;
+            else moveBoundary(point, node, offset);
         }
         selectNode(node) {
             const parent = node && node.parentNode;
-            if (parent) {
-                const idx = (parent.childNodes || []).indexOf(node);
-                this.startContainer = parent;
-                this.endContainer = parent;
-                this.startOffset = Math.max(0, idx);
-                this.endOffset = Math.max(0, idx) + 1;
-            } else {
-                this.startContainer = node;
-                this.endContainer = node;
-                this.startOffset = 0;
-                this.endOffset = 1;
-            }
-            this.collapsed = false;
+            const idx = parent ? Math.max(0, parent.childNodes.indexOf(node)) : 0;
+            moveBoundary(this.#start, parent || node, idx);
+            moveBoundary(this.#end, parent || node, idx + 1);
         }
         selectNodeContents(node) {
-            this.startContainer = node;
-            this.endContainer = node;
-            this.startOffset = 0;
-            this.endOffset = node ? (node instanceof CharacterData ? node.length : (node.childNodes ? node.childNodes.length : 0)) : 0;
-            this.collapsed = this.startOffset === this.endOffset;
+            const length = node ? (node instanceof CharacterData ? node.length : node.childNodes.length) : 0;
+            moveBoundary(this.#start, node, 0);
+            moveBoundary(this.#end, node, length);
         }
         collapse(toStart = false) {
-            if (toStart) {
-                this.endContainer = this.startContainer;
-                this.endOffset = this.startOffset;
-            } else {
-                this.startContainer = this.endContainer;
-                this.startOffset = this.endOffset;
-            }
-            this.collapsed = true;
+            const {node, offset} = toStart ? this.#start : this.#end;
+            moveBoundary(toStart ? this.#end : this.#start, node, offset);
         }
         compareBoundaryPoints(how, sourceRange) {
             if (!(sourceRange instanceof Range)) throw new TypeError("Expected a Range");

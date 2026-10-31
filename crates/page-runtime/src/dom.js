@@ -780,13 +780,14 @@
         get textContent() {
             const nt = this.nodeType;
             if (nt === 9 || nt === 10) return null;
-            return host.getContent(this[ID], 'getText');
+            if (nt === 3 || nt === 7 || nt === 8) return host.getData(this[ID]);
+            return host.textContent(this[ID]);
         }
         set textContent(val) {
             const nt = this.nodeType;
             if (nt === 9 || nt === 10) return;
             if (nt === 3 || nt === 7 || nt === 8) {
-                setCharacterData(this, val == null ? '' : `${val}`);
+                setCharacterData(this, typeof val === 'string' ? val : val == null ? '' : `${val}`);
                 return;
             }
             const removedNodes = this.childNodes;
@@ -800,13 +801,13 @@
         }
         get nodeValue() {
             const nt = this.nodeType;
-            if (nt === 3 || nt === 7 || nt === 8) return host.getContent(this[ID], 'getData');
+            if (nt === 3 || nt === 7 || nt === 8) return host.getData(this[ID]);
             return null;
         }
         set nodeValue(val) {
             const nt = this.nodeType;
             if (nt === 3 || nt === 7 || nt === 8) {
-                setCharacterData(this, val == null ? '' : `${val}`);
+                setCharacterData(this, typeof val === 'string' ? val : val == null ? '' : `${val}`);
             }
         }
         hasChildNodes() { return host.navOne(this[ID], 'firstChild') !== 0; }
@@ -948,16 +949,57 @@
         walk(this);
     };
 
-    function setCharacterData(node, data) {
+    function setCharacterData(node, data, offset, removed, added) {
         const id = node[ID];
-        const observed = host.mutationObservers.size !== 0;
+        const observed = host.hasMutationObservers;
         const oldValue = host.setData(id, data, observed);
+        const points = host.rangeEndpoints?.get(node);
+        if (points) {
+            const end = offset + removed;
+            for (const ref of points) {
+                const point = ref.deref();
+                if (!point) continue;
+                if (offset === undefined) point.offset = 0;
+                else if (point.offset > offset) point.offset = point.offset <= end ? offset : point.offset + added - removed;
+            }
+        }
         if (observed) globalThis.__notifyMutation('characterData', node, {oldValue});
     }
+    function replaceCharacterData(node, offset, count, value) {
+        const old = host.getData(node[ID]);
+        if (offset > old.length) throw new DOMException('Offset exceeds character data length', 'IndexSizeError');
+        const end = Math.min(old.length, offset + count);
+        setCharacterData(node, old.slice(0, offset) + value + old.slice(end), offset, end - offset, value.length);
+    }
     class CharacterData extends Node {
-        get data() { return host.getContent(this[ID], 'getData'); }
-        set data(v) { setCharacterData(this, v === null ? '' : `${v}`); }
-        get length() { return this.data.length; }
+        get data() { return host.getData(this[ID]); }
+        set data(v) { setCharacterData(this, typeof v === 'string' ? v : v === null ? '' : `${v}`); }
+        get length() { return host.getData(this[ID]).length; }
+        substringData(offset, count) {
+            if (arguments.length < 2) throw new TypeError('Expected offset and count');
+            offset >>>= 0; count >>>= 0;
+            const data = host.getData(this[ID]);
+            if (offset > data.length) throw new DOMException('Offset exceeds character data length', 'IndexSizeError');
+            return data.slice(offset, offset + count);
+        }
+        appendData(value) {
+            if (!arguments.length) throw new TypeError('Expected data');
+            value = `${value}`;
+            const old = host.getData(this[ID]);
+            setCharacterData(this, old + value, old.length, 0, value.length);
+        }
+        insertData(offset, value) {
+            if (arguments.length < 2) throw new TypeError('Expected offset and data');
+            replaceCharacterData(this, offset >>> 0, 0, `${value}`);
+        }
+        deleteData(offset, count) {
+            if (arguments.length < 2) throw new TypeError('Expected offset and count');
+            replaceCharacterData(this, offset >>> 0, count >>> 0, '');
+        }
+        replaceData(offset, count, value) {
+            if (arguments.length < 3) throw new TypeError('Expected offset, count and data');
+            replaceCharacterData(this, offset >>> 0, count >>> 0, `${value}`);
+        }
         remove() { host.mutateTree('removeSelf', 0, this[ID], 0); }
         before(...nodes) {
             const parent = this.parentNode;
@@ -965,7 +1007,7 @@
             for (const n of nodes) {
                 const child = typeof n === 'object' && n !== null && (ID in n)
                     ? n
-                    : wrapNode(host.createNode('text', String(n), ''));
+                    : new Text(String(n));
                 parent.insertBefore(child, this);
             }
         }
@@ -976,7 +1018,7 @@
             for (const n of nodes) {
                 const child = typeof n === 'object' && n !== null && (ID in n)
                     ? n
-                    : wrapNode(host.createNode('text', String(n), ''));
+                    : new Text(String(n));
                 if (next) parent.insertBefore(child, next);
                 else parent.appendChild(child);
             }
@@ -989,19 +1031,29 @@
             for (const n of nodes) {
                 const child = typeof n === 'object' && n !== null && (ID in n)
                     ? n
-                    : wrapNode(host.createNode('text', String(n), ''));
+                    : new Text(String(n));
                 if (next) parent.insertBefore(child, next);
                 else parent.appendChild(child);
             }
         }
     }
 
-    class Text extends CharacterData {}
+    class Text extends CharacterData {
+        constructor(data = '') {
+            super();
+            registerNode(this, host.createDataNode(3, typeof data === 'string' ? data : `${data}`));
+        }
+    }
     class ProcessingInstruction extends CharacterData {
         constructor() { throw new TypeError('Illegal constructor'); }
         get target() { return host.getContent(this[ID], 'nodeName'); }
     }
-    class Comment extends CharacterData {}
+    class Comment extends CharacterData {
+        constructor(data = '') {
+            super();
+            registerNode(this, host.createDataNode(8, typeof data === 'string' ? data : `${data}`));
+        }
+    }
     class DocumentType extends Node {
         get name() { return this.nodeName; }
     }
@@ -1021,7 +1073,7 @@
             for (const n of nodes) {
                 const child = typeof n === 'object' && n !== null && (ID in n)
                     ? n
-                    : wrapNode(host.createNode('text', String(n), ''));
+                    : new Text(String(n));
                 this.appendChild(child);
             }
         }
@@ -1453,7 +1505,7 @@
             return null;
         }
         insertAdjacentText(where, text) {
-            const tn = wrapNode(host.createNode('text', String(text ?? ''), ''));
+            const tn = new Text(String(text ?? ''));
             this.insertAdjacentElement(where, tn);
         }
         getAttribute(name) {
@@ -1745,7 +1797,7 @@
             for (const n of nodes) {
                 const child = typeof n === 'object' && n !== null && (ID in n)
                     ? n
-                    : wrapNode(host.createNode('text', String(n), ''));
+                    : new Text(String(n));
                 this.appendChild(child);
             }
         }
@@ -1754,7 +1806,7 @@
             for (const n of nodes) {
                 const child = typeof n === 'object' && n !== null && (ID in n)
                     ? n
-                    : wrapNode(host.createNode('text', String(n), ''));
+                    : new Text(String(n));
                 if (first) this.insertBefore(child, first);
                 else this.appendChild(child);
             }
@@ -1771,7 +1823,7 @@
             for (const n of nodes) {
                 const child = typeof n === 'object' && n !== null && (ID in n)
                     ? n
-                    : wrapNode(host.createNode('text', String(n), ''));
+                    : new Text(String(n));
                 parent.insertBefore(child, this);
             }
         }
@@ -1782,7 +1834,7 @@
             for (const n of nodes) {
                 const child = typeof n === 'object' && n !== null && (ID in n)
                     ? n
-                    : wrapNode(host.createNode('text', String(n), ''));
+                    : new Text(String(n));
                 if (next) parent.insertBefore(child, next);
                 else parent.appendChild(child);
             }
@@ -1795,7 +1847,7 @@
             for (const n of nodes) {
                 const child = typeof n === 'object' && n !== null && (ID in n)
                     ? n
-                    : wrapNode(host.createNode('text', String(n), ''));
+                    : new Text(String(n));
                 if (next) parent.insertBefore(child, next);
                 else parent.appendChild(child);
             }
@@ -3193,14 +3245,20 @@
         createElementNS(ns, tag) {
             return wrapNode(host.createNode('elementNS', ns === null || ns === undefined ? '' : String(ns), String(tag)));
         }
-        createTextNode(data) { return wrapNode(host.createNode('text', String(data ?? ''), '')); }
+        createTextNode(data) {
+            if (!arguments.length) throw new TypeError('Expected text data');
+            return new Text(typeof data === 'string' ? data : `${data}`);
+        }
         createProcessingInstruction(target, data) {
             if (arguments.length < 2) throw new TypeError('Expected target and data');
             target = `${target}`; data = `${data}`;
             if (!xmlName.test(target) || data.includes('?>')) throw new DOMException('Invalid processing instruction', 'InvalidCharacterError');
-            return wrapNode(host.createNode('processingInstruction', target, data));
+            return wrapNode(host.createDataNode(7, data, target));
         }
-        createComment(data) { return wrapNode(host.createNode('comment', String(data ?? ''), '')); }
+        createComment(data) {
+            if (!arguments.length) throw new TypeError('Expected comment data');
+            return new Comment(typeof data === 'string' ? data : `${data}`);
+        }
         createDocumentFragment() { return wrapNode(host.createNode('fragment', '', '')); }
         createEvent(interfaceName) {
             if (!arguments.length) throw new TypeError('Expected an event interface');
@@ -3800,6 +3858,10 @@
         }
     }
 
+    function registerNode(obj, id) {
+        Object.defineProperty(obj, ID, { value: id, enumerable: false, writable: false, configurable: false });
+        nodeCache.set(id, obj);
+    }
     function wrapNode(id) {
         if (!id || id <= 0) return null;
         let existing = nodeCache.get(id);
@@ -3841,8 +3903,7 @@
         }
         const obj = Object.create(proto);
         if (proto === HTMLBodyElement.prototype || proto === HTMLFrameSetElement.prototype) bodyHandlers.add(obj);
-        Object.defineProperty(obj, ID, { value: id, enumerable: false, writable: false, configurable: false });
-        nodeCache.set(id, obj);
+        registerNode(obj, id);
         return obj;
     }
     globalThis.__agentBrowserEditText = function(el, text, start, end) {

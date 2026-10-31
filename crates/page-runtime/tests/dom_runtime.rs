@@ -582,6 +582,40 @@ fn reporting_a_classic_script_error_does_not_swallow_host_limits() {
 }
 
 #[test]
+fn character_data_preserves_utf16_and_updates_only_affected_range_boundaries() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<div></div>",
+        "https://example.test/",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const el = document.querySelector('div');
+        const broken = '\ud800x\udfff';
+        el.textContent = broken;
+        const text = el.firstChild, comment = document.createComment(broken);
+        const pi = document.createProcessingInstruction('x', broken);
+        el.append(comment, pi);
+        if (el.textContent !== broken || el.cloneNode(true).textContent !== broken ||
+            comment.nodeValue !== broken || pi.data !== broken ||
+            comment.isEqualNode(document.createComment('\ufffdx\ufffd'))) throw Error('lost code units');
+        const log = new MutationObserver(() => {}); log.observe(text, {characterDataOldValue:true});
+        const range = document.createRange(); range.setStart(text, 1); range.setEnd(text, 3);
+        text.replaceData(1, 1, 'abcd');
+        if (range.startOffset !== 1 || range.endOffset !== 6 || range.collapsed) throw Error('shift');
+        range.setStart(text, 3); text.deleteData(1, 5);
+        if (range.startOffset !== 1 || range.endOffset !== 1 || !range.collapsed) throw Error('clamp');
+        if (log.takeRecords().map(r => r.oldValue).join('|') !== broken+'|\ud800abcd\udfff') throw Error('old values');
+        range.selectNodeContents(comment); range.collapse(false);
+        text.appendData('123'); if (range.endOffset !== 3) throw Error('range moved with old node');
+        comment.nodeValue = 'x'; if (range.endOffset !== 0) throw Error('whole value replacement');
+        const arg = {toString(){ text.data = 'new'; return 'X'; }};
+        text.insertData(1, arg); if (text.data !== 'nXew') throw Error('conversion order');
+    "#).unwrap();
+}
+
+#[test]
 fn processing_instructions_preserve_target_and_character_data() {
     let mut page = PageRuntime::from_html(
         default_limits(),

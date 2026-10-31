@@ -6,6 +6,29 @@ use agent_browser_dom::{
 };
 
 #[test]
+fn character_data_limit_counts_utf16_and_failed_writes_preserve_unpaired_units() {
+    let limits = DocumentLimits {
+        max_text_code_units: 4,
+        ..DocumentLimits::default()
+    };
+    let mut tree = DocumentTree::new("https://example.test/", Some(limits)).unwrap();
+    let text = tree.create_text("").unwrap();
+    tree.set_data_utf16(text, vec![0xd800, 0x61]).unwrap();
+    let copy = tree.clone_node(text, false).unwrap();
+    let revision = tree.revision();
+    assert!(matches!(
+        tree.set_data_utf16(text, vec![0xdfff; 3]),
+        Err(DomError::ResourceLimit(_))
+    ));
+    assert_eq!(tree.revision(), revision);
+    assert_eq!(tree.text_code_units(), 4);
+    assert_eq!(tree.unpaired_data(text), Some([0xd800, 0x61].as_slice()));
+    tree.set_data(text, "�a").unwrap();
+    assert_eq!(tree.unpaired_data(text), None);
+    assert_eq!(tree.unpaired_data(copy), Some([0xd800, 0x61].as_slice()));
+}
+
+#[test]
 fn html_processing_instructions_preserve_position_and_leave_invalid_targets_as_comments() {
     let tree = parse_html_document(
         "<?xml version='1.0'?><html><?before><head></head><body><?script   value?><?a:b?><textarea><?raw?></textarea></body></html><?after>",

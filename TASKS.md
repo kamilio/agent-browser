@@ -150,6 +150,13 @@
   alternating runs; 65,000 nodeValue writes took 32 ms (59 before).
   Live Zoom captured both cameras and 3.99/4.00 audible seconds with no gap;
   the receiver verified departure and both browsers exited.
+  All nine CharacterData window fixtures pass, including edits that split and
+  rejoin surrogate pairs. Across 21 related pages, 239/247 assertions pass
+  (81 before); four Range pages stop during XML document setup. HTML serialization
+  still replaces lone surrogates. None of 11 medians rose over 11 alternating
+  release runs; 120,000 pairs of data and length reads took 32 ms (49 before).
+  Live Zoom captured both cameras and 4.00/4.01 audible seconds with zero gap;
+  the receiver verified departure and both browsers exited.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).
