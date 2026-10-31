@@ -241,12 +241,18 @@
   at 4.00/4.01 s with zero gaps, both cameras, verified departure and both exits.
   Inserted HTML and SVG modules now run as tasks; ordered modules and classics
   share the same queue. Of 85 upstream pages, 39 passed offline (35 before).
-  No previous pass was lost. A module dependency with
-  a bad MIME type still fires load instead of error on the script element.
+  No previous pass was lost.
   In 19 alternating release runs, inline classics took 68.41 vs 68.24 ms,
   parser modules 23.90 vs 24.25 ms and queued classics 44.20 vs 44.50 ms.
   Zoom captured both cameras, 3.99/4.00 audible seconds and no gaps; departure
   and both browser exits were verified.
+  A static module fetch failure now fires error on the script element; parse,
+  link and evaluation errors still reach the window. Across 20 upstream pages,
+  32/32 assertions passed offline (26 before), with the three deliberate missing
+  paths verified against WPT Git. In 21 alternating release runs, 1,000 failed
+  imports took 31.85 vs 34.90 ms and cached modules took 25.91 vs 35.92 ms.
+  Zoom captured both cameras and 4.00 audible seconds each way (maximum gaps
+  0/10 ms); the receiver verified departure and both browsers exited.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

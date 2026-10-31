@@ -1,20 +1,6 @@
 (() => {
     const EV_STATE = Object.getOwnPropertySymbols(new globalThis.Event('x'))[0];
 
-    globalThis.__agentBrowserBeginHostDispatch = function(targetId, type, bubbles, cancelable, rawPath) {
-        const ev = new globalThis.Event(type, { bubbles, cancelable });
-        const st = ev[EV_STATE];
-        const objPath = rawPath.map(id => id === 0 ? globalThis : globalThis.__agentBrowserWrapNode(id));
-        st.target = targetId === 0 ? globalThis : globalThis.__agentBrowserWrapNode(targetId);
-        st.path = objPath;
-        st.dispatching = true;
-        st.stopped = false;
-        st.immediate = false;
-        st.canceled = false;
-        st.isTrusted = true;
-        return ev;
-    };
-
     globalThis.__agentBrowserStepState = function(ev) {
         const st = ev[EV_STATE];
         return [st.stopped, st.immediate, st.canceled];

@@ -347,3 +347,47 @@ fn inserted_module_roots_enforce_cors_mime_integrity_and_utf8() {
         "é,load,error,error,error,é,load,error,load"
     );
 }
+
+#[test]
+fn module_elements_distinguish_static_fetch_failures_from_evaluation_rejections() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html_with_setup(
+        Limits { memory_bytes: 32 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        r#"<body><script>
+            const log = [];
+            window.addEventListener('error', e => { if (e.error) log.push(e.error.name); });
+            window.addEventListener('error', e => {
+                if (e.target.id === 'capture') e.target.onerror = () => log.push('captured');
+            }, true);
+            function insert(src) {
+                const s = document.createElement('script');
+                s.type = 'module'; s.src = src;
+                s.onload = () => log.push('load');
+                s.onerror = e => log.push(e.isTrusted ? 'error' : 'untrusted');
+                document.head.append(s);
+            }
+        </script>
+        <script type="module" src="/entry.js" onload="log.push('wrong load')" onerror="log.push('entry error')"></script>
+        <script type="module" onerror="log.push('inline error')">import 'data:text/plain,void%200';</script>
+        <script id="capture" type="module">import 'data:text/plain,no';</script>
+        <script type="module" src="/await.js" onload="log.push('await load')" onerror="log.push('wrong error')"></script>"#,
+        "https://page.test/", None, timeout,
+        |page| {
+            page.register_module("/entry.js", "import './late.js'; log.push('ran')")?;
+            page.register_module("/await.js", "await import('data:text/plain,bad')")
+        },
+    ).unwrap();
+    page.register_module("/late.js", "").unwrap();
+    page.evaluate("insert('/entry.js');", "retry.js", timeout)
+        .unwrap();
+    page.advance_timers(Duration::ZERO, timeout).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("log.join(',')", "check.js", timeout)
+            .unwrap(),
+        "entry error,inline error,captured,TypeError,await load,ran,load"
+    );
+    assert_eq!(
+        page.first_missing_offline_resource().unwrap().as_deref(),
+        Some("https://page.test/late.js")
+    );
+}

@@ -203,6 +203,7 @@ pub struct DomState {
     pub(crate) inline_module_bases: HashMap<String, String>,
     blob_urls: HashMap<String, Rc<BlobUrl>>,
     pub virtual_responses: HashMap<String, VirtualResponse>,
+    pub(crate) module_fetch_failed: std::cell::Cell<bool>,
     pub(crate) first_missing_offline_resource: Option<String>,
     pub local_storage: BTreeMap<String, String>,
     pub session_storage: BTreeMap<String, String>,
@@ -226,6 +227,11 @@ pub struct DomState {
 }
 
 impl DomState {
+    fn module_fetch_error(&self, ctx: &Ctx<'_>, message: &str) -> JsError {
+        self.module_fetch_failed.set(true);
+        Exception::throw_type(ctx, message)
+    }
+
     pub(crate) fn blob_module_source(&self, url: &str, limit: usize) -> Result<String, NetError> {
         let key = url.split('#').next().unwrap_or(url);
         let blob = self
@@ -347,6 +353,7 @@ impl DomState {
             inline_module_bases: HashMap::new(),
             blob_urls: HashMap::new(),
             virtual_responses: HashMap::new(),
+            module_fetch_failed: Default::default(),
             first_missing_offline_resource: None,
             local_storage: BTreeMap::new(),
             session_storage: BTreeMap::new(),
@@ -691,7 +698,7 @@ impl Resolver for PageModuleResolver {
                 }
                 dom.csp.allows_script_url(&doc_url, &resolved, None)
             })()
-            .map_err(|e| Exception::throw_type(ctx, &e.to_string()))?;
+            .map_err(|e| dom.module_fetch_error(ctx, &e.to_string()))?;
         }
         if blob {
             // Only a dynamic root has a slot. QuickJS owns its value through the queued load.
@@ -739,7 +746,7 @@ impl Loader for PageModuleLoader {
                 let slot = unsafe { rquickjs::qjs::JS_GetModuleRequestDataSlot(ctx.as_raw().as_ptr()) };
                 if slot.is_null() {
                     dom.blob_module_source(name, self.source_bytes_limit)
-                        .map_err(|e| Exception::throw_type(ctx, &e.to_string()))?
+                        .map_err(|e| dom.module_fetch_error(ctx, &e.to_string()))?
                 } else {
                     // The value was captured by the normalizer, never supplied by page code.
                     let data = unsafe {
@@ -749,7 +756,7 @@ impl Loader for PageModuleLoader {
                         )
                     };
                     if data.is_undefined() {
-                        return Err(Exception::throw_type(
+                        return Err(dom.module_fetch_error(
                             ctx,
                             "Revoked or unknown Blob module URL",
                         ));
@@ -759,11 +766,11 @@ impl Loader for PageModuleLoader {
                         .borrow()
                         .0
                         .module_source(self.source_bytes_limit)
-                        .map_err(|e| Exception::throw_type(ctx, &e.to_string()))?
+                        .map_err(|e| dom.module_fetch_error(ctx, &e.to_string()))?
                 }
             } else if name.starts_with("data:") {
                 crate::data_script_source(name, true, self.source_bytes_limit, None, encoding_rs::UTF_8)
-                    .map_err(|e| Exception::throw_type(ctx, &e.to_string()))?
+                    .map_err(|e| dom.module_fetch_error(ctx, &e.to_string()))?
             } else if let Some(code) = dom.script_source(name) {
                 code
             } else if dom.live_socket_enabled {
@@ -806,7 +813,7 @@ impl Loader for PageModuleLoader {
                         dom.remember_script(name.to_owned(), body.clone(), crossed_origin);
                         body
                     } else {
-                        return Err(Exception::throw_message(
+                        return Err(dom.module_fetch_error(
                             ctx,
                             &format!("Module not found: {name}"),
                         ));
@@ -815,14 +822,14 @@ impl Loader for PageModuleLoader {
             } else {
                 dom.first_missing_offline_resource
                     .get_or_insert_with(|| name.to_owned());
-                return Err(Exception::throw_type(
+                return Err(dom.module_fetch_error(
                     ctx,
                     &format!("Module not found: {name}"),
                 ));
             }
         };
         if source.len() > self.source_bytes_limit {
-            return Err(Exception::throw_message(
+            return Err(state_rc.borrow().module_fetch_error(
                 ctx,
                 "Module exceeds the source byte limit",
             ));

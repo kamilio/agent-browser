@@ -630,16 +630,15 @@ impl PageRuntime {
                                 if is_live_socket && eval_timeout.is_zero() {
                                     break;
                                 }
-                                if let Some((resolved_href, ext_code)) = script
-                                    && let Err(err) = page.evaluate_module_with_reporting(
-                                        &ext_code,
-                                        &resolved_href,
-                                        eval_timeout,
-                                        true,
-                                    ) && !is_live_socket
-                                {
-                                    return Err(err);
-                                }
+                                let fetched = if let Some((href, source)) = script {
+                                    match page.evaluate_module_with_reporting(&source, &href, eval_timeout, true) {
+                                        Ok(fetched) => fetched,
+                                        Err(err) if !is_live_socket => return Err(err),
+                                        Err(_) => continue,
+                                    }
+                                } else {
+                                    true // An already evaluated module still fires load.
+                                };
                                 let load_evt_timeout = if is_live_socket {
                                     Duration::from_millis(250)
                                 } else {
@@ -647,7 +646,7 @@ impl PageRuntime {
                                 };
                                 let _ = page.dispatch_event(
                                     EventTargetId::Node(node_id),
-                                    "load",
+                                    if fetched { "load" } else { "error" },
                                     false,
                                     false,
                                     load_evt_timeout,
@@ -678,11 +677,12 @@ impl PageRuntime {
                                 .insert(mod_url.clone(), dom.document_base()?.into_owned());
                             Ok(())
                         })??;
-                        if let Err(err) =
-                            page.evaluate_module_with_reporting(&code, &mod_url, timeout, true)
-                            && !is_live_socket
-                        {
-                            return Err(err);
+                        match page.evaluate_module_with_reporting(&code, &mod_url, timeout, true) {
+                            Ok(false) => {
+                                page.dispatch_event(EventTargetId::Node(node_id), "error", false, false, timeout)?;
+                            }
+                            Err(err) if !is_live_socket => return Err(err),
+                            _ => {}
                         }
                     }
                 }
@@ -1199,7 +1199,7 @@ impl PageRuntime {
         module_url: &str,
         timeout: Duration,
     ) -> Result<(), RuntimeError> {
-        self.evaluate_module_with_reporting(source, module_url, timeout, false)
+        self.evaluate_module_with_reporting(source, module_url, timeout, false).map(|_| ())
     }
 
     fn evaluate_module_with_reporting(
@@ -1208,7 +1208,7 @@ impl PageRuntime {
         module_url: &str,
         timeout: Duration,
         report_to_window: bool,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<bool, RuntimeError> {
         if self.is_closed() {
             return Err(RuntimeError::Closed);
         }
@@ -1683,18 +1683,21 @@ impl PageRuntime {
         source: &str,
         module_url: &str,
         report_to_window: bool,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<bool, RuntimeError> {
         if let Some(error) = self.stop_reason() {
             return Err(error);
         }
         let external = if let Some(dom_rc) = &self.dom {
             let mut dom = dom_rc.borrow_mut();
+            // Only source acquisition during this synchronous graph walk can fail the element.
+            // Rejections from evaluation (including await import()) remain script exceptions.
+            dom.module_fetch_failed.set(false);
             if dom.inline_module_bases.contains_key(module_url) {
                 false
             } else {
                 // Only completed, successful entries can skip the engine entirely.
                 if dom.evaluated_modules.contains(module_url) {
-                    return Ok(());
+                    return Ok(true);
                 }
                 dom.modules
                     .entry(module_url.to_owned())
@@ -1705,6 +1708,7 @@ impl PageRuntime {
             false
         };
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
+        let mut fetched = true;
         let promise_res = engine.context.with(|ctx| -> Result<_, RuntimeError> {
             let compiled = (|| -> rquickjs::Result<_> {
                 let cached = if external {
@@ -1780,6 +1784,12 @@ impl PageRuntime {
             })();
             match compiled {
                 Ok(promise) => Ok(promise),
+                Err(rquickjs::Error::Exception) if report_to_window
+                    && self.dom.as_ref().is_some_and(|dom| dom.borrow().module_fetch_failed.get()) => {
+                    ctx.catch();
+                    fetched = false;
+                    Ok(None)
+                }
                 Err(error) => {
                     self.script_exception(
                         &ctx,
@@ -1796,7 +1806,7 @@ impl PageRuntime {
         });
         self.drain_jobs(engine)?;
         let Some(promise) = promise_res? else {
-            return Ok(());
+            return Ok(fetched);
         };
         engine.context.with(|ctx| {
             let promise = promise
@@ -1805,7 +1815,7 @@ impl PageRuntime {
             if let Some(Err(error)) = promise.result::<Value<'_>>() {
                 self.script_exception(&ctx, error, ScriptErrors::Propagate)?;
             }
-            Ok(())
+            Ok(true)
         })
     }
 
@@ -1850,15 +1860,18 @@ impl PageRuntime {
                                 ScriptErrors::Report
                             };
                             self.execute(&script.code, &script.url, errors, Some(id))?;
+                            "load"
                         }
                         dom_bridge::PreparedKind::ExternalModule | dom_bridge::PreparedKind::InlineModule => {
-                            self.execute_module_internal(&script.code, &script.url, true)?;
-                            if kind == dom_bridge::PreparedKind::InlineModule {
+                            if !self.execute_module_internal(&script.code, &script.url, true)? {
+                                "error"
+                            } else if kind == dom_bridge::PreparedKind::InlineModule {
                                 continue;
+                            } else {
+                                "load"
                             }
                         }
                     }
-                    "load"
                 } else {
                     "error"
                 };
@@ -1924,11 +1937,9 @@ impl PageRuntime {
         }
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
         let dom = self.dom.as_ref().ok_or(RuntimeError::Closed)?;
-        let path = {
+        let (path, no_listeners) = {
             let borrow = dom.borrow();
-            borrow
-                .events
-                .compute_path(&borrow.tree, target, type_name)?
+            (borrow.events.compute_path(&borrow.tree, target, type_name)?, borrow.events.listener_count() == 0)
         };
         let encode_target = |t: EventTargetId| -> i64 {
             match t {
@@ -1939,21 +1950,26 @@ impl PageRuntime {
         let raw_path: Vec<i64> = path.iter().copied().map(encode_target).collect();
         let target_raw = encode_target(target);
 
-        let persistent_ev: Persistent<Value<'static>> = engine.context.with(|ctx| {
+        let persistent_ev = engine.context.with(|ctx| {
             let begin: Function = ctx
                 .globals()
                 .get("__agentBrowserBeginHostDispatch")
                 .catch(&ctx)
                 .map_err(|e| RuntimeError::JavaScript(e.to_string()))?;
             let ev: Value = begin
-                .call((target_raw, type_name, bubbles, cancelable, raw_path))
+                .call((target_raw, type_name, bubbles, cancelable, raw_path, no_listeners))
                 .catch(&ctx)
                 .map_err(|e| {
                     self.stop_reason()
                         .unwrap_or_else(|| RuntimeError::JavaScript(e.to_string()))
                 })?;
-            Ok::<_, RuntimeError>(Persistent::save(&ctx, ev))
+            Ok::<_, RuntimeError>((!ev.is_null()).then(|| Persistent::save(&ctx, ev)))
         })?;
+
+        let Some(persistent_ev) = persistent_ev else {
+            self.drain_jobs(engine)?;
+            return Ok(true);
+        };
 
         let mut first_error: Option<RuntimeError> = None;
 

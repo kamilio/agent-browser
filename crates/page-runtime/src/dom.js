@@ -609,6 +609,20 @@
         return nodeCache.get(targetId) ?? wrapNode(targetId);
     }
 
+    globalThis.__agentBrowserBeginHostDispatch = function(id, type, bubbles, cancelable, rawPath, noListeners) {
+        // An unwrapped target has no assigned handler. Without an attribute or a
+        // capture listener, its non-bubbling event cannot be observed.
+        if (noListeners && !bubbles && id && !nodeCache.has(id) && !host.hasAttr(id, 'on' + type)) return null;
+        const event = new Event(type, { bubbles, cancelable });
+        const st = event[EV_STATE];
+        st.path = rawPath.map(resolveTargetObject);
+        st.target = st.path[0];
+        st.stopped = st.immediate = st.canceled = false;
+        st.dispatching = true;
+        st.isTrusted = true;
+        return event;
+    };
+
     let reportingListenerError = false;
     function reportListenerError(error, location, muted = false) {
         // Listener exceptions are reported to the window, not to dispatchEvent's
