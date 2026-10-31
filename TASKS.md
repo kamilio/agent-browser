@@ -13,20 +13,20 @@
 
 ## Current status
 
-- At WPT `b05966edb580`, six Wasm memory fixtures pass 48/54 checks on
-  clean sources (12/54 before). Shared fixed buffers keep their lengths and
-  alias the same atomic writes after growth. Two ordinary-buffer detachment
-  checks pass with existing working-tree changes (50/54); four shared buffer
-  conversion checks remain open. Six Web Audio buffer fixtures pass 133/138
-  (126/138 before), including all 62 channel-copy checks. Source-node
+- Across all 11 Wasm memory fixtures at WPT `b05966edb580`, the clean
+  build passes 59/72 checks (48/72 before). Memory accepts `minimum` or `initial`
+  and reflects its current size, declared maximum and sharing mode. Shared
+  fixed buffers alias the same bytes across growth. Two ordinary-buffer
+  detachment checks pass with existing working-tree changes (61/72);
+  11 fixed/resizable buffer conversion checks remain open. Six Web Audio
+  fixtures pass 133/138, including all 62 channel-copy checks; source-node
   acquisition and offline rendering remain open.
-  In 23 paired Linux release runs, 1,500 shared growth operations used
-  26.7 vs 89.6 ms CPU; paired median differences for 1,500 constructions
-  were +0.10 ms with spare capacity, +0.22 ms at fixed capacity, and
-  +0.04 ms for ordinary memories.
-  Live Zoom on the working release captured both cameras; received audio
-  lasted 4.02 s and 3.98 s with no measured gap. The receiver saw both bots
-  leave and both browsers exited.
+  In 23 paired Linux release runs, clean-build CPU differences for 60,000
+  ordinary constructions, 12,000 shared constructions and 6,000 shared grows
+  were −2.56, +0.30 and +0.24 ms respectively (paired medians). On the working
+  release they were −3.60, −1.24 and −0.68 ms.
+  Live Zoom captured both cameras and four seconds of audio each way with
+  no measured gap. Both participants left and both browsers exited.
 - WPT goal: pass the full upstream suite while preserving Zoom behavior and
   performance. At WPT `b05966edb580`, the browser passed all 2,024 constructor,
   setter, origin, query, static method, JSON and setter-whitespace subtests

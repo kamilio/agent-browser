@@ -351,6 +351,7 @@ struct JSRuntime {
     void *wasm_reservation;
     uint32_t wasm_capacity, wasm_cached_bytes;
 #endif
+    JSValue wasm_owner_key; /* private symbol, shared by all fixed views */
     JSArenaState arena_state;
     const char *rt_info;
 
@@ -2381,6 +2382,7 @@ JSRuntime *JS_NewRuntime2(const JSMallocFunctions *mf, void *opaque)
     if (!rt)
         return NULL;
     rt->mf = *mf;
+    rt->wasm_owner_key = JS_UNDEFINED;
     if (!rt->mf.js_malloc_usable_size) {
         /* use dummy function if none provided */
         rt->mf.js_malloc_usable_size = js_malloc_usable_size_unknown;
@@ -2705,6 +2707,7 @@ void JS_FreeRuntime(JSRuntime *rt)
     int i;
 
     rt->in_free = true;
+    JS_FreeValueRT(rt, rt->wasm_owner_key);
     js_drop_wasm_reservation(rt);
     if (rt->pending_site.func)
         JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_FUNCTION_BYTECODE, rt->pending_site.func));
@@ -59740,13 +59743,18 @@ JSValue JS_NewSharedWasmView(JSContext *ctx, JSValueConst owner, uint32_t len)
     JSValue view = JS_NewArrayBuffer(ctx, storage->data, len, 0, NULL, NULL, true);
     if (JS_IsException(view))
         return view;
-    JSValue key = JS_NewSymbolFromAtom(ctx, JS_ATOM_SharedArrayBuffer, JS_ATOM_TYPE_PRIVATE);
-    if (JS_IsException(key) || JS_DefinePrivateField(ctx, view, key, js_dup(owner)) < 0) {
-        JS_FreeValue(ctx, key);
+    if (!JS_IsSymbol(ctx->rt->wasm_owner_key)) {
+        JSValue key = JS_NewSymbolFromAtom(ctx, JS_ATOM_SharedArrayBuffer, JS_ATOM_TYPE_PRIVATE);
+        if (JS_IsException(key)) {
+            JS_FreeValue(ctx, view);
+            return key;
+        }
+        ctx->rt->wasm_owner_key = key;
+    }
+    if (JS_DefinePrivateField(ctx, view, ctx->rt->wasm_owner_key, js_dup(owner)) < 0) {
         JS_FreeValue(ctx, view);
         return JS_EXCEPTION;
     }
-    JS_FreeValue(ctx, key);
 #if defined(MAP_ANONYMOUS) || defined(_WIN32)
     if (mapped && !js_commit_wasm_mapping(ctx, storage, len)) {
         JS_FreeValue(ctx, view);

@@ -66,3 +66,48 @@ fn shared_memory_views_keep_their_storage_and_respect_the_page_budget() {
     )
     .unwrap();
 }
+
+#[test]
+fn reflected_memory_type_tracks_successful_growth_and_omits_undeclared_limits() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 1 << 20,
+            source_bytes: 1 << 20,
+        },
+        "<!doctype html>",
+        "https://memory.test/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
+        const zero = new WebAssembly.Memory({initial: -0, maximum: -0}).type();
+        if (!Object.is(zero.maximum, 0)) throw Error('negative zero maximum');
+        const steps = [];
+        const memory = new WebAssembly.Memory({
+            get initial() { steps.push('initial'); },
+            get minimum() { steps.push('minimum'); return { valueOf() { steps.push('coerce'); return 1.9; } }; },
+            get maximum() { steps.push('maximum'); },
+        });
+        if (steps.join() !== 'initial,minimum,coerce,maximum' || memory.grow(-0.5) !== 1)
+            throw Error('page count conversion');
+        const type = memory.type();
+        if (Object.hasOwn(type, 'maximum') || type.minimum !== 1 || type.shared !== false)
+            throw Error('declared limits');
+        type.minimum = 99;
+        Object.defineProperty(memory.buffer, 'byteLength', {get() { throw Error('expando'); }});
+        if (memory.grow({valueOf() { memory.grow(1); return 1; }}) !== 2 ||
+            memory.type().minimum !== 3) throw Error('size after reentrant growth');
+        const shared = new WebAssembly.Memory({initial: 0, maximum: 1, shared: true});
+        shared.grow(1);
+        let failed = false;
+        try { shared.grow(1); } catch (e) { failed = e instanceof RangeError; }
+        if (!failed || shared.type().minimum !== 1 || shared.type().maximum !== 1 ||
+            shared.type().shared !== true) throw Error('failed growth changed type');
+        "#,
+        "memory-type.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+}
