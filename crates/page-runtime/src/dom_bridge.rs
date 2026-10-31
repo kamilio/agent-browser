@@ -1359,12 +1359,15 @@ pub fn install_dom_bindings<'js>(
         "decodeXhrText",
         Function::new(
             ctx.clone(),
-            |view: rquickjs::TypedArray<'_, u8>, label: String| {
-                let encoding = encoding_rs::Encoding::for_label(label.as_bytes())
-                    .unwrap_or(encoding_rs::UTF_8);
+            |view: rquickjs::TypedArray<'_, u8>, label: Option<String>| {
                 // No calls into JS while borrowing the response bytes.
                 let bytes = unsafe { view.as_bytes() }.unwrap_or_default();
-                encoding.decode(bytes).0.into_owned()
+                if let Some(label) = label {
+                    encoding_rs::Encoding::for_label(label.as_bytes()).unwrap_or(encoding_rs::UTF_8)
+                        .decode(bytes).0.into_owned()
+                } else {
+                    agent_browser_dom::decode_document(bytes, None, false, None).0.into_owned()
+                }
             },
         )?,
     )?;
@@ -4403,7 +4406,7 @@ pub fn install_dom_bindings<'js>(
             rquickjs::String::from_str(ctx, value)
         })?)?;
         let st = state.clone();
-        host.set("parseResponseDocument", Function::new(ctx.clone(), move |ctx: Ctx<'_>, source: rquickjs::Value<'_>, url: String, html: bool, scripting: bool, label: Option<String>, parent: String| -> JsResult<_> {
+        host.set("parseResponseDocument", Function::new(ctx.clone(), move |ctx: Ctx<'_>, source: rquickjs::Value<'_>, url: String, html: bool, scripting: bool, label: Option<String>, parent: Option<String>| -> JsResult<_> {
             let markup;
             let view;
             let bytes = if source.is_string() {
@@ -4414,11 +4417,18 @@ pub fn install_dom_bindings<'js>(
                 // The bytes are decoded and parsed without invoking JavaScript.
                 unsafe { view.as_bytes() }.unwrap_or_default()
             };
-            let (text, encoding) = agent_browser_dom::decode_document(bytes, label.as_deref(), html, Some(&parent));
+            let (text, encoding) = agent_browser_dom::decode_document(bytes, label.as_deref(), html, Some(parent.as_deref().unwrap_or("UTF-8")));
             let mut dom = st.borrow_mut();
             let doc = if html { dom.tree.parse_secondary_html_document(&text, &url, scripting) }
-                else { dom.tree.parse_xml_document(&text, &url) }.map_err(|e| throw_dom_err(&ctx, e))?;
-            Ok(rquickjs::convert::List((doc.0, encoding)))
+                else if parent.is_some() { dom.tree.parse_xml_document(&text, &url) }
+                else {
+                    // XHR exposes no document for malformed XML. Navigation exposes a parser error document.
+                    match dom.tree.parse_well_formed_xml_document(&text, &url) {
+                        Err(DomError::SyntaxError(_) | DomError::InvalidInput(_) | DomError::HierarchyRequest(_) | DomError::Namespace(_)) => return Ok(None),
+                        result => result,
+                    }
+                }.map_err(|e| throw_dom_err(&ctx, e))?;
+            Ok(Some(rquickjs::convert::List((doc.0, encoding))))
         })?)?;
         let st = state.clone();
         host.set("parseDocument", Function::new(ctx.clone(), move |ctx: Ctx<'_>, markup: String, url: String, html: bool, scripting: bool| {
@@ -7395,6 +7405,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return origFetch(input, init);
     };
 
+    const isXmlMime = type => type==='text/xml' || type==='application/xml' || type.endsWith('+xml');
     const xhrListeners = host.jsListenerKey;
     const forbiddenXhrHeaders = new Set(host.forbiddenXhrHeaders);
     const httpToken = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -7422,15 +7433,26 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         #state=0;
         #pending=null;
         #blob;
-        #headers; #respHeaders;
-        #text=''; #base64=''; #value; #decoded; #override;
+        #headers; #respHeaders; #upload;
+        #text=''; #base64=''; #type=''; #value; #decoded; #override;
         #credentials=false;
-        constructor() {
-            super();
-            this.upload=new XMLHttpRequestUpload();
-            this.status=0; this.statusText=''; this.responseURL=''; this.responseType='';
-        }
+        #status=0; #statusText=''; #url='';
+        get status() { return this.#status; }
+        get statusText() { return this.#statusText; }
+        get responseURL() { return this.#url; }
+        get upload() { return this.#upload ??= new XMLHttpRequestUpload(); }
         get readyState() { return this.#state; }
+        get responseType() { return this.#type; }
+        set responseType(value) {
+            if (typeof value!=='string') value=`${value}`;
+            switch (value) {
+                case '': case 'text': case 'json': case 'document': case 'arraybuffer': case 'blob': break;
+                default: return;
+            }
+            if (this.#state>=3) throw new DOMException('Response body already loading','InvalidStateError');
+            if (this._async===false) throw new DOMException('Synchronous window request','InvalidAccessError');
+            this.#type=value;
+        }
         get withCredentials() { return this.#credentials; }
         set withCredentials(value) {
             if (this.#state>1 || this.#pending) throw new DOMException('Request in progress','InvalidStateError');
@@ -7451,34 +7473,55 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const type=this.#respHeaders?.['content-type'] ?? '';
             const label=this.#override?.[1] ?? (type.includes(';') && type!=='text/plain; charset=utf-8' &&
                 type!=='application/json; charset=utf-8' ? host.parseXhrMime(type)?.[1] : undefined);
+            // Only the default responseType consults an XML declaration when decoding text.
+            const first=this.#text.charCodeAt(0);
+            if (!this.#type && !label && (first===60 || first===0) && (this.#text.startsWith('<?xml') ||
+                this.#text.startsWith('<\0?\0') || this.#text.startsWith('\0<\0?'))) {
+                const original=host.parseXhrMime(type);
+                const mime=(this.#override?.[0] ?? original?.[0] ?? 'text/xml').split(';')[0];
+                if (!original?.[1] && isXmlMime(mime)) return this.#decoded=host.decodeXhrText(this.#bytes(),null);
+            }
             // The host already supplies UTF-8 text. A UTF-16 BOM starts with an invalid UTF-8 byte.
-            if ((!label || /^utf-8$/i.test(label)) && !(this.#base64 && this.#text.charCodeAt(0)===0xfffd)) {
-                return this.#decoded=this.#text.charCodeAt(0)===0xfeff ? this.#text.slice(1) : this.#text;
+            if ((!label || /^utf-8$/i.test(label)) && !(this.#base64 && first===0xfffd)) {
+                return this.#decoded=first===0xfeff ? this.#text.slice(1) : this.#text;
             }
             return this.#decoded=host.decodeXhrText(this.#bytes(),label || 'utf-8');
         }
         get responseText() {
-            if (this.responseType && this.responseType!=='text') throw new DOMException('Non-text response','InvalidStateError');
+            if (this.#type && this.#type!=='text') throw new DOMException('Non-text response','InvalidStateError');
             return this.#responseText();
         }
         get response() {
-            if (!this.responseType || this.responseType==='text') return this.#responseText();
-            if (this.#state!==4 || !this.status) return null;
+            if (!this.#type || this.#type==='text') return this.#responseText();
+            if (this.#state!==4 || !this.#status) return null;
             if (this.#value!==undefined) return this.#value;
-            if (this.responseType==='json') {
+            if (this.#type==='document') return this.#document();
+            if (this.#type==='json') {
                 try { return this.#value=JSON.parse(this.#text); } catch { return this.#value=null; }
             }
-            if (this.responseType==='arraybuffer' || this.responseType==='blob') {
+            if (this.#type==='arraybuffer' || this.#type==='blob') {
                 const bytes=this.#bytes();
-                return this.#value=this.responseType==='arraybuffer' ? bytes.buffer : new Blob([bytes],{
+                return this.#value=this.#type==='arraybuffer' ? bytes.buffer : new Blob([bytes],{
                     type:this.#override?.[0] ?? host.parseXhrMime(this.getResponseHeader('content-type') || '')?.[0] ?? 'text/xml'
                 });
             }
             return null;
         }
-        get responseXML() { return null; }
+        get responseXML() {
+            if (this.#type && this.#type!=='document') throw new DOMException('Non-document response','InvalidStateError');
+            if (this.#state!==4 || !this.#status) return null;
+            return this.#value!==undefined ? this.#value : this.#document();
+        }
+        #document() {
+            if (this._method==='HEAD' || nullBodyStatus(this.#status)) return this.#value=null;
+            const mime=host.parseXhrMime(this.#respHeaders?.['content-type'] ?? '');
+            const type=(this.#override?.[0] ?? mime?.[0] ?? 'text/xml').split(';')[0];
+            if (type==='text/html' ? this.#type!=='document' : !isXmlMime(type)) return this.#value=null;
+            return this.#value=host.responseDocument(this.#base64 ? this.#bytes() : this.#text, type,
+                this.#url, false, this.#override?.[1] ?? mime?.[1] ?? null);
+        }
         #resetResponse() {
-            this.status=0; this.statusText=''; this.responseURL='';
+            this.#status=0; this.#statusText=''; this.#url='';
             this.#text=this.#base64=''; this.#decoded=this.#value=undefined; this.#respHeaders=null;
         }
         #stateChange(state) {
@@ -7502,6 +7545,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 if (['GET','POST','DELETE','HEAD','OPTIONS','PUT'].includes(upper)) method=upper;
             }
             url=String(url);
+            if (!async && this.#type) throw new DOMException('Synchronous window request','InvalidAccessError');
             this.#cancel();
             this.#blob=url.startsWith('blob:') ? retainBlob(url) : null;
             this._method=method; this._url=url; this._async=Boolean(async);
@@ -7543,8 +7587,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         #receive(req,res) {
             let [href,status,body,,b64,headers] = res;
             if (this._method==='HEAD' || nullBodyStatus(Number(status))) body=b64='';
-            this.status=Number(status); this.statusText=this.status===200 ? 'OK' : this.status===206 ? 'Partial Content' : String(status);
-            this.responseURL=href.includes('#') ? href.slice(0,href.indexOf('#')) : href;
+            this.#status=Number(status); this.#statusText=this.#status===200 ? 'OK' : this.#status===206 ? 'Partial Content' : String(status);
+            this.#url=href.includes('#') ? href.slice(0,href.indexOf('#')) : href;
             this.#respHeaders=Object.create(null);
             if (headers) for (const line of headers.split('\n')) {
                 const i=line.indexOf(':');
@@ -8956,7 +9000,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const mime = parsedMime?.[0]?.split(';')[0];
                 charset = parsedMime?.[1] ?? null;
                 responseSource = res[4] ? Uint8Array.fromBase64(res[4]) : htmlText;
-                if (mime === 'text/xml' || mime === 'application/xml' || mime?.endsWith('+xml')) {
+                if (mime && isXmlMime(mime)) {
                     xmlType = mime;
                 }
             } catch (_) {

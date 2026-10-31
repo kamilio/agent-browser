@@ -3476,7 +3476,9 @@
     const responseEncodings = new WeakMap();
     host.responseDocument = (source, type, url, scripting, label, parentEncoding) => {
         const html = type === 'text/html';
-        const [id, encoding] = host.parseResponseDocument(source, url, html, scripting, label, parentEncoding);
+        const result = host.parseResponseDocument(source, url, html, scripting, label, parentEncoding);
+        if (!result) return null;
+        const [id, encoding] = result;
         const doc = initDocument(Object.create(html ? Document.prototype : XMLDocument.prototype), type, id);
         responseEncodings.set(doc, encoding);
         return doc;

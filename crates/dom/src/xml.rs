@@ -12,16 +12,14 @@ impl DocumentTree {
     /// Parse already-decoded markup in isolation. Only a complete document consumes
     /// nodes in the caller's tree; the reader never resolves an external resource.
     pub fn parse_xml_document(&mut self, markup: &str, url: &str) -> Result<NodeId, DomError> {
-        let limits = self.limits();
-        let parsed = match parse(markup, url, limits) {
-            Ok(tree) => tree,
+        match self.parse_well_formed_xml_document(markup, url) {
             Err(
                 DomError::SyntaxError(message)
                 | DomError::HierarchyRequest(message)
                 | DomError::InvalidInput(message)
                 | DomError::Namespace(message),
             ) => {
-                let mut tree = Self::new(url, Some(limits))?;
+                let mut tree = Self::new(url, Some(self.limits()))?;
                 let el = tree.create_xml_element(
                     Some("http://www.mozilla.org/newlayout/xml/parsererror.xml"),
                     "parsererror",
@@ -29,10 +27,18 @@ impl DocumentTree {
                 let text = tree.create_text(&message)?;
                 tree.append(el, text)?;
                 tree.append(tree.root(), el)?;
-                tree
+                self.import_parsed_document(tree, false)
             }
-            Err(e) => return Err(e),
-        };
+            result => result,
+        }
+    }
+
+    pub fn parse_well_formed_xml_document(
+        &mut self,
+        markup: &str,
+        url: &str,
+    ) -> Result<NodeId, DomError> {
+        let parsed = parse(markup, url, self.limits())?;
         self.import_parsed_document(parsed, false)
     }
 }

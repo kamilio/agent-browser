@@ -1924,11 +1924,10 @@ fn xhr_binary_responses_and_reopened_requests_keep_their_own_state() {
         if (sync.response!=='A') throw Error('BOM did not override charset');
         sync.open('GET','data:,%80',false); sync.send();
         if (sync.response!=='€') throw Error('open reset MIME override');
-        sync.open('GET','data:,%80',false); sync.responseType='blob'; sync.send();
-        if (sync.response.type!=='text/plain;charset=windows-1252') throw Error('incorrect Blob MIME');
         let rejected=false;
         try { sync.overrideMimeType('text/html'); } catch(e) { rejected=e.name==='InvalidStateError'; }
         if (!rejected) throw Error('accepted override at DONE');
+        sync.open('GET','data:,%80'); sync.responseType='blob'; sync.send();
     "#,
     )
     .unwrap();
@@ -1936,7 +1935,7 @@ fn xhr_binary_responses_and_reopened_requests_keep_their_own_state() {
         .unwrap();
     eval(
         &mut page,
-        "if (received.join()!=='0,255,128') throw Error('Incorrect response: '+received)",
+        "if (sync.response.type!=='text/plain;charset=windows-1252') throw Error('incorrect Blob MIME'); if (received.join()!=='0,255,128') throw Error('Incorrect response: '+received)",
     )
     .unwrap();
 

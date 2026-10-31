@@ -172,3 +172,48 @@ fn html_frame_loads_observe_the_current_navigation_and_native_document() {
         if (JSON.stringify(seen) !== '[[true,"current"],"subtree"]') throw Error(JSON.stringify(seen));
     "#, "frame-events.js", timeout).unwrap();
 }
+
+#[test]
+fn xhr_xml_decoding_errors_and_mime_overrides() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 1 << 20,
+            source_bytes: 1 << 20,
+        },
+        "",
+        "http://xhr.test/page",
+        None,
+    )
+    .unwrap();
+    page.register_virtual_response_with_headers(
+        "/xml",
+        200,
+        vec![("Content-Type".into(), "application/xml".into())],
+        b"<?xml version='1.0' encoding='windows-1252'?><parsererror>\xe6\xa9\x9f</parsererror>",
+    )
+    .unwrap();
+    page.evaluate(r#"
+        const x = new XMLHttpRequest();
+        x.open('GET','/xml',false); x.send();
+        const doc = x.responseXML;
+        if (doc.documentElement.textContent !== 'æ©Ÿ' || doc.characterSet !== 'windows-1252' ||
+            doc !== x.responseXML || doc.defaultView !== null || doc.URL !== 'http://xhr.test/xml' ||
+            !x.responseText.endsWith('æ©Ÿ</parsererror>')) throw Error('XML decoding or metadata');
+        x.open('GET','data:text/xml,<r><a></r>',false); x.send();
+        if (x.responseXML !== null) throw Error('malformed XML exposed');
+        x.open('GET','data:text/html,<p>test</p>',false); x.send();
+        if (x.responseXML !== null) throw Error('default response type parsed HTML');
+        x.open('GET','/xml'); x.responseType='text'; x.send();
+        const h = new XMLHttpRequest(); h.open('GET','/xml');
+        h.overrideMimeType('text/html;charset=utf-8'); h.responseType='document'; h.send();
+    "#, "xhr-document.js", timeout).unwrap();
+    page.advance_timers(Duration::from_millis(10), timeout)
+        .unwrap();
+    page.evaluate(r#"
+        if (!x.responseText.endsWith('機</parsererror>')) throw Error('explicit text sniffed XML');
+        if (h.response !== h.responseXML || h.response.contentType !== 'text/html' ||
+            h.response.body.textContent !== '機' || h.response.characterSet !== 'UTF-8') throw Error('HTML override');
+    "#, "xhr-document-done.js",timeout).unwrap();
+}
