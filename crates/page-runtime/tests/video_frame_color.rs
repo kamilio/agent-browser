@@ -64,6 +64,21 @@ fn frame_copy_and_canvas_readback_match_reference_colors() {
             flipped.close();
             const turns = new Uint8Array(turned.allocationSize()); await turned.copyTo(turns);
             check(turns,[40,0,0,255,10,0,0,255]);
+            // SVG supplied as bytes must use the root viewBox and preserve uncovered pixels.
+            const svg = new TextEncoder().encode('<?xml version="1.0"?><svg viewBox="0 0 2 1"><rect width="1" height="1" fill="rgba(255,0,0,0.5)"/></svg>');
+            const svgBitmap = await createImageBitmap(new Blob([svg],{type:'image/svg+xml'}));
+            const painted = new OffscreenCanvas(2,1).getContext('2d');
+            painted.drawImage(svgBitmap,0,0);
+            check([svgBitmap.width,svgBitmap.height],[2,1]);
+            check(painted.getImageData(0,0,2,1).data,[255,0,0,128,0,0,0,0]);
+            for (const text of ['<svg width="0" viewBox="0 0 2 2"/>',
+                                '<svg width="16384" height="16384"/>',
+                                '<html><svg width="2" height="1"/></html>']) {
+                let error;
+                try { await createImageBitmap(new Blob([text],{type:'image/svg+xml'})); }
+                catch (e) { error=e.name; }
+                if (error!=='InvalidStateError') throw Error('accepted invalid SVG: '+text);
+            }
             // Scale two pixels to three. The center mixes transparent blue
             // with opaque red and must remain red in unpremultiplied storage.
             const input=new ImageData(Uint8ClampedArray.of(255,0,0,255,0,0,255,0),2,1);

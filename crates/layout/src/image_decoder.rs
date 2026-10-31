@@ -824,6 +824,31 @@ pub fn decode_jpeg(bytes: &[u8]) -> Result<DecodedImage, String> {
 
 pub fn decode_svg_image(bytes: &[u8]) -> Result<DecodedImage, String> {
     let text = std::str::from_utf8(bytes).map_err(|_| "SVG must be valid UTF-8".to_string())?;
+    // The HTML tree builder inserts html/body even for standalone SVG. Verify
+    // the source root before looking up the resulting SVG node in that tree.
+    let mut root = text.trim_start_matches('\u{feff}').trim_start();
+    loop {
+        let end = if root.starts_with("<?") {
+            "?>"
+        } else if root.starts_with("<!--") {
+            "-->"
+        } else if root.starts_with("<!DOCTYPE ") {
+            ">"
+        } else {
+            break;
+        };
+        root = root
+            .split_once(end)
+            .ok_or("Invalid SVG prolog")?
+            .1
+            .trim_start();
+    }
+    if !root
+        .strip_prefix("<svg")
+        .is_some_and(|tail| tail.starts_with(['>', '/']) || tail.starts_with(char::is_whitespace))
+    {
+        return Err("Missing <svg> root element".into());
+    }
     let tree =
         parse_html_document(text, "https://example.com/", None).map_err(|e| e.to_string())?;
     let svg_nodes = DocumentQueries::query_selector_all(&tree, tree.root(), "svg")
@@ -832,33 +857,32 @@ pub fn decode_svg_image(bytes: &[u8]) -> Result<DecodedImage, String> {
         return Err("Missing <svg> root element".to_string());
     };
     let node = tree.get(svg_id).map_err(|e| e.to_string())?;
-    let mut width = node
-        .get_attribute("width")
-        .and_then(|w| w.trim_end_matches("px").trim().parse::<f32>().ok())
-        .unwrap_or(0.0);
-    let mut height = node
-        .get_attribute("height")
-        .and_then(|h| h.trim_end_matches("px").trim().parse::<f32>().ok())
-        .unwrap_or(0.0);
-    if (width <= 0.0 || height <= 0.0)
-        && let Some(vb) = node.get_attribute("viewBox")
-    {
-        let nums: Vec<f32> = vb
+    let view_box = node.get_attribute("viewBox").and_then(|value| {
+        let mut values = value
             .split(|c: char| c.is_whitespace() || c == ',')
             .filter(|s| !s.is_empty())
-            .filter_map(|s| s.parse::<f32>().ok())
-            .collect();
-        if nums.len() == 4 {
-            if width <= 0.0 {
-                width = nums[2];
-            }
-            if height <= 0.0 {
-                height = nums[3];
-            }
-        }
+            .map(str::parse::<f32>);
+        values.next()?.ok()?;
+        values.next()?.ok()?;
+        let size = (values.next()?.ok()?, values.next()?.ok()?);
+        values.next().is_none().then_some(size)
+    });
+    let dimension = |name, fallback: f32| {
+        node.get_attribute(name)
+            .and_then(|s| s.trim().trim_end_matches("px").parse::<f32>().ok())
+            .unwrap_or(fallback)
+    };
+    let (vw, vh) = view_box.unwrap_or((300.0, 150.0));
+    let width = dimension("width", vw);
+    let height = dimension("height", vh);
+    if !(width > 0.0 && height > 0.0 && width <= 16384.0 && height <= 16384.0) {
+        return Err("Invalid SVG dimensions".into());
     }
     let w = (width.round() as u32).max(1);
     let h = (height.round() as u32).max(1);
+    if u64::from(w) * u64::from(h) > 16_777_216 {
+        return Err("SVG exceeds the decoded image limit".into());
+    }
     let mut fb = Framebuffer::new(w, h, [0, 0, 0, 0]);
     rasterize_svg_subtree(
         &tree,

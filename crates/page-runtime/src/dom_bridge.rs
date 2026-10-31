@@ -417,6 +417,27 @@ fn parse_target_id(ctx: &Ctx<'_>, raw: i64) -> JsResult<EventTargetId> {
     }
 }
 
+fn decode_svg_pixels<'js>(
+    ctx: Ctx<'js>,
+    bytes: rquickjs::TypedArray<'js, u8>,
+) -> JsResult<Option<Object<'js>>> {
+    // No JS executes while the decoder borrows the view.
+    let Some(bytes) = (unsafe { bytes.as_bytes() }) else {
+        return Ok(None);
+    };
+    let Ok(image) = agent_browser_layout::decode_svg_image(bytes) else {
+        return Ok(None);
+    };
+    let object = Object::new(ctx.clone())?;
+    object.set("width", image.width)?;
+    object.set("height", image.height)?;
+    object.set(
+        "pixels",
+        rquickjs::TypedArray::new(ctx, image.framebuffer.pixels.into_flattened())?,
+    )?;
+    Ok(Some(object))
+}
+
 fn decode_png_pixels(
     bytes: rquickjs::TypedArray<'_, u8>,
     output: rquickjs::TypedArray<'_, u8>,
@@ -2046,6 +2067,7 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
             Some(out)
         })?,
     )?;
+    host.set("decodeSvgPixels", Function::new(ctx.clone(), decode_svg_pixels)?)?;
     host.set("decodePngPixels", Function::new(ctx.clone(), decode_png_pixels)?)?;
     host.set("bitmapPixels", Function::new(ctx.clone(), crate::canvas_pixels::bitmap)?)?;
     host.set("canvasStyle", Function::new(ctx.clone(), crate::canvas_pixels::style)?)?;
@@ -8931,16 +8953,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 }
             } catch (_) {}
         }
-        const text = typeof blob._text === 'string' ? blob._text : '';
-        if ((String(blob.type || '').includes('svg') || text.includes('<svg')) && text.includes('<svg')) {
-            const wMatch = text.match(/\bwidth=["'](\d+(?:\.\d+)?)/i);
-            const hMatch = text.match(/\bheight=["'](\d+(?:\.\d+)?)/i);
-            const w = wMatch ? Math.max(1, Math.round(Number(wMatch[1]))) : 300;
-            const h = hMatch ? Math.max(1, Math.round(Number(hMatch[1]))) : 150;
-            const pixels = new Uint8ClampedArray(w * h * 4);
-            new Uint32Array(pixels.buffer).fill(0xffffffff);
-            return { width: w, height: h, pixels };
-        }
         if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
             let w = 0, h = 0;
             let i = 2;
@@ -8998,16 +9010,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 return { width: w, height: h, pixels };
             }
         }
-        const blobText = typeof blob._text === 'string' ? blob._text : '';
-        if ((blob.type && blob.type.includes('svg')) || blobText.trimStart().startsWith('<svg')) {
-            const wMatch = blobText.match(/\bwidth=["'](\d+(?:\.\d+)?)/i) || blobText.match(/\bviewBox=["']\s*[\d.-]+\s+[\d.-]+\s+(\d+(?:\.\d+)?)/i);
-            const hMatch = blobText.match(/\bheight=["'](\d+(?:\.\d+)?)/i) || blobText.match(/\bviewBox=["']\s*[\d.-]+\s+[\d.-]+\s+[\d.-]+\s+(\d+(?:\.\d+)?)/i);
-            const w = Math.max(1, Math.min(4096, Math.round(Number(wMatch ? wMatch[1] : 1280) || 1280)));
-            const h = Math.max(1, Math.min(4096, Math.round(Number(hMatch ? hMatch[1] : 720) || 720)));
-            const pixels = new Uint8ClampedArray(w * h * 4);
-            new Uint32Array(pixels.buffer).fill(((255 << 24) | (170 << 16) | (90 << 8) | 20) >>> 0);
-            return { width: w, height: h, pixels };
-        }
         if (bytes.length >= 24 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71 && bytes[4] === 13 && bytes[5] === 10 && bytes[6] === 26 && bytes[7] === 10) {
             const header = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
             const width = header.getUint32(16), height = header.getUint32(20);
@@ -9015,7 +9017,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const pixels = new Uint8Array(width*height*4);
             return host.decodePngPixels(bytes,pixels) ? {width,height,pixels} : null;
         }
-        return null;
+        return host.decodeSvgPixels(bytes);
     };
     function bitmapDimension(value) {
         if (value === undefined) return undefined;

@@ -32,8 +32,20 @@ impl Framebuffer {
             return;
         }
         let idx = (y as usize) * (self.width as usize) + (x as usize);
-        if rgba[3] == 255 {
+        if rgba[3] == 255 || self.pixels[idx][3] == 0 {
             self.pixels[idx] = rgba;
+        } else if self.pixels[idx][3] != 255 {
+            let dst = self.pixels[idx];
+            // Source-over in a framebuffer that stores unpremultiplied RGBA.
+            let src_weight = u32::from(rgba[3]) * 255;
+            let dst_weight = u32::from(dst[3]) * (255 - u32::from(rgba[3]));
+            let sum = src_weight + dst_weight;
+            for i in 0..3 {
+                self.pixels[idx][i] = ((u32::from(rgba[i]) * src_weight
+                    + u32::from(dst[i]) * dst_weight)
+                    / sum) as u8;
+            }
+            self.pixels[idx][3] = ((sum + 127) / 255) as u8;
         } else {
             let dst = self.pixels[idx];
             let alpha = u16::from(rgba[3]);

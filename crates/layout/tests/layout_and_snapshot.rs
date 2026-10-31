@@ -404,6 +404,23 @@ fn decodes_png_gif_jpeg_svg_images_and_computes_intrinsic_img_layout() {
     assert_eq!((svg.width, svg.height), (24, 12));
     assert_eq!(svg.framebuffer.get_pixel(4, 4), Some([0, 255, 0, 255]));
 
+    // Even a tiny image can contain a very long offscreen line.
+    let clipped = decode_svg_image(
+        r##"<svg width="3" height="2"><line x1="-1e12" y1="1" x2="1e12" y2="1" stroke="#é0"/></svg>"##.as_bytes(),
+    )
+    .expect("decode clipped SVG line");
+    assert_eq!(
+        clipped.framebuffer.pixels,
+        [
+            [0; 4],
+            [0; 4],
+            [0; 4],
+            [0, 0, 0, 255],
+            [0, 0, 0, 255],
+            [0, 0, 0, 255]
+        ]
+    );
+
     // Layout intrinsic size from <img src="data:image/svg+xml,...">
     let html = r#"<!doctype html><html><body><img id="logo" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='24'><rect width='48' height='24' fill='rgb(255,0,0)'/></svg>"></body></html>"#;
     let tree = parse_html_document(html, "https://example.com/", None).expect("parse html");

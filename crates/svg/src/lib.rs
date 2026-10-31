@@ -475,7 +475,7 @@ pub fn parse_svg_color(raw: &str) -> [u8; 4] {
         "purple" => return [128, 0, 128, 255],
         _ => {}
     }
-    if let Some(hex) = s.strip_prefix('#') {
+    if let Some(hex) = s.strip_prefix('#').filter(|hex| hex.is_ascii()) {
         match hex.len() {
             3 => {
                 let r = u8::from_str_radix(&hex[0..1], 16).unwrap_or(0) * 17;
@@ -911,6 +911,35 @@ fn draw_line_segment<S: SvgSurface>(
     if steps == 0 {
         if p0.0 >= 0.0 && p0.1 >= 0.0 {
             surface.set_pixel(p0.0 as u32, p0.1 as u32, rgba);
+        }
+        return;
+    }
+    // For offscreen endpoints, stepping across the entire line can take
+    // arbitrarily long even on a one-pixel image. Sample its visible axis.
+    if steps > surface.width().max(surface.height()) as usize + 1 {
+        let horizontal = dx.abs() >= dy.abs();
+        let (a, b, limit) = if horizontal {
+            (p0.0, p1.0, surface.width())
+        } else {
+            (p0.1, p1.1, surface.height())
+        };
+        for i in (a.min(b).max(0.0) as u32)..=(a.max(b) as u32).min(limit.saturating_sub(1)) {
+            let axis = f64::from(i).max(f64::from(a.min(b)));
+            let t = (axis - f64::from(a)) / (f64::from(b) - f64::from(a));
+            let (u, v) = if horizontal {
+                (p0.1, p1.1)
+            } else {
+                (p0.0, p1.0)
+            };
+            let other = f64::from(u) + (f64::from(v) - f64::from(u)) * t;
+            if other >= 0.0 && a.max(b) >= 0.0 {
+                let (x, y) = if horizontal {
+                    (i, other as u32)
+                } else {
+                    (other as u32, i)
+                };
+                surface.set_pixel(x, y, rgba);
+            }
         }
         return;
     }

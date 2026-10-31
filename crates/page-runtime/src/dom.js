@@ -2264,30 +2264,34 @@
                 this._decodedSrc = this._mp4Size = null;
             }
             if (!srcAttr) return null;
-            if (srcAttr.startsWith('blob:') && globalThis.__blobObjectMap && globalThis.__blobObjectMap.has(srcAttr)) {
-                const blob = globalThis.__blobObjectMap.get(srcAttr);
-                if (this.tagName === 'VIDEO' && blob._bytes && this._readMp4Size(srcAttr, blob._bytes)) return null;
-                const parsed = globalThis.__decodeImageBlobSync(blob);
-                if (parsed) {
-                    this._decodedSrc = srcAttr;
-                    this._decodedImage = parsed;
-                    this.setAttribute('data-natural-width', String(parsed.width));
-                    this.setAttribute('data-natural-height', String(parsed.height));
-                    return parsed;
-                }
-            }
             if (!srcAttr.startsWith('data:')) {
                 if (this._decodedSrc === srcAttr && this._decodedImage) return this._decodedImage;
+                if (srcAttr.startsWith('blob:') && globalThis.__blobObjectMap && globalThis.__blobObjectMap.has(srcAttr)) {
+                    const blob = globalThis.__blobObjectMap.get(srcAttr);
+                    if (this.tagName === 'VIDEO' && blob._bytes && this._readMp4Size(srcAttr, blob._bytes)) return null;
+                    const parsed = globalThis.__decodeImageBlobSync(blob);
+                    if (parsed) {
+                        this._decodedSrc = srcAttr;
+                        this._decodedImage = parsed;
+                        this.setAttribute('data-natural-width', String(parsed.width));
+                        this.setAttribute('data-natural-height', String(parsed.height));
+                        return parsed;
+                    }
+                }
                 try {
                     const res = host.resolveAndCheckConnect(srcAttr, 'GET', '', '');
                     const status = Number(res[1]) || 0;
                     const b64 = res[4] || '';
                     if (status >= 200 && status < 300 && this.tagName === 'VIDEO' &&
                         this._readMp4Size(srcAttr, b64 || new TextEncoder().encode(res[2]))) return null;
-                    if (status >= 200 && status < 300 && b64) {
-                        const raw = host.decodeDataUrlImage('data:image/png;base64,' + b64);
-                        if (raw) {
-                            const parsed = JSON.parse(raw);
+                    if (status >= 200 && status < 300) {
+                        let parsed;
+                        if (!b64) {
+                            parsed = host.decodeSvgPixels(new TextEncoder().encode(res[2]));
+                        } else {
+                            const raw = host.decodeDataUrlImage('data:application/octet-stream;base64,' + b64);
+                            if (!raw) return null;
+                            parsed = JSON.parse(raw);
                             if (Array.isArray(parsed.pixels)) {
                                 parsed.pixels = new Uint8ClampedArray(parsed.pixels);
                             } else if (Array.isArray(parsed.rle)) {
@@ -2307,6 +2311,8 @@
                                 const pxLen = Math.min(parsed.width, 64) * Math.min(parsed.height, 64) * 4;
                                 parsed.pixels = new Uint8ClampedArray(pxLen);
                             }
+                        }
+                        if (parsed) {
                             this._decodedSrc = srcAttr;
                             this._decodedImage = parsed;
                             this.setAttribute('data-natural-width', String(parsed.width));
