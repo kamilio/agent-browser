@@ -83,3 +83,40 @@ fn external_entities_cannot_read_a_local_resource() {
         .unwrap();
     assert!(!text.contains("[package]"));
 }
+
+#[test]
+fn xml_output_counts_escaped_units_and_preserves_lone_surrogates() {
+    use agent_browser_dom::{html::SerializedHtml, serialize_xml};
+
+    let expected: Vec<u16> = "<r a=\"&#xA;X\">Y&amp;\u{a0}</r>"
+        .encode_utf16()
+        .map(|u| match u {
+            88 => 0xd800,
+            89 => 0xdc00,
+            _ => u,
+        })
+        .collect();
+    for limit in [expected.len(), expected.len() - 1] {
+        let mut tree = DocumentTree::new(
+            "about:blank",
+            Some(DocumentLimits {
+                max_text_code_units: limit,
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+        let root = tree.create_xml_element(None, "r").unwrap();
+        tree.set_attribute_ns_utf16(root, None, "a", &[10, 0xd800])
+            .unwrap();
+        let text = tree.create_text("").unwrap();
+        tree.set_data_utf16(text, vec![0xdc00, 38, 160]).unwrap();
+        tree.append(root, text).unwrap();
+        match serialize_xml(&tree, root) {
+            Ok(SerializedHtml::Utf16(units)) if limit == expected.len() => {
+                assert_eq!(units, expected)
+            }
+            Err(DomError::ResourceLimit(_)) if limit < expected.len() => (),
+            _ => panic!("incorrect XML serialization or limit"),
+        }
+    }
+}

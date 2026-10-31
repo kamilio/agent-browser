@@ -1097,6 +1097,7 @@
     }
 
     class DocumentFragment extends Node {
+        constructor() { super(); registerNode(this, host.createNode('fragment', '', '')); }
         get children() { return host.navList(this[ID], 'children').map(wrapNode); }
         get firstElementChild() { return this.children[0] ?? null; }
         get lastElementChild() {
@@ -4468,6 +4469,14 @@
     globalThis.SVGAnimatedString = SVGAnimatedString;
     class XMLDocument extends Document { constructor() { throw new TypeError('Illegal constructor'); } }
     globalThis.XMLDocument = XMLDocument;
+    globalThis.XMLSerializer = class XMLSerializer {
+        serializeToString(node) {
+            if (attrData.has(node)) return '';
+            const id = node?.[ID];
+            if (!id || nodeCache.get(id) !== node) throw new TypeError('Expected a Node');
+            return host.serializeXML(id);
+        }
+    };
     globalThis.DOMImplementation = DOMImplementation;
     globalThis.Document = Document;
     globalThis.NodeFilter = {

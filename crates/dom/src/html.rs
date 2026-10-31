@@ -1445,14 +1445,14 @@ pub enum SerializedHtml {
 }
 
 #[derive(Default)]
-struct HtmlOutput {
+pub(crate) struct MarkupOutput {
     chunk: String,
     wide: Option<Vec<u16>>,
     remaining: usize,
 }
 
 fn output_limit() -> DomError {
-    DomError::ResourceLimit("HTML serialization output limit exceeded".to_owned())
+    DomError::ResourceLimit("Markup serialization output limit exceeded".to_owned())
 }
 
 fn html_entity(code: u32, attribute: bool) -> Option<&'static str> {
@@ -1466,9 +1466,48 @@ fn html_entity(code: u32, attribute: bool) -> Option<&'static str> {
     }
 }
 
-impl HtmlOutput {
+impl MarkupOutput {
+    pub(crate) fn new(remaining: usize) -> Self {
+        Self {
+            remaining,
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn finish(self) -> SerializedHtml {
+        if let Some(mut units) = self.wide {
+            units.extend(self.chunk.encode_utf16());
+            SerializedHtml::Utf16(units)
+        } else {
+            SerializedHtml::Utf8(self.chunk)
+        }
+    }
+
+    // Delimiters are ASCII; charge all three pieces before writing the tag.
     #[inline]
-    fn append(&mut self, text: &str) -> Result<(), DomError> {
+    pub(crate) fn wrapped(
+        &mut self,
+        before: &'static str,
+        name: &str,
+        after: &'static str,
+    ) -> Result<(), DomError> {
+        self.remaining = self
+            .remaining
+            .checked_sub(before.len() + utf16_code_units(name) + after.len())
+            .ok_or_else(output_limit)?;
+        self.chunk.reserve(before.len() + name.len() + after.len());
+        self.chunk.push_str(before);
+        self.chunk.push_str(name);
+        self.chunk.push_str(after);
+        Ok(())
+    }
+
+    pub(crate) fn raw_units(&mut self, units: &[u16]) -> Result<(), DomError> {
+        self.wide_data(units, true, false)
+    }
+
+    #[inline]
+    pub(crate) fn append(&mut self, text: &str) -> Result<(), DomError> {
         self.remaining = self
             .remaining
             .checked_sub(utf16_code_units(text))
@@ -1587,10 +1626,8 @@ pub fn serialize_html_dom_string(
             && node.namespace_uri.as_deref() == Some(HTML_NAMESPACE)
     };
     let root = tree.get(root_id)?;
-    let mut out = HtmlOutput {
-        remaining: max_code_units.unwrap_or_else(|| tree.limits().max_text_code_units),
-        ..Default::default()
-    };
+    let mut out =
+        MarkupOutput::new(max_code_units.unwrap_or_else(|| tree.limits().max_text_code_units));
     enum Task<'a> {
         Open {
             id: NodeId,
@@ -1726,12 +1763,7 @@ pub fn serialize_html_dom_string(
             }
         }
     }
-    Ok(if let Some(mut units) = out.wide {
-        units.extend(out.chunk.encode_utf16());
-        SerializedHtml::Utf16(units)
-    } else {
-        SerializedHtml::Utf8(out.chunk)
-    })
+    Ok(out.finish())
 }
 
 pub fn set_inner_html(tree: &mut DocumentTree, target: NodeId, html: &str) -> Result<(), DomError> {

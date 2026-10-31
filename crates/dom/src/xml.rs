@@ -1,3 +1,6 @@
+mod serialize;
+pub use serialize::serialize_xml;
+
 use crate::{DocumentLimits, DocumentTree, DomError, NodeId};
 use ::xml::{
     Encoding, ParserConfig,

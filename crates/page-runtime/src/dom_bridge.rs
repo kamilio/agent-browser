@@ -2415,6 +2415,20 @@ pub fn install_dom_bindings<'js>(
         use agent_browser_dom::html::{SerializedHtml, serialize_html_dom_string};
         let st = state.clone();
         host.set(
+            "serializeXML",
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64| {
+                match agent_browser_dom::serialize_xml(&st.borrow().tree, NodeId(id))
+                    .map_err(|e| throw_dom_err(&ctx, e))?
+                {
+                    SerializedHtml::Utf8(text) => {
+                        Ok(rquickjs::String::from_str(ctx, &text)?.into_value())
+                    }
+                    SerializedHtml::Utf16(units) => js_utf16(ctx, &units),
+                }
+            })?,
+        )?;
+        let st = state.clone();
+        host.set(
             "serializeHTML",
             Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, include: bool| {
                 match serialize_html_dom_string(&st.borrow().tree, NodeId(id), include, None)
@@ -4912,20 +4926,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 throw new TypeError(`Unsupported DOMParser MIME type: ${type}`);
             }
             return host.parsedDocument(markup, type, document.URL, false);
-        }
-    };
-
-    globalThis.XMLSerializer = class XMLSerializer {
-        serializeToString(node) {
-            if (!node) return '';
-            if (node.nodeType === 4) return '<![CDATA[' + node.data + ']]>';
-            if (node.nodeType === 10) return '<!DOCTYPE ' + node.name +
-                (node.publicId ? ' PUBLIC "' + node.publicId + '"' : node.systemId ? ' SYSTEM' : '') +
-                (node.systemId ? ' "' + node.systemId + '"' : '') + '>';
-            if (node instanceof ProcessingInstruction) return `<?${node.target} ${node.data}?>`;
-            if (typeof node.outerHTML === 'string') return node.outerHTML;
-            if (typeof node.innerHTML === 'string') return node.innerHTML;
-            return String(node.textContent || '');
         }
     };
 
