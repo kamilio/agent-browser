@@ -111,3 +111,81 @@ fn reflected_memory_type_tracks_successful_growth_and_omits_undeclared_limits() 
     )
     .unwrap();
 }
+
+#[test]
+fn converting_wasm_buffers_preserves_the_store_and_tracks_live_views() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 1 << 20,
+            source_bytes: 1 << 20,
+        },
+        "<!doctype html>",
+        "https://memory.test/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
+        const size = 65536;
+        const ordinary = new WebAssembly.Memory({initial: 1});
+        const original = ordinary.buffer, oldView = new Uint8Array(original);
+        oldView[7] = 91;
+        const rab = ordinary.toResizableBuffer(), bytes = new Uint8Array(rab);
+        if (!original.detached || oldView.length || bytes[7] !== 91 ||
+            rab.maxByteLength !== 2**32) throw Error('ordinary conversion');
+        const fixedView = new DataView(rab, 0, 4), tracking = new DataView(rab);
+        rab.resize(2 * size);
+        if (ordinary.grow(1) !== 2 || ordinary.buffer !== rab || tracking.byteLength !== 3 * size ||
+            fixedView.byteLength !== 4 || bytes.length !== 3 * size || bytes[size] !== 0)
+            throw Error('ordinary growth');
+        let refused = false;
+        try { rab.resize(256 * size); } catch (e) { refused = e instanceof RangeError; }
+        if (!refused || bytes[7] !== 91 || ordinary.buffer !== rab || bytes.length !== 3 * size)
+            throw Error('failed ordinary growth');
+        const fixed = ordinary.toFixedLengthBuffer();
+        if (!rab.detached || rab.maxByteLength !== 0 || new Uint8Array(fixed)[7] !== 91)
+            throw Error('return to fixed');
+        const shared = new WebAssembly.Memory({initial: 1, maximum: 256, shared: true});
+        const first = shared.buffer, live = shared.toResizableBuffer(), view = new Int32Array(live);
+        Atomics.store(view, 1, 77);
+        const frozen = shared.toFixedLengthBuffer();
+        live.grow(2 * size);
+        if (shared.type().minimum !== 2 || frozen.byteLength !== size ||
+            shared.buffer === frozen || shared.buffer.byteLength !== 2 * size ||
+            new Int32Array(first)[1] !== 77) throw Error('growth through an older shared handle');
+        const later = shared.toResizableBuffer(), tracked = new DataView(later);
+        if (later === live || !Object.isFrozen(later) || shared.grow(1) !== 2 ||
+            shared.buffer !== later || view.length !== 3 * size/4 || tracked.byteLength !== 3 * size)
+            throw Error('growable shared aliases');
+        const last = shared.toFixedLengthBuffer();
+        if (shared.grow(1) !== 3 || shared.buffer.byteLength !== 4 * size || last.byteLength !== 3 * size ||
+            live.byteLength !== 4 * size || later.byteLength !== live.byteLength)
+            throw Error('memory growth with a cached fixed handle');
+        refused = false;
+        try { later.grow(256 * size); } catch (e) { refused = e instanceof RangeError; }
+        if (!refused || live.byteLength !== 4 * size || Atomics.load(view, 1) !== 77)
+            throw Error('failed shared growth');
+        const survivor = (() => {
+            const m = new WebAssembly.Memory({initial: 0, maximum: 8, shared: true});
+            const g = m.toResizableBuffer();
+            for (let i = 0; i < 6; ++i) { m.toFixedLengthBuffer(); m.toResizableBuffer(); }
+            return g;
+        })();
+        survivor.grow(size);
+        if (survivor.byteLength !== size || new Uint8Array(survivor)[0] !== 0)
+            throw Error('surviving growable view');
+        for (let i = 0; i < 24; i++) {
+            const m = new WebAssembly.Memory({initial: 16, maximum: 32, shared: true});
+            const g = m.toResizableBuffer();
+            if (new Uint8Array(g)[0]) throw Error('reused dirty backing');
+            new Uint8Array(g)[0] = 1;
+            m.toFixedLengthBuffer();
+            m.toResizableBuffer().grow(32 * size);
+        }
+        "#,
+        "convert-memory.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+}

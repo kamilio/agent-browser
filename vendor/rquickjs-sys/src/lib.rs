@@ -30,6 +30,8 @@ include!("inlines/common.rs");
 extern "C" {
     pub fn JS_NewSharedWasmStorage(ctx: *mut JSContext, initial: u32, capacity: u32) -> JSValue;
     pub fn JS_NewSharedWasmView(ctx: *mut JSContext, owner: JSValue, len: u32) -> JSValue;
+    pub fn JS_NewWasmMemoryBuffer(ctx: *mut JSContext, len: u32, previous: JSValue) -> JSValue;
+    pub fn JS_InstallWasmMemoryBuffers(ctx: *mut JSContext, host: JSValue, max_pages: i32) -> ::core::ffi::c_int;
     pub fn JS_SetSupportedImportAttribute(ctx: *mut JSContext, name: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
     pub fn JS_GetErrorLocation(ctx: *mut JSContext, error: JSValue, line: *mut ::core::ffi::c_int, column: *mut ::core::ffi::c_int) -> JSValue;
     pub fn JS_EnableWebModuleMap(ctx: *mut JSContext);

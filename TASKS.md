@@ -13,20 +13,20 @@
 
 ## Current status
 
-- Across all 11 Wasm memory fixtures at WPT `b05966edb580`, the clean
-  build passes 59/72 checks (48/72 before). Memory accepts `minimum` or `initial`
-  and reflects its current size, declared maximum and sharing mode. Shared
-  fixed buffers alias the same bytes across growth. Two ordinary-buffer
-  detachment checks pass with existing working-tree changes (61/72);
-  11 fixed/resizable buffer conversion checks remain open. Six Web Audio
-  fixtures pass 133/138, including all 62 channel-copy checks; source-node
-  acquisition and offline rendering remain open.
-  In 23 paired Linux release runs, clean-build CPU differences for 60,000
-  ordinary constructions, 12,000 shared constructions and 6,000 shared grows
-  were −2.56, +0.30 and +0.24 ms respectively (paired medians). On the working
-  release they were −3.60, −1.24 and −0.68 ms.
-  Live Zoom captured both cameras and four seconds of audio each way with
-  no measured gap. Both participants left and both browsers exited.
+- All 72 window checks across the 11 Wasm memory fixtures at WPT
+  `b05966edb580` pass on clean sources (59 before). Ordinary conversions
+  detach the previous buffer; shared fixed views preserve their length and
+  growable views track growth through any live handle. All four nontransferable
+  byte-stream checks now pass (0/4 before). One of eight adjacent serialization
+  checks still expects TypeError where postMessage throws DataCloneError.
+  A separate probe can clone a resizable buffer with an explicit maximum;
+  cloning the implicit 4 GiB maximum fails at QuickJS's ordinary ArrayBuffer limit.
+  Six Web Audio fixtures remain at 133/138; source-node acquisition and
+  offline rendering remain open.
+  In 23 paired Linux release runs, 750 ordinary grows took 23.32 vs
+  54.14 ms CPU on clean sources. Live Zoom captured both cameras and
+  4.01 s of audio in each direction with no measured gap. Both participants
+  left and both browsers exited.
 - WPT goal: pass the full upstream suite while preserving Zoom behavior and
   performance. At WPT `b05966edb580`, the browser passed all 2,024 constructor,
   setter, origin, query, static method, JSON and setter-whitespace subtests

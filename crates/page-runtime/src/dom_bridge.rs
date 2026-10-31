@@ -1321,50 +1321,6 @@ fn text_decoder<'js>(
     Ok(obj)
 }
 
-fn shared_wasm_storage(ctx: Ctx<'_>, initial: u32, maximum: u32) -> JsResult<rquickjs::Value<'_>> {
-    if initial > maximum || maximum > DEFAULT_MAX_WASM_MEMORY_PAGES {
-        return Err(Exception::throw_range(
-            &ctx,
-            "WebAssembly memory exceeds page limit",
-        ));
-    }
-    unsafe {
-        let owner = rquickjs::qjs::JS_NewSharedWasmStorage(
-            ctx.as_raw().as_ptr(),
-            initial * 65536,
-            maximum * 65536,
-        );
-        if rquickjs::qjs::JS_IsException(owner) {
-            return Err(JsError::Exception);
-        }
-        Ok(rquickjs::Value::from_raw(ctx, owner))
-    }
-}
-
-fn shared_wasm_view<'js>(
-    ctx: Ctx<'js>,
-    storage: Object<'js>,
-    pages: u32,
-) -> JsResult<rquickjs::Value<'js>> {
-    if pages > DEFAULT_MAX_WASM_MEMORY_PAGES {
-        return Err(Exception::throw_range(
-            &ctx,
-            "WebAssembly memory exceeds page limit",
-        ));
-    }
-    unsafe {
-        let view = rquickjs::qjs::JS_NewSharedWasmView(
-            ctx.as_raw().as_ptr(),
-            storage.as_raw(),
-            pages * 65536,
-        );
-        if rquickjs::qjs::JS_IsException(view) {
-            return Err(JsError::Exception);
-        }
-        Ok(rquickjs::Value::from_raw(ctx, view))
-    }
-}
-
 pub fn install_dom_bindings<'js>(
     ctx: &Ctx<'js>,
     state: Rc<RefCell<DomState>>,
@@ -1381,6 +1337,16 @@ pub fn install_dom_bindings<'js>(
     }
     let globals = ctx.globals();
     let host = Object::new(ctx.clone())?;
+    if unsafe {
+        rquickjs::qjs::JS_InstallWasmMemoryBuffers(
+            ctx.as_raw().as_ptr(),
+            host.as_raw(),
+            DEFAULT_MAX_WASM_MEMORY_PAGES as i32,
+        )
+    } < 0
+    {
+        return Err(JsError::Exception);
+    }
     document_stream::install(ctx, &host, state.clone(), source_limit)?;
     let error_state = state.clone();
     host.set(
@@ -1433,8 +1399,6 @@ pub fn install_dom_bindings<'js>(
         )?,
     )?;
 
-    host.set("sharedWasmStorage", Function::new(ctx.clone(), shared_wasm_storage)?)?;
-    host.set("sharedWasmView", Function::new(ctx.clone(), shared_wasm_view)?)?;
     host.set(
         "canParseURL",
         Function::new(ctx.clone(), |input: String, base: Option<String>| {
@@ -6680,14 +6644,16 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         if (!(count > -1 && count < 0x100000000)) throw new TypeError('Invalid WebAssembly page count');
     }
 
-    const { sharedWasmStorage, sharedWasmView } = host;
-    const WasmArrayBuffer = ArrayBuffer;
+    const { wasmBuffer, convertWasmBuffer, growableWasmView, sharedWasmStorage, sharedWasmView } = host;
     const wasmBufferLength = Function.prototype.call.bind(Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength').get);
     const wasmSharedLength = Function.prototype.call.bind(Object.getOwnPropertyDescriptor(SharedArrayBuffer.prototype, 'byteLength').get);
+    const growSharedBuffer = Function.prototype.call.bind(SharedArrayBuffer.prototype.grow);
     const WasmMemory = class Memory {
         #buffer;
         #maximum;
-        #sharedStorage;
+        // Undefined for ordinary memory. Shared memory needs a record only once
+        // its initial buffer is replaced; until then that buffer owns the store.
+        #shared;
         constructor(descriptor) {
             if (typeof descriptor !== 'object' && typeof descriptor !== 'function') {
                 throw new TypeError('Expected a WebAssembly memory descriptor');
@@ -6716,13 +6682,43 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
             this.#maximum = maximum;
             if (shared) {
-                this.#buffer = this.#sharedStorage = sharedWasmStorage(pages, maximum);
-            } else this.#buffer = new WasmArrayBuffer(pages * 65536);
+                this.#buffer = sharedWasmStorage(pages, maximum);
+                this.#shared = null;
+            } else this.#buffer = wasmBuffer(pages);
         }
-        get buffer() { return this.#buffer; }
+        get buffer() {
+            const shared = this.#shared;
+            if (shared && shared.live && shared.live !== this.#buffer) {
+                const bytes = wasmSharedLength(shared.live);
+                if (wasmSharedLength(this.#buffer) !== bytes) this.#buffer = sharedWasmView(shared.owner, bytes / 65536);
+            }
+            return this.#buffer;
+        }
+        toFixedLengthBuffer() {
+            const shared = this.#shared;
+            if (shared === undefined) this.#buffer = convertWasmBuffer(this.#buffer, -1);
+            else if (shared?.live) {
+                const bytes = wasmSharedLength(shared.live);
+                if (this.#buffer === shared.live || wasmSharedLength(this.#buffer) !== bytes) {
+                    this.#buffer = sharedWasmView(shared.owner, bytes / 65536);
+                }
+            }
+            return this.#buffer;
+        }
+        toResizableBuffer() {
+            if (this.#shared === undefined) this.#buffer = convertWasmBuffer(this.#buffer, this.#maximum);
+            else {
+                const shared = this.#shared ??= { owner: this.#buffer, live: undefined };
+                if (this.#buffer !== shared.live) {
+                    const pages = wasmSharedLength(shared.live ?? this.#buffer) / 65536;
+                    this.#buffer = shared.live = growableWasmView(shared.owner, pages, shared.live);
+                }
+            }
+            return this.#buffer;
+        }
         type() {
-            const shared = !!this.#sharedStorage, maximum = this.#maximum;
-            const minimum = (shared ? wasmSharedLength : wasmBufferLength)(this.#buffer) / 65536;
+            const state = this.#shared, maximum = this.#maximum, shared = state !== undefined;
+            const minimum = (shared ? wasmSharedLength(state?.live ?? this.#buffer) : wasmBufferLength(this.#buffer)) / 65536;
             return maximum === undefined ? { minimum, shared } : { minimum, maximum, shared };
         }
         grow(deltaPages) {
@@ -6730,14 +6726,17 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const count = +deltaPages;
             const delta = count >>> 0;
             if (delta !== count) checkWasmPageRange(count);
-            const current = (this.#sharedStorage ? wasmSharedLength : wasmBufferLength)(this.#buffer) / 65536;
+            let shared = this.#shared;
+            const current = (shared === undefined ? wasmBufferLength(this.#buffer) : wasmSharedLength(shared?.live ?? this.#buffer)) / 65536;
             const next = current + delta;
             if (next > maximum) throw new RangeError('WebAssembly.Memory.grow exceeds maximum');
-            if (this.#sharedStorage) {
-                this.#buffer = sharedWasmView(this.#sharedStorage, next);
-            } else {
-                const buffer = new WasmArrayBuffer(next * 65536);
-                new Uint8Array(buffer).set(new Uint8Array(this.#buffer));
+            if (shared === undefined) this.#buffer = wasmBuffer(next, this.#buffer);
+            else if (delta) {
+                if (!shared) this.#shared = shared = { owner: this.#buffer, live: undefined };
+                // Allocate the fixed handle before publishing growth to other views.
+                const live = shared.live;
+                const buffer = live === this.#buffer ? live : sharedWasmView(shared.owner, next);
+                if (live) growSharedBuffer(live, next * 65536);
                 this.#buffer = buffer;
             }
             return current;

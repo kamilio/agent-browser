@@ -351,7 +351,6 @@ struct JSRuntime {
     void *wasm_reservation;
     uint32_t wasm_capacity, wasm_cached_bytes;
 #endif
-    JSValue wasm_owner_key; /* private symbol, shared by all fixed views */
     JSArenaState arena_state;
     const char *rt_info;
 
@@ -962,6 +961,8 @@ typedef struct JSArrayBuffer {
     int max_byte_length; /* -1 if not resizable; >= byte_length otherwise */
     uint8_t detached;
     uint8_t immutable;
+    uint8_t wasm_default_maximum; /* Memory32 without a declared maximum: 4 GiB logical limit. */
+    uint8_t wasm_owned; /* Host-owned memory cannot be transferred by script. */
     uint8_t shared; /* if shared, the array buffer cannot be detached */
     uint8_t *data; /* NULL if detached */
     struct list_head array_list;
@@ -1356,6 +1357,7 @@ static void js_for_in_iterator_mark(JSRuntime *rt, JSValueConst val,
                                 JS_MarkFunc *mark_func);
 static void js_regexp_finalizer(JSRuntime *rt, JSValueConst val);
 static void js_array_buffer_finalizer(JSRuntime *rt, JSValueConst val);
+static void js_wasm_view_mark(JSRuntime *rt, JSValueConst val, JS_MarkFunc *mark_func);
 static void js_typed_array_finalizer(JSRuntime *rt, JSValueConst val);
 static void js_typed_array_mark(JSRuntime *rt, JSValueConst val,
                                 JS_MarkFunc *mark_func);
@@ -2294,7 +2296,7 @@ static JSClassShortDef const js_std_class_def[] = {
     { JS_ATOM_ForInIterator, js_for_in_iterator_finalizer, js_for_in_iterator_mark },      /* JS_CLASS_FOR_IN_ITERATOR */
     { JS_ATOM_RegExp, js_regexp_finalizer, NULL },                              /* JS_CLASS_REGEXP */
     { JS_ATOM_ArrayBuffer, js_array_buffer_finalizer, NULL },                   /* JS_CLASS_ARRAY_BUFFER */
-    { JS_ATOM_SharedArrayBuffer, js_array_buffer_finalizer, NULL },             /* JS_CLASS_SHARED_ARRAY_BUFFER */
+    { JS_ATOM_SharedArrayBuffer, js_array_buffer_finalizer, js_wasm_view_mark },             /* JS_CLASS_SHARED_ARRAY_BUFFER */
     { JS_ATOM_Uint8ClampedArray, js_typed_array_finalizer, js_typed_array_mark }, /* JS_CLASS_UINT8C_ARRAY */
     { JS_ATOM_Int8Array, js_typed_array_finalizer, js_typed_array_mark },       /* JS_CLASS_INT8_ARRAY */
     { JS_ATOM_Uint8Array, js_typed_array_finalizer, js_typed_array_mark },      /* JS_CLASS_UINT8_ARRAY */
@@ -2382,7 +2384,6 @@ JSRuntime *JS_NewRuntime2(const JSMallocFunctions *mf, void *opaque)
     if (!rt)
         return NULL;
     rt->mf = *mf;
-    rt->wasm_owner_key = JS_UNDEFINED;
     if (!rt->mf.js_malloc_usable_size) {
         /* use dummy function if none provided */
         rt->mf.js_malloc_usable_size = js_malloc_usable_size_unknown;
@@ -2707,7 +2708,6 @@ void JS_FreeRuntime(JSRuntime *rt)
     int i;
 
     rt->in_free = true;
-    JS_FreeValueRT(rt, rt->wasm_owner_key);
     js_drop_wasm_reservation(rt);
     if (rt->pending_site.func)
         JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_FUNCTION_BYTECODE, rt->pending_site.func));
@@ -59542,6 +59542,8 @@ static JSValue js_array_buffer_constructor3(JSContext *ctx,
     init_list_head(&abuf->array_list);
     abuf->detached = false;
     abuf->immutable = false;
+    abuf->wasm_owned = false;
+    abuf->wasm_default_maximum = false;
     abuf->shared = (class_id == JS_CLASS_SHARED_ARRAY_BUFFER);
     abuf->opaque = opaque;
     abuf->realloc_func = realloc_func;
@@ -59720,13 +59722,8 @@ JSValue JS_NewSharedWasmStorage(JSContext *ctx, uint32_t initial, uint32_t capac
     return owner;
 }
 
-/* A fixed Wasm buffer exposes only the current pages. Keep its full shared
-   allocation reachable even when just an old TypedArray survives. */
-JSValue JS_NewSharedWasmView(JSContext *ctx, JSValueConst owner, uint32_t len)
+static int32_t js_wasm_storage_capacity(JSArrayBuffer *storage)
 {
-    JSArrayBuffer *storage = JS_GetOpaque2(ctx, owner, JS_CLASS_SHARED_ARRAY_BUFFER);
-    if (!storage)
-        return JS_EXCEPTION;
     uint32_t capacity;
 #if defined(MAP_ANONYMOUS) || defined(_WIN32)
     bool mapped = storage->realloc_func == js_free_wasm_mapping;
@@ -59737,32 +59734,125 @@ JSValue JS_NewSharedWasmView(JSContext *ctx, JSValueConst owner, uint32_t len)
     if (storage->realloc_func == js_free_wasm_storage)
         capacity = (uint32_t)(uintptr_t)storage->opaque;
     else
+        return -1;
+    return capacity;
+}
+
+static void *js_free_fixed_wasm_view(JSRuntime *rt, void *opaque, void *ptr, size_t size)
+{
+    assert(!size);
+    JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_OBJECT, opaque));
+    return NULL;
+}
+
+/* A fixed Wasm buffer exposes only the current pages. Keep its full shared
+   allocation reachable even when just an old TypedArray survives. */
+JSValue JS_NewSharedWasmView(JSContext *ctx, JSValueConst owner, uint32_t len)
+{
+    JSArrayBuffer *storage = JS_GetOpaque2(ctx, owner, JS_CLASS_SHARED_ARRAY_BUFFER);
+    if (!storage)
+        return JS_EXCEPTION;
+    int32_t capacity = js_wasm_storage_capacity(storage);
+    if (capacity < 0)
         return JS_ThrowTypeError(ctx, "invalid shared WebAssembly storage");
     if ((len & 65535) || len > capacity)
         return JS_ThrowRangeError(ctx, "WebAssembly memory exceeds its maximum");
-    JSValue view = JS_NewArrayBuffer(ctx, storage->data, len, 0, NULL, NULL, true);
+    JSValue view = JS_NewArrayBuffer(ctx, storage->data, len, 0, js_free_fixed_wasm_view,
+                                     JS_VALUE_GET_OBJ(owner), true);
     if (JS_IsException(view))
         return view;
-    if (!JS_IsSymbol(ctx->rt->wasm_owner_key)) {
-        JSValue key = JS_NewSymbolFromAtom(ctx, JS_ATOM_SharedArrayBuffer, JS_ATOM_TYPE_PRIVATE);
-        if (JS_IsException(key)) {
-            JS_FreeValue(ctx, view);
-            return key;
-        }
-        ctx->rt->wasm_owner_key = key;
-    }
-    if (JS_DefinePrivateField(ctx, view, ctx->rt->wasm_owner_key, js_dup(owner)) < 0) {
-        JS_FreeValue(ctx, view);
-        return JS_EXCEPTION;
-    }
+    js_dup(owner);
 #if defined(MAP_ANONYMOUS) || defined(_WIN32)
-    if (mapped && !js_commit_wasm_mapping(ctx, storage, len)) {
+    if (storage->realloc_func == js_free_wasm_mapping && !js_commit_wasm_mapping(ctx, storage, len)) {
         JS_FreeValue(ctx, view);
         return JS_ThrowRangeError(ctx, "not enough memory to grow WebAssembly.Memory");
     }
 #endif
     JS_PreventExtensions(ctx, view);
     return view;
+}
+
+/* The page runtime converts descriptors before calling these private functions. */
+static int js_wasm_pages(JSValueConst value, int max_pages)
+{
+    if (JS_VALUE_GET_TAG(value) != JS_TAG_INT)
+        return -1;
+    int pages = JS_VALUE_GET_INT(value);
+    return (unsigned)pages <= (unsigned)max_pages ? pages : -1;
+}
+
+/* Only growable handles join this ring; fixed aliases keep their old length.
+   Each view retains the owner through an edge traced by the collector. */
+typedef struct {
+    struct list_head link;
+    JSArrayBuffer *buffer;
+    JSObject *owner;
+} JSWasmGrowableView;
+
+static void *js_free_wasm_view(JSRuntime *rt, void *opaque, void *ptr, size_t size)
+{
+    JSWasmGrowableView *view = opaque;
+    assert(!size);
+    list_del(&view->link);
+    JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_OBJECT, view->owner));
+    js_free_rt(rt, view);
+    return NULL;
+}
+
+static void js_wasm_view_mark(JSRuntime *rt, JSValueConst val, JS_MarkFunc *mark_func)
+{
+    JSArrayBuffer *buf = JS_VALUE_GET_OBJ(val)->u.array_buffer;
+    if (!buf)
+        return;
+    JSObject *owner;
+    if (buf->realloc_func == js_free_fixed_wasm_view)
+        owner = buf->opaque;
+    else if (buf->realloc_func == js_free_wasm_view)
+        owner = ((JSWasmGrowableView *)buf->opaque)->owner;
+    else
+        return;
+    JS_MarkValue(rt, JS_MKPTR(JS_TAG_OBJECT, owner), mark_func);
+}
+
+static JSValue js_growable_wasm_view(JSContext *ctx, JSValueConst this_val,
+                                     int argc, JSValueConst *argv, int max_pages)
+{
+    JSValueConst owner = argv[0], previous = argv[2];
+    int pages = js_wasm_pages(argv[1], max_pages);
+    if (pages < 0)
+        return JS_ThrowRangeError(ctx, "invalid WebAssembly page count");
+    uint32_t len = (uint32_t)pages << 16;
+    JSArrayBuffer *storage = JS_GetOpaque2(ctx, owner, JS_CLASS_SHARED_ARRAY_BUFFER);
+    if (!storage)
+        return JS_EXCEPTION;
+    JSWasmGrowableView *other = NULL;
+    if (!JS_IsUndefined(previous)) {
+        JSArrayBuffer *abuf = JS_GetOpaque2(ctx, previous, JS_CLASS_SHARED_ARRAY_BUFFER);
+        if (!abuf)
+            return JS_EXCEPTION;
+        if (abuf->realloc_func != js_free_wasm_view ||
+            ((JSWasmGrowableView *)abuf->opaque)->owner != JS_VALUE_GET_OBJ(owner) || abuf->byte_length != len)
+            return JS_ThrowTypeError(ctx, "incompatible shared WebAssembly view");
+        other = abuf->opaque;
+    }
+    JSWasmGrowableView *view = js_malloc(ctx, sizeof(*view));
+    if (!view)
+        return JS_EXCEPTION;
+    JSValue obj = JS_NewSharedWasmView(ctx, owner, len);
+    if (JS_IsException(obj)) {
+        js_free(ctx, view);
+        return obj;
+    }
+    view->buffer = JS_VALUE_GET_OBJ(obj)->u.array_buffer;
+    view->owner = JS_VALUE_GET_OBJ(owner); /* Take over the fixed view's reference. */
+    if (other)
+        list_add(&view->link, &other->link);
+    else
+        init_list_head(&view->link);
+    view->buffer->max_byte_length = js_wasm_storage_capacity(storage);
+    view->buffer->opaque = view;
+    view->buffer->realloc_func = js_free_wasm_view;
+    return obj;
 }
 
 /* create a new ArrayBuffer of length 'len' and copy 'buf' to it */
@@ -59851,6 +59941,8 @@ static void js_array_buffer_finalizer(JSRuntime *rt, JSValueConst val)
             }
         }
         if (abuf->shared && rt->sab_funcs.sab_free) {
+            if (abuf->realloc_func == js_free_wasm_view || abuf->realloc_func == js_free_fixed_wasm_view)
+                abuf->realloc_func(rt, abuf->opaque, abuf->data, 0);
             rt->sab_funcs.sab_free(rt->sab_funcs.sab_opaque, abuf->data);
         } else {
             if (abuf->realloc_func)
@@ -59933,6 +60025,10 @@ static JSValue js_array_buffer_get_maxByteLength(JSContext *ctx,
     JSArrayBuffer *abuf = JS_GetOpaque2(ctx, this_val, class_id);
     if (!abuf)
         return JS_EXCEPTION;
+    if (abuf->detached)
+        return js_int32(0);
+    if (abuf->wasm_default_maximum)
+        return JS_NewInt64(ctx, INT64_C(1) << 32);
     if (array_buffer_is_resizable(abuf))
         return js_uint32(abuf->max_byte_length);
     return js_uint32(abuf->byte_length);
@@ -60073,6 +60169,166 @@ static void js_array_buffer_update_typed_arrays(JSArrayBuffer *abuf)
     }
 }
 
+/* Both growth entry points use the same page and heap checks. Allocation
+   failure leaves the old allocation and all of its views intact. */
+static int js_grow_wasm_buffer(JSContext *ctx, JSArrayBuffer *buf, uint64_t len)
+{
+    if ((len & 65535) || len < buf->byte_length || len > INT32_MAX ||
+        (array_buffer_is_resizable(buf) && len > buf->max_byte_length)) {
+        JS_ThrowRangeError(ctx, "invalid WebAssembly memory growth");
+        return -1;
+    }
+    if (len != buf->byte_length) {
+        uint8_t *data = js_realloc_rt(ctx->rt, buf->realloc_func ? buf->data : NULL, len);
+        if (!data) {
+            JS_ThrowRangeError(ctx, "not enough memory to grow WebAssembly.Memory");
+            return -1;
+        }
+        memset(data + buf->byte_length, 0, len - buf->byte_length);
+        buf->data = data;
+        buf->realloc_func = js_array_buffer_realloc;
+        buf->byte_length = len;
+        if (array_buffer_is_resizable(buf))
+            js_array_buffer_update_typed_arrays(buf);
+    }
+    return 0;
+}
+
+static JSValue js_new_wasm_buffer(JSContext *ctx, uint32_t len)
+{
+    /* A live empty buffer needs a non-null pointer, but owns no bytes.
+       Fixed growth and conversion also use it as the new handle before moving data. */
+    static uint8_t empty;
+    JSValue obj = len ? js_array_buffer_constructor1(ctx, JS_UNDEFINED, len, NULL)
+                      : JS_NewArrayBuffer(ctx, &empty, 0, 0, NULL, NULL, false);
+    if (!JS_IsException(obj))
+        JS_VALUE_GET_OBJ(obj)->u.array_buffer->wasm_owned = true;
+    return obj;
+}
+
+/* Move the backing store only after its replacement handle exists. */
+static JSValue js_replace_wasm_buffer(JSContext *ctx, JSValueConst previous,
+                                      JSArrayBuffer *old, uint32_t len, int32_t maximum)
+{
+    JSValue obj = js_new_wasm_buffer(ctx, 0);
+    if (JS_IsException(obj))
+        return obj;
+    JSArrayBuffer *buf = JS_VALUE_GET_OBJ(obj)->u.array_buffer;
+    if (js_grow_wasm_buffer(ctx, old, len) < 0) {
+        JS_FreeValue(ctx, obj);
+        return JS_EXCEPTION;
+    }
+    buf->data = old->data;
+    buf->realloc_func = old->realloc_func;
+    buf->byte_length = len;
+    buf->max_byte_length = maximum;
+    old->realloc_func = NULL;
+    JS_DetachArrayBuffer(ctx, previous);
+    return obj;
+}
+
+JSValue JS_NewWasmMemoryBuffer(JSContext *ctx, uint32_t len, JSValueConst previous)
+{
+    if ((len & 65535) || len > INT32_MAX)
+        return JS_ThrowRangeError(ctx, "invalid WebAssembly memory length");
+    if (JS_IsUndefined(previous))
+        return js_new_wasm_buffer(ctx, len);
+    JSArrayBuffer *old = JS_GetOpaque2(ctx, previous, JS_CLASS_ARRAY_BUFFER);
+    if (!old)
+        return JS_EXCEPTION;
+    if (!old->wasm_owned || old->detached)
+        return JS_ThrowTypeError(ctx, "invalid WebAssembly memory buffer");
+    if (array_buffer_is_resizable(old)) {
+        if (js_grow_wasm_buffer(ctx, old, len) < 0)
+            return JS_EXCEPTION;
+        return js_dup(previous);
+    }
+    return js_replace_wasm_buffer(ctx, previous, old, len, -1);
+}
+
+static JSValue js_wasm_buffer(JSContext *ctx, JSValueConst this_val, int argc,
+                              JSValueConst *argv, int max_pages)
+{
+    int pages = js_wasm_pages(argv[0], max_pages);
+    if (pages < 0)
+        return JS_ThrowRangeError(ctx, "invalid WebAssembly page count");
+    uint32_t len = (uint32_t)pages << 16;
+    return argc > 1 ? JS_NewWasmMemoryBuffer(ctx, len, argv[1]) : js_new_wasm_buffer(ctx, len);
+}
+
+static JSValue js_convert_wasm_buffer(JSContext *ctx, JSValueConst this_val,
+                                      int argc, JSValueConst *argv, int max_pages)
+{
+    JSValueConst previous = argv[0];
+    bool default_maximum = JS_IsUndefined(argv[1]);
+    int maximum = -1;
+    if (default_maximum) {
+        maximum = max_pages << 16;
+    } else if (!(JS_VALUE_GET_TAG(argv[1]) == JS_TAG_INT && JS_VALUE_GET_INT(argv[1]) == -1)) {
+        int pages = js_wasm_pages(argv[1], max_pages);
+        if (pages < 0)
+            return JS_ThrowRangeError(ctx, "invalid WebAssembly page count");
+        maximum = pages << 16;
+    }
+    JSArrayBuffer *old = JS_GetOpaque2(ctx, previous, JS_CLASS_ARRAY_BUFFER);
+    if (!old)
+        return JS_EXCEPTION;
+    if (!old->wasm_owned || old->detached)
+        return JS_ThrowTypeError(ctx, "invalid WebAssembly memory buffer");
+    if (maximum != -1 && ((maximum & 65535) || maximum < old->byte_length))
+        return JS_ThrowRangeError(ctx, "invalid WebAssembly memory maximum");
+    if (old->max_byte_length == maximum)
+        return js_dup(previous);
+    JSValue obj = js_replace_wasm_buffer(ctx, previous, old, old->byte_length, maximum);
+    if (!JS_IsException(obj))
+        JS_VALUE_GET_OBJ(obj)->u.array_buffer->wasm_default_maximum = default_maximum;
+    return obj;
+}
+
+static JSValue js_shared_wasm_storage(JSContext *ctx, JSValueConst this_val,
+                                      int argc, JSValueConst *argv, int max_pages)
+{
+    int initial = js_wasm_pages(argv[0], max_pages), maximum = js_wasm_pages(argv[1], max_pages);
+    if (initial < 0 || maximum < initial)
+        return JS_ThrowRangeError(ctx, "invalid shared WebAssembly memory limits");
+    return JS_NewSharedWasmStorage(ctx, initial << 16, maximum << 16);
+}
+
+static JSValue js_shared_wasm_view(JSContext *ctx, JSValueConst this_val,
+                                   int argc, JSValueConst *argv, int max_pages)
+{
+    int pages = js_wasm_pages(argv[1], max_pages);
+    if (pages < 0)
+        return JS_ThrowRangeError(ctx, "invalid WebAssembly page count");
+    return JS_NewSharedWasmView(ctx, argv[0], pages << 16);
+}
+
+int JS_InstallWasmMemoryBuffers(JSContext *ctx, JSValueConst host, int max_pages)
+{
+    static const struct {
+        const char *name;
+        JSCFunctionMagic *func;
+        int argc;
+    } funcs[] = {
+        { "wasmBuffer", js_wasm_buffer, 1 },
+        { "convertWasmBuffer", js_convert_wasm_buffer, 2 },
+        { "sharedWasmStorage", js_shared_wasm_storage, 2 },
+        { "sharedWasmView", js_shared_wasm_view, 2 },
+        { "growableWasmView", js_growable_wasm_view, 3 },
+    };
+    if ((unsigned)max_pages > INT16_MAX) {
+        JS_ThrowRangeError(ctx, "invalid WebAssembly page limit");
+        return -1;
+    }
+    for (size_t i = 0; i < countof(funcs); ++i) {
+        JSValue f = JS_NewCFunctionMagic(ctx, funcs[i].func, funcs[i].name,
+                                         funcs[i].argc, JS_CFUNC_generic_magic, max_pages);
+        if (JS_IsException(f) || JS_SetPropertyStr(ctx, host, funcs[i].name, f) < 0)
+            return -1;
+    }
+    return 0;
+}
+
 enum {
     JS_ARRAY_BUFFER_TRANSFER,
     JS_ARRAY_BUFFER_TRANSFER_TO_IMMUTABLE,
@@ -60104,6 +60360,8 @@ static JSValue js_array_buffer_transfer(JSContext *ctx, JSValueConst this_val,
         return JS_EXCEPTION;
     if (abuf->immutable)
         return JS_ThrowTypeErrorImmutableArrayBuffer(ctx);
+    if (abuf->wasm_owned)
+        return JS_ThrowTypeError(ctx, "cannot transfer WebAssembly memory");
     if (abuf->detached)
         return JS_ThrowTypeErrorDetachedArrayBuffer(ctx);
     pmax_len = NULL;
@@ -60176,6 +60434,40 @@ static JSValue js_array_buffer_resize(JSContext *ctx, JSValueConst this_val,
         return JS_EXCEPTION;
     if (abuf->immutable)
         return JS_ThrowTypeErrorImmutableArrayBuffer(ctx);
+    if (abuf->realloc_func == js_free_wasm_view) {
+        JSWasmGrowableView *view = abuf->opaque;
+        uint64_t size;
+        if (JS_ToIndex(ctx, &size, argv[0]))
+            return JS_EXCEPTION;
+        if ((size & 65535) || size < abuf->byte_length || size > abuf->max_byte_length)
+            return JS_ThrowRangeError(ctx, "invalid shared WebAssembly memory growth");
+        if (size == abuf->byte_length)
+            return JS_UNDEFINED;
+#if defined(MAP_ANONYMOUS) || defined(_WIN32)
+        JSArrayBuffer *storage = view->owner->u.array_buffer;
+        if (storage->realloc_func == js_free_wasm_mapping &&
+            !js_commit_wasm_mapping(ctx, storage, size))
+            return JS_ThrowRangeError(ctx, "not enough memory to grow WebAssembly.Memory");
+#endif
+        struct list_head *link = &view->link;
+        do {
+            JSArrayBuffer *alias = list_entry(link, JSWasmGrowableView, link)->buffer;
+            alias->byte_length = size;
+            js_array_buffer_update_typed_arrays(alias);
+            link = link->next;
+        } while (link != &view->link);
+        return JS_UNDEFINED;
+    }
+    if (abuf->wasm_owned && array_buffer_is_resizable(abuf)) {
+        uint64_t size;
+        if (JS_ToIndex(ctx, &size, argv[0]))
+            return JS_EXCEPTION;
+        if (abuf->detached)
+            return JS_ThrowTypeErrorDetachedArrayBuffer(ctx);
+        if (js_grow_wasm_buffer(ctx, abuf, size) < 0)
+            return JS_EXCEPTION;
+        return JS_UNDEFINED;
+    }
     if (JS_ToInt64(ctx, &len, argv[0]))
         return JS_EXCEPTION;
     if (abuf->detached)
