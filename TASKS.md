@@ -75,6 +75,14 @@
   43/35 ms (47/39 before); 1,000 fresh small and 150 fresh 256 KiB Blob modules
   stayed at 11 and 40 ms. Live Zoom passed with both cameras, 4.03/3.89 audible
   seconds (0/30 ms maximum gaps), verified departure and both browsers closed.
+  Import-attribute validation and module error reporting pass all 8 cases in
+  6 upstream window fixtures; all 6 Blob import cases still pass. Twenty related
+  Test262 script cases pass. In 11 alternating release runs, 30,000 cached HTTP,
+  Blob and empty-attribute imports took 43/35/43 ms (44/35/46 before); 3,000
+  synchronous/awaiting inline modules took 10/14 ms (13/15 before). JSON/CSS
+  module loading and error reuse remain open: compilation-error-1 reports 2 of 5 errors.
+  Live Zoom passed with two cameras, 4 seconds each way without a gap, receiver-verified
+  departure and both browsers closed.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

@@ -1228,6 +1228,8 @@ JS_EXTERN void JS_SetModuleNormalizeFunc2(JSRuntime *rt,
    in this initially undefined slot. Its queued root loader can read it on a
    cache miss. Static dependencies have no slot. Do not retain the pointer. */
 JS_EXTERN JSValue *JS_GetModuleRequestDataSlot(JSContext *ctx);
+/* Restrict import attributes in this context to one host-supported key. */
+JS_EXTERN int JS_SetSupportedImportAttribute(JSContext *ctx, const char *name);
 
 /* return the import.meta object of a module */
 JS_EXTERN JSValue JS_GetImportMeta(JSContext *ctx, JSModuleDef *m);

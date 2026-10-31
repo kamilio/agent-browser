@@ -532,7 +532,7 @@ impl Resolver for PageModuleResolver {
         ctx: &Ctx<'js>,
         base: &str,
         name: &str,
-        _attributes: Option<ImportAttributes<'js>>,
+        attributes: Option<ImportAttributes<'js>>,
     ) -> JsResult<String> {
         let Some(ref state_rc) = *self.slot.borrow() else {
             return Err(Exception::throw_message(
@@ -562,6 +562,14 @@ impl Resolver for PageModuleResolver {
         let href = dom
             .resolve_module_specifier(base, name, self.last_url.as_ref().map(|(_, _, url)| url))
             .map_err(|e| Exception::throw_type(ctx, &e.to_string()))?;
+        if let Some(attributes) = attributes
+            && let Some(kind) = attributes.get_type()?
+        {
+            return Err(Exception::throw_type(
+                ctx,
+                &format!("Unsupported module type: {kind}"),
+            ));
+        }
         let blob = href.starts_with("blob:");
         if !blob || !dom.csp.is_empty() {
             (|| -> Result<(), NetError> {
@@ -691,7 +699,9 @@ impl Loader for PageModuleLoader {
                     }
                 }
             } else {
-                return Err(Exception::throw_message(
+                dom.first_missing_offline_resource
+                    .get_or_insert_with(|| name.to_owned());
+                return Err(Exception::throw_type(
                     ctx,
                     &format!("Module not found: {name}"),
                 ));
@@ -999,6 +1009,14 @@ fn text_decoder<'js>(
 }
 
 pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -> JsResult<()> {
+    // The engine checks keys during parsing for static imports and after reading
+    // all option values for dynamic imports, before resolving either request.
+    if unsafe {
+        rquickjs::qjs::JS_SetSupportedImportAttribute(ctx.as_raw().as_ptr(), c"type".as_ptr())
+    } < 0
+    {
+        return Err(JsError::Exception);
+    }
     let globals = ctx.globals();
     let host = Object::new(ctx.clone())?;
 

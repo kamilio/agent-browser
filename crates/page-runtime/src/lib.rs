@@ -554,7 +554,13 @@ impl PageRuntime {
                                 if is_live_socket && eval_timeout.is_zero() {
                                     break;
                                 }
-                                if let Err(err) = page.evaluate_module(&ext_code, &resolved_href, eval_timeout) && !is_live_socket {
+                                if let Err(err) = page.evaluate_module_with_reporting(
+                                    &ext_code,
+                                    &resolved_href,
+                                    eval_timeout,
+                                    true,
+                                ) && !is_live_socket
+                                {
                                     return Err(err);
                                 }
                                 let load_evt_timeout = if is_live_socket {
@@ -586,7 +592,10 @@ impl PageRuntime {
                                 .insert(mod_url.clone(), dom.document_base()?);
                             Ok(())
                         })??;
-                        if let Err(err) = page.evaluate_module(&code, &mod_url, timeout) && !is_live_socket {
+                        if let Err(err) =
+                            page.evaluate_module_with_reporting(&code, &mod_url, timeout, true)
+                            && !is_live_socket
+                        {
                             return Err(err);
                         }
                     }
@@ -793,7 +802,7 @@ impl PageRuntime {
         Ok(())
     }
 
-    /// First URL served by the empty offline fallback instead of a registered resource.
+    /// First offline fetch or module load for which no resource was registered.
     pub fn first_missing_offline_resource(&self) -> Result<Option<String>, RuntimeError> {
         self.with_dom(|dom| dom.first_missing_offline_resource.clone())
     }
@@ -1061,6 +1070,16 @@ impl PageRuntime {
         module_url: &str,
         timeout: Duration,
     ) -> Result<(), RuntimeError> {
+        self.evaluate_module_with_reporting(source, module_url, timeout, false)
+    }
+
+    fn evaluate_module_with_reporting(
+        &mut self,
+        source: &str,
+        module_url: &str,
+        timeout: Duration,
+        report_to_window: bool,
+    ) -> Result<(), RuntimeError> {
         if self.is_closed() {
             return Err(RuntimeError::Closed);
         }
@@ -1075,7 +1094,7 @@ impl PageRuntime {
             .checked_add(timeout)
             .ok_or(RuntimeError::InvalidLimits)?;
         self.deadline.set(Some(end));
-        let result = self.execute_module_internal(source, module_url);
+        let result = self.execute_module_internal(source, module_url, report_to_window);
         let stopped = self.stop_reason();
         self.deadline.set(None);
         if let Some(error) = stopped {
@@ -1471,7 +1490,34 @@ impl PageRuntime {
         script_result
     }
 
-    fn execute_module_internal(&self, source: &str, module_url: &str) -> Result<(), RuntimeError> {
+    fn module_exception<'js>(
+        &self,
+        ctx: &rquickjs::Ctx<'js>,
+        error: rquickjs::Error,
+        report_to_window: bool,
+    ) -> Result<(), RuntimeError> {
+        if let Some(reason) = self.stop_reason() {
+            return Err(reason);
+        }
+        if report_to_window && matches!(error, rquickjs::Error::Exception) {
+            let thrown = ctx.catch();
+            return ctx
+                .globals()
+                .get::<_, Function>("__agentBrowserReportError")
+                .and_then(|report| report.call::<_, ()>((thrown,)))
+                .catch(ctx)
+                .map_err(|error| RuntimeError::JavaScript(error.to_string()));
+        }
+        let error = rquickjs::CaughtError::from_error(ctx, error);
+        Err(RuntimeError::JavaScript(error.to_string()))
+    }
+
+    fn execute_module_internal(
+        &self,
+        source: &str,
+        module_url: &str,
+        report_to_window: bool,
+    ) -> Result<(), RuntimeError> {
         if let Some(error) = self.stop_reason() {
             return Err(error);
         }
@@ -1486,48 +1532,65 @@ impl PageRuntime {
                 .or_insert_with(|| source.to_owned());
         }
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
-        let promise_res: Result<Persistent<rquickjs::Promise<'static>>, RuntimeError> =
-            engine.context.with(|ctx| {
-                let module = Module::declare(ctx.clone(), module_url, source)
-                    .catch(&ctx)
-                    .map_err(|error| {
-                        self.stop_reason()
-                            .unwrap_or_else(|| RuntimeError::JavaScript(error.to_string()))
-                    })?;
-                if let Some(dom) = &self.dom {
-                    let state = dom.borrow();
-                    let url = state
-                        .inline_module_bases
-                        .get(module_url)
-                        .map_or(module_url, String::as_str);
-                    dom_bridge::set_module_meta(&ctx, &module, url, dom)
-                        .catch(&ctx)
-                        .map_err(|error| RuntimeError::JavaScript(error.to_string()))?;
-                } else if let Ok(meta) = module.meta() {
-                    meta.set("url", module_url)
-                        .catch(&ctx)
-                        .map_err(|error| RuntimeError::JavaScript(error.to_string()))?;
+        let promise_res = engine.context.with(|ctx| -> Result<_, RuntimeError> {
+            let compiled = (|| -> rquickjs::Result<_> {
+                let module = Module::declare(ctx.clone(), module_url, source)?;
+                // As in the loader, only source with an import keyword can access import.meta.
+                if source.contains("import") {
+                    if let Some(dom) = &self.dom {
+                        let state = dom.borrow();
+                        let url = state
+                            .inline_module_bases
+                            .get(module_url)
+                            .map_or(module_url, String::as_str);
+                        dom_bridge::set_module_meta(&ctx, &module, url, dom)?;
+                    } else {
+                        module.meta()?.set("url", module_url)?;
+                    }
                 }
-                let (_evaluated_mod, promise) = module
-                    .eval()
-                    .catch(&ctx)
-                    .map_err(|error| {
-                        self.stop_reason()
-                            .unwrap_or_else(|| RuntimeError::JavaScript(error.to_string()))
-                    })?;
-                Ok(Persistent::save(&ctx, promise))
-            });
+                let promise = module.eval()?.1;
+                if !report_to_window {
+                    return Ok(Some(Persistent::save(&ctx, promise)));
+                }
+                if promise.state() != rquickjs::promise::PromiseState::Resolved {
+                    let report: Function = ctx.globals().get("__agentBrowserReportError")?;
+                    // Observe even a top-level await that rejects in a later task.
+                    // The intrinsic ignores page overrides of then and Symbol.species.
+                    let reaction = unsafe {
+                        Value::from_raw(
+                            ctx.clone(),
+                            rquickjs::qjs::JS_PromiseThen(
+                                ctx.as_raw().as_ptr(),
+                                promise.as_raw(),
+                                rquickjs::qjs::JS_UNDEFINED,
+                                report.as_raw(),
+                            ),
+                        )
+                    };
+                    if reaction.is_exception() {
+                        return Err(rquickjs::Error::Exception);
+                    }
+                }
+                Ok(None)
+            })();
+            match compiled {
+                Ok(promise) => Ok(promise),
+                Err(error) => {
+                    self.module_exception(&ctx, error, report_to_window)?;
+                    Ok(None)
+                }
+            }
+        });
         self.drain_jobs(engine)?;
-        let persistent_promise = promise_res?;
+        let Some(promise) = promise_res? else {
+            return Ok(());
+        };
         engine.context.with(|ctx| {
-            let promise = persistent_promise
+            let promise = promise
                 .restore(&ctx)
                 .map_err(|e| RuntimeError::Engine(e.to_string()))?;
-            if let Some(res) = promise.result::<Value<'_>>() {
-                res.catch(&ctx).map_err(|error| {
-                    self.stop_reason()
-                        .unwrap_or_else(|| RuntimeError::JavaScript(error.to_string()))
-                })?;
+            if let Some(Err(error)) = promise.result::<Value<'_>>() {
+                self.module_exception(&ctx, error, false)?;
             }
             Ok(())
         })

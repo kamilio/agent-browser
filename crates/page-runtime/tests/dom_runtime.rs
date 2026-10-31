@@ -383,6 +383,55 @@ fn blob_modules_enforce_mime_csp_and_opaque_base_urls() {
 }
 
 #[test]
+fn module_errors_preserve_thrown_values_and_import_attribute_order() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r#"<script>
+            const sentinel = Object.create(null), errors = [];
+            addEventListener('error', e => { errors.push(e.error); e.preventDefault(); });
+        </script>
+        <script type="module">throw sentinel</script>
+        <script type="module">
+            await new Promise(resolve => setTimeout(resolve, 500));
+            throw sentinel;
+        </script>
+        <script type="module">
+            import "missing";
+            import "/never.js" with { unknown: "value" };
+        </script>
+        <script type="module">
+            const attrs = { unknown: "value", get type() { throw sentinel; } };
+            try { await import("./never.js", { with: attrs }); } catch (error) { errors.push(error); }
+        </script>"#,
+        "https://modules.test/index.html",
+        None,
+        Duration::from_secs(2),
+    ).unwrap();
+    eval(&mut page, "if (errors.length !== 3 || errors[0] !== sentinel || !(errors[1] instanceof SyntaxError) || errors[2] !== sentinel) throw Error('wrong module errors')").unwrap();
+    assert!(page.first_missing_offline_resource().unwrap().is_none());
+    page.advance_timers(Duration::from_millis(500), Duration::from_secs(2))
+        .unwrap();
+    eval(
+        &mut page,
+        "if (errors.length !== 4 || errors[3] !== sentinel) throw Error('lost delayed rejection')",
+    )
+    .unwrap();
+    assert!(matches!(
+        page.evaluate_module(
+            "throw Error('direct')",
+            "https://modules.test/direct",
+            Duration::from_secs(2)
+        ),
+        Err(RuntimeError::JavaScript(_))
+    ));
+    eval(
+        &mut page,
+        "if (errors.length !== 4) throw Error('direct call also reported to window')",
+    )
+    .unwrap();
+}
+
+#[test]
 fn modules_resolve_against_their_own_base_and_block_unmapped_bare_imports() {
     let mut page = PageRuntime::load_html_with_setup(
         default_limits(),

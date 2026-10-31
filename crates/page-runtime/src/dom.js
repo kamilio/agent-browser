@@ -468,8 +468,10 @@
         if (!reportingListenerError) {
             reportingListenerError = true;
             try {
+                let message = '';
+                try { message = String(error && error.message || error); } catch (_) {}
                 canceled = !dispatchOnTarget(0, new ErrorEvent('error', {
-                    error, message: String(error && error.message || error), cancelable: true,
+                    error, message, cancelable: true,
                 }));
             } finally {
                 reportingListenerError = false;
@@ -3712,6 +3714,7 @@
         enumerable: false,
         configurable: true,
     });
+    Object.defineProperty(globalThis, '__agentBrowserReportError', { value: reportListenerError });
     Object.defineProperty(globalThis, '__agentBrowserGetCallback', {
         value(key) { return callbacksByKey.get(key); },
         enumerable: false,

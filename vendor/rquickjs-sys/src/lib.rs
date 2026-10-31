@@ -28,5 +28,6 @@ include!("inlines/common.rs");
 
 #[cfg(not(feature = "bindgen"))]
 extern "C" {
+    pub fn JS_SetSupportedImportAttribute(ctx: *mut JSContext, name: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
     pub fn JS_GetModuleRequestDataSlot(ctx: *mut JSContext) -> *mut JSValue;
 }

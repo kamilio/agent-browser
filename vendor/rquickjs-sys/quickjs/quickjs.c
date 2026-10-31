@@ -617,6 +617,7 @@ struct JSContext {
                              const char *input, size_t input_len,
                              const char *filename, int line, int flags, int scope_idx);
     void *user_opaque;
+    JSAtom supported_import_attribute; /* 0: unrestricted host */
     JSValue *module_request_data; /* scoped to the host normalizer or root loader */
 };
 
@@ -3077,6 +3078,7 @@ void JS_FreeContext(JSContext *ctx)
 #endif
 
     js_free_modules(ctx, JS_FREE_MODULE_ALL);
+    JS_FreeAtom(ctx, ctx->supported_import_attribute);
 
     JS_FreeValue(ctx, ctx->global_obj);
     JS_FreeValue(ctx, ctx->global_var_obj);
@@ -30735,6 +30737,16 @@ static JSModuleDef *js_find_loaded_module_by_name(JSContext *ctx, JSAtom name)
     return NULL;
 }
 
+int JS_SetSupportedImportAttribute(JSContext *ctx, const char *name)
+{
+    JSAtom key = JS_NewAtom(ctx, name);
+    if (key == JS_ATOM_NULL)
+        return -1;
+    JS_FreeAtom(ctx, ctx->supported_import_attribute);
+    ctx->supported_import_attribute = key;
+    return 0;
+}
+
 JSValue *JS_GetModuleRequestDataSlot(JSContext *ctx)
 {
     return ctx->module_request_data;
@@ -31949,17 +31961,22 @@ static JSValue js_dynamic_import(JSContext *ctx, JSValueConst specifier,
             JSPropertyEnum *atoms;
             uint32_t atoms_len, i;
             JSValue val;
+            bool unsupported = false;
 
             if (!JS_IsObject(attributes_obj)) {
                 JS_ThrowTypeError(ctx, "options.with must be an object");
                 goto exception;
             }
-            attributes = JS_NewObjectProto(ctx, JS_NULL);
-            if (JS_IsException(attributes))
-                goto exception;
             if (JS_GetOwnPropertyNamesInternal(ctx, &atoms, &atoms_len, JS_VALUE_GET_OBJ(attributes_obj),
                                                JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY)) {
                 goto exception;
+            }
+            if (atoms_len || !ctx->supported_import_attribute) {
+                attributes = JS_NewObjectProto(ctx, JS_NULL);
+                if (JS_IsException(attributes)) {
+                    JS_FreePropertyEnum(ctx, atoms, atoms_len);
+                    goto exception;
+                }
             }
             for(i = 0; i < atoms_len; i++) {
                 val = JS_GetProperty(ctx, attributes_obj, atoms[i].atom);
@@ -31970,6 +31987,8 @@ static JSValue js_dynamic_import(JSContext *ctx, JSValueConst specifier,
                     JS_ThrowTypeError(ctx, "module attribute values must be strings");
                     goto exception1;
                 }
+                if (ctx->supported_import_attribute && atoms[i].atom != ctx->supported_import_attribute)
+                    unsupported = true;
                 if (JS_DefinePropertyValue(ctx, attributes, atoms[i].atom, val,
                                            JS_PROP_C_W_E) < 0) {
                 exception1:
@@ -31978,7 +31997,12 @@ static JSValue js_dynamic_import(JSContext *ctx, JSValueConst specifier,
                 }
             }
             JS_FreePropertyEnum(ctx, atoms, atoms_len);
-            if (ctx->rt->module_check_attrs &&
+            /* A later getter may throw even if an earlier key is unsupported. */
+            if (unsupported) {
+                JS_ThrowTypeError(ctx, "unsupported import attribute");
+                goto exception;
+            }
+            if (!JS_IsUndefined(attributes) && ctx->rt->module_check_attrs &&
                 ctx->rt->module_check_attrs(ctx, ctx->rt->module_loader_opaque, attributes) < 0) {
                 goto exception;
             }
@@ -32491,6 +32515,10 @@ static __exception int js_parse_with_clause(JSParseState *s, JSValue *pattribute
                 return -1;
             }
             *pattributes = attributes;
+        }
+        if (ctx->supported_import_attribute && key != ctx->supported_import_attribute) {
+            JS_FreeAtom(ctx, key);
+            return js_parse_error(s, "unsupported import attribute");
         }
         /* check for duplicate keys */
         ret = JS_HasProperty(ctx, *pattributes, key);
