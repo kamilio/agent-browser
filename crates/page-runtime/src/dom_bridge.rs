@@ -8350,23 +8350,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         disconnect() {}
     };
 
-    globalThis.VideoFrame = class VideoFrame {
-        constructor(data, init = {}) {
-            this.format = init.format || 'I420';
-            this.codedWidth = init.codedWidth || 640;
-            this.codedHeight = init.codedHeight || 360;
-            this.timestamp = init.timestamp || 0;
-            this._data = data;
-        }
-        allocationSize() { return (this.codedWidth * this.codedHeight * 3) >> 1; }
-        copyTo(dest) {
-            if (this._data && dest && dest.set) {
-                dest.set(this._data.subarray ? this._data.subarray(0, dest.length) : []);
-            }
-            return Promise.resolve([{ offset: 0, stride: this.codedWidth }]);
-        }
-        close() {}
-    };
+"#, include_str!("video_frame.js"), r#"
     globalThis.VideoDecoder = class VideoDecoder {
         constructor(init = {}) {
             this._output = init.output;
@@ -8384,7 +8368,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (this._output) {
                 const w = (this._config && this._config.codedWidth) || 64;
                 const h = (this._config && this._config.codedHeight) || 36;
-                const buf = new Uint8Array((w * h * 3) >> 1);
+                const buf = new Uint8Array(w * h + 2 * Math.ceil(w / 2) * Math.ceil(h / 2));
                 buf.fill(128);
                 this._output(new globalThis.VideoFrame(buf, { codedWidth: w, codedHeight: h, timestamp: (chunk && chunk.timestamp) || 0 }));
             }
