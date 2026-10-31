@@ -230,47 +230,11 @@ pub fn evaluate_calendar_validity(
     max: Option<&str>,
     step: Option<&str>,
 ) -> CalendarValidityState {
-    let Some(val_units) = parse_calendar_units(input_type, value) else {
-        return CalendarValidityState {
-            range_underflow: false,
-            range_overflow: false,
-            step_mismatch: false,
-        };
-    };
-    let min_units = min.and_then(|m| parse_calendar_units(input_type, m));
-    let max_units = max.and_then(|m| parse_calendar_units(input_type, m));
-    let range_underflow = min_units.is_some_and(|mn| val_units < mn);
-    let range_overflow = max_units.is_some_and(|mx| val_units > mx);
-    let step_mismatch = if let Some(step_raw) = step {
-        if step_raw.trim().eq_ignore_ascii_case("any") {
-            false
-        } else if let Ok(step_num) = step_raw.trim().parse::<i64>() {
-            if step_num > 0 {
-                let scale = match input_type {
-                    "date" => 86_400_000,
-                    "time" | "datetime-local" => 1000,
-                    "week" => 604_800_000,
-                    _ => 1,
-                };
-                let base = min_units.unwrap_or(if input_type == "week" {
-                    -259_200_000
-                } else {
-                    0
-                });
-                i128::from(val_units - base) % (i128::from(step_num) * i128::from(scale)) != 0
-            } else {
-                false
-            }
-        } else {
-            false
-        }
-    } else {
-        false
-    };
+    let flags = input_numeric_validity(input_type, value, min, max, step, None);
     CalendarValidityState {
-        range_underflow,
-        range_overflow,
-        step_mismatch,
+        range_underflow: flags.range_underflow,
+        range_overflow: flags.range_overflow,
+        step_mismatch: flags.step_mismatch,
     }
 }
 
@@ -2414,15 +2378,13 @@ pub fn evaluate_full_control_validity(
     }
     let tag = node.tag_name.to_ascii_lowercase();
     let itype = node
-        .get_attribute("type")
+        .input_attribute("type")
         .unwrap_or("text")
-        .trim()
         .to_ascii_lowercase();
     let custom_error = !node
         .control
         .custom_validity
         .as_deref()
-        .or_else(|| node.get_attribute("data-custom-validity"))
         .unwrap_or("")
         .is_empty();
     if matches!(tag.as_str(), "button" | "fieldset" | "object" | "output")
@@ -2447,8 +2409,12 @@ pub fn evaluate_full_control_validity(
     let len_flags = evaluate_control_length_validity(tree, node_id, &value, user_edited);
     let mutable = !tree.is_disabled(node_id) && node.get_attribute("readonly").is_none();
     let required = node.get_attribute("required").is_some();
-    let value_missing = if mutable && required {
-        if tag == "input" && matches!(itype.as_str(), "checkbox" | "radio") {
+    let value_missing = if tag == "input" && itype == "radio" {
+        tree.radio_value_missing(node_id)?
+    } else if required
+        && (mutable || matches!(itype.as_str(), "checkbox" | "file") || tag == "select")
+    {
+        if tag == "input" && itype == "checkbox" {
             !node
                 .control
                 .checked
@@ -2460,59 +2426,29 @@ pub fn evaluate_full_control_validity(
         false
     };
     let mut type_mismatch = false;
-    let mut range_underflow = false;
-    let mut range_overflow = false;
-    let mut step_mismatch = false;
-    let mut bad_input = false;
-
-    if mutable && !value.is_empty() && tag == "input" {
+    let numeric = if tag == "input" {
+        input_numeric_validity(
+            &itype,
+            &value,
+            node.input_attribute("min"),
+            node.input_attribute("max"),
+            node.input_attribute("step"),
+            node.input_attribute("value"),
+        )
+    } else {
+        NumberValidity::default()
+    };
+    let NumberValidity {
+        range_underflow,
+        range_overflow,
+        step_mismatch,
+    } = numeric;
+    let bad_input = false;
+    if !value.is_empty() && tag == "input" {
         if itype == "email" {
-            let parts: Vec<&str> = value.trim().split('@').collect();
-            type_mismatch = parts.len() != 2 || parts[0].is_empty() || !parts[1].contains('.');
+            type_mismatch = !valid_email_value(&value, node.has_attribute("multiple"));
         } else if itype == "url" {
             type_mismatch = !(value.starts_with("https://") || value.starts_with("http://"));
-        } else if matches!(
-            itype.as_str(),
-            "date" | "month" | "week" | "time" | "datetime-local"
-        ) {
-            if parse_calendar_units(&itype, &value).is_none() {
-                bad_input = true;
-            } else {
-                let cal = evaluate_calendar_validity(
-                    &itype,
-                    &value,
-                    node.get_attribute("min"),
-                    node.get_attribute("max"),
-                    node.get_attribute("step"),
-                );
-                range_underflow = cal.range_underflow;
-                range_overflow = cal.range_overflow;
-                step_mismatch = cal.step_mismatch;
-            }
-        } else if matches!(itype.as_str(), "number" | "range") {
-            match value.trim().parse::<f64>() {
-                Ok(num) if num.is_finite() => {
-                    if let Some(min_v) = node
-                        .get_attribute("min")
-                        .and_then(|s| s.trim().parse::<f64>().ok())
-                    {
-                        if num < min_v {
-                            range_underflow = true;
-                        }
-                    }
-                    if let Some(max_v) = node
-                        .get_attribute("max")
-                        .and_then(|s| s.trim().parse::<f64>().ok())
-                    {
-                        if num > max_v {
-                            range_overflow = true;
-                        }
-                    }
-                }
-                _ => {
-                    bad_input = true;
-                }
-            }
         }
     }
 
@@ -3076,7 +3012,7 @@ pub enum NumberConstraintFailure {
 }
 
 /// Validity flags for `<input type="number">` and `<input type="range">` (`src/input-number.ts`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct NumberValidity {
     pub range_underflow: bool,
     pub range_overflow: bool,
@@ -3163,41 +3099,158 @@ pub fn parse_number_attribute(value: Option<&str>) -> Option<f64> {
     Some(if num == 0.0 { 0.0 } else { num })
 }
 
-fn step_mismatch_f64(value: f64, base: f64, step: f64) -> bool {
-    let rem = ((value - base) / step).round() * step + base - value;
-    rem.abs() > 1e-9 * step.abs().max(1.0)
+struct InputLimits {
+    minimum: Option<f64>,
+    maximum: Option<f64>,
+    base: f64,
+    interval: Option<f64>,
 }
 
-/// Computes `NumberValidity` flags (`rangeUnderflow`, `rangeOverflow`, `stepMismatch`) (`src/input-number.ts`).
-pub fn number_validity(value: &str, attributes: &BTreeMap<String, String>) -> NumberValidity {
-    let mut result = NumberValidity {
-        range_underflow: false,
-        range_overflow: false,
-        step_mismatch: false,
+fn input_limits(
+    input_type: &str,
+    min_attr: Option<&str>,
+    max_attr: Option<&str>,
+    step_attr: Option<&str>,
+    default_value_attr: Option<&str>,
+) -> Option<InputLimits> {
+    let step_scale: f64 = match input_type {
+        "number" | "range" | "month" => 1.0,
+        "date" => 86_400_000.0,
+        "week" => 604_800_000.0,
+        "time" | "datetime-local" => 1000.0,
+        _ => return None,
     };
-    if !valid_number_value(value) {
-        return result;
-    }
-    let Ok(number) = value.parse::<f64>() else {
-        return result;
+    let parse_attr = |val: Option<&str>| -> Option<f64> {
+        let s = val?;
+        if input_type == "number" || input_type == "range" {
+            parse_number_attribute(Some(s))
+        } else {
+            let n = input_value_as_number(input_type, s);
+            if n.is_nan() { None } else { Some(n) }
+        }
     };
-    let min = parse_number_attribute(attributes.get("min").map(String::as_str));
-    let max = parse_number_attribute(attributes.get("max").map(String::as_str));
-    result.range_underflow = min.is_some_and(|m| number < m);
-    result.range_overflow = max.is_some_and(|m| number > m);
-    if attributes
-        .get("step")
-        .is_some_and(|s| s.eq_ignore_ascii_case("any"))
-    {
-        return result;
-    }
-    let parsed_step = parse_number_attribute(attributes.get("step").map(String::as_str));
-    let step = parsed_step.filter(|&s| s > 0.0).unwrap_or(1.0);
+    let min = parse_attr(min_attr);
+    let minimum = min.or((input_type == "range").then_some(0.0));
+    let maximum = parse_attr(max_attr).or((input_type == "range").then_some(100.0));
     let base = min
-        .or_else(|| parse_number_attribute(attributes.get("value").map(String::as_str)))
-        .unwrap_or(0.0);
-    result.step_mismatch = step_mismatch_f64(number, base, step);
-    result
+        .or_else(|| parse_attr(default_value_attr))
+        .unwrap_or(if input_type == "week" {
+            -259_200_000.0
+        } else {
+            0.0
+        });
+    let parsed_step = parse_number_attribute(step_attr)
+        .filter(|n| *n > 0.0 && n.is_finite())
+        .unwrap_or(if matches!(input_type, "time" | "datetime-local") {
+            60.0
+        } else {
+            1.0
+        });
+    let interval = parsed_step * step_scale;
+    Some(InputLimits {
+        minimum,
+        maximum,
+        base,
+        interval: (!step_attr.is_some_and(|s| s.eq_ignore_ascii_case("any"))).then_some(interval),
+    })
+}
+
+// Compare decimal residues, not a binary quotient rounded to an integer. For
+// example, 17 / 3e-15 loses its fractional part at binary64 precision.
+fn step_mismatch_f64(value: f64, base: f64, step: f64) -> bool {
+    if value == base {
+        return false;
+    }
+    if !step.is_finite() {
+        return true;
+    }
+    if [value, base, step]
+        .iter()
+        .all(|v| v.fract() == 0.0 && v.abs() < (1_u64 << 53) as f64)
+    {
+        return (value as i64 - base as i64) % step as i64 != 0;
+    }
+    fn decimal(n: f64) -> (i128, i32) {
+        let s = format!("{n:e}");
+        let (mantissa, exponent) = s.split_once('e').unwrap();
+        let fraction = mantissa.split_once('.').map_or(0, |(_, f)| f.len() as i32);
+        (
+            mantissa.replace('.', "").parse().unwrap(),
+            exponent.parse::<i32>().unwrap() - fraction,
+        )
+    }
+    let (step, e) = decimal(step);
+    let (v, ev) = decimal(value);
+    let (b, eb) = decimal(base);
+    let ev = if v == 0 { e } else { ev };
+    let eb = if b == 0 { e } else { eb };
+    if ev.min(eb) < e {
+        if ev != eb {
+            return true;
+        }
+        let Some(scale) = 10_i128.checked_pow((e - ev) as u32) else {
+            return true;
+        };
+        let delta = v - b;
+        return delta % scale != 0 || (delta / scale) % step != 0;
+    }
+    let residue = |n: i128, exp: i32| {
+        let mut rem = n.rem_euclid(step);
+        for _ in e..exp {
+            rem = (rem * 10) % step;
+        }
+        rem
+    };
+    residue(v, ev) != residue(b, eb)
+}
+
+impl InputLimits {
+    fn validity(&self, ty: &str, raw: &str) -> NumberValidity {
+        let value = input_value_as_number(ty, raw);
+        let mut under = self.minimum.is_some_and(|min| value < min);
+        let mut over = self.maximum.is_some_and(|max| value > max);
+        if ty == "time"
+            && self
+                .minimum
+                .zip(self.maximum)
+                .is_some_and(|(min, max)| min > max)
+        {
+            under = under && over;
+            over = under;
+        }
+        NumberValidity {
+            range_underflow: under,
+            range_overflow: over,
+            step_mismatch: value.is_finite()
+                && self
+                    .interval
+                    .is_some_and(|s| step_mismatch_f64(value, self.base, s)),
+        }
+    }
+}
+
+pub fn input_numeric_validity(
+    ty: &str,
+    raw: &str,
+    min: Option<&str>,
+    max: Option<&str>,
+    step: Option<&str>,
+    default_value: Option<&str>,
+) -> NumberValidity {
+    input_limits(ty, min, max, step, default_value)
+        .map_or_else(NumberValidity::default, |limits| limits.validity(ty, raw))
+}
+
+pub fn number_validity(value: &str, attributes: &BTreeMap<String, String>) -> NumberValidity {
+    let attr = |name: &str| attributes.get(name).map(String::as_str);
+    input_numeric_validity(
+        "number",
+        value,
+        attr("min"),
+        attr("max"),
+        attr("step"),
+        attr("value"),
+    )
 }
 
 /// Returns the primary `NumberConstraintFailure`, if any (`src/input-number.ts`).
@@ -3232,21 +3285,19 @@ pub fn range_settings(attributes: &BTreeMap<String, String>) -> RangeSettings {
 }
 
 fn range_settings_from<'a>(attribute: impl Fn(&str) -> Option<&'a str>) -> RangeSettings {
-    let min = parse_number_attribute(attribute("min"));
-    let max = parse_number_attribute(attribute("max"));
-    let parsed_step = parse_number_attribute(attribute("step"));
-    let step = if attribute("step").is_some_and(|s| s.eq_ignore_ascii_case("any")) {
-        None
-    } else {
-        Some(parsed_step.filter(|&s| s > 0.0).unwrap_or(1.0))
-    };
+    let limits = input_limits(
+        "range",
+        attribute("min"),
+        attribute("max"),
+        attribute("step"),
+        attribute("value"),
+    )
+    .unwrap();
     RangeSettings {
-        minimum: min.unwrap_or(0.0),
-        maximum: max.unwrap_or(100.0),
-        base: min
-            .or_else(|| parse_number_attribute(attribute("value")))
-            .unwrap_or(0.0),
-        step,
+        minimum: limits.minimum.unwrap(),
+        maximum: limits.maximum.unwrap(),
+        base: limits.base,
+        step: limits.interval,
     }
 }
 
@@ -5929,55 +5980,26 @@ pub fn step_input_value(
     direction: i32,
     count: i32,
 ) -> Result<Option<String>, String> {
-    let step_scale: f64 = match input_type {
-        "number" | "range" | "month" => 1.0,
-        "date" => 86_400_000.0,
-        "week" => 604_800_000.0,
-        "time" | "datetime-local" => 1000.0,
-        _ => return Err("This input does not have an allowed value step".to_owned()),
-    };
-    if step_attr.is_some_and(|s| s.eq_ignore_ascii_case("any")) {
+    let Some(InputLimits {
+        minimum,
+        maximum,
+        base,
+        interval: Some(interval),
+    }) = input_limits(
+        input_type,
+        min_attr,
+        max_attr,
+        step_attr,
+        default_value_attr,
+    )
+    else {
         return Err("This input does not have an allowed value step".to_owned());
-    }
-    let parse_attr = |val: Option<&str>| -> Option<f64> {
-        let s = val?;
-        if input_type == "number" || input_type == "range" {
-            parse_number_attribute(Some(s))
-        } else {
-            let n = input_value_as_number(input_type, s);
-            if n.is_nan() { None } else { Some(n) }
-        }
     };
-    let minimum = parse_attr(min_attr).or(if input_type == "range" {
-        Some(0.0)
-    } else {
-        None
-    });
-    let maximum = parse_attr(max_attr).or(if input_type == "range" {
-        Some(100.0)
-    } else {
-        None
-    });
     if let (Some(min_v), Some(max_v)) = (minimum, maximum)
         && min_v > max_v
     {
         return Ok(None);
     }
-    let base = parse_attr(min_attr)
-        .or_else(|| parse_attr(default_value_attr))
-        .unwrap_or(if input_type == "week" {
-            -259_200_000.0
-        } else {
-            0.0
-        });
-    let parsed_step = parse_number_attribute(step_attr)
-        .filter(|n| *n > 0.0 && n.is_finite())
-        .unwrap_or(if matches!(input_type, "time" | "datetime-local") {
-            60.0
-        } else {
-            1.0
-        });
-    let interval = parsed_step * step_scale;
     let current_num = input_value_as_number(input_type, raw);
     let invalid = current_num.is_nan();
     let current = if invalid { 0.0 } else { current_num };

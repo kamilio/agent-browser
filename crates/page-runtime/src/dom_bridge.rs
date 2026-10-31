@@ -1277,6 +1277,75 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
 
     // 8. Form control state & focus
     host.set(
+        "validEmail",
+        Function::new(ctx.clone(), |value: String, multiple: bool| {
+            agent_browser_dom::valid_email_value(&value, multiple)
+        })?,
+    )?;
+    {
+        let st = state.clone();
+        host.set(
+            "customValidity",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: i64| {
+                Ok::<_, JsError>(
+                    st.borrow()
+                        .tree
+                        .get(NodeId(id as u64))
+                        .map_err(|e| throw_dom_err(&ctx, e))?
+                        .control
+                        .custom_validity
+                        .clone(),
+                )
+            })?,
+        )?;
+    }
+
+    {
+        let st = state.clone();
+        host.set(
+            "inputNumericValidity",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, id: i64, ty: String, raw: String| -> JsResult<Vec<bool>> {
+                    let dom = st.borrow();
+                    let node = dom
+                        .tree
+                        .get(NodeId(id as u64))
+                        .map_err(|e| throw_dom_err(&ctx, e))?;
+                    let attr = |name| {
+                        node.attribute_index_ns(None, name)
+                            .map(|i| node.attributes[i].1.as_str())
+                    };
+                    let flags = agent_browser_dom::input_numeric_validity(
+                        &ty,
+                        &raw,
+                        attr("min"),
+                        attr("max"),
+                        attr("step"),
+                        attr("value"),
+                    );
+                    Ok(vec![
+                        flags.range_underflow,
+                        flags.range_overflow,
+                        flags.step_mismatch,
+                    ])
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "setCustomValidity",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: i64, msg: String| {
+                st.borrow_mut()
+                    .tree
+                    .set_custom_validity(NodeId(id as u64), msg)
+                    .map_err(|e| throw_dom_err(&ctx, e))
+            })?,
+        )?;
+    }
+    host.set(
         "inputValueAsNumber",
         Function::new(ctx.clone(), |ty: String, value: String| {
             agent_browser_dom::input_value_as_number(&ty, &value)
@@ -1389,6 +1458,8 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                             .tree
                             .control_selected(nid)
                             .map_err(|e| throw_dom_err(&ctx, e)),
+                        "radioMissing" => dom.tree.radio_value_missing(nid).map_err(|e| throw_dom_err(&ctx, e)),
+                        "willValidate" => Ok(dom.tree.will_validate(nid)),
                         "disabled" => {
                             dom.tree.get(nid).map_err(|e| throw_dom_err(&ctx, e))?;
                             Ok(dom.tree.is_disabled(nid))

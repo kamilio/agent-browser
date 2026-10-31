@@ -1242,23 +1242,26 @@ fn matches_simple(
                 node.is_html_element() && node.has_attribute("open")
             }
             "defined" => !node.tag_name.contains('-'),
-            "valid" | "in-range" => {
-                if matches!(node.tag_name.as_str(), "input" | "select" | "textarea") {
-                    let required = node.has_attribute("required");
-                    let val = tree.control_value(element).unwrap_or_default();
-                    !required || !val.is_empty()
-                } else {
-                    false
-                }
+            "valid" | "invalid" => {
+                tree.will_validate(element)
+                    && crate::evaluate_full_control_validity(tree, element, false)
+                        .is_ok_and(|v| v.valid == (name == "valid"))
             }
-            "invalid" => {
-                if matches!(node.tag_name.as_str(), "input" | "select" | "textarea") {
-                    let required = node.has_attribute("required");
-                    let val = tree.control_value(element).unwrap_or_default();
-                    required && val.is_empty()
-                } else {
-                    false
+            "in-range" | "out-of-range" => {
+                if node.tag_name != "input" || !tree.will_validate(element) {
+                    return false;
                 }
+                let attr = |name| node.input_attribute(name);
+                let ty = attr("type").unwrap_or("text").to_ascii_lowercase();
+                crate::input_limits(&ty, attr("min"), attr("max"), attr("step"), attr("value"))
+                    .is_some_and(|limits| {
+                        if limits.minimum.is_none() && limits.maximum.is_none() {
+                            return false;
+                        }
+                        let flags =
+                            limits.validity(&ty, &tree.control_value(element).unwrap_or_default());
+                        (flags.range_underflow || flags.range_overflow) == (name == "out-of-range")
+                    })
             }
             _ => false,
         },

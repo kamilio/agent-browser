@@ -1559,6 +1559,22 @@
         }
     }
 
+    const validityFlags = Symbol('validity flags');
+    const validityOwners = new WeakMap();
+    const controlValidityStates = new WeakMap();
+    class ValidityState {
+        constructor(key, owner) {
+            if (key !== validityOwners) throw new TypeError('Illegal constructor');
+            validityOwners.set(this, owner);
+        }
+        get [Symbol.toStringTag]() { return 'ValidityState'; }
+    }
+    for (const flag of ['valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong', 'tooShort',
+        'rangeUnderflow', 'rangeOverflow', 'stepMismatch', 'badInput', 'customError', 'valid']) {
+        Object.defineProperty(ValidityState.prototype, flag, {
+            configurable: true, enumerable: true, get() { return validityOwners.get(this)[validityFlags]()[flag]; },
+        });
+    }
     class HTMLElement extends Element {
         get hidden() { return this.hasAttribute('hidden'); }
         set hidden(v) {
@@ -1823,11 +1839,6 @@
         set target(v) { this.setAttribute('target', String(v ?? '')); }
         get download() { return this.getAttribute('download') ?? ''; }
         set download(v) { this.setAttribute('download', String(v ?? '')); }
-        get readOnly() { return this.hasAttribute('readonly'); }
-        set readOnly(v) {
-            if (v) this.setAttribute('readonly', '');
-            else this.removeAttribute('readonly');
-        }
         get multiple() { return this.hasAttribute('multiple'); }
         set multiple(v) {
             if (v) this.setAttribute('multiple', '');
@@ -1886,17 +1897,29 @@
             if (v) this.setAttribute('required', '');
             else this.removeAttribute('required');
         }
+        get willValidate() { return host.getControlFlag(this[ID], 'willValidate'); }
         setCustomValidity(msg) {
-            this._customValidity = String(msg ?? '');
+            const message = String(msg);
+            host.setCustomValidity(this[ID], message);
         }
         get validity() {
+            let state = controlValidityStates.get(this);
+            if (!state) controlValidityStates.set(this, state = new ValidityState(validityOwners, this));
+            return state;
+        }
+        [validityFlags]() {
             const val = String(this.value ?? '');
             const t = this.type;
             const disabled = this.disabled;
-            const valueMissing = !disabled && this.required && (t === 'checkbox' ? !this.checked : val.length === 0);
-            const typeMismatch = !disabled && val.length > 0 && (
-                (t === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) ||
-                (t === 'url' && !/^https?:\/\/.+/i.test(val))
+            const valueMissing = t === 'radio' ? host.getControlFlag(this[ID], 'radioMissing') : this.required && (
+                t === 'checkbox' ? !this.checked :
+                t === 'file' ? this.files.length === 0 :
+                this instanceof HTMLSelectElement ? val.length === 0 :
+                !disabled && !this.readOnly && val.length === 0
+            );
+            const typeMismatch = val.length > 0 && (
+                (t === 'email' && !host.validEmail(val, this.multiple)) ||
+                (t === 'url' && !host.parseURL(val, null))
             );
             const minLenAttr = this.getAttribute('minlength');
             const maxLenAttr = this.getAttribute('maxlength');
@@ -1904,49 +1927,22 @@
             const tooLong = !disabled && maxLenAttr !== null && val.length > Number(maxLenAttr);
             const patternAttr = this.getAttribute('pattern');
             let patternMismatch = false;
-            if (!disabled && patternAttr !== null && val.length > 0) {
+            if (patternAttr !== null && val.length > 0 && /^(?:text|search|tel|url|email|password)$/.test(t)) {
                 try {
-                    patternMismatch = !(new RegExp('^(?:' + patternAttr + ')$')).test(val);
+                    // Compile the unwrapped pattern first: grouping must not repair an invalid pattern.
+                    // Outside sets and Unicode property escapes, u and v have the same syntax
+                    // and matching rules. QuickJS currently rejects literal slashes in v mode.
+                    const flags = /\[|\\[pP]/.test(patternAttr) ? 'v' : 'u';
+                    new RegExp(patternAttr, flags);
+                    const pattern = new RegExp('^(?:' + patternAttr + ')$', flags);
+                    patternMismatch = t === 'email' && this.multiple
+                        ? val.split(',').some(v => !pattern.test(v)) : !pattern.test(val);
                 } catch (_) {}
             }
-            const minAttr = this.getAttribute('min');
-            const maxAttr = this.getAttribute('max');
-            const stepAttr = this.getAttribute('step');
-            const parseComparable = (raw) => {
-                if (raw === null || raw === undefined || raw === '') return NaN;
-                if (t === 'date' || t === 'datetime-local') {
-                    return Date.parse(raw.includes('T') ? raw + 'Z' : raw + 'T00:00:00Z');
-                }
-                if (t === 'month') {
-                    const m = /^(\d{4})-(\d{2})$/.exec(raw);
-                    return m ? Number(m[1]) * 12 + (Number(m[2]) - 1) : NaN;
-                }
-                if (t === 'time') {
-                    const parts = raw.split(':');
-                    if (parts.length < 2) return NaN;
-                    return Number(parts[0]) * 3600 + Number(parts[1]) * 60 + Number(parts[2] || 0);
-                }
-                return Number(raw);
-            };
-            const numVal = val.length > 0 ? parseComparable(val) : NaN;
-            const numMin = minAttr !== null ? parseComparable(minAttr) : NaN;
-            const numMax = maxAttr !== null ? parseComparable(maxAttr) : NaN;
-            const rangeUnderflow = !disabled && !Number.isNaN(numVal) && !Number.isNaN(numMin) && numVal < numMin;
-            const rangeOverflow = !disabled && !Number.isNaN(numVal) && !Number.isNaN(numMax) && numVal > numMax;
-            let stepMismatch = false;
-            if (!disabled && stepAttr !== null && stepAttr.toLowerCase() !== 'any' && !Number.isNaN(numVal)) {
-                const rawStep = Number(stepAttr);
-                if (rawStep > 0) {
-                    const scale = t === 'date' ? 86400000 : (t === 'datetime-local' ? 1000 : 1);
-                    const stepUnit = rawStep * scale;
-                    const base = !Number.isNaN(numMin) ? numMin : 0;
-                    const rem = Math.abs((numVal - base) % stepUnit);
-                    if (rem > 1e-6 && Math.abs(rem - stepUnit) > 1e-6) {
-                        stepMismatch = true;
-                    }
-                }
-            }
-            const customError = !disabled && Boolean(this._customValidity && this._customValidity.length > 0);
+            const [rangeUnderflow, rangeOverflow, stepMismatch] =
+                this instanceof HTMLInputElement && val && /^(?:date|month|week|time|datetime-local|range|number)$/.test(t)
+                    ? host.inputNumericValidity(this[ID], t, val) : [false, false, false];
+            const customError = Boolean(host.customValidity(this[ID]));
             const valid = !(valueMissing || typeMismatch || tooShort || tooLong || patternMismatch || rangeUnderflow || rangeOverflow || stepMismatch || customError);
             return {
                 valueMissing,
@@ -1963,7 +1959,7 @@
             };
         }
         get validationMessage() {
-            return this.validity.valid ? '' : (this._customValidity || 'Constraints not satisfied');
+            return !this.willValidate || this.validity.valid ? '' : (host.customValidity(this[ID]) || 'Constraints not satisfied');
         }
         checkValidity() {
             if (this.localName === 'form') {
@@ -1974,6 +1970,7 @@
                 }
                 return allValid;
             }
+            if (!this.willValidate) return true;
             const isValid = this.validity.valid;
             if (!isValid) {
                 this.dispatchEvent(new Event('invalid', { bubbles: false, cancelable: true }));
@@ -3147,6 +3144,8 @@
             return /^display-p3$/i.test(this.getAttribute('colorspace')) ? 'display-p3' : 'limited-srgb';
         }
         set colorSpace(v) { this.setAttribute('colorspace', `${v}`); }
+        get pattern() { return this.getAttribute('pattern') ?? ''; }
+        set pattern(v) { this.setAttribute('pattern', String(v)); }
         get min() { return this.getAttribute('min') ?? ''; }
         set min(v) { this.setAttribute('min', String(v)); }
         get max() { return this.getAttribute('max') ?? ''; }
@@ -3199,6 +3198,13 @@
             this.setAttribute("minlength", String(v));
         }
     }
+    for (const proto of [HTMLInputElement.prototype, HTMLTextAreaElement.prototype]) {
+        Object.defineProperty(proto, 'readOnly', {
+            configurable: true, enumerable: true,
+            get() { return this.hasAttribute('readonly'); },
+            set(value) { this.toggleAttribute('readonly', Boolean(value)); },
+        });
+    }
     class HTMLButtonElement extends HTMLElement {
         get value() { return this.getAttribute('value') ?? ''; }
         set value(v) { this.setAttribute('value', String(v ?? '')); }
@@ -3211,6 +3217,17 @@
         set value(v) { this.setAttribute('value', String(v ?? '')); }
     }
     class HTMLSelectElement extends HTMLElement {
+        add(item, before = null) {
+            if (!(item instanceof HTMLOptionElement) && !(item instanceof HTMLElement && item.localName === 'optgroup')) {
+                throw new TypeError('Expected an option or optgroup');
+            }
+            if (item.contains(this)) throw new DOMException('Cannot insert an ancestor', 'HierarchyRequestError');
+            if (before !== null && !(before instanceof HTMLElement)) before = this.options[before | 0] ?? null;
+            if (before !== null && (before === this || !this.contains(before))) {
+                throw new DOMException('Reference is not a descendant of the select', 'NotFoundError');
+            }
+            if (item !== before) (before?.parentNode ?? this).insertBefore(item, before);
+        }
         get value() {
             const idx = this.selectedIndex;
             const opts = this.options;
@@ -3544,6 +3561,7 @@
     globalThis.HTMLElement = HTMLElement;
     globalThis.HTMLAnchorElement = HTMLAnchorElement;
     globalThis.HTMLAreaElement = HTMLAreaElement;
+    globalThis.ValidityState = ValidityState;
     globalThis.HTMLInputElement = HTMLInputElement;
     globalThis.HTMLTextAreaElement = HTMLTextAreaElement;
     globalThis.HTMLButtonElement = HTMLButtonElement;

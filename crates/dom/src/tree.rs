@@ -129,7 +129,7 @@ fn reflected_input_default(ty: &str) -> Option<&'static str> {
 }
 
 impl DocumentNode {
-    fn input_attribute(&self, name: &str) -> Option<&str> {
+    pub(crate) fn input_attribute(&self, name: &str) -> Option<&str> {
         self.attribute_index_ns(None, name)
             .map(|i| self.attributes[i].1.as_str())
     }
@@ -1294,7 +1294,10 @@ impl DocumentTree {
             NodeKind::Element => {
                 let el = self.create_element_ns(node.namespace_uri.as_deref(), &node.tag_name)?;
                 self.copy_attributes(el, &node)?;
-                self.nodes.get_mut(&el).unwrap().control = node.control.clone();
+                self.nodes.get_mut(&el).unwrap().control = ControlState {
+                    custom_validity: None,
+                    ..node.control.clone()
+                };
                 el
             }
             NodeKind::Text => self.create_text(&node.data)?,
@@ -1739,37 +1742,77 @@ impl DocumentTree {
         Ok(node.has_attribute("checked"))
     }
 
-    pub fn set_control_checked(&mut self, id: NodeId, checked: bool) -> Result<(), DomError> {
-        let node = self.get(id)?;
-        let is_radio = node.is_html_element()
-            && node.tag_name == "input"
-            && node
-                .get_attribute("type")
-                .is_some_and(|t| t.eq_ignore_ascii_case("radio"));
-        let radio_name = node
-            .get_attribute("name")
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned);
-        if is_radio
-            && checked
-            && let Some(ref group_name) = radio_name
-        {
-            let all_ids: Vec<NodeId> = self.nodes.keys().copied().collect();
-            for other_id in all_ids {
-                if other_id == id {
-                    continue;
-                }
-                if let Some(other) = self.nodes.get_mut(&other_id)
+    fn radio_scope(&self, id: NodeId) -> (NodeId, Option<NodeId>) {
+        let mut root = id;
+        let mut form = None;
+        while let Some(parent) = self.nodes[&root].parent {
+            root = parent;
+            let node = &self.nodes[&root];
+            if form.is_none() && node.is_html_element() && node.tag_name == "form" {
+                form = Some(root);
+            }
+        }
+        if let Some(name) = self.nodes[&id].input_attribute("form") {
+            form = crate::DocumentQueries::get_element_by_id(self, root, name)
+                .ok()
+                .flatten()
+                .filter(|id| {
+                    let node = &self.nodes[id];
+                    node.is_html_element() && node.tag_name == "form"
+                });
+        }
+        (root, form)
+    }
+
+    fn radio_group(&self, id: NodeId) -> impl Iterator<Item = &DocumentNode> {
+        let name = self.nodes[&id]
+            .input_attribute("name")
+            .filter(|s| !s.is_empty());
+        let scope = self.radio_scope(id);
+        self.nodes.values().filter(move |other| {
+            other.id == id
+                || (name.is_some()
                     && other.is_html_element()
                     && other.tag_name == "input"
+                    && other.input_attribute("name") == name
                     && other
-                        .get_attribute("type")
-                        .is_some_and(|t| t.eq_ignore_ascii_case("radio"))
-                    && other.get_attribute("name") == Some(group_name.as_str())
-                {
-                    other.control.checked = Some(false);
-                    other.control.dirty_checked = true;
-                }
+                        .input_attribute("type")
+                        .is_some_and(|s| s.eq_ignore_ascii_case("radio"))
+                    && self.radio_scope(other.id) == scope)
+        })
+    }
+
+    pub fn radio_value_missing(&self, id: NodeId) -> Result<bool, DomError> {
+        if self.get(id)?.input_attribute("name").is_none_or(str::is_empty) {
+            return Ok(false);
+        }
+        let mut required = false;
+        for radio in self.radio_group(id) {
+            if self.control_checked(radio.id)? {
+                return Ok(false);
+            }
+            required |= radio.has_attribute("required");
+        }
+        Ok(required)
+    }
+
+    pub fn set_control_checked(&mut self, id: NodeId, checked: bool) -> Result<(), DomError> {
+        let node = self.get(id)?;
+        if checked
+            && node.is_html_element()
+            && node.tag_name == "input"
+            && node
+                .input_attribute("type")
+                .is_some_and(|s| s.eq_ignore_ascii_case("radio"))
+            && node.input_attribute("name").is_some_and(|s| !s.is_empty())
+        {
+            let others: Vec<_> = self
+                .radio_group(id)
+                .filter(|n| n.id != id)
+                .map(|n| n.id)
+                .collect();
+            for other_id in others {
+                self.get_mut(other_id)?.control.checked = Some(false);
             }
         }
         let node_mut = self.get_mut(id)?;
@@ -1834,6 +1877,45 @@ impl DocumentTree {
 
     pub fn set_document_url(&mut self, new_url: &str) -> Result<(), DomError> {
         self.url = normalize_document_url(new_url)?;
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn will_validate(&self, id: NodeId) -> bool {
+        let Ok(node) = self.get(id) else {
+            return false;
+        };
+        if !node.is_html_element() || self.is_disabled(id) {
+            return false;
+        }
+        match node.tag_name.as_str() {
+            "input" => {
+                let ty = node.input_attribute("type").unwrap_or("text");
+                if ["hidden", "button", "reset"]
+                    .iter()
+                    .any(|t| ty.eq_ignore_ascii_case(t))
+                    || node.input_attribute("readonly").is_some()
+                {
+                    return false;
+                }
+            }
+            "button" if crate::effective_button_type(self, id) == "submit" => {}
+            "textarea" if !node.has_attribute("readonly") => {}
+            "select" => {}
+            _ => return false,
+        }
+        let mut ancestor = node.parent;
+        while let Some(n) = ancestor.and_then(|id| self.get(id).ok()) {
+            if n.is_html_element() && n.tag_name == "datalist" {
+                return false;
+            }
+            ancestor = n.parent;
+        }
+        true
+    }
+
+    pub fn set_custom_validity(&mut self, id: NodeId, message: String) -> Result<(), DomError> {
+        self.get_mut(id)?.control.custom_validity = (!message.is_empty()).then_some(message);
         self.revision += 1;
         Ok(())
     }
