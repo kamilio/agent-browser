@@ -584,11 +584,18 @@ pub(super) fn text_end(bytes: &[u8], tag: &[u8]) -> usize {
     bytes.len()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ParserNamespace {
+    Html,
+    Svg,
+    Math,
+}
+
 #[derive(Clone, Copy)]
 struct StackEntry {
     id: NodeId,
     tag_index: usize,
-    namespace: &'static str,
+    namespace: ParserNamespace,
 }
 
 pub fn parse_html_document(
@@ -734,6 +741,7 @@ fn build_tree(
     let mut body_id: Option<NodeId> = None;
     let mut seen_doctype = is_fragment;
     let mut after_html = false;
+    let mut frameset_ok = !is_fragment;
     let mut stack: Vec<StackEntry> = Vec::new();
 
     // An open HTML template starts a new scope for insertion and end tags.
@@ -748,19 +756,26 @@ fn build_tree(
             Some(ns @ (SVG_NAMESPACE | MATHML_NAMESPACE)) => (
                 node.tag_name.as_str(),
                 if ns == SVG_NAMESPACE {
-                    SVG_NAMESPACE
+                    ParserNamespace::Svg
                 } else {
-                    MATHML_NAMESPACE
+                    ParserNamespace::Math
                 },
             ),
             Some(HTML_NAMESPACE) => {
                 html_root_context = node.tag_name == "html";
-                (node.tag_name.as_str(), HTML_NAMESPACE)
+                if html_root_context {
+                    html_id = Some(frag_root);
+                    frameset_ok = true;
+                }
+                (node.tag_name.as_str(), ParserNamespace::Html)
             }
             // No context element (Range on a document) uses the body insertion mode.
-            _ => ("body", HTML_NAMESPACE),
+            _ => ("body", ParserNamespace::Html),
         };
-        if ctx_ns == HTML_NAMESPACE && ctx_tag == "template" {
+        if ctx_ns == ParserNamespace::Html && ctx_tag == "frameset" {
+            return parse_frameset(tree, &mut HtmlTokenizer::new(source), vec![frag_root], true);
+        }
+        if ctx_ns == ParserNamespace::Html && ctx_tag == "template" {
             templates.push(0);
         }
         let t_idx = intern_tag(&mut tag_names, ctx_tag);
@@ -770,6 +785,8 @@ fn build_tree(
             namespace: ctx_ns,
         });
     }
+
+    let document_structure = !is_fragment || html_root_context;
 
     let ensure_html = |tree: &mut DocumentTree,
                        html_id: &mut Option<NodeId>,
@@ -787,7 +804,7 @@ fn build_tree(
             stack.push(StackEntry {
                 id,
                 tag_index: html_tag_idx,
-                namespace: HTML_NAMESPACE,
+                namespace: ParserNamespace::Html,
             });
         }
         Ok(id)
@@ -829,7 +846,7 @@ fn build_tree(
         stack.push(StackEntry {
             id,
             tag_index: body_tag_idx,
-            namespace: HTML_NAMESPACE,
+            namespace: ParserNamespace::Html,
         });
         Ok(id)
     };
@@ -846,7 +863,9 @@ fn build_tree(
         if is_fragment && stack.len() == 1 {
             foreign_context
         } else {
-            stack.last().is_some_and(|entry| entry.namespace != HTML_NAMESPACE)
+            stack
+                .last()
+                .is_some_and(|entry| entry.namespace != ParserNamespace::Html)
         }
     }) {
         let scope = templates.last().copied().unwrap_or(0);
@@ -904,7 +923,7 @@ fn build_tree(
                 if after_html && !data.bytes().all(|b| b.is_ascii_whitespace()) {
                     after_html = false;
                 }
-                if !is_fragment && body_id.is_none() && templates.is_empty() {
+                if document_structure && body_id.is_none() && templates.is_empty() {
                     let top_tag = stack.last().map(|s| tag_names[s.tag_index].as_str());
                     if matches!(top_tag, None | Some("html" | "head")) {
                         let rest = data.trim_start_matches(|c: char| c.is_ascii_whitespace());
@@ -925,7 +944,10 @@ fn build_tree(
                             continue;
                         }
                     }
-                    if !matches!(top_tag, Some("title" | "style" | "script" | "template")) {
+                    if !matches!(
+                        top_tag,
+                        Some("title" | "style" | "script" | "noframes" | "template")
+                    ) {
                         if !seen_doctype {
                             seen_doctype = true;
                             tree.set_mode(DocumentMode::Quirks);
@@ -940,6 +962,19 @@ fn build_tree(
                             body_tag_idx,
                         )?;
                     }
+                }
+                if frameset_ok
+                    && body_id.is_some()
+                    && !stack.last().is_some_and(|e| {
+                        e.namespace == ParserNamespace::Html
+                            && matches!(
+                                tag_names[e.tag_index].as_str(),
+                                "script" | "style" | "title" | "noembed" | "noframes" | "noscript"
+                            )
+                    })
+                    && !data.bytes().all(|b| b.is_ascii_whitespace())
+                {
+                    frameset_ok = false;
                 }
                 let (parent_id, before_id) =
                     resolve_insertion_location(tree, &stack[scope..], &tag_names, || {
@@ -959,8 +994,11 @@ fn build_tree(
                     seen_doctype = true;
                     tree.set_mode(DocumentMode::Quirks);
                 }
-                if !is_fragment && templates.is_empty() {
+                if document_structure && templates.is_empty() {
                     if name == "html" {
+                        if is_fragment {
+                            continue;
+                        }
                         let html = ensure_html(tree, &mut html_id, &mut stack, html_tag_idx)?;
                         for (k, v) in attributes {
                             if !tree.has_attribute(html, &k)? {
@@ -986,12 +1024,13 @@ fn build_tree(
                             stack.push(StackEntry {
                                 id: head,
                                 tag_index: head_tag_idx,
-                                namespace: HTML_NAMESPACE,
+                                namespace: ParserNamespace::Html,
                             });
                         }
                         continue;
                     }
                     if name == "body" {
+                        frameset_ok = false;
                         let body = ensure_body(
                             tree,
                             &mut html_id,
@@ -1020,10 +1059,11 @@ fn build_tree(
                             stack.push(StackEntry {
                                 id: head,
                                 tag_index: head_tag_idx,
-                                namespace: HTML_NAMESPACE,
+                                namespace: ParserNamespace::Html,
                             });
                         }
-                    } else if body_id.is_none() {
+                    } else if body_id.is_none() && name != "frameset" {
+                        frameset_ok = true;
                         ensure_body(
                             tree,
                             &mut html_id,
@@ -1037,17 +1077,17 @@ fn build_tree(
                 }
 
                 // Implicit end-tag rules in HTML namespace
-                let mut current_ns = stack.last().map_or(HTML_NAMESPACE, |e| e.namespace);
-                if current_ns != HTML_NAMESPACE {
+                let mut current_ns = stack.last().map_or(ParserNamespace::Html, |e| e.namespace);
+                if current_ns != ParserNamespace::Html {
                     let top = stack.last().unwrap();
                     if html_integration_point(top, &tag_names, tree, fragment_ctx)
                         || (math_text_point(top, &tag_names)
                             && !matches!(name.as_str(), "mglyph" | "malignmark"))
-                        || (current_ns == MATHML_NAMESPACE
+                        || (current_ns == ParserNamespace::Math
                             && tag_names[top.tag_index] == "annotation-xml"
                             && name == "svg")
                     {
-                        current_ns = HTML_NAMESPACE;
+                        current_ns = ParserNamespace::Html;
                     } else if matches!(
                         name.as_str(),
                         "b" | "big"
@@ -1099,10 +1139,10 @@ fn build_tree(
                             .any(|(k, _)| matches!(k.as_str(), "color" | "face" | "size")))
                     {
                         leave_foreign_content(&mut stack, &tag_names, tree, fragment_ctx);
-                        current_ns = HTML_NAMESPACE;
+                        current_ns = ParserNamespace::Html;
                     }
                 }
-                if current_ns == HTML_NAMESPACE {
+                if current_ns == ParserNamespace::Html {
                     if !templates.is_empty()
                         && matches!(name.as_str(), "html" | "head" | "body" | "frameset")
                     {
@@ -1111,9 +1151,28 @@ fn build_tree(
                     // In a fragment there is no body on the stack to merge attributes into.
                     if is_fragment
                         && matches!(name.as_str(), "html" | "head" | "body")
-                        && !(html_root_context && name != "html")
+                        && !html_root_context
                     {
                         continue;
+                    }
+                    if name == "frame" {
+                        continue;
+                    }
+                    if name == "frameset" {
+                        if !document_structure || (!frameset_ok && body_id.is_some()) {
+                            continue;
+                        }
+                        let parent = ensure_html(tree, &mut html_id, &mut stack, html_tag_idx)?;
+                        ensure_head(tree, &mut html_id, &mut head_id, &mut stack, html_tag_idx)?;
+                        if let Some(body) = body_id {
+                            tree.remove(body)?;
+                        }
+                        let outer = append_frameset_element(tree, parent, name, attributes)?;
+                        parse_frameset(tree, &mut tokens, vec![parent, outer], is_fragment)?;
+                        if let Some(ids) = scripts {
+                            ids.retain(|&id| tree.contains(parent, id));
+                        }
+                        return Ok(());
                     }
                     if is_block_tag(&name)
                         && (name != "table"
@@ -1123,9 +1182,23 @@ fn build_tree(
                         stack.truncate(pos);
                     }
                     match name.as_str() {
-                        "li" => close_open_element_before_list(&mut stack, &tag_names, &["li"]),
+                        "li" => {
+                            frameset_ok = false;
+                            close_open_element_before_list(&mut stack, &tag_names, &["li"]);
+                        }
                         "dt" | "dd" => {
-                            close_open_element_before_list(&mut stack, &tag_names, &["dt", "dd"])
+                            frameset_ok = false;
+                            close_open_element_before_list(&mut stack, &tag_names, &["dt", "dd"]);
+                        }
+                        "pre" | "listing" | "button" | "applet" | "marquee" | "object"
+                        | "table" | "area" | "br" | "embed" | "img" | "image" | "keygen"
+                        | "wbr" | "hr" | "textarea" | "xmp" | "iframe" | "select" | "template" => {
+                            frameset_ok = false;
+                        }
+                        "input" if frameset_ok => {
+                            frameset_ok = attributes
+                                .iter()
+                                .any(|(k, v)| k == "type" && v.eq_ignore_ascii_case("hidden"));
                         }
                         "option" => close_top_if(&mut stack, &tag_names, &["option"]),
                         "optgroup" => {
@@ -1148,7 +1221,7 @@ fn build_tree(
                                 stack.push(StackEntry {
                                     id: tbody,
                                     tag_index: tbody_tag_idx,
-                                    namespace: HTML_NAMESPACE,
+                                    namespace: ParserNamespace::Html,
                                 });
                             }
                         }
@@ -1171,7 +1244,7 @@ fn build_tree(
                                     stack.push(StackEntry {
                                         id: tbody,
                                         tag_index: tbody_tag_idx,
-                                        namespace: HTML_NAMESPACE,
+                                        namespace: ParserNamespace::Html,
                                     });
                                 }
                                 let parent_id = stack.last().unwrap().id;
@@ -1181,7 +1254,7 @@ fn build_tree(
                                 stack.push(StackEntry {
                                     id: tr,
                                     tag_index: tr_idx,
-                                    namespace: HTML_NAMESPACE,
+                                    namespace: ParserNamespace::Html,
                                 });
                             }
                         }
@@ -1196,11 +1269,11 @@ fn build_tree(
                     }
                 }
 
-                let element_ns = if current_ns == HTML_NAMESPACE {
+                let element_ns = if current_ns == ParserNamespace::Html {
                     match name.as_str() {
-                        "svg" => SVG_NAMESPACE,
-                        "math" => MATHML_NAMESPACE,
-                        _ => HTML_NAMESPACE,
+                        "svg" => ParserNamespace::Svg,
+                        "math" => ParserNamespace::Math,
+                        _ => ParserNamespace::Html,
                     }
                 } else {
                     current_ns
@@ -1231,39 +1304,48 @@ fn build_tree(
                 )?;
 
                 let mut local = name;
-                if element_ns == SVG_NAMESPACE {
+                if element_ns == ParserNamespace::Svg {
                     adjust_svg_tag_name(&mut local);
                 }
                 let adjusted_tag = local.as_str();
-                ignore_next_lf = element_ns == HTML_NAMESPACE
+                ignore_next_lf = element_ns == ParserNamespace::Html
                     && matches!(adjusted_tag, "pre" | "listing" | "textarea");
 
-                let effective_void = (element_ns == HTML_NAMESPACE && is_void_tag(adjusted_tag))
-                    || (element_ns != HTML_NAMESPACE && self_closing);
+                let effective_void = (element_ns == ParserNamespace::Html
+                    && is_void_tag(adjusted_tag))
+                    || (element_ns != ParserNamespace::Html && self_closing);
                 let tag_index = if !effective_void {
-                    if element_ns == HTML_NAMESPACE && adjusted_tag == "template" {
+                    if element_ns == ParserNamespace::Html && adjusted_tag == "template" {
                         templates.push(stack.len());
                     }
                     Some(intern_tag(&mut tag_names, adjusted_tag))
                 } else {
                     None
                 };
-                let is_input = element_ns == HTML_NAMESPACE && adjusted_tag == "input";
+                let is_input = element_ns == ParserNamespace::Html && adjusted_tag == "input";
                 let is_script = adjusted_tag == "script";
-                if element_ns == HTML_NAMESPACE
+                if element_ns == ParserNamespace::Html
                     && is_html_text_tag(adjusted_tag)
                     && (scripting || adjusted_tag != "noscript")
                 {
                     tokens.text_tag = Some(local.clone());
                 }
-                let el_id = tree.create_element_from_parts(Some(element_ns), None, local)?;
+                let el_id = tree.create_element_from_parts(
+                    Some(match element_ns {
+                        ParserNamespace::Html => HTML_NAMESPACE,
+                        ParserNamespace::Svg => SVG_NAMESPACE,
+                        ParserNamespace::Math => MATHML_NAMESPACE,
+                    }),
+                    None,
+                    local,
+                )?;
                 if is_script {
-                    if matches!(element_ns, HTML_NAMESPACE | SVG_NAMESPACE)
+                    if matches!(element_ns, ParserNamespace::Html | ParserNamespace::Svg)
                         && is_fragment
                         && scripts.is_none()
                     {
                         tree.set_force_async(el_id, false)?;
-                    } else if element_ns == SVG_NAMESPACE
+                    } else if element_ns == ParserNamespace::Svg
                         && self_closing
                         && let Some(ids) = scripts.as_deref_mut()
                     {
@@ -1283,14 +1365,14 @@ fn build_tree(
                     tree.script_starts.push((el_id, (line, column)));
                 }
                 for (attr_k, attr_v) in attributes {
-                    let final_k = if element_ns == SVG_NAMESPACE {
+                    let final_k = if element_ns == ParserNamespace::Svg {
                         adjust_svg_attr_name(&attr_k)
-                    } else if element_ns == MATHML_NAMESPACE && attr_k == "definitionurl" {
+                    } else if element_ns == ParserNamespace::Math && attr_k == "definitionurl" {
                         "definitionURL"
                     } else {
                         attr_k.as_str()
                     };
-                    let namespace = if element_ns == HTML_NAMESPACE {
+                    let namespace = if element_ns == ParserNamespace::Html {
                         None
                     } else {
                         crate::foreign_attribute_namespace(final_k).map(|attr| attr.namespace_uri)
@@ -1320,7 +1402,7 @@ fn build_tree(
                     after_html = false;
                     continue;
                 }
-                if !is_fragment
+                if document_structure
                     && body_id.is_none()
                     && templates.is_empty()
                     && stack
@@ -1360,11 +1442,14 @@ fn build_tree(
                     }
                 }
                 if matches!(name.as_str(), "p" | "br")
-                    && stack.last().is_some_and(|e| e.namespace != HTML_NAMESPACE)
+                    && stack
+                        .last()
+                        .is_some_and(|e| e.namespace != ParserNamespace::Html)
                 {
                     leave_foreign_content(&mut stack, &tag_names, tree, fragment_ctx);
                 }
                 if name == "br" {
+                    frameset_ok = false;
                     let (parent_id, before_id) =
                         resolve_insertion_location(tree, &stack[scope..], &tag_names, || true)?;
                     let br = tree.create_element("br")?;
@@ -1379,7 +1464,7 @@ fn build_tree(
                         .rposition(|e| {
                             let open = &tag_names[e.tag_index];
                             open == &name
-                                || (e.namespace == SVG_NAMESPACE
+                                || (e.namespace == ParserNamespace::Svg
                                     && open.eq_ignore_ascii_case(&name))
                         })
                         .map(|i| scope + i)
@@ -1388,7 +1473,10 @@ fn build_tree(
                     if pos > 0 || !is_fragment {
                         if name == "script"
                             && pos + 1 == stack.len()
-                            && matches!(stack[pos].namespace, HTML_NAMESPACE | SVG_NAMESPACE)
+                            && matches!(
+                                stack[pos].namespace,
+                                ParserNamespace::Html | ParserNamespace::Svg
+                            )
                             && let Some(ids) = scripts.as_deref_mut()
                         {
                             ids.push(stack[pos].id);
@@ -1410,7 +1498,7 @@ fn build_tree(
         }
     }
 
-    if !is_fragment {
+    if document_structure {
         if !seen_doctype {
             tree.set_mode(DocumentMode::Quirks);
         }
@@ -1437,8 +1525,91 @@ fn build_tree(
     Ok(())
 }
 
+fn append_frameset_element(
+    tree: &mut DocumentTree,
+    parent: NodeId,
+    name: String,
+    attributes: Vec<(String, String)>,
+) -> Result<NodeId, DomError> {
+    let id = tree.create_element_from_parts(Some(HTML_NAMESPACE), None, name)?;
+    for (name, value) in attributes {
+        tree.set_parser_attribute(id, None, &name, &value)?;
+    }
+    tree.append(parent, id)?;
+    Ok(id)
+}
+
+// Once the outer frameset is accepted, the parser never returns to the body modes.
+fn parse_frameset(
+    tree: &mut DocumentTree,
+    tokens: &mut HtmlTokenizer<'_>,
+    mut stack: Vec<NodeId>,
+    fragment: bool,
+) -> Result<(), DomError> {
+    let root = stack[0];
+    let mut after_html = false;
+    let mut noframes = false;
+    while let Some(token) = tokens.next(|| false) {
+        let parent = *stack.last().unwrap();
+        let inside = fragment || stack.len() > 1;
+        match token {
+            HtmlToken::Text(mut data) => {
+                if !noframes {
+                    data.retain(|c| c.is_ascii_whitespace());
+                }
+                if !data.is_empty() {
+                    tree.insert_parser_text(parent, None, &data)?;
+                }
+            }
+            HtmlToken::Comment(data) => {
+                let id = tree.create_comment(&data)?;
+                tree.append(if after_html { tree.root() } else { parent }, id)?;
+            }
+            HtmlToken::ProcessingInstruction { target, data } => {
+                let id = tree.create_processing_instruction(&target, &data)?;
+                tree.append(if after_html { tree.root() } else { parent }, id)?;
+            }
+            HtmlToken::StartTag {
+                name, attributes, ..
+            } => match name.as_str() {
+                "html" if !fragment => {
+                    for (k, v) in attributes {
+                        if !tree.has_attribute(root, &k)? {
+                            tree.set_parser_attribute(root, None, &k, &v)?;
+                        }
+                    }
+                }
+                "frameset" | "frame" | "noframes" if inside || name == "noframes" => {
+                    let push = name != "frame";
+                    noframes = name == "noframes";
+                    if noframes {
+                        tokens.text_tag = Some(name.clone());
+                    }
+                    let id = append_frameset_element(tree, parent, name, attributes)?;
+                    if push {
+                        stack.push(id);
+                    }
+                }
+                _ => {}
+            },
+            HtmlToken::EndTag { name } if name == "noframes" && noframes => {
+                stack.pop();
+                noframes = false;
+            }
+            HtmlToken::EndTag { name } if name == "frameset" && inside && stack.len() > 1 => {
+                stack.pop();
+            }
+            HtmlToken::EndTag { name } if name == "html" && !inside && !fragment => {
+                after_html = true;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn insertion_target(tree: &DocumentTree, top: &StackEntry, tag: &str) -> Result<NodeId, DomError> {
-    if tag == "template" && top.namespace == HTML_NAMESPACE {
+    if tag == "template" && top.namespace == ParserNamespace::Html {
         return Ok(tree.template_content(top.id)?.unwrap_or(top.id));
     }
     Ok(top.id)
@@ -1455,11 +1626,11 @@ fn resolve_insertion_location(
     };
     let top_tag = tag_names[top.tag_index].as_str();
     if matches!(top_tag, "table" | "tbody" | "thead" | "tfoot" | "tr")
-        && top.namespace == HTML_NAMESPACE
+        && top.namespace == ParserNamespace::Html
         && allow_foster()
-        && let Some(table_idx) = stack
-            .iter()
-            .rposition(|e| e.namespace == HTML_NAMESPACE && tag_names[e.tag_index] == "table")
+        && let Some(table_idx) = stack.iter().rposition(|e| {
+            e.namespace == ParserNamespace::Html && tag_names[e.tag_index] == "table"
+        })
     {
         let table_id = stack[table_idx].id;
         if let Some(parent_id) = tree.parent_of(table_id)? {
@@ -1470,7 +1641,7 @@ fn resolve_insertion_location(
 }
 
 fn math_text_point(entry: &StackEntry, names: &[String]) -> bool {
-    entry.namespace == MATHML_NAMESPACE
+    entry.namespace == ParserNamespace::Math
         && matches!(
             names[entry.tag_index].as_str(),
             "mi" | "mo" | "mn" | "ms" | "mtext"
@@ -1484,10 +1655,10 @@ fn html_integration_point(
     fragment_ctx: Option<(NodeId, NodeId)>,
 ) -> bool {
     let tag = names[entry.tag_index].as_str();
-    if entry.namespace == SVG_NAMESPACE {
+    if entry.namespace == ParserNamespace::Svg {
         return matches!(tag, "foreignObject" | "desc" | "title");
     }
-    if entry.namespace == MATHML_NAMESPACE && tag == "annotation-xml" {
+    if entry.namespace == ParserNamespace::Math && tag == "annotation-xml" {
         let id = fragment_ctx
             .filter(|c| c.0 == entry.id)
             .map_or(entry.id, |c| c.1);
@@ -1511,7 +1682,7 @@ fn leave_foreign_content(
 ) {
     while stack.len() > 1
         && stack.last().is_some_and(|e| {
-            e.namespace != HTML_NAMESPACE
+            e.namespace != ParserNamespace::Html
                 && !math_text_point(e, names)
                 && !html_integration_point(e, names, tree, fragment_ctx)
         })
@@ -1524,7 +1695,7 @@ fn paragraph_in_button_scope(stack: &[StackEntry], names: &[String]) -> Option<u
     for idx in (1..stack.len()).rev() {
         let entry = &stack[idx];
         let tag = names[entry.tag_index].as_str();
-        if entry.namespace == HTML_NAMESPACE {
+        if entry.namespace == ParserNamespace::Html {
             if tag == "p" {
                 return Some(idx);
             }
@@ -1544,8 +1715,8 @@ fn paragraph_in_button_scope(stack: &[StackEntry], names: &[String]) -> Option<u
                 break;
             }
         } else if math_text_point(entry, names)
-            || (entry.namespace == MATHML_NAMESPACE && tag == "annotation-xml")
-            || (entry.namespace == SVG_NAMESPACE
+            || (entry.namespace == ParserNamespace::Math && tag == "annotation-xml")
+            || (entry.namespace == ParserNamespace::Svg
                 && matches!(tag, "foreignObject" | "desc" | "title"))
         {
             break;

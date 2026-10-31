@@ -6,6 +6,44 @@ use agent_browser_dom::{
 };
 
 #[test]
+fn frameset_replacement_keeps_head_scripts_and_discards_detached_body_scripts() {
+    let (tree, scripts) = agent_browser_dom::html::parse_html_document_with_scripts(
+        "<!doctype html><title>head</title><script>a</script><div><script>b</script><frameset cols='*'><frame><noframes><b>fallback</b></noframes></frameset></html><!--end-->",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    assert_eq!(scripts.len(), 1);
+    assert_eq!(tree.child_text_content(scripts[0]).unwrap(), "a");
+    let frameset = tree.body().unwrap().unwrap();
+    assert_eq!(tree.get(frameset).unwrap().tag_name, "frameset");
+    assert_eq!(tree.get(frameset).unwrap().get_attribute("cols"), Some("*"));
+    assert_eq!(tree.text_content(frameset).unwrap(), "<b>fallback</b>");
+    let last = tree.last_child(tree.root()).unwrap().unwrap();
+    assert_eq!(tree.get(last).unwrap().data, "end");
+}
+
+#[test]
+fn frameset_fragment_rejects_over_budget_replacement_before_removing_children() {
+    let mut tree = parse_html_document(
+        "<frameset><frame>",
+        "about:blank",
+        Some(DocumentLimits {
+            max_nodes: 12,
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    let frameset = tree.body().unwrap().unwrap();
+    let original = tree.first_child(frameset).unwrap();
+    assert!(matches!(
+        set_inner_html(&mut tree, frameset, &"<frame>".repeat(12)),
+        Err(DomError::ResourceLimit(_))
+    ));
+    assert_eq!(tree.first_child(frameset).unwrap(), original);
+}
+
+#[test]
 fn foreign_end_tags_use_the_fragment_context_and_paragraph_scope() {
     let mut tree = DocumentTree::new("about:blank", None).unwrap();
     let context = tree.create_element("div").unwrap();
