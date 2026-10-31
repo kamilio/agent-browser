@@ -141,3 +141,39 @@ fn native_removal_detaches_the_original_attribute_even_after_reinsertion() {
         if (attrs[0] !== kept || attrs[1] !== attrs.open) throw Error('lost order or sibling identity');
     "#, "check-attributes.js", timeout).unwrap();
 }
+
+#[test]
+fn detached_document_ownership_survives_moves_without_activating_the_page() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<title>active</title><body></body>",
+        "https://primary.example/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(r#"
+        const doc = document.implementation.createHTMLDocument('inert');
+        const base = doc.createElement('base');
+        base.href = 'https://secondary.example/';
+        doc.head.appendChild(base);
+        const link = doc.body.appendChild(doc.createElement('a'));
+        link.href = 'relative';
+        if (link.href !== 'https://secondary.example/relative' || document.baseURI !== 'https://primary.example/')
+            throw Error('base URL crossed documents');
+        const script = doc.createElement('script');
+        script.textContent = 'globalThis.inertScriptRan=true';
+        doc.body.appendChild(script);
+        if (!script.isConnected || globalThis.inertScriptRan || document.title !== 'active') throw Error('inert document became active');
+        const xml = new Document(), attr = doc.createAttribute('test');
+        link.setAttributeNode(attr);
+        xml.adoptNode(link);
+        link.removeAttribute('test');
+        document.body.appendChild(link);
+        if (attr.ownerDocument !== xml || attr.ownerElement !== null || link.ownerDocument !== document)
+            throw Error('removed attribute followed its former owner');
+    "#, "detached-document.js", Duration::from_secs(2)).unwrap();
+}

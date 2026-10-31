@@ -887,7 +887,7 @@ impl DocumentQueries {
             if node.kind == NodeKind::Element {
                 let matched = if match_all {
                     true
-                } else if node.is_html_element() {
+                } else if node.in_html_document && node.is_html_element() {
                     node.qualified_name() == lower
                 } else {
                     node.qualified_name() == qualified_name

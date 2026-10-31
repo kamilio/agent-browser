@@ -440,10 +440,18 @@ impl DomState {
     }
 
     pub(crate) fn document_base(&self) -> Result<std::borrow::Cow<'_, str>, DomError> {
-        let url = self.tree.url()?;
+        self.base_for_document(self.tree.root())
+    }
+
+    fn base_for_document(&self, doc: NodeId) -> Result<std::borrow::Cow<'_, str>, DomError> {
+        let url = if doc == self.tree.root() {
+            self.tree.url()?
+        } else {
+            "about:blank"
+        };
         Ok(self
             .tree
-            .first_base_href()
+            .first_base_href_in(doc)
             .and_then(|href| ada_url::Url::parse(href, Some(url)).ok())
             .filter(|base| {
                 !matches!(base.protocol(), "data:" | "javascript:")
@@ -1690,13 +1698,75 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
+            "createElement",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, name: String| {
+                let script = name.eq_ignore_ascii_case("script");
+                let mut dom = st.borrow_mut();
+                let id = dom.tree.create_element(name).map_err(|e| match e {
+                    DomError::InvalidInput(msg) => {
+                        Exception::throw_dom(&ctx, "InvalidCharacterError", &msg)
+                    }
+                    other => throw_dom_err(&ctx, other),
+                })?;
+                if script {
+                    dom.unstarted_scripts.insert(id);
+                }
+                Ok::<_, JsError>(id.0)
+            })?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "nodeBaseURI",
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64| {
+                let dom = st.borrow();
+                let url = dom
+                    .base_for_document(dom.tree.node_document(NodeId(id)))
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                rquickjs::String::from_str(ctx, &url)
+            })?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "setNodeDocument",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64, doc: u64| {
+                st.borrow_mut()
+                    .tree
+                    .set_node_document(NodeId(id), NodeId(doc))
+                    .map_err(|e| throw_dom_err(&ctx, e))
+            })?,
+        )?;
+        let st = state.clone();
+        host.set(
+            "createDoctype",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, name: String, public: String, system: String| {
+                    st.borrow_mut()
+                        .tree
+                        .create_doctype(&name, &public, &system)
+                        .map(|id| id.0)
+                        .map_err(|e| throw_dom_err(&ctx, e))
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
             "createNode",
             Function::new(
                 ctx.clone(),
                 move |ctx: Ctx<'_>, kind: String, arg1: String, arg2: String| -> JsResult<i64> {
                     let mut dom = st.borrow_mut();
                     let id = match kind.as_str() {
-                        "element" => dom.tree.create_element(&arg1),
+                        "document" => dom.tree.create_document(arg1 == "text/html"),
+                        "xmlElement" => dom
+                            .tree
+                            .create_xml_element((!arg1.is_empty()).then_some(arg1.as_str()), &arg2),
                         "elementNS" => {
                             let ns = if arg1.is_empty() {
                                 None
@@ -1709,7 +1779,7 @@ pub fn install_dom_bindings<'js>(
                         _ => Err(DomError::InvalidInput("Invalid createNode kind".to_owned())),
                     }
                     .map_err(|e| match (kind.as_str(), e) {
-                        ("element" | "elementNS", DomError::InvalidInput(msg)) => {
+                        ("elementNS" | "xmlElement", DomError::InvalidInput(msg)) => {
                             Exception::throw_dom(&ctx, "InvalidCharacterError", &msg)
                         }
                         (_, other) => throw_dom_err(&ctx, other),
@@ -1763,6 +1833,21 @@ pub fn install_dom_bindings<'js>(
                     let dom = st.borrow();
                     let nid = NodeId(id as u64);
                     let opt = match op.as_str() {
+                        "ownerDocument" => dom.tree.get(nid).map(|node| {
+                            (node.kind != agent_browser_dom::NodeKind::Document)
+                                .then_some(dom.tree.node_document(nid))
+                        }),
+                        "doctype" | "documentElement" => dom.tree.get(nid).map(|node| {
+                            let kind = if op == "doctype" {
+                                agent_browser_dom::NodeKind::Doctype
+                            } else {
+                                agent_browser_dom::NodeKind::Element
+                            };
+                            node.children
+                                .iter()
+                                .copied()
+                                .find(|&id| dom.tree.get(id).is_ok_and(|n| n.kind == kind))
+                        }),
                         "parentNode" => dom.tree.parent_of(nid),
                         "parentElement" => dom.tree.parent_element_of(nid),
                         "templateContent" => dom.tree.template_content(nid),
@@ -1822,7 +1907,7 @@ pub fn install_dom_bindings<'js>(
                     let dom = st.borrow();
                     let nid = NodeId(id as u64);
                     dom.tree.get(nid).map_err(|e| throw_dom_err(&ctx, e))?;
-                    Ok(dom.tree.is_connected(nid))
+                    Ok(dom.tree.contains(dom.tree.node_document(nid), nid))
                 },
             )?,
         )?;
@@ -2210,6 +2295,7 @@ pub fn install_dom_bindings<'js>(
                     .tree
                     .get(NodeId(id))
                     .map_err(|error| throw_dom_err(&ctx, error))?;
+                let html = node.is_html_element() && node.in_html_document;
                 let items = node
                     .attributes
                     .iter()
@@ -2235,14 +2321,15 @@ pub fn install_dom_bindings<'js>(
                     .observe_attribute_list(NodeId(id))
                     .map_err(|e| throw_dom_err(&ctx, e))?
                     .into_iter()
-                    .map(|(index, units)| {
+                    .map(|(index, units, doc)| {
                         Ok(rquickjs::prelude::List((
                             index,
                             js_utf16(ctx.clone(), &units)?,
+                            doc.0,
                         )))
                     })
                     .collect::<JsResult<Vec<_>>>()?;
-                Ok::<_, JsError>(rquickjs::prelude::List((items, removed)))
+                Ok::<_, JsError>(rquickjs::prelude::List((items, removed, html)))
             })?,
         )?;
     }
@@ -2354,6 +2441,21 @@ pub fn install_dom_bindings<'js>(
                     let dom = st.borrow();
                     let nid = NodeId(id as u64);
                     match op.as_str() {
+                        "publicId" | "systemId" => {
+                            let node = dom.tree.get(nid).map_err(|e| throw_dom_err(&ctx, e))?;
+                            Ok(node
+                                .doctype
+                                .as_ref()
+                                .map(|d| {
+                                    if op == "publicId" {
+                                        &d.public_id
+                                    } else {
+                                        &d.system_id
+                                    }
+                                })
+                                .cloned()
+                                .unwrap_or_default())
+                        }
                         "prefix" => {
                             let node = dom.tree.get(nid).map_err(|e| throw_dom_err(&ctx, e))?;
                             Ok(node.prefix().unwrap_or("").to_owned())
@@ -8322,8 +8424,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         };
     }
     Object.defineProperty(globalThis.Document.prototype, 'location', {
-        get() { return liveLocation; },
-        set(v) { applyLocationChange(v); },
+        get() { return this === globalThis.document ? liveLocation : null; },
+        set(v) { if (this === globalThis.document) applyLocationChange(v); },
         configurable: true,
         enumerable: true,
     });
@@ -8745,6 +8847,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     globalThis.__ensureIframeLoaded = function(iframeEl, parentBaseUrl) {
         if (!iframeEl || typeof iframeEl.getAttribute !== 'function') return null;
+        if (iframeEl.ownerDocument?.defaultView === null) return null;
         const rawSrc = iframeEl.getAttribute('src') || 'about:blank';
         const base = parentBaseUrl || (globalThis.location && globalThis.location.href) || 'http://127.0.0.1/';
         let resolvedUrl;

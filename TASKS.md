@@ -22,16 +22,16 @@
   lone UTF-16 surrogates; URL parsing replaces them. ASCII hosts passed 784/784.
   In 27 paired runs, attribute reads/writes took 81.26 vs 81.77 ms and cloning
   with serialization took 46.88 vs 47.36 ms. Hyperlink updates took 56.45 vs
-  56.35 ms (paired 95% interval −0.01 to +0.20 ms). On 14 attribute fixtures, 99/104
-  assertions pass; one XML setup registers no tests. NamedNodeMap stays live
-  across native edits and detached Attrs retain their value. The two element
-  creation fixtures now pass all 255 HTML-document cases (20 before); the 488
-  XML/XHTML-frame cases still fail because those frames parse as HTML.
-  XML document creation, doctype creation and cross-document ownership remain open.
-  Across 25 paired runs, median changes for plain creation, namespaced creation,
-  parsing/serialization and qualified tag lookup were −1.88, −0.82, +0.06 and
-  −0.33 ms. Zoom captured both cameras and 3.98/4.00 audible seconds with zero
-  measured gaps; the receiver verified departure and both browsers exited.
+  56.35 ms (paired 95% interval −0.01 to +0.20 ms). Across 23 document and attribute fixtures, 835/835
+  assertions pass (previously 102/286 registered). Detached documents own their
+  nodes, attributes and base URLs; adoption and import preserve the appropriate
+  identities. The two element creation fixtures pass all 255 HTML-document cases.
+  Their 488 XML/XHTML frame cases still fail: offline resources now carry the
+  upstream content types, but frame loading still parses XML as HTML.
+  Across 25 paired runs, creation, ownerDocument and hyperlink reads improved by
+  1.53, 1.10 and 0.98 ms; append/remove and startup differed by +0.31 and +0.25 ms
+  with intervals spanning zero. Zoom captured both cameras and 4.00/4.01 audible
+  seconds with zero measured gaps; the receiver verified departure and both browsers exited.
   HTTP revalidation, worker, reference rendering, WebDriver and full-suite performance remain open.
   The Zoom candidate passed two-way tone continuity, both camera tiles and
   receiver-verified departure after guarding video decoder startup.

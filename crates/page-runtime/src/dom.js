@@ -799,9 +799,9 @@
         get nextSibling() { return wrapNode(host.navOne(this[ID], 'nextSibling')); }
         get childNodes() { return host.navList(this[ID], 'childNodes').map(wrapNode); }
         get isConnected() { return host.isConnected(this[ID]); }
-        get baseURI() { return host.docStr('baseURI'); }
+        get baseURI() { return host.nodeBaseURI(this[ID]); }
         get ownerDocument() {
-            return this.nodeType === 9 ? null : wrapNode(host.docNode('root'));
+            return wrapNode(host.navOne(this[ID], 'ownerDocument'));
         }
         getRootNode(options) {
             let cur = this;
@@ -1088,6 +1088,8 @@
         return n !== 0xffffffff && String(n) === key ? n : -1;
     };
     class DocumentType extends Node {
+        get publicId() { return host.getContent(this[ID], 'publicId'); }
+        get systemId() { return host.getContent(this[ID], 'systemId'); }
         get name() { return this.nodeName; }
     }
 
@@ -1394,7 +1396,8 @@
         get prefix() { return attrData.get(this).prefix; }
         get namespaceURI() { return attrData.get(this).ns; }
         get ownerElement() { return currentAttr(this).owner; }
-        get ownerDocument() { return attrData.get(this).doc; }
+        get baseURI() { return this.ownerDocument.baseURI; }
+        get ownerDocument() { const d = currentAttr(this); return d.owner ? d.owner.ownerDocument : d.doc; }
         get specified() { return true; }
         get nodeType() { return 2; }
         get nodeName() { return this.name; }
@@ -1422,8 +1425,8 @@
         hasChildNodes() { return false; }
         contains(other) { return this === other; }
         cloneNode() {
-            const d = attrData.get(this);
-            return makeAttr(d.doc, null, d.name, this.value, d.ns, d.local, d.prefix);
+            const d = currentAttr(this);
+            return makeAttr(this.ownerDocument, null, d.name, d.value, d.ns, d.local, d.prefix);
         }
         isEqualNode(other) {
             const d = attrData.get(other);
@@ -1435,11 +1438,13 @@
     function mapItems(s) {
         const revision = host.treeRevision();
         if (s.revision !== revision) {
-            const [rows, removed] = host.attrInfo(s.el[ID]);
+            const [rows, removed, html] = host.attrInfo(s.el[ID]);
+            s.html = html;
             let previous = s.items;
-            for (const [i, value] of removed) {
+            for (const [i, value, doc] of removed) {
                 const d = attrData.get(previous[i]);
                 d.owner = null;
+                d.doc = wrapNode(doc);
                 d.value = value;
             }
             if (removed.length) previous = previous.filter(a => attrData.get(a).owner);
@@ -1467,7 +1472,7 @@
         const i = items.findIndex(a => attrData.get(a).ns === d.ns && attrData.get(a).local === d.local);
         const old = i < 0 ? null : items[i], oldValue = old && attrData.get(old).value;
         writeAttributeNS(el, 'attach', d.ns, d.name, d.local, d.value, () => {
-            if (old) Object.assign(attrData.get(old), {owner:null, value:oldValue});
+            if (old) Object.assign(attrData.get(old), {owner:null, doc:el.ownerDocument, value:oldValue});
             d.owner = el;
             d.doc = el.ownerDocument;
             items[i < 0 ? items.length : i] = attr;
@@ -1494,8 +1499,9 @@
             if (!arguments.length) throw new TypeError('Missing name');
             const s = mapData.get(this);
             name = `${name}`;
+            const items = mapItems(s);
             if (s.html) name = asciiLowerName(name);
-            return mapItems(s).find(a => attrData.get(a).name === name) ?? null;
+            return items.find(a => attrData.get(a).name === name) ?? null;
         }
         getNamedItemNS(ns, local) {
             if (arguments.length < 2) throw new TypeError('Expected namespace and local name');
@@ -1519,12 +1525,14 @@
     function attributeMap(el) {
         let map = mapForElement.get(el);
         if (map) return map;
-        const s = {el, html: el.namespaceURI === 'http://www.w3.org/1999/xhtml' && el.ownerDocument.contentType === 'text/html', revision:-1, items:[]};
+        const s = {el, html:false, revision:-1, items:[]};
         function entry(target, key) {
             const i = arrayIndex(key);
             if (i >= 0) return mapItems(s)[i];
-            if (typeof key === 'string' && !Reflect.has(target, key) && (!s.html || !/[A-Z]/.test(key))) {
-                return mapItems(s).find(a => attrData.get(a).name === key);
+            if (typeof key === 'string' && !Reflect.has(target, key)) {
+                const items = mapItems(s);
+                if (s.html && /[A-Z]/.test(key)) return undefined;
+                return items.find(a => attrData.get(a).name === key);
             }
         }
         map = new Proxy(Object.create(NamedNodeMap.prototype), {
@@ -2246,7 +2254,7 @@
         _parsedHrefUrl() {
             const raw = this.getAttribute('href') ?? this.getAttribute('src') ?? '';
             try {
-                return new URL(raw, this.localName === 'base' ? host.docStr('url') : this.baseURI);
+                return new URL(raw, this.localName === 'base' ? this.ownerDocument.URL : this.baseURI);
             } catch (_) {
                 return null;
             }
@@ -2294,7 +2302,7 @@
         }
         get href() {
             const attr = this.getAttribute('href');
-            if (attr === null) return this.localName === 'base' ? host.docStr('url') : '';
+            if (attr === null) return this.localName === 'base' ? this.ownerDocument.URL : '';
             if (this.localName === 'link' || this.localName === 'base') {
                 const u = this._parsedHrefUrl();
                 if (u) return u.href;
@@ -2610,6 +2618,7 @@
             this.setAttribute('tabindex', String(Number.isNaN(n) ? 0 : n));
         }
         focus(_options) {
+            if (hasSecondaryDocuments && this.ownerDocument?.defaultView === null) return;
             if (this.disabled || !this.isConnected) return;
             if (this.ownerDocument === globalThis.document) {
                 globalThis.__iframeFocusedOwner = null;
@@ -3447,36 +3456,99 @@
         return nodeCache.get(id) ?? wrapNode(id);
     }
 
+    let hasSecondaryDocuments = false;
+    const secondaryTypes = new WeakMap(), implementations = new WeakMap(), implementationDocs = new WeakMap();
+    const htmlNS = 'http://www.w3.org/1999/xhtml';
+    function initDocument(doc, type) {
+        registerNode(doc, host.createNode('document', type, ''));
+        secondaryTypes.set(doc, type);
+        hasSecondaryDocuments = true;
+        return doc;
+    }
+    function owned(doc, node) {
+        if (doc !== docObj) host.setNodeDocument(node[ID], doc[ID]);
+        return node;
+    }
+    class DOMImplementation {
+        constructor() { throw new TypeError('Illegal constructor'); }
+        hasFeature() { return true; }
+        createDocumentType(name, publicId, systemId) {
+            if (arguments.length < 3) throw new TypeError('Expected name, publicId and systemId');
+            name = `${name}`; publicId = `${publicId}`; systemId = `${systemId}`;
+            if (/[\0\t\n\f\r >]/.test(name)) throw new DOMException('Invalid doctype name', 'InvalidCharacterError');
+            return owned(implementationDocs.get(this), wrapNode(host.createDoctype(name, publicId, systemId)));
+        }
+        createDocument(ns, name, doctype = null) {
+            if (arguments.length < 2) throw new TypeError('Expected namespace and qualified name');
+            ns = ns == null ? '' : `${ns}`; name = name === null ? '' : `${name}`;
+            if (doctype !== null && !(doctype instanceof DocumentType)) throw new TypeError('Expected a DocumentType');
+            const root = name ? wrapNode(host.createNode('elementNS', ns, name)) : null;
+            const doc = initDocument(Object.create(XMLDocument.prototype), ns === htmlNS ? 'application/xhtml+xml' :
+                ns === 'http://www.w3.org/2000/svg' ? 'image/svg+xml' : 'application/xml');
+            if (doctype) doc.appendChild(doctype);
+            if (root) doc.appendChild(root);
+            return doc;
+        }
+        createHTMLDocument(title) {
+            if (title !== undefined) title = `${title}`;
+            const doc = initDocument(Object.create(Document.prototype), 'text/html');
+            doc.appendChild(this.createDocumentType('html', '', ''));
+            const root = doc.appendChild(doc.createElement('html'));
+            const head = root.appendChild(doc.createElement('head'));
+            if (title !== undefined) head.appendChild(doc.createElement('title')).appendChild(doc.createTextNode(title));
+            root.appendChild(doc.createElement('body'));
+            return doc;
+        }
+    }
     class Document extends Node {
-        get URL() { return host.docStr('url'); }
-        get documentURI() { return host.docStr('url'); }
+        constructor() { super(); initDocument(this, 'application/xml'); }
+        get implementation() {
+            let impl = implementations.get(this);
+            if (!impl) {
+                impl = Object.create(DOMImplementation.prototype);
+                implementations.set(this, impl);
+                implementationDocs.set(impl, this);
+            }
+            return impl;
+        }
+        get doctype() { return wrapNode(host.navOne(this[ID], 'doctype')); }
+        get charset() { return this.characterSet; }
+        get inputEncoding() { return this.characterSet; }
+        get URL() { return this === docObj ? host.docStr('url') : 'about:blank'; }
+        get documentURI() { return this === docObj ? host.docStr('url') : 'about:blank'; }
         get origin() { return host.docStr('origin'); }
         get domain() { return host.docStr('domain'); }
         set domain(_v) { return false; }
-        get compatMode() { return host.docStr('compatMode'); }
+        get compatMode() { return this === docObj ? host.docStr('compatMode') : 'CSS1Compat'; }
         get characterSet() { return 'UTF-8'; }
-        get contentType() { return 'text/html'; }
+        get contentType() { return this === docObj ? 'text/html' : secondaryTypes.get(this); }
         get readyState() { return 'complete'; }
-        get cookie() { return host.docStr('cookie'); }
-        set cookie(v) { host.setDocCookie(String(v ?? '')); }
+        get cookie() { return this === docObj ? host.docStr('cookie') : ''; }
+        set cookie(v) { if (this === docObj) host.setDocCookie(String(v ?? '')); }
         get defaultView() {
+            if (this !== docObj) return null;
             host.docStr('url');
             return globalThis;
         }
         set defaultView(_v) { return false; }
-        get title() { return host.docStr('title'); }
+        get title() { return this === docObj ? host.docStr('title') : (this.querySelector('title')?.textContent || '').replace(/[\t\n\f\r ]+/g, ' ').replace(/^ | $/g, ''); }
         set title(v) {
+            if (this !== docObj) {
+                const head = this.head;
+                if (head) (head.querySelector('title') || head.appendChild(this.createElement('title'))).textContent = v;
+                return;
+            }
             host.setDocTitle(String(v ?? ''));
             const target = this.head || this.documentElement;
             if (target && typeof globalThis.__notifyMutation === 'function') {
                 globalThis.__notifyMutation('childList', target, {});
             }
         }
-        get documentElement() { return documentNode('documentElement'); }
+        get documentElement() { return this === docObj ? documentNode('documentElement') : wrapNode(host.navOne(this[ID], 'documentElement')); }
         get scrollingElement() { return this.documentElement || this.body; }
-        get head() { return documentNode('head'); }
-        get currentScript() { return wrapNode(host.docNode('currentScript')); }
-        get body() { return documentNode('body'); }
+        get head() { return this === docObj ? documentNode('head') : this.querySelector('html > head'); }
+        get currentScript() { return this === docObj ? wrapNode(host.docNode('currentScript')) : null; }
+        get body() { return this === docObj ? documentNode('body') : this.querySelector('html > body'); }
         get forms() {
             const list = this.querySelectorAll('form');
             for (const f of list) {
@@ -3494,6 +3566,7 @@
         get anchors() { return this.querySelectorAll('a[name]'); }
         hasFocus() { return true; }
         get activeElement() {
+            if (this !== docObj) return this.body || this.documentElement;
             if (globalThis.__iframeFocusedOwner && globalThis.__iframeFocusedOwner.isConnected) {
                 return globalThis.__iframeFocusedOwner;
             }
@@ -3503,8 +3576,8 @@
             }
             return el;
         }
-        hasFocus() { return this._hasFocus !== false && !this.hidden; }
-        getSelection() { return globalThis.getSelection(); }
+        hasFocus() { return this === docObj && this._hasFocus !== false && !this.hidden; }
+        getSelection() { return this === docObj ? globalThis.getSelection() : null; }
         get children() { return host.navList(this[ID], 'children').map(wrapNode); }
         get firstElementChild() { return this.documentElement; }
         get lastElementChild() { return this.documentElement; }
@@ -3529,27 +3602,31 @@
         }
         createElement(tag) {
             if (!arguments.length) throw new TypeError('Missing local name');
-            return wrapNode(host.createNode('element', typeof tag === 'string' ? tag : `${tag}`, ''));
+            tag = typeof tag === 'string' ? tag : `${tag}`;
+            if (this === docObj) return wrapNode(host.createElement(tag), tag);
+            const type = secondaryTypes.get(this);
+            return owned(this, wrapNode(type === 'text/html' ? host.createElement(tag) :
+                host.createNode('xmlElement', type === 'application/xhtml+xml' ? htmlNS : '', tag)));
         }
         createElementNS(ns, tag) {
             if (arguments.length < 2) throw new TypeError('Expected namespace and qualified name');
-            return wrapNode(host.createNode('elementNS', ns == null ? '' : `${ns}`, `${tag}`));
+            return owned(this, wrapNode(host.createNode('elementNS', ns == null ? '' : `${ns}`, `${tag}`)));
         }
         createTextNode(data) {
             if (!arguments.length) throw new TypeError('Expected text data');
-            return new Text(typeof data === 'string' ? data : `${data}`);
+            return owned(this, new Text(typeof data === 'string' ? data : `${data}`));
         }
         createProcessingInstruction(target, data) {
             if (arguments.length < 2) throw new TypeError('Expected target and data');
             target = `${target}`; data = `${data}`;
             if (!xmlName.test(target) || data.includes('?>')) throw new DOMException('Invalid processing instruction', 'InvalidCharacterError');
-            return wrapNode(host.createDataNode(7, data, target));
+            return owned(this, wrapNode(host.createDataNode(7, data, target)));
         }
         createComment(data) {
             if (!arguments.length) throw new TypeError('Expected comment data');
-            return new Comment(typeof data === 'string' ? data : `${data}`);
+            return owned(this, new Comment(typeof data === 'string' ? data : `${data}`));
         }
-        createDocumentFragment() { return wrapNode(host.createNode('fragment', '', '')); }
+        createDocumentFragment() { return owned(this, wrapNode(host.createNode('fragment', '', ''))); }
         createEvent(interfaceName) {
             if (!arguments.length) throw new TypeError('Expected an event interface');
             const name = typeof interfaceName === 'string' ? interfaceName : `${interfaceName}`;
@@ -3566,6 +3643,7 @@
             return event;
         }
         elementFromPoint(x, y) {
+            if (this !== docObj) return null;
             const cx = Number(x);
             const cy = Number(y);
             if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
@@ -3586,6 +3664,27 @@
                 cur = cur.parentElement;
             }
             return out;
+        }
+        importNode(node, deep = false) {
+            if (!(node instanceof Node)) throw new TypeError('Expected a Node');
+            if (node.nodeType === 9 || node.host && node.nodeType === 11) throw new DOMException('Cannot import this node', 'NotSupportedError');
+            const copy = node.cloneNode(Boolean(deep));
+            if (attrData.has(copy)) attrData.get(copy).doc = this;
+            else host.setNodeDocument(copy[ID], this[ID]);
+            return copy;
+        }
+        adoptNode(node) {
+            if (!(node instanceof Node)) throw new TypeError('Expected a Node');
+            if (node.nodeType === 9) throw new DOMException('Cannot adopt a document', 'NotSupportedError');
+            if (node.nodeType === 11 && node.host) throw new DOMException('Cannot adopt a shadow root', 'HierarchyRequestError');
+            if (attrData.has(node)) {
+                if (node.ownerElement) removeAttrNode(node.ownerElement, node);
+                currentAttr(node).doc = this;
+            } else {
+                if (node.parentNode) node.parentNode.removeChild(node);
+                host.setNodeDocument(node[ID], this[ID]);
+            }
+            return node;
         }
         createTreeWalker(root, whatToShow = 0xFFFFFFFF, filter = null) {
             const nodes = [];
@@ -3669,6 +3768,8 @@
     }
     Object.defineProperty(HTMLScriptElement.prototype, 'crossOrigin', Object.getOwnPropertyDescriptor(SVGScriptElement.prototype, 'crossOrigin'));
     Object.defineProperty(SVGScriptElement.prototype, 'async', Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, 'async'));
+    class HTMLHeadElement extends HTMLElement {}
+    class HTMLTitleElement extends HTMLElement {}
     class HTMLSpanElement extends HTMLElement {}
     class HTMLUnknownElement extends HTMLElement {}
     class HTMLDivElement extends HTMLElement {
@@ -3682,8 +3783,8 @@
     const scalarHref = Function.prototype.call.bind(String.prototype.toWellFormed);
     const hyperlinkCache = new WeakMap();
     function hyperlink(element) {
-        const raw = element.getAttributeNS(null, 'href');
-        const base = element.baseURI;
+        const raw = host.attrNS('get', element[ID], null, 'href', '') ?? null;
+        const base = host.nodeBaseURI(element[ID]);
         let link = hyperlinkCache.get(element);
         if (!link || link.raw !== raw || link.base !== base) {
             link = {raw, base, url: raw === null ? null : host.parseURL(raw, base)};
@@ -4104,8 +4205,7 @@
         'onunhandledrejection', 'onunload',
     ]);
     function handlerWindow(body) {
-        // Frame elements have their own ownerDocument; other wrappers belong to this page.
-        return Object.hasOwn(body, 'ownerDocument') ? body.ownerDocument?.defaultView : globalThis;
+        return !hasSecondaryDocuments && !Object.hasOwn(body, 'ownerDocument') ? globalThis : body.ownerDocument?.defaultView;
     }
     const handlerValues = new Map();
     function updateHandler(element, name, source) {
@@ -4186,16 +4286,17 @@
         Object.defineProperty(obj, ID, { value: id, enumerable: false, writable: false, configurable: false });
         nodeCache.set(id, obj);
     }
-    function wrapNode(id) {
+    function wrapNode(id, htmlTag) {
         if (!id || id <= 0) return null;
         let existing = nodeCache.get(id);
         if (existing) {
             host.nodeType(id);
             return existing;
         }
-        const info = host.nodeInfo(id);
-        const kindCode = info[0];
-        const ns = info[2];
+        const info = typeof htmlTag === 'string' ? null : host.nodeInfo(id);
+        const kindCode = info ? info[0] : 1;
+        const ns = info ? info[2] : htmlNS;
+        const local = info ? info[1] : asciiLowerName(htmlTag);
         let proto = Node.prototype;
         if (kindCode === 9) proto = Document.prototype;
         else if (kindCode === 11) proto = DocumentFragment.prototype;
@@ -4205,13 +4306,15 @@
         else if (kindCode === 8) proto = Comment.prototype;
         else if (kindCode === 1) {
             if (ns === 'http://www.w3.org/2000/svg') {
-                proto = info[1] === 'script' ? SVGScriptElement.prototype : SVGElement.prototype;
+                proto = local === 'script' ? SVGScriptElement.prototype : SVGElement.prototype;
             } else if (ns !== 'http://www.w3.org/1999/xhtml') {
                 proto = Element.prototype;
             } else {
-                switch (info[1]) {
+                switch (local) {
                 case 'div': proto = HTMLDivElement.prototype; break;
                 case 'input': proto = HTMLInputElement.prototype; break;
+                case 'head': proto = HTMLHeadElement.prototype; break;
+                case 'title': proto = HTMLTitleElement.prototype; break;
                 case 'span': proto = HTMLSpanElement.prototype; break;
                 case 'html': proto = HTMLHtmlElement.prototype; break;
                 case 'script': proto = HTMLScriptElement.prototype; break;
@@ -4227,7 +4330,7 @@
                 case 'form': proto = HTMLFormElement.prototype; break;
                 case 'iframe': proto = HTMLIFrameElement.prototype; break;
                 case 'canvas': proto = typeof HTMLCanvasElement === 'function' ? HTMLCanvasElement.prototype : HTMLElement.prototype; break;
-                default: proto = /[A-Z]/.test(info[1]) ? HTMLUnknownElement.prototype : HTMLElement.prototype;
+                default: proto = /[A-Z]/.test(local) ? HTMLUnknownElement.prototype : HTMLElement.prototype;
                 }
             }
         }
@@ -4251,7 +4354,7 @@
     };
     host.rangeNodeLength = node => host.selectableLength(node[ID]);
     host.rangeFragment = (start, markup) => wrapNode(host.parseRangeFragment(start[ID], markup));
-    globalThis.__ab_getNodeById = wrapNode;
+    globalThis.__ab_getNodeById = id => wrapNode(id);
 
     Object.setPrototypeOf(globalThis, EventTarget.prototype);
     globalThis.window = globalThis;
@@ -4324,6 +4427,8 @@
     globalThis.HTMLHtmlElement = HTMLHtmlElement;
     globalThis.HTMLLinkElement = HTMLLinkElement;
     globalThis.HTMLScriptElement = HTMLScriptElement;
+    globalThis.HTMLHeadElement = HTMLHeadElement;
+    globalThis.HTMLTitleElement = HTMLTitleElement;
     globalThis.HTMLSpanElement = HTMLSpanElement;
     globalThis.HTMLUnknownElement = HTMLUnknownElement;
     globalThis.HTMLDivElement = HTMLDivElement;
@@ -4342,6 +4447,9 @@
     globalThis.SVGElement = SVGElement;
     globalThis.SVGScriptElement = SVGScriptElement;
     globalThis.SVGAnimatedString = SVGAnimatedString;
+    class XMLDocument extends Document { constructor() { throw new TypeError('Illegal constructor'); } }
+    globalThis.XMLDocument = XMLDocument;
+    globalThis.DOMImplementation = DOMImplementation;
     globalThis.Document = Document;
     globalThis.NodeFilter = {
         SHOW_ALL: 0xFFFFFFFF,
@@ -4391,7 +4499,7 @@
         })));
     };
     Object.defineProperty(globalThis, '__agentBrowserWrapNode', {
-        value: wrapNode,
+        value: id => wrapNode(id),
         enumerable: false,
         configurable: true,
     });

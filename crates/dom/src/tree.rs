@@ -102,6 +102,7 @@ pub struct Doctype {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocumentNode {
+    pub in_html_document: bool,
     pub id: NodeId,
     pub kind: NodeKind,
     pub tag_name: String,
@@ -226,7 +227,10 @@ impl DocumentNode {
 
     pub fn attribute_index(&self, name: &str) -> Option<usize> {
         let lower;
-        let name = if self.is_html_element() && name.bytes().any(|b| b.is_ascii_uppercase()) {
+        let name = if self.in_html_document
+            && self.is_html_element()
+            && name.bytes().any(|b| b.is_ascii_uppercase())
+        {
             lower = name.to_ascii_lowercase();
             &lower
         } else {
@@ -272,7 +276,7 @@ impl DocumentNode {
 
     pub fn reflected_tag_name(&self) -> String {
         let mut name = self.qualified_name().to_owned();
-        if self.is_html_element() {
+        if self.in_html_document && self.is_html_element() {
             name.make_ascii_uppercase();
         }
         name
@@ -294,7 +298,7 @@ impl DocumentNode {
     }
 
     fn normalize_attr_name(&self, name: &str) -> String {
-        if self.is_html_element() {
+        if self.in_html_document && self.is_html_element() {
             name.to_ascii_lowercase()
         } else {
             name.to_owned()
@@ -365,6 +369,7 @@ pub struct DocumentTree {
     mode: DocumentMode,
     limits: DocumentLimits,
     root: NodeId,
+    secondary_owners: BTreeMap<NodeId, NodeId>,
     nodes: BTreeMap<NodeId, DocumentNode>,
     // Native rendering uses scalar text; the DOM also preserves unpaired UTF-16 units.
     unpaired_data: BTreeMap<NodeId, Vec<u16>>,
@@ -399,7 +404,7 @@ impl fmt::Debug for DocumentTree {
 #[derive(Default)]
 struct ObservedAttributes {
     len: usize,
-    removed: Vec<(usize, Vec<u16>)>,
+    removed: Vec<(usize, Vec<u16>, NodeId)>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -428,6 +433,7 @@ impl DocumentTree {
         nodes.insert(
             root_id,
             DocumentNode {
+                in_html_document: true,
                 id: root_id,
                 kind: NodeKind::Document,
                 prefixed_name: None,
@@ -451,6 +457,7 @@ impl DocumentTree {
             mode: DocumentMode::NoQuirks,
             limits,
             root: root_id,
+            secondary_owners: BTreeMap::new(),
             nodes,
             unpaired_data: BTreeMap::new(),
             unpaired_attributes: BTreeMap::new(),
@@ -493,17 +500,22 @@ impl DocumentTree {
 
     /// The first connected HTML base with an href, in tree order.
     pub fn first_base_href(&self) -> Option<&str> {
+        self.first_base_href_in(self.root)
+    }
+
+    pub fn first_base_href_in(&self, document: NodeId) -> Option<&str> {
         let href = |node: &DocumentNode| node.attribute_index_ns(None, "href");
         let mut bases = self.html_bases.iter().filter_map(|&id| {
             let node = self.nodes.get(&id)?;
             let index = href(node)?;
-            self.is_connected(id).then_some(node.attributes[index].1.as_str())
+            self.contains(document, id)
+                .then_some(node.attributes[index].1.as_str())
         });
         let first = bases.next()?;
         if bases.next().is_none() {
             return Some(first);
         }
-        let mut stack = vec![self.root];
+        let mut stack = vec![document];
         while let Some(node_id) = stack.pop() {
             let node = self.nodes.get(&node_id)?;
             if node.tag_name == "base" && node.namespace_uri.as_deref() == Some(HTML_NAMESPACE)
@@ -564,6 +576,7 @@ impl DocumentTree {
         self.unpaired_data.clear();
         self.unpaired_attributes.clear();
         self.observed_attribute_lists.clear();
+        self.secondary_owners.clear();
         self.script_starts.clear();
         self.html_bases.clear();
         self.text_code_units = 0;
@@ -666,7 +679,12 @@ impl DocumentTree {
         doctype: Option<Doctype>,
     ) -> Result<NodeId, DomError> {
         self.ensure_open()?;
-        let data_units = utf16_code_units(&data);
+        let data_units = utf16_code_units(&data)
+            + doctype.as_ref().map_or(0, |d| {
+                utf16_code_units(&d.name)
+                    + utf16_code_units(&d.public_id)
+                    + utf16_code_units(&d.system_id)
+            });
         if self.nodes.len() + 1 > self.limits.max_nodes {
             return Err(DomError::ResourceLimit(
                 "DOM node count limit exceeded".to_owned(),
@@ -691,6 +709,7 @@ impl DocumentTree {
             self.nodes.insert(
                 frag_id,
                 DocumentNode {
+                    in_html_document: true,
                     id: frag_id,
                     kind: NodeKind::Fragment,
                     prefixed_name: None,
@@ -717,6 +736,7 @@ impl DocumentTree {
         self.nodes.insert(
             id,
             DocumentNode {
+                in_html_document: true,
                 id,
                 kind,
                 force_async: tag_name == "script"
@@ -767,9 +787,62 @@ impl DocumentTree {
         }
     }
 
-    pub fn create_element(&mut self, tag_name: &str) -> Result<NodeId, DomError> {
-        Self::validate_element_name(tag_name)?;
-        self.create_element_from_parts(Some(HTML_NAMESPACE), None, tag_name.to_ascii_lowercase())
+    pub fn create_document(&mut self, html: bool) -> Result<NodeId, DomError> {
+        let id =
+            self.allocate_node(NodeKind::Document, String::new(), None, String::new(), None)?;
+        let node = self.get_mut(id)?;
+        node.in_html_document = html;
+        self.secondary_owners.insert(id, id);
+        Ok(id)
+    }
+
+    pub fn node_document(&self, id: NodeId) -> NodeId {
+        self.secondary_owners.get(&id).copied().unwrap_or(self.root)
+    }
+
+    pub fn set_node_document(&mut self, id: NodeId, doc: NodeId) -> Result<(), DomError> {
+        let target = self.get(doc)?;
+        if target.kind != NodeKind::Document {
+            return Err(DomError::InvalidInput("Expected a document".into()));
+        }
+        let html = target.in_html_document;
+        let node = self.get(id)?;
+        if node.kind == NodeKind::Document {
+            return Err(DomError::InvalidInput("Cannot adopt a document".into()));
+        }
+        if self.node_document(id) == doc {
+            return Ok(());
+        }
+        let mut stack = vec![id];
+        while let Some(id) = stack.pop() {
+            let node = self.get_mut(id)?;
+            node.in_html_document = html;
+            stack.extend_from_slice(&node.children);
+            stack.extend(node.template_content);
+            if doc == self.root {
+                self.secondary_owners.remove(&id);
+            } else {
+                self.secondary_owners.insert(id, doc);
+            }
+        }
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn create_xml_element(
+        &mut self,
+        namespace: Option<&str>,
+        local: &str,
+    ) -> Result<NodeId, DomError> {
+        Self::validate_element_name(local)?;
+        self.create_element_from_parts(namespace, None, local.to_owned())
+    }
+
+    pub fn create_element(&mut self, tag_name: impl Into<String>) -> Result<NodeId, DomError> {
+        let mut name = tag_name.into();
+        Self::validate_element_name(&name)?;
+        name.make_ascii_lowercase();
+        self.create_element_from_parts(Some(HTML_NAMESPACE), None, name)
     }
 
     pub fn create_element_with_attributes<'a, I>(
@@ -891,7 +964,7 @@ impl DocumentTree {
             None,
             String::new(),
             Some(Doctype {
-                name: name.to_ascii_lowercase(),
+                name: name.to_owned(),
                 public_id: public_id.to_owned(),
                 system_id: system_id.to_owned(),
             }),
@@ -1319,7 +1392,7 @@ impl DocumentTree {
     pub fn observe_attribute_list(
         &mut self,
         element: NodeId,
-    ) -> Result<Vec<(usize, Vec<u16>)>, DomError> {
+    ) -> Result<Vec<(usize, Vec<u16>, NodeId)>, DomError> {
         let len = self.get(element)?.attributes.len();
         let watch = self.observed_attribute_lists.entry(element).or_default();
         watch.len = len;
@@ -1362,7 +1435,17 @@ impl DocumentTree {
                         },
                         |(_, units)| units.clone(),
                     );
-                watch.removed.insert(pos, (original, units));
+                watch.removed.insert(
+                    pos,
+                    (
+                        original,
+                        units,
+                        self.secondary_owners
+                            .get(&element)
+                            .copied()
+                            .unwrap_or(self.root),
+                    ),
+                );
             }
         }
         let node = self.nodes.get_mut(&element).unwrap();
@@ -1498,7 +1581,7 @@ impl DocumentTree {
         parent_id: NodeId,
         child_id: NodeId,
         before_id: Option<NodeId>,
-    ) -> Result<Vec<NodeId>, DomError> {
+    ) -> Result<Option<Vec<NodeId>>, DomError> {
         let parent = self.get(parent_id)?;
         if !matches!(
             parent.kind,
@@ -1521,17 +1604,19 @@ impl DocumentTree {
                 "Cannot insert a Document node as a child".to_owned(),
             ));
         }
-        if self.contains(child_id, parent_id) {
+        if child_id == parent_id
+            || (!child.children.is_empty() && self.contains(child_id, parent_id))
+        {
             return Err(DomError::HierarchyRequest(
                 "Cannot create DOM tree cycles".to_owned(),
             ));
         }
-        let incoming: Vec<NodeId> = if child.kind == NodeKind::Fragment {
-            child.children.clone()
+        let incoming = if child.kind == NodeKind::Fragment {
+            child.children.as_slice()
         } else {
-            vec![child_id]
+            std::slice::from_ref(&child_id)
         };
-        for &inc_id in &incoming {
+        for &inc_id in incoming {
             let inc = self.get(inc_id)?;
             if inc.kind == NodeKind::Doctype && parent.kind != NodeKind::Document {
                 return Err(DomError::HierarchyRequest(
@@ -1563,7 +1648,7 @@ impl DocumentTree {
             };
             let mut prospective = Vec::with_capacity(remaining.len() + incoming.len());
             prospective.extend_from_slice(&remaining[..pos]);
-            prospective.extend_from_slice(&incoming);
+            prospective.extend_from_slice(incoming);
             prospective.extend_from_slice(&remaining[pos..]);
             let mut elements = 0usize;
             let mut doctypes = 0usize;
@@ -1587,8 +1672,8 @@ impl DocumentTree {
             }
         }
         // Check depth limit for every incoming child.
-        let parent_depth = self.depth_of(parent_id);
-        for &inc_id in &incoming {
+        let parent_depth = parent.parent.map_or(0, |id| 1 + self.depth_of(id));
+        for &inc_id in incoming {
             let new_max_depth = parent_depth + 1 + self.max_subtree_height(inc_id);
             if new_max_depth > self.limits.max_depth {
                 return Err(DomError::ResourceLimit(
@@ -1596,7 +1681,7 @@ impl DocumentTree {
                 ));
             }
         }
-        Ok(incoming)
+        Ok((child.kind == NodeKind::Fragment).then(|| child.children.clone()))
     }
 
     pub fn append(&mut self, parent_id: NodeId, child_id: NodeId) -> Result<NodeId, DomError> {
@@ -1609,11 +1694,20 @@ impl DocumentTree {
         child_id: NodeId,
         before_id: Option<NodeId>,
     ) -> Result<NodeId, DomError> {
-        let incoming = self.validate_insertion(parent_id, child_id, before_id)?;
+        let fragment_children = self.validate_insertion(parent_id, child_id, before_id)?;
+        let incoming = fragment_children
+            .as_deref()
+            .unwrap_or(std::slice::from_ref(&child_id));
         if before_id == Some(child_id) && incoming.len() == 1 {
             return Ok(child_id);
         }
-        for inc_id in incoming {
+        for &inc_id in incoming {
+            if !self.secondary_owners.is_empty() {
+                let doc = self.node_document(parent_id);
+                if self.node_document(inc_id) != doc {
+                    self.set_node_document(inc_id, doc)?;
+                }
+            }
             if let Some(old_parent) = self.nodes.get(&inc_id).and_then(|n| n.parent)
                 && let Some(old_parent_node) = self.nodes.get_mut(&old_parent)
             {
@@ -1701,6 +1795,9 @@ impl DocumentTree {
                 self.create_doctype(&dt.name, &dt.public_id, &dt.system_id)?
             }
         };
+        if let Some(&doc) = self.secondary_owners.get(&id) {
+            self.set_node_document(cloned_id, doc)?;
+        }
         if let Some(units) = self.unpaired_data.get(&id) {
             self.unpaired_data.insert(cloned_id, units.clone());
         }
