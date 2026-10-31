@@ -2182,11 +2182,25 @@
                 }
             }
         }
+        _readMp4Size(src, bytes) {
+            const size = host.mp4VideoSize(bytes);
+            if (!size) return false;
+            this._decodedSrc = src;
+            this._decodedImage = null;
+            this._mp4Size = size;
+            return true;
+        }
         _ensureDecodedImage() {
             if (this.tagName !== 'IMG' && this.tagName !== 'VIDEO') return null;
             const srcAttr = this.getAttribute('src') || '';
+            if (this._mp4Size) {
+                if (this._decodedSrc === srcAttr) return null;
+                this._decodedSrc = this._mp4Size = null;
+            }
+            if (!srcAttr) return null;
             if (srcAttr.startsWith('blob:') && globalThis.__blobObjectMap && globalThis.__blobObjectMap.has(srcAttr)) {
                 const blob = globalThis.__blobObjectMap.get(srcAttr);
+                if (this.tagName === 'VIDEO' && blob._bytes && this._readMp4Size(srcAttr, blob._bytes)) return null;
                 const parsed = globalThis.__decodeImageBlobSync(blob);
                 if (parsed) {
                     this._decodedSrc = srcAttr;
@@ -2202,6 +2216,8 @@
                     const res = host.resolveAndCheckConnect(srcAttr, 'GET', '', '');
                     const status = Number(res[1]) || 0;
                     const b64 = res[4] || '';
+                    if (status >= 200 && status < 300 && this.tagName === 'VIDEO' &&
+                        this._readMp4Size(srcAttr, b64 || new TextEncoder().encode(res[2]))) return null;
                     if (status >= 200 && status < 300 && b64) {
                         const raw = host.decodeDataUrlImage('data:image/png;base64,' + b64);
                         if (raw) {
@@ -2249,6 +2265,7 @@
             const commaIdx = srcAttr.indexOf(',');
             if (commaIdx !== -1 && srcAttr.slice(0, commaIdx).includes(';base64')) {
                 try {
+                    if (this.tagName === 'VIDEO' && this._readMp4Size(srcAttr, srcAttr.slice(commaIdx + 1))) return null;
                     const bin = globalThis.atob(srcAttr.slice(commaIdx + 1).trim());
                     const hasEbml = bin.length >= 16 && bin.charCodeAt(0) === 0x1a && bin.charCodeAt(1) === 0x45 && bin.charCodeAt(2) === 0xdf && bin.charCodeAt(3) === 0xa3;
                     const off = hasEbml ? 4 : 0;
@@ -2356,10 +2373,7 @@
             }
             const dec = this._ensureDecodedImage();
             if (dec) return dec.width;
-            if (this.getAttribute('src')) {
-                return Number(this.getAttribute('data-video-width') || this.getAttribute('width') || 1280);
-            }
-            return 0;
+            return this._mp4Size?.[0] ?? 0;
         }
         get videoHeight() {
             if (this.tagName !== 'VIDEO') return 0;
@@ -2370,10 +2384,7 @@
             }
             const dec = this._ensureDecodedImage();
             if (dec) return dec.height;
-            if (this.getAttribute('src')) {
-                return Number(this.getAttribute('data-video-height') || this.getAttribute('height') || 720);
-            }
-            return 0;
+            return this._mp4Size?.[1] ?? 0;
         }
         requestVideoFrameCallback(cb) {
             if (typeof cb !== 'function') return 0;

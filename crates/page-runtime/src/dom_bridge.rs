@@ -1968,6 +1968,25 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
         })?,
     )?;
     host.set(
+        "mp4VideoSize",
+        Function::new(
+            ctx.clone(),
+            |input: rquickjs::Value<'_>| -> JsResult<Option<Vec<u32>>> {
+                let size = if let Some(encoded) = input.as_string() {
+                    let encoded = encoded.to_string()?;
+                    agent_browser_layout::decode_base64(encoded.as_str())
+                        .ok()
+                        .and_then(|bytes| agent_browser_media::mp4::video_size(&bytes))
+                } else {
+                    let view = rquickjs::TypedArray::<u8>::from_value(input)?;
+                    // Only read the view during this native call; the parser never invokes JS.
+                    unsafe { view.as_bytes() }.and_then(agent_browser_media::mp4::video_size)
+                };
+                Ok(size.map(Vec::from))
+            },
+        )?,
+    )?;
+    host.set(
         "fastAtob",
         Function::new(ctx.clone(), |input: String| -> Option<String> {
             let mut clean: Vec<u8> = input

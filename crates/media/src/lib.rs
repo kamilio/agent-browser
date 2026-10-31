@@ -1,5 +1,6 @@
 pub mod audio_graph;
 pub mod audio_hub;
+pub mod mp4;
 pub mod wasm_and_worker;
 pub mod webgl_and_codecs;
 
