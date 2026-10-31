@@ -259,3 +259,91 @@ fn dynamic_svg_scripts_use_the_connected_element_and_its_effective_href_once() {
     );
     assert!(page.first_missing_offline_resource().unwrap().is_none());
 }
+
+#[test]
+fn inserted_modules_snapshot_the_base_and_source_and_finish_before_window_load() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html_with_setup(
+        Limits { memory_bytes: 32 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        r#"<base href="/before/"><body><script>
+            const events = [], base = document.querySelector('base');
+            const s = document.createElementNS('http://www.w3.org/2000/svg', 'script');
+            s.type = 'module';
+            s.textContent = "import value from './dep.js'; events.push(value, import.meta.url, document.currentScript)";
+            s.onload = () => events.push('unexpected inline load');
+            document.body.append(s);
+            s.remove();
+            s.textContent = 'events.push("changed")';
+            base.href = '/after/';
+            document.body.append(s);
+            queueMicrotask(() => events.push('microtask'));
+            window.addEventListener('load', () => events.push('window'));
+        </script>"#,
+        "https://page.test/", None, timeout,
+        |page| page.register_module("/before/dep.js", "export default 'original'"),
+    ).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("JSON.stringify(events)", "check.js", timeout)
+            .unwrap(),
+        r#"["microtask","original","https://page.test/before/",null,"window"]"#
+    );
+    assert!(page.first_missing_offline_resource().unwrap().is_none());
+}
+
+#[test]
+fn inserted_module_roots_enforce_cors_mime_integrity_and_utf8() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<body>",
+        "https://page.test/",
+        None,
+    )
+    .unwrap();
+    for (url, mime, cors) in [
+        ("/utf.js", "text/javascript;charset=windows-1252", false),
+        ("/bad.js", "text/plain", false),
+        ("https://cdn.test/no.js", "text/javascript", false),
+        ("https://cdn.test/yes.js", "text/javascript", true),
+    ] {
+        let mut headers = vec![("Content-Type".into(), mime.into())];
+        if cors {
+            headers.push(("Access-Control-Allow-Origin".into(), "*".into()));
+        }
+        page.register_virtual_response_with_headers(url, 200, headers, "events.push('é')")
+            .unwrap();
+    }
+    page.evaluate(
+        r#"
+        const events = [];
+        const add = (src, credentials, integrity) => {
+            const s = document.createElement('script');
+            s.type = 'module'; s.async = false;
+            if (credentials) s.crossOrigin = credentials;
+            if (integrity) s.integrity = integrity;
+            s.src = src;
+            s.onload = e => events.push(e.isTrusted ? 'load' : 'untrusted');
+            s.onerror = e => events.push(e.isTrusted ? 'error' : 'untrusted');
+            document.body.append(s);
+        };
+        add('/utf.js'); add('/bad.js'); add('https://cdn.test/no.js');
+        add('https://cdn.test/yes.js','use-credentials');
+        add('https://cdn.test/yes.js','anonymous');
+        add('/utf.js','anonymous','sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=');
+        add('/utf.js');
+    "#,
+        "prepare.js",
+        timeout,
+    )
+    .unwrap();
+    page.advance_timers(Duration::ZERO, timeout).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("events.join(',')", "check.js", timeout)
+            .unwrap(),
+        "é,load,error,error,error,é,load,error,load"
+    );
+}

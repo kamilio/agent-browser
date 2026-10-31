@@ -1,4 +1,4 @@
-//! External classic scripts prepared by DOM insertion. Only HTTP I/O leaves
+//! Classic and module scripts prepared by DOM insertion. Only HTTP I/O leaves
 //! the page thread; QuickJS, cookies, redirects and events stay on that thread.
 use super::DomState;
 use agent_browser_dom::NodeId;
@@ -23,7 +23,15 @@ enum State {
     Ready(Instant, Option<Loaded>),
 }
 
-pub(crate) struct ClassicScript {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PreparedKind {
+    Classic,
+    ExternalModule,
+    InlineModule,
+}
+
+pub(crate) struct PendingScript {
+    kind: PreparedKind,
     id: NodeId,
     ordered: bool,
     url: String,
@@ -47,12 +55,14 @@ pub(super) fn script_attribute<'a>(
 }
 
 impl DomState {
-    pub(super) fn queue_classic(
+    pub(super) fn queue_script(
         &mut self,
         id: NodeId,
+        module: bool,
+        inline_code: Option<String>,
         limit: usize,
     ) -> Result<(), agent_browser_dom::DomError> {
-        if self.classic_scripts.len() >= crate::PAGE_NETWORK_MODULE_MAX_FETCHES {
+        if self.pending_scripts.len() >= crate::PAGE_NETWORK_MODULE_MAX_FETCHES {
             return Err(agent_browser_dom::DomError::ResourceLimit(
                 "Pending script limit exceeded".into(),
             ));
@@ -67,7 +77,15 @@ impl DomState {
         let url = (!src.is_empty())
             .then(|| ada_url::Url::parse(src, Some(&self.document_base().ok()?)).ok())
             .flatten();
-        let mut script = ClassicScript {
+        let kind = if !module {
+            PreparedKind::Classic
+        } else if inline_code.is_some() {
+            PreparedKind::InlineModule
+        } else {
+            PreparedKind::ExternalModule
+        };
+        let mut script = PendingScript {
+            kind,
             id,
             ordered: !node.force_async && attr("async").is_none(),
             url: url
@@ -75,13 +93,15 @@ impl DomState {
                 .map_or_else(String::new, |url| url.href().to_owned()),
             origin: document.origin(),
             document,
-            cors: attr("crossorigin").map(|v| {
-                if v.eq_ignore_ascii_case("use-credentials") {
-                    FetchCredentials::Include
-                } else {
-                    FetchCredentials::SameOrigin
-                }
-            }),
+            cors: attr("crossorigin")
+                .map(|v| {
+                    if v.eq_ignore_ascii_case("use-credentials") {
+                        FetchCredentials::Include
+                    } else {
+                        FetchCredentials::SameOrigin
+                    }
+                })
+                .or(module.then_some(FetchCredentials::SameOrigin)),
             nonce: attr("nonce").map(str::to_owned),
             charset: attr("charset")
                 .and_then(|s| encoding_rs::Encoding::for_label(s.as_bytes()))
@@ -91,23 +111,31 @@ impl DomState {
             redirects: 0,
             state: State::Waiting,
         };
-        if url.is_none() || integrity.is_err() {
+        if let Some(code) = inline_code {
+            script.url = format!("<inserted-module-{}>", id.0);
+            let base = self.document_base()?.into_owned();
+            self.inline_module_bases.insert(script.url.clone(), base);
+            script.ready(code, Instant::now());
+        } else if url.is_none() || integrity.is_err() {
             script.state = State::Ready(Instant::now(), None);
         } else {
             let capacity = self
-                .classic_scripts
+                .pending_scripts
                 .iter()
                 .filter(|s| matches!(s.state, State::Reading(_)))
                 .count()
                 < crate::PAGE_NETWORK_MODULE_MAX_ACTIVE_FETCHES;
             script.start(self, limit, capacity);
         }
-        self.classic_scripts.push(script);
+        self.pending_scripts.push(script);
         Ok(())
     }
 
-    pub(crate) fn next_classic(&mut self, limit: usize) -> Option<(NodeId, Option<Loaded>)> {
-        let mut scripts = std::mem::take(&mut self.classic_scripts);
+    pub(crate) fn next_script(
+        &mut self,
+        limit: usize,
+    ) -> Option<(NodeId, PreparedKind, Option<Loaded>)> {
+        let mut scripts = std::mem::take(&mut self.pending_scripts);
         let mut active = scripts
             .iter()
             .filter(|s| matches!(s.state, State::Reading(_)))
@@ -147,14 +175,14 @@ impl DomState {
             let State::Ready(_, result) = s.state else {
                 unreachable!()
             };
-            (s.id, result)
+            (s.id, s.kind, result)
         });
-        self.classic_scripts = scripts;
+        self.pending_scripts = scripts;
         result
     }
 }
 
-impl ClassicScript {
+impl PendingScript {
     fn start(&mut self, dom: &mut DomState, limit: usize, capacity: bool) {
         self.state = State::Ready(Instant::now(), None);
         let Ok(url) = ParsedUrl::parse(&self.url) else {
@@ -179,7 +207,7 @@ impl ClassicScript {
         if url.scheme == "data" {
             if let Ok(code) = crate::data_script_source(
                 &self.url,
-                false,
+                self.kind == PreparedKind::ExternalModule,
                 limit,
                 self.integrity.as_ref(),
                 self.charset,
@@ -254,7 +282,7 @@ impl ClassicScript {
         }
         let (tx, rx) = sync_channel(1);
         if std::thread::Builder::new()
-            .name("classic-script".into())
+            .name("script-fetch".into())
             .spawn(move || {
                 let response = LiveSocketTransport::new(Duration::from_secs(2))
                     .get_limited(&url, &headers, limit)
@@ -368,7 +396,7 @@ impl ClassicScript {
         let mime = mime.parse::<data_url::mime::Mime>().ok();
         if mime.as_ref().is_some_and(|m| {
             matches!(m.type_.as_str(), "audio" | "image" | "video") || m.matches("text", "csv")
-        }) || nosniff
+        }) || (nosniff || self.kind == PreparedKind::ExternalModule)
             && !mime.as_ref().is_some_and(|m| {
                 crate::is_javascript_module_mime_type(&format!("{}/{}", m.type_, m.subtype))
             })
@@ -380,7 +408,11 @@ impl ClassicScript {
             .and_then(|m| m.get_parameter("charset"))
             .and_then(|s| encoding_rs::Encoding::for_label(s.as_bytes()))
             .unwrap_or(self.charset);
-        let code = encoding.decode(bytes).0;
+        let code = if self.kind == PreparedKind::ExternalModule {
+            encoding_rs::UTF_8.decode_with_bom_removal(bytes).0
+        } else {
+            encoding.decode(bytes).0
+        };
         (code.len() <= limit).then(|| code.into_owned())
     }
 
@@ -437,8 +469,8 @@ mod tests {
             // channel boundary used by the socket worker. No clock or server needed.
             let (tx, rx) = sync_channel(1);
             page.with_dom_mut(|dom| {
-                assert_eq!(dom.classic_scripts.len(), 2);
-                let first = &mut dom.classic_scripts[0];
+                assert_eq!(dom.pending_scripts.len(), 2);
+                let first = &mut dom.pending_scripts[0];
                 let State::Ready(_, Some(loaded)) =
                     std::mem::replace(&mut first.state, State::Reading(rx))
                 else {

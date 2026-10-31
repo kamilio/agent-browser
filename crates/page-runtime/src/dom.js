@@ -3425,6 +3425,8 @@
         Promise.resolve().then(() => link.dispatchEvent(new Event('load')));
     }
     class HTMLScriptElement extends HTMLElement {
+        get integrity() { return this.getAttributeNS(null, 'integrity') ?? ''; }
+        set integrity(value) { this.setAttributeNS(null, 'integrity', value); }
         get noModule() { return this.hasAttributeNS(null, 'nomodule'); }
         set noModule(value) {
             if (value) this.setAttributeNS(null, 'nomodule', '');
@@ -3445,6 +3447,7 @@
             else this.removeAttributeNS(null, 'async');
         }
     }
+    Object.defineProperty(HTMLScriptElement.prototype, 'crossOrigin', Object.getOwnPropertyDescriptor(SVGScriptElement.prototype, 'crossOrigin'));
     Object.defineProperty(SVGScriptElement.prototype, 'async', Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, 'async'));
     class HTMLDivElement extends HTMLElement {
         get align() { return this.getAttribute('align') ?? ''; }

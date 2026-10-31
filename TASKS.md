@@ -91,8 +91,8 @@
   captured both cameras, with 3.97/4.00 audible seconds and zero gap each way. The
   receiver verified departure and both browser processes exited.
   ErrorEvent now reports inline module errors against the original HTML source.
-  The module-error group passes 17/18; dynamically appended inline modules still
-  time out. All 11 cases across five adjacent window/document error-handler pages
+  The module-error group passes 17/18 at this checkpoint; the remaining case used a
+  dynamically appended inline module. All 11 cases across five adjacent window/document error-handler pages
   pass. In 11 alternating release runs the three exception benchmarks
   took 27/36/31 ms (28/36/32 before). Four CRLF-heavy page loads took 102 vs 101 ms;
   timed separately, 32 parses of that input fell from 106.4 to 91.8 ms. Live Zoom
@@ -197,7 +197,7 @@
   order with async=false. Of 162 related upstream pages, 67 pass offline (35
   before), with no previously passing page lost. script-text.html passes 6/6
   and emptyish-script-elements.html 7/7. Range's real 300 ms delayed response
-  still needs a loopback WPT run. Dynamic module execution remains open.
+  still needs a loopback WPT run.
   Across 11 alternating runs, 40,000 appends fell from 28 to 16 ms; 10,000
   script creations rose from 48 to 49 ms, then measured 48 ms on both builds
   over 41 isolated runs. Zoom captured both cameras and 4.00 audible seconds
@@ -236,9 +236,17 @@
   Dynamically inserted SVG classic scripts use the native loader and run once.
   On 11 related WPT pages, 20/20 assertions pass (13 before). In 21 alternating
   runs, attribute writes took 68 vs 87 ms, SVG insertion 26 vs 27 ms, and HTML
-  script insertion 19 ms on both builds. Dynamic modules remain unsupported.
+  script insertion 19 ms on both builds.
   Zoom outbound audio was short on one run (3.78 s); the same binary repeated
   at 4.00/4.01 s with zero gaps, both cameras, verified departure and both exits.
+  Inserted HTML and SVG modules now run as tasks; ordered modules and classics
+  share the same queue. Of 85 upstream pages, 39 passed offline (35 before).
+  No previous pass was lost. A module dependency with
+  a bad MIME type still fires load instead of error on the script element.
+  In 19 alternating release runs, inline classics took 68.41 vs 68.24 ms,
+  parser modules 23.90 vs 24.25 ms and queued classics 44.20 vs 44.50 ms.
+  Zoom captured both cameras, 3.99/4.00 audible seconds and no gaps; departure
+  and both browser exits were verified.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

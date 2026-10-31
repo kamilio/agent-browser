@@ -715,7 +715,7 @@ impl PageRuntime {
             return Err(err);
         }
         if page.with_dom_mut(|dom| {
-            dom.load_waiting_for_scripts = !dom.classic_scripts.is_empty();
+            dom.load_waiting_for_scripts = !dom.pending_scripts.is_empty();
             !dom.load_waiting_for_scripts
         })? && let Err(err) = page.dispatch_event(EventTargetId::Window, "load", false, false, lifecycle_timeout)
             && !is_live_socket
@@ -905,6 +905,16 @@ impl PageRuntime {
         status: u16,
         body: impl AsRef<[u8]>,
     ) -> Result<(), RuntimeError> {
+        self.register_virtual_response_with_headers(url, status, Vec::new(), body)
+    }
+
+    pub fn register_virtual_response_with_headers(
+        &mut self,
+        url: &str,
+        status: u16,
+        headers: Vec<(String, String)>,
+        body: impl AsRef<[u8]>,
+    ) -> Result<(), RuntimeError> {
         self.with_dom_mut(|dom| -> Result<(), NetError> {
             let doc_url = dom.document_parsed_url()?;
             let resolved = doc_url.resolve(url)?;
@@ -912,7 +922,7 @@ impl PageRuntime {
                 resolved.href(),
                 VirtualResponse {
                     status,
-                    headers: Vec::new(),
+                    headers,
                     body: body.as_ref().to_vec(),
                 },
             );
@@ -1823,21 +1833,31 @@ impl PageRuntime {
             }
             let script = {
                 let mut state = dom.borrow_mut();
-                if state.classic_scripts.is_empty() {
+                if state.pending_scripts.is_empty() {
                     None
                 } else {
-                    state.next_classic(self.limits.source_bytes)
+                    state.next_script(self.limits.source_bytes)
                 }
             };
-            if let Some((id, loaded)) = script {
+            if let Some((id, kind, loaded)) = script {
                 fired += 1;
                 let event = if let Some(script) = loaded {
-                    let errors = if script.muted {
-                        ScriptErrors::Muted
-                    } else {
-                        ScriptErrors::Report
-                    };
-                    self.execute(&script.code, &script.url, errors, Some(id))?;
+                    match kind {
+                        dom_bridge::PreparedKind::Classic => {
+                            let errors = if script.muted {
+                                ScriptErrors::Muted
+                            } else {
+                                ScriptErrors::Report
+                            };
+                            self.execute(&script.code, &script.url, errors, Some(id))?;
+                        }
+                        dom_bridge::PreparedKind::ExternalModule | dom_bridge::PreparedKind::InlineModule => {
+                            self.execute_module_internal(&script.code, &script.url, true)?;
+                            if kind == dom_bridge::PreparedKind::InlineModule {
+                                continue;
+                            }
+                        }
+                    }
                     "load"
                 } else {
                     "error"
@@ -1848,7 +1868,7 @@ impl PageRuntime {
             }
             let load = {
                 let mut state = dom.borrow_mut();
-                state.classic_scripts.is_empty()
+                state.pending_scripts.is_empty()
                     && std::mem::take(&mut state.load_waiting_for_scripts)
             };
             if load {

@@ -236,12 +236,20 @@ fn run_page(
             }
             for (src, body) in resources {
                 let path = src.split(['?', '#']).next().unwrap_or(src);
-                if (path.ends_with(".mjs") || path.ends_with(".js"))
-                    && let Ok(code) = std::str::from_utf8(body)
-                {
+                let js = path.ends_with(".mjs") || path.ends_with(".js");
+                if js && let Ok(code) = std::str::from_utf8(body) {
                     page.register_module(src, code)?;
                 }
-                page.register_virtual_response(src, 200, body)?;
+                if js {
+                    page.register_virtual_response_with_headers(
+                        src,
+                        200,
+                        vec![("Content-Type".into(), "text/javascript".into())],
+                        body,
+                    )?;
+                } else {
+                    page.register_virtual_response(src, 200, body)?;
+                }
             }
             Ok(())
         },

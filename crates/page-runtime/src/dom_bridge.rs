@@ -1,7 +1,8 @@
 //! QuickJS <-> Rust DOM, Network/CSP/Cookies, ES6 Module Loader, and Event Loop bridge.
 
-#[path = "classic_scripts.rs"]
-mod classic_scripts;
+#[path = "inserted_scripts.rs"]
+mod inserted_scripts;
+pub(crate) use inserted_scripts::PreparedKind;
 
 use agent_browser_dom::{
     DocumentEvents, DocumentQueries, DocumentTree, DomError, EventPhase, EventTargetId,
@@ -195,7 +196,7 @@ pub struct DomState {
     source_url: String,
     cross_origin_redirects: std::collections::HashSet<String>,
     pub(crate) unstarted_scripts: HashSet<NodeId>,
-    pub(crate) classic_scripts: Vec<classic_scripts::ClassicScript>,
+    pub(crate) pending_scripts: Vec<inserted_scripts::PendingScript>,
     pub(crate) load_waiting_for_scripts: bool,
     pub(crate) current_script: Option<NodeId>,
     pub(crate) inline_script_positions: Vec<(usize, (usize, usize))>,
@@ -297,6 +298,9 @@ impl DomState {
             return Ok(None);
         };
         let mut filename = filename.to_string()?;
+        if filename.starts_with("<inserted-module-") && self.inline_module_bases.contains_key(&filename) {
+            filename.clone_from(&self.source_url);
+        }
         let index = filename
             .strip_prefix("<inline-module-")
             .and_then(|s| s.strip_suffix('>'))
@@ -336,7 +340,7 @@ impl DomState {
             source_url: initial_url.clone(),
             cross_origin_redirects: Default::default(),
             unstarted_scripts: HashSet::new(),
-            classic_scripts: Vec::new(),
+            pending_scripts: Vec::new(),
             load_waiting_for_scripts: false,
             current_script: None,
             inline_script_positions: Vec::new(),
@@ -397,7 +401,7 @@ impl DomState {
         self.scoped_imports.clear();
         self.inline_module_bases.clear();
         self.unstarted_scripts.clear();
-        self.classic_scripts.clear();
+        self.pending_scripts.clear();
         self.load_waiting_for_scripts = false;
         self.inline_script_positions.clear();
         self.blob_urls.clear();
@@ -1776,13 +1780,11 @@ pub fn install_dom_bindings<'js>(
                             continue;
                         }
                         let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
-                        let attr = |name| classic_scripts::script_attribute(node, name);
+                        let attr = |name| inserted_scripts::script_attribute(node, name);
                         let src = node.script_src();
                         let kind = crate::script_kind(node);
-                        // Empty src fails before the module and classic fetch paths diverge.
-                        if kind != Some(crate::ScriptKind::Classic)
-                            && !(kind == Some(crate::ScriptKind::Module) && src == Some(""))
-                        {
+                        let module = kind == Some(crate::ScriptKind::Module);
+                        if !module && kind != Some(crate::ScriptKind::Classic) {
                             continue;
                         }
                         if kind == Some(crate::ScriptKind::Classic)
@@ -1795,7 +1797,7 @@ pub fn install_dom_bindings<'js>(
                             continue;
                         }
                         if src.is_some() {
-                            dom.queue_classic(id, source_limit)
+                            dom.queue_script(id, module, None, source_limit)
                                 .map_err(|e| throw_dom_err(&ctx, e))?;
                             dom.unstarted_scripts.remove(&id);
                             continue;
@@ -1810,6 +1812,11 @@ pub fn install_dom_bindings<'js>(
                         }
                         dom.unstarted_scripts.remove(&id);
                         if !allowed || code.len() > source_limit {
+                            continue;
+                        }
+                        if module {
+                            dom.queue_script(id, true, Some(code), source_limit)
+                                .map_err(|e| throw_dom_err(&ctx, e))?;
                             continue;
                         }
                         let mut options = rquickjs::context::EvalOptions::default();
