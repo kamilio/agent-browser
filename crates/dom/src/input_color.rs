@@ -1,15 +1,6 @@
 use crate::DocumentNode;
 use color::{AlphaColor, ColorSpaceTag, DisplayP3, Srgb, parse_color_prefix};
 
-pub(super) fn resanitize(node: &mut DocumentNode) {
-    let raw = if node.control.dirty_value {
-        node.control.value.as_deref()
-    } else {
-        node.get_attribute("value")
-    };
-    node.control.value = Some(serialize(node, raw.unwrap_or("")));
-}
-
 pub(super) fn serialize(node: &DocumentNode, raw: &str) -> String {
     let raw = raw.trim_matches([' ', '\t', '\r', '\n', '\x0c']);
     let color = parse_color_prefix(raw)

@@ -115,6 +115,56 @@ pub struct DocumentNode {
 }
 
 impl DocumentNode {
+    fn sanitize_input_value(&self, raw: &str) -> String {
+        let ty = self
+            .attribute_index_ns(None, "type")
+            .map(|i| self.attributes[i].1.as_str());
+        if let Some(ty) = ty {
+            if ty.eq_ignore_ascii_case("color") {
+                return crate::input_color::serialize(self, raw);
+            }
+            if ty.eq_ignore_ascii_case("email") || ty.eq_ignore_ascii_case("url") {
+                return crate::sanitize_email_value(
+                    raw,
+                    ty.eq_ignore_ascii_case("email") && self.has_attribute("multiple"),
+                );
+            }
+        }
+        if raw.bytes().any(|b| matches!(b, b'\r' | b'\n')) {
+            // Missing and unknown types use the text state.
+            if !matches!(
+                ty.unwrap_or("").to_ascii_lowercase().as_str(),
+                "hidden"
+                    | "button"
+                    | "submit"
+                    | "image"
+                    | "reset"
+                    | "checkbox"
+                    | "radio"
+                    | "file"
+                    | "number"
+                    | "range"
+                    | "date"
+                    | "datetime-local"
+                    | "time"
+                    | "month"
+                    | "week"
+            ) {
+                return raw.replace(['\r', '\n'], "");
+            }
+        }
+        raw.to_owned()
+    }
+
+    fn resanitize_input_value(&mut self, use_current: bool) {
+        let raw = if use_current {
+            self.control.value.as_deref()
+        } else {
+            self.get_attribute("value")
+        };
+        self.control.value = Some(self.sanitize_input_value(raw.unwrap_or("")));
+    }
+
     pub fn attribute_namespace(&self, index: usize) -> Option<&str> {
         self.attribute_namespaces
             .get(index)
@@ -594,6 +644,9 @@ impl DocumentTree {
                 return Err(err);
             }
         }
+        if tag_name.eq_ignore_ascii_case("input") {
+            self.reset_input_value(id)?;
+        }
         Ok(id)
     }
 
@@ -776,11 +829,6 @@ impl DocumentTree {
                 "DOM text code unit limit exceeded".to_owned(),
             ));
         }
-        let leaving_color = is_html
-            && tag_name == "input"
-            && stored_name == "type"
-            && index.is_some_and(|i| node.attributes[i].1.eq_ignore_ascii_case("color"))
-            && !value.eq_ignore_ascii_case("color");
         let file_mode_changed = is_html
             && tag_name == "input"
             && stored_name == "type"
@@ -801,25 +849,21 @@ impl DocumentTree {
             node_mut.attribute_namespaces.push(stored_namespace);
         }
         let normalized_name = stored_name;
-        // A clean value is derived from the content attribute. A dirty value is
-        // re-sanitized from its current value when the color settings change.
         if is_html {
+            if tag_name == "input" {
+                let ty = node_mut.get_attribute("type").unwrap_or("text");
+                if sync_default_value
+                    || (normalized_name == "type" && !ty.eq_ignore_ascii_case("file"))
+                    || (normalized_name == "multiple" && ty.eq_ignore_ascii_case("email"))
+                    || (matches!(normalized_name.as_str(), "alpha" | "colorspace")
+                        && ty.eq_ignore_ascii_case("color"))
+                {
+                    node_mut.resanitize_input_value(
+                        node_mut.control.dirty_value || normalized_name == "multiple",
+                    );
+                }
+            }
             if tag_name == "input"
-                && matches!(
-                    normalized_name.as_str(),
-                    "type" | "alpha" | "colorspace" | "value"
-                )
-                && (normalized_name != "value" || sync_default_value)
-                && node_mut
-                    .get_attribute("type")
-                    .is_some_and(|ty| ty.eq_ignore_ascii_case("color"))
-            {
-                crate::input_color::resanitize(node_mut);
-            } else if leaving_color && !file_mode_changed && !node_mut.control.dirty_value {
-                node_mut.control.value = None;
-            } else if sync_default_value {
-                node_mut.control.value = Some(value.to_owned());
-            } else if tag_name == "input"
                 && normalized_name == "checked"
                 && !node_mut.control.dirty_checked
             {
@@ -898,27 +942,23 @@ impl DocumentTree {
             + namespace.as_deref().map_or(0, utf16_code_units);
         self.text_code_units = self.text_code_units.saturating_sub(units);
         if is_html {
-            if node.tag_name == "input"
-                && matches!(name.as_str(), "alpha" | "colorspace" | "value")
-                && (name != "value" || !node.control.dirty_value)
-                && node
-                    .get_attribute("type")
-                    .is_some_and(|ty| ty.eq_ignore_ascii_case("color"))
-            {
-                crate::input_color::resanitize(node);
-            } else if node.tag_name == "input"
-                && name == "type"
-                && value.eq_ignore_ascii_case("color")
-                && !node.control.dirty_value
-            {
-                node.control.value = None;
-            } else if node.tag_name == "input"
-                && name == "type"
-                && value.eq_ignore_ascii_case("file")
-            {
-                node.control.value = None;
-                node.control.dirty_value = false;
-            } else if node.tag_name == "input" && name == "checked" && !node.control.dirty_checked {
+            if node.tag_name == "input" {
+                if name == "type" && value.eq_ignore_ascii_case("file") {
+                    node.control.dirty_value = false;
+                }
+                let ty = node.get_attribute("type").unwrap_or("text");
+                if name == "type"
+                    || (name == "value"
+                        && !node.control.dirty_value
+                        && !ty.eq_ignore_ascii_case("file"))
+                    || (name == "multiple" && ty.eq_ignore_ascii_case("email"))
+                    || (matches!(name.as_str(), "alpha" | "colorspace")
+                        && ty.eq_ignore_ascii_case("color"))
+                {
+                    node.resanitize_input_value(node.control.dirty_value || name == "multiple");
+                }
+            }
+            if node.tag_name == "input" && name == "checked" && !node.control.dirty_checked {
                 node.control.checked = Some(false);
             } else if node.tag_name == "option"
                 && name == "selected"
@@ -1574,10 +1614,10 @@ impl DocumentTree {
         let node = self.get_mut(id)?;
         node.control.dirty_value = false;
         let ty = node.get_attribute("type").unwrap_or("");
-        if ty.eq_ignore_ascii_case("color") {
-            crate::input_color::resanitize(node);
+        if ty.eq_ignore_ascii_case("file") {
+            node.control.value = Some(String::new());
         } else {
-            node.control.value = ty.eq_ignore_ascii_case("file").then(String::new);
+            node.resanitize_input_value(false);
         }
         self.revision += 1;
         Ok(())
@@ -1586,13 +1626,8 @@ impl DocumentTree {
     pub fn set_control_value(&mut self, id: NodeId, value: &str) -> Result<(), DomError> {
         let node_mut = self.get_mut(id)?;
         node_mut.control.value = Some(
-            if node_mut.tag_name == "input"
-                && node_mut.is_html_element()
-                && node_mut
-                    .get_attribute("type")
-                    .is_some_and(|ty| ty.eq_ignore_ascii_case("color"))
-            {
-                crate::input_color::serialize(node_mut, value)
+            if node_mut.tag_name == "input" && node_mut.is_html_element() {
+                node_mut.sanitize_input_value(value)
             } else {
                 value.to_owned()
             },

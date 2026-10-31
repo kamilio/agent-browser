@@ -3086,8 +3086,8 @@
                 clearSelection(this);
             }
             host.setControlValue(this[ID], str);
-            this._selectionStart = str.length;
-            this._selectionEnd = str.length;
+            // The default getters read the end of the sanitized value.
+            this._selectionStart = this._selectionEnd = undefined;
         }
         get alpha() { return this.hasAttribute('alpha'); }
         set alpha(v) { this.toggleAttribute('alpha', Boolean(v)); }

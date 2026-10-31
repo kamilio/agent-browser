@@ -910,6 +910,9 @@ fn build_tree(
                     }
                     let _ = tree.set_attribute(el_id, final_k, &attr_v);
                 }
+                if element_ns == HTML_NAMESPACE && adjusted_tag == "input" {
+                    tree.reset_input_value(el_id)?;
+                }
                 tree.insert(parent_id, el_id, before_id)?;
 
                 let effective_void = (element_ns == HTML_NAMESPACE && is_void_tag(&adjusted_tag))

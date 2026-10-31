@@ -30,7 +30,8 @@
   148/152 offline; transfer errors passed 17/17 and error stacks 8/10.
   The offline HTML runner passed 76/76 file-input, File API and drag-data
   cases. Color input passed 227/227 parsing, color-space, alpha and type-change
-  cases. Across all input types, transitions passed 188/380. Length-tracking views,
+  cases. After wiring text and email sanitization into the native DOM, input
+  transitions passed 290/380; focused URL and password cases passed 9/9. Length-tracking views,
   growable shared memory, stream transfer, error stack slots, cross-realm,
   IDL and HTTP checks remain open.
 
