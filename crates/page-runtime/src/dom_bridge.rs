@@ -65,7 +65,18 @@ impl VirtualResponse {
         let text = String::from_utf8_lossy(&self.body);
         let encoded = matches!(text, std::borrow::Cow::Owned(_)).then(|| b64_encode(&self.body));
         let mut result = vec![url, self.status.to_string(), text.into_owned(), cookies];
-        result.extend(encoded);
+        if self.headers.is_empty() {
+            result.extend(encoded);
+        } else {
+            result.push(encoded.unwrap_or_default());
+            result.push(
+                self.headers
+                    .iter()
+                    .map(|(k, v)| format!("{k}: {v}"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            );
+        }
         result
     }
 }
@@ -2380,6 +2391,28 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                         let resolved = doc_url
                             .resolve(&raw_url)
                             .map_err(|e| throw_net_err(&ctx, e))?;
+                        // Only fetch/XHR supply a method. A WebSocket may not use a data URL.
+                        if resolved.scheme == "data" && method_opt.is_some() {
+                            dom.csp
+                                .allows_connect_url(&doc_url, &resolved)
+                                .map_err(|e| throw_net_err(&ctx, e))?;
+                            let url = resolved.href();
+                            let data = data_url::DataUrl::process(&url)
+                                .map_err(|_| Exception::throw_type(&ctx, "Invalid data URL"))?;
+                            let (body, _) = data.decode_to_vec().map_err(|_| {
+                                Exception::throw_type(&ctx, "Invalid base64 payload")
+                            })?;
+                            let mime = data.mime_type().to_string();
+                            return Ok(VirtualResponse {
+                                status: 200,
+                                headers: vec![
+                                    ("content-type".into(), mime),
+                                    ("content-length".into(), body.len().to_string()),
+                                ],
+                                body,
+                            }
+                            .fetch_result(url, String::new()));
+                        }
                         dom.network_policy
                             .check_subresource(&doc_url, &resolved)
                             .map_err(|e| throw_net_err(&ctx, e))?;
@@ -4430,7 +4463,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     arrayBuffer() {
                         return Promise.resolve(bodyBytes.buffer.slice(bodyBytes.byteOffset, bodyBytes.byteOffset + bodyBytes.byteLength));
                     },
-                    blob() { return Promise.resolve(new globalThis.Blob([bodyBytes], { type: inferredContentType })); },
+                    blob() { return Promise.resolve(new globalThis.Blob([bodyBytes], { type: respHeaders.get('content-type') })); },
                     json() {
                         try {
                             return Promise.resolve(JSON.parse(body));
@@ -4441,7 +4474,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 });
                 resolve(Object.setPrototypeOf(makeResp(), Response.prototype));
             } catch (err) {
-                reject(err);
+                reject(_init?.signal?.aborted || err instanceof TypeError ? err : new TypeError(err.message));
             }
         });
     };

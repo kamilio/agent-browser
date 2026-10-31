@@ -80,6 +80,7 @@ dependencies = [
  "agent-browser-media",
  "agent-browser-net",
  "color",
+ "data-url",
  "encoding_rs",
  "form_urlencoded",
  "rquickjs",
@@ -145,6 +146,12 @@ checksum = "0ba106e844045ddc02c20768ac4b0b7cb45f2cc2ecbd833ac9f5dacb183c2055"
 dependencies = [
  "cfg-if",
 ]
+
+[[package]]
+name = "data-url"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "encoding_rs"
