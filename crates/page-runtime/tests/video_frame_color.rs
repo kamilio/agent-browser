@@ -52,6 +52,16 @@ fn frame_copy_and_canvas_readback_match_reference_colors() {
             const wideFrame = new VideoFrame(await createImageBitmap(bitmap),{timestamp:0});
             await wideFrame.copyTo(out,{format:'RGBA',colorSpace:'display-p3'});
             check(out.slice(0,4),[0,255,0,255]);
+            // The offline Chromium reference draws the same SDR midtones for
+            // BT.709 and sRGB transfer labels, but lightens linear-light input.
+            for (const [transfer,expected] of [['bt709',[50,100,147,255]],['linear',[122,168,200,255]]]) {
+                const mid = new VideoFrame(new Uint16Array([384,620,416]),{
+                    format:'I420P10',codedWidth:1,codedHeight:1,timestamp:0,
+                    colorSpace:{matrix:'bt709',primaries:'bt709',transfer,fullRange:false}
+                });
+                await mid.copyTo(out,{format:'RGBA'});
+                check(out.slice(0,4),expected,4);
+            }
             // Ten-bit planar samples are little endian, not their low eight bits.
             const deep = new VideoFrame(new Uint16Array([64,940,512,512]),{
                 format:'I420P10',codedWidth:2,codedHeight:1,timestamp:0

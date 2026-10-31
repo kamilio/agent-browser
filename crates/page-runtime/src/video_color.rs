@@ -31,13 +31,6 @@ fn srgb_linear(v: f64) -> f64 {
         ((v + 0.055) / 1.055).powf(2.4)
     }
 }
-fn rec709_linear(v: f64) -> f64 {
-    if v < 0.081 {
-        v / 4.5
-    } else {
-        ((v + 0.099) / 1.099).powf(1. / 0.45)
-    }
-}
 fn srgb_encoded(v: f64) -> f64 {
     if v <= 0.0031308 {
         12.92 * v
@@ -49,7 +42,6 @@ fn curve(f: fn(f64) -> f64) -> Curve {
     std::array::from_fn(|i| f(i as f64 / STEPS as f64))
 }
 static SRGB_LINEAR: LazyLock<Curve> = LazyLock::new(|| curve(srgb_linear));
-static REC709_LINEAR: LazyLock<Curve> = LazyLock::new(|| curve(rec709_linear));
 static SRGB_ENCODED: LazyLock<Curve> = LazyLock::new(|| curve(srgb_encoded));
 
 #[inline]
@@ -151,12 +143,18 @@ pub(crate) fn rgba<'js>(
     let transform = to.map(|row| {
         std::array::from_fn::<_, 3, _>(|i| dot(row, [from[0][i], from[1][i], from[2][i]]))
     });
-    let decoder: Option<(&Curve, fn(f64) -> f64)> = match transfer.as_str() {
-        "bt709" | "smpte170m" => Some((&REC709_LINEAR, rec709_linear)),
-        "iec61966-2-1" => Some((&SRGB_LINEAR, srgb_linear)),
-        "linear" => None,
+    // SDR video tagged BT.709 / SMPTE 170M uses the sRGB display response on
+    // web canvases. Applying the inverse camera OETF here brightens midtones.
+    let linear_input = match transfer.as_str() {
+        "bt709" | "smpte170m" | "iec61966-2-1" => false,
+        "linear" => true,
         _ => return Ok(false),
     };
+    let same_signal = !linear_input
+        && matches!(
+            (primaries.as_str(), target.as_str()),
+            ("bt709", "srgb") | ("smpte432", "display-p3")
+        );
     let encoder = &*SRGB_ENCODED;
     let (Some(src), Some(dst)) = (input.as_raw(), output.as_raw()) else {
         return Ok(false);
@@ -221,20 +219,27 @@ pub(crate) fn rgba<'js>(
                     },
                 )
             };
-            let linear = match decoder {
-                Some((table, outside)) => rgb.map(|v| {
-                    if (0.0..=1.0).contains(&v) {
-                        interpolate(table, v)
-                    } else {
-                        outside(v)
-                    }
-                }),
-                None => rgb,
-            };
-            for (channel, row) in transform.iter().enumerate() {
-                let v = dot(linear, *row);
-                let encoded = interpolate(encoder, v.clamp(0., 1.));
-                out[i * 4 + channel] = (encoded * 255.).round() as u8;
+            if same_signal {
+                for channel in 0..3 {
+                    out[i * 4 + channel] = (rgb[channel] * 255.).round() as u8;
+                }
+            } else {
+                let linear = if linear_input {
+                    rgb
+                } else {
+                    rgb.map(|v| {
+                        if (0.0..=1.0).contains(&v) {
+                            interpolate(&SRGB_LINEAR, v)
+                        } else {
+                            srgb_linear(v)
+                        }
+                    })
+                };
+                for (channel, row) in transform.iter().enumerate() {
+                    let v = dot(linear, *row);
+                    out[i * 4 + channel] =
+                        (interpolate(encoder, v.clamp(0., 1.)) * 255.).round() as u8;
+                }
             }
             out[i * 4 + 3] = a;
         }
