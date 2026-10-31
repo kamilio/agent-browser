@@ -115,12 +115,18 @@
   41 ms vs 17 ms when the browser skipped all 8,000 callbacks. Live Zoom captured
   both cameras, with 4.00 audible seconds and zero gap each way; both browsers exited.
   Browser-reported errors are trusted and redispatch clears trust. Across 30 pinned
-  event pages, 139/150 assertions pass (124 before); legacy UI initializers,
-  CompositionEvent, UIEvent view validation and capture/bubble handling remain.
+  event pages, 139/150 assertions passed (124 before).
   Internal input still uses a page-visible trust flag. In 11 alternating release
   runs, 100,000 Event constructions fell from 116 to 88 ms and 10,000 reported
   listener exceptions from 64 to 60 ms; all eight medians fell. Live Zoom captured
   both cameras and 4.00 audible seconds each way with zero gap; both browsers exited.
+  Legacy UI, mouse, keyboard, composition and text events now initialize through
+  their standard APIs. On 11 pinned WPT pages the clean build passes 129/136
+  assertions (99 before). Three editing-command cases, three unsupported event
+  interfaces and listener ordering at the target remain. All 11 release medians
+  fell over nine alternating runs: 80,000 mixed-case CustomEvent lookups and
+  constructions took 107 ms (140 before). Live Zoom captured both cameras with
+  3.98/4.01 audible seconds and no gap in either direction; both browsers exited.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

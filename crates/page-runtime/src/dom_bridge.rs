@@ -8249,6 +8249,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 return globalThis.fetch(target, init);
             },
         };
+        host.frameWindows.add(frameWin);
         frameWin.window = frameWin;
         frameWin.self = frameWin;
 

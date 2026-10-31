@@ -582,6 +582,50 @@ fn reporting_a_classic_script_error_does_not_swallow_host_limits() {
 }
 
 #[test]
+fn legacy_ui_initializers_validate_before_mutating_the_event() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<body><iframe></iframe>",
+        "https://example.test/",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const frame = document.querySelector('iframe').contentWindow;
+        let reads = 0;
+        const positioned = new MouseEvent('move', {get clientX() { return ++reads; }});
+        if (reads !== 1 || positioned.pageX !== 1 || positioned.offsetX !== 1)
+            throw Error('client coordinate was converted more than once');
+        const mouse = document.createEvent('MouseEvents');
+        mouse.initMouseEvent('press', true, true, frame, 2, 1, 2, 3, 4,
+                             true, false, true, false, 65535, document.body);
+        if (mouse.view !== frame || mouse.relatedTarget !== document.body ||
+            mouse.detail !== 2 || mouse.clientX !== 3 || mouse.screenY !== 2 ||
+            mouse.button !== -1 || !mouse.ctrlKey || !mouse.shiftKey) throw Error('mouse init');
+        mouse.preventDefault();
+        const fakeWindow = { window: frame };
+        for (const [view, related] of [[fakeWindow, null], [null, {}]]) {
+            let rejected = false;
+            try { mouse.initMouseEvent('bad', false, false, view, 0, 0, 0, 0, 0, false,
+                                      false, false, false, 0, related); }
+            catch (ex) { rejected = ex instanceof TypeError; }
+            if (!rejected || mouse.type !== 'press' || !mouse.defaultPrevented || mouse.view !== frame)
+                throw Error('invalid initializer changed event');
+        }
+        mouse.initMouseEvent('again');
+        if (mouse.defaultPrevented || mouse.bubbles || mouse.cancelable || mouse.view !== null ||
+            mouse.relatedTarget !== null || mouse.ctrlKey || mouse.clientX !== 0) throw Error('stale fields');
+
+        const composition = new CompositionEvent('x', { data: '\ud800' });
+        if (composition.data !== '\ufffd') throw Error('composition data is a USVString');
+        const key = document.createEvent('KeyboardEvent');
+        key.initKeyboardEvent('keydown', true, true, window, 'a', 2, false, true);
+        if (key.view !== window || key.key !== 'a' || key.location !== 2 ||
+            !key.getModifierState('Alt') || key.ctrlKey) throw Error('keyboard init');
+    "#).unwrap();
+}
+
+#[test]
 fn reported_errors_and_native_events_lose_trust_only_on_redispatch() {
     let mut page = PageRuntime::load_html(
         default_limits(),

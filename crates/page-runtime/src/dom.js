@@ -149,24 +149,75 @@
         }
     }
 
+    const frameWindows = new WeakSet();
+    host.frameWindows = frameWindows;
+    function eventView(view) {
+        if (view == null) return null;
+        if (view !== globalThis && !frameWindows.has(view)) throw new TypeError('Expected a Window');
+        return view;
+    }
+    const initBaseEvent = Event.prototype.initEvent;
+    function initializeUIEvent(event, type, bubbles, cancelable, view, detail) {
+        if (event[EV_STATE].dispatching) return false;
+        initBaseEvent.call(event, type, bubbles, cancelable);
+        event.view = view;
+        event.detail = detail;
+        return true;
+    }
     class UIEvent extends Event {
         constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
-            this.view = (init && init.view) || null;
             this.detail = init?.detail | 0;
+            const view = init?.view;
+            this.view = view == null ? null : eventView(view);
+        }
+        initUIEvent(type, bubbles = false, cancelable = false, view = null, detail = 0) {
+            if (!(this instanceof UIEvent)) throw new TypeError('Expected a UIEvent');
+            if (!arguments.length) throw new TypeError('Expected an event type');
+            initializeUIEvent(this, `${type}`, bubbles, cancelable, eventView(view), detail | 0);
+        }
+    }
+    class CompositionEvent extends UIEvent {
+        constructor(type, init = defaultEventInit(arguments.length)) {
+            super(type, init);
+            const data = init?.data;
+            this[EV_STATE].data = data === undefined ? '' : `${data}`.toWellFormed();
+        }
+        get data() { return this[EV_STATE].data; }
+        initCompositionEvent(type, bubbles = false, cancelable = false, view = null, data = '') {
+            if (!(this instanceof CompositionEvent)) throw new TypeError('Expected a CompositionEvent');
+            if (!arguments.length) throw new TypeError('Expected an event type');
+            type = `${type}`;
+            view = eventView(view);
+            data = `${data}`.toWellFormed();
+            if (initializeUIEvent(this, type, bubbles, cancelable, view, 0)) this[EV_STATE].data = data;
+        }
+    }
+    class TextEvent extends UIEvent {
+        constructor() { throw new TypeError('Illegal constructor'); }
+        get data() { return this[EV_STATE].data ?? ''; }
+        initTextEvent(type, bubbles = false, cancelable = false, view = null, data = 'undefined') {
+            if (!(this instanceof TextEvent)) throw new TypeError('Expected a TextEvent');
+            if (!arguments.length) throw new TypeError('Expected an event type');
+            type = `${type}`;
+            view = eventView(view);
+            data = `${data}`;
+            if (initializeUIEvent(this, type, bubbles, cancelable, view, 0)) this[EV_STATE].data = data;
         }
     }
     class MouseEvent extends UIEvent {
         constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
-            this.clientX = +(init?.clientX ?? 0);
-            this.clientY = +(init?.clientY ?? 0);
-            this.pageX = +(init?.pageX ?? init?.clientX ?? 0);
-            this.pageY = +(init?.pageY ?? init?.clientY ?? 0);
+            const clientX = +(init?.clientX ?? 0);
+            this.clientX = clientX;
+            const clientY = +(init?.clientY ?? 0);
+            this.clientY = clientY;
+            this.pageX = +(init?.pageX ?? clientX);
+            this.pageY = +(init?.pageY ?? clientY);
             this.screenX = +(init?.screenX ?? 0);
             this.screenY = +(init?.screenY ?? 0);
-            this.offsetX = +(init?.offsetX ?? init?.clientX ?? 0);
-            this.offsetY = +(init?.offsetY ?? init?.clientY ?? 0);
+            this.offsetX = +(init?.offsetX ?? clientX);
+            this.offsetY = +(init?.offsetY ?? clientY);
             this.button = +(init?.button ?? 0);
             this.buttons = +(init?.buttons ?? 0);
             this.ctrlKey = !!init?.ctrlKey;
@@ -174,6 +225,34 @@
             this.altKey = !!init?.altKey;
             this.metaKey = !!init?.metaKey;
             this.relatedTarget = (init && init.relatedTarget) || null;
+        }
+        initMouseEvent(type, bubbles = false, cancelable = false, view = null, detail = 0,
+                       screenX = 0, screenY = 0, clientX = 0, clientY = 0, ctrl = false,
+                       alt = false, shift = false, meta = false, button = 0, related = null) {
+            if (!(this instanceof MouseEvent)) throw new TypeError('Expected a MouseEvent');
+            if (!arguments.length) throw new TypeError('Expected an event type');
+            type = `${type}`;
+            view = eventView(view);
+            detail |= 0;
+            screenX |= 0;
+            screenY |= 0;
+            clientX |= 0;
+            clientY |= 0;
+            button = button << 16 >> 16;
+            if (related !== null && !(related instanceof EventTarget) && !frameWindows.has(related)) {
+                throw new TypeError('Expected an EventTarget');
+            }
+            if (!initializeUIEvent(this, type, bubbles, cancelable, view, detail)) return;
+            this.screenX = screenX;
+            this.screenY = screenY;
+            this.clientX = this.pageX = this.offsetX = clientX;
+            this.clientY = this.pageY = this.offsetY = clientY;
+            this.ctrlKey = !!ctrl;
+            this.altKey = !!alt;
+            this.shiftKey = !!shift;
+            this.metaKey = !!meta;
+            this.button = button;
+            this.relatedTarget = related;
         }
         getModifierState(key) {
             if (key === 'Control') return this.ctrlKey;
@@ -270,6 +349,22 @@
             this.altKey = Boolean(init && init.altKey);
             this.metaKey = Boolean(init && init.metaKey);
         }
+        initKeyboardEvent(type, bubbles = false, cancelable = false, view = null, key = '',
+                          location = 0, ctrl = false, alt = false, shift = false, meta = false) {
+            if (!(this instanceof KeyboardEvent)) throw new TypeError('Expected a KeyboardEvent');
+            if (!arguments.length) throw new TypeError('Expected an event type');
+            type = `${type}`;
+            view = eventView(view);
+            key = `${key}`;
+            location >>>= 0;
+            if (!initializeUIEvent(this, type, bubbles, cancelable, view, 0)) return;
+            this.key = key;
+            this.location = location;
+            this.ctrlKey = !!ctrl;
+            this.altKey = !!alt;
+            this.shiftKey = !!shift;
+            this.metaKey = !!meta;
+        }
         getModifierState(key) {
             if (key === 'Control') return this.ctrlKey;
             if (key === 'Shift') return this.shiftKey;
@@ -353,6 +448,18 @@
             this.promise = (init && init.promise) || Promise.resolve();
             this.reason = init && 'reason' in init ? init.reason : undefined;
         }
+    }
+
+    let lastEventSpelling, lastEventInterface;
+    const nonASCII = /[^\x00-\x7f]/;
+    const legacyEventInterfaces = {
+        __proto__: null,
+        Event, Events: Event, HTMLEvents: Event, SVGEvents: Event, CustomEvent,
+        UIEvent, UIEvents: UIEvent, MouseEvent, MouseEvents: MouseEvent, CompositionEvent,
+        DragEvent, FocusEvent, HashChangeEvent, KeyboardEvent, MessageEvent, StorageEvent, TextEvent,
+    };
+    for (const name of Object.keys(legacyEventInterfaces)) {
+        legacyEventInterfaces[name.toLowerCase()] = legacyEventInterfaces[name];
     }
 
     const JS_LISTENERS = Symbol('jsListeners');
@@ -3066,11 +3173,17 @@
         createComment(data) { return wrapNode(host.createNode('comment', String(data ?? ''), '')); }
         createDocumentFragment() { return wrapNode(host.createNode('fragment', '', '')); }
         createEvent(interfaceName) {
-            const name = String(interfaceName).toLowerCase();
-            let event;
-            if (['event', 'events', 'htmlevents'].includes(name)) event = new Event('');
-            else if (name === 'customevent') event = new CustomEvent('');
-            else throw new DOMException('Unsupported event interface', 'NotSupportedError');
+            if (!arguments.length) throw new TypeError('Expected an event interface');
+            const name = typeof interfaceName === 'string' ? interfaceName : `${interfaceName}`;
+            let constructor = name === lastEventSpelling ? lastEventInterface : legacyEventInterfaces[name];
+            if (!constructor) {
+                constructor = !nonASCII.test(name) && legacyEventInterfaces[name.toLowerCase()];
+                if (!constructor) throw new DOMException('Unsupported event interface', 'NotSupportedError');
+                // Keep repeated mixed-case calls cheap without retaining arbitrary spellings.
+                lastEventSpelling = name;
+                lastEventInterface = constructor;
+            }
+            const event = constructor === TextEvent ? Reflect.construct(UIEvent, [''], TextEvent) : new constructor('', null);
             event[EV_STATE].initialized = false;
             return event;
         }
@@ -3738,6 +3851,8 @@
     globalThis.Event = Event;
     globalThis.CustomEvent = CustomEvent;
     globalThis.UIEvent = UIEvent;
+    globalThis.CompositionEvent = CompositionEvent;
+    globalThis.TextEvent = TextEvent;
     globalThis.MouseEvent = MouseEvent;
     globalThis.PointerEvent = PointerEvent;
     globalThis.WheelEvent = WheelEvent;
