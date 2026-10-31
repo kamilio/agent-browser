@@ -741,7 +741,7 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                 }
             }
         }
-    } else if node.kind == NodeKind::Text {
+    } else if node.kind.is_text() {
         let trimmed = node.data.trim();
         if !trimmed.is_empty() {
             let rect = layout.rect_of(node_id);

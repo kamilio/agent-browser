@@ -291,7 +291,7 @@ fn stacking_paint_order(
                 key.push((0, index));
             }
             entries.push((key, id));
-        } else if node.kind == NodeKind::Text {
+        } else if node.kind.is_text() {
             let mut key = context.clone();
             key.push((0, index));
             entries.push((key, id));
@@ -384,7 +384,7 @@ fn layout_node(
             boxes.insert(node_id, rect);
             rect
         }
-        NodeKind::Text => {
+        NodeKind::Text | NodeKind::CData => {
             let trimmed = node.data.trim();
             if trimmed.is_empty() {
                 let r = Rect {
@@ -751,7 +751,7 @@ fn layout_node(
                     let child_pos = styles.get(&child).map_or(Position::Static, |s| s.position);
                     let is_out_of_flow = matches!(child_pos, Position::Absolute | Position::Fixed);
                     let is_inline_like = !is_out_of_flow && match tree.get(child).ok().map(|n| &n.kind) {
-                        Some(NodeKind::Text) => true,
+                        Some(NodeKind::Text | NodeKind::CData) => true,
                         Some(NodeKind::Element) => styles.get(&child).is_some_and(|s| {
                             matches!(
                                 s.display,

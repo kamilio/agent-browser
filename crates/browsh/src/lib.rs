@@ -616,7 +616,7 @@ fn collect_inline_paragraph_text(
         return true;
     }
     match &node.kind {
-        NodeKind::Text => {
+        NodeKind::Text | NodeKind::CData => {
             if node.data.starts_with(|c: char| c.is_ascii_uppercase())
                 && buf.ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | ':'))
             {
@@ -689,7 +689,7 @@ fn collect_dom_text_items(
     }
 
     match &node.kind {
-        NodeKind::Text => {
+        NodeKind::Text | NodeKind::CData => {
             let Some(parent_id) = node.parent else {
                 return;
             };

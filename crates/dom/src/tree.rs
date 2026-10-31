@@ -53,16 +53,22 @@ pub enum NodeKind {
     Fragment,
     Element,
     Text,
+    CData,
     ProcessingInstruction,
     Comment,
     Doctype,
 }
 
 impl NodeKind {
+    pub fn is_text(self) -> bool {
+        matches!(self, Self::Text | Self::CData)
+    }
+
     pub fn node_type(self) -> u16 {
         match self {
             Self::Element => 1,
             Self::Text => 3,
+            Self::CData => 4,
             Self::ProcessingInstruction => 7,
             Self::Comment => 8,
             Self::Document => 9,
@@ -287,6 +293,7 @@ impl DocumentNode {
             NodeKind::Document => "#document".to_owned(),
             NodeKind::Fragment => "#document-fragment".to_owned(),
             NodeKind::Text => "#text".to_owned(),
+            NodeKind::CData => "#cdata-section".to_owned(),
             NodeKind::ProcessingInstruction => self.tag_name.clone(),
             NodeKind::Comment => "#comment".to_owned(),
             NodeKind::Doctype => self
@@ -370,6 +377,7 @@ pub struct DocumentTree {
     limits: DocumentLimits,
     root: NodeId,
     secondary_owners: BTreeMap<NodeId, NodeId>,
+    parsed_documents: BTreeMap<NodeId, (String, DocumentMode)>,
     nodes: BTreeMap<NodeId, DocumentNode>,
     // Native rendering uses scalar text; the DOM also preserves unpaired UTF-16 units.
     unpaired_data: BTreeMap<NodeId, Vec<u16>>,
@@ -458,6 +466,7 @@ impl DocumentTree {
             limits,
             root: root_id,
             secondary_owners: BTreeMap::new(),
+            parsed_documents: BTreeMap::new(),
             nodes,
             unpaired_data: BTreeMap::new(),
             unpaired_attributes: BTreeMap::new(),
@@ -577,6 +586,7 @@ impl DocumentTree {
         self.unpaired_attributes.clear();
         self.observed_attribute_lists.clear();
         self.secondary_owners.clear();
+        self.parsed_documents.clear();
         self.script_starts.clear();
         self.html_bases.clear();
         self.text_code_units = 0;
@@ -796,6 +806,68 @@ impl DocumentTree {
         Ok(id)
     }
 
+    pub fn document_url(&self, doc: NodeId) -> Result<&str, DomError> {
+        if doc == self.root {
+            self.url()
+        } else {
+            self.ensure_open()?;
+            Ok(self
+                .parsed_documents
+                .get(&doc)
+                .map_or("about:blank", |(url, _)| url.as_str()))
+        }
+    }
+
+    pub fn parsed_document_mode(&self, doc: NodeId) -> DocumentMode {
+        self.parsed_documents
+            .get(&doc)
+            .map_or(DocumentMode::NoQuirks, |(_, mode)| *mode)
+    }
+
+    pub(crate) fn charge_xml_name(
+        &mut self,
+        local: &str,
+        namespace: Option<&str>,
+        qualified: Option<&str>,
+    ) -> Result<(), DomError> {
+        let units = utf16_code_units(local)
+            + namespace.map_or(0, utf16_code_units)
+            + qualified.map_or(0, utf16_code_units);
+        if units > self.limits.max_text_code_units - self.text_code_units {
+            return Err(DomError::ResourceLimit(
+                "XML name text limit exceeded".into(),
+            ));
+        }
+        self.text_code_units += units;
+        Ok(())
+    }
+
+    pub(crate) fn import_parsed_document(
+        &mut self,
+        mut parsed: Self,
+        html: bool,
+    ) -> Result<NodeId, DomError> {
+        self.ensure_open()?;
+        if self.nodes.len() + parsed.nodes.len() > self.limits.max_nodes
+            || self.text_code_units + parsed.text_code_units > self.limits.max_text_code_units
+        {
+            return Err(DomError::ResourceLimit(
+                "Parsed document exceeds available DOM limits".into(),
+            ));
+        }
+        let doc = parsed.root;
+        for (id, mut node) in parsed.nodes {
+            node.in_html_document = html;
+            self.nodes.insert(id, node);
+            self.secondary_owners.insert(id, doc);
+        }
+        self.parsed_documents.insert(doc, (parsed.url, parsed.mode));
+        self.html_bases.append(&mut parsed.html_bases);
+        self.text_code_units += parsed.text_code_units;
+        self.revision += 1;
+        Ok(doc)
+    }
+
     pub fn node_document(&self, id: NodeId) -> NodeId {
         self.secondary_owners.get(&id).copied().unwrap_or(self.root)
     }
@@ -918,6 +990,10 @@ impl DocumentTree {
             self.nodes.get_mut(&id).unwrap().prefixed_name = Some(name.into());
         }
         Ok(id)
+    }
+
+    pub fn create_cdata(&mut self, data: &str) -> Result<NodeId, DomError> {
+        self.allocate_node(NodeKind::CData, String::new(), None, data.to_owned(), None)
     }
 
     pub fn create_text(&mut self, data: &str) -> Result<NodeId, DomError> {
@@ -1536,7 +1612,7 @@ impl DocumentTree {
             .ok_or_else(|| DomError::NotFound(format!("Unknown DOM node {node_id}")))?;
         if !matches!(
             node.kind,
-            NodeKind::Text | NodeKind::Comment | NodeKind::ProcessingInstruction
+            NodeKind::Text | NodeKind::CData | NodeKind::Comment | NodeKind::ProcessingInstruction
         ) {
             return Err(DomError::InvalidInput(
                 "Node does not contain character data".to_owned(),
@@ -1660,7 +1736,7 @@ impl DocumentTree {
                 if cnode.kind == NodeKind::Doctype {
                     doctypes += 1;
                 }
-                if cnode.kind == NodeKind::Text
+                if cnode.kind.is_text()
                     || elements > 1
                     || doctypes > 1
                     || (cnode.kind == NodeKind::Doctype && elements > 0)
@@ -1786,6 +1862,7 @@ impl DocumentTree {
                 el
             }
             NodeKind::Text => self.create_text(&node.data)?,
+            NodeKind::CData => self.create_cdata(&node.data)?,
             NodeKind::ProcessingInstruction => {
                 self.create_processing_instruction(&node.tag_name, &node.data)?
             }
@@ -1823,9 +1900,10 @@ impl DocumentTree {
         let node = self.get(id)?;
         match node.kind {
             NodeKind::Document | NodeKind::Doctype => Ok(String::new()),
-            NodeKind::Text | NodeKind::Comment | NodeKind::ProcessingInstruction => {
-                Ok(node.data.clone())
-            }
+            NodeKind::Text
+            | NodeKind::CData
+            | NodeKind::Comment
+            | NodeKind::ProcessingInstruction => Ok(node.data.clone()),
             NodeKind::Element | NodeKind::Fragment => {
                 let mut out = String::new();
                 self.collect_text(id, &mut out);
@@ -1846,7 +1924,7 @@ impl DocumentTree {
         let mut pending: Vec<_> = node.children.iter().rev().copied().collect();
         while let Some(child) = pending.pop() {
             let node = self.get(child)?;
-            if node.kind == NodeKind::Text {
+            if node.kind.is_text() {
                 if let Some(units) = self.unpaired_data(child) {
                     out.extend_from_slice(units);
                 } else {
@@ -1863,7 +1941,7 @@ impl DocumentTree {
         let Some(node) = self.nodes.get(&id) else {
             return;
         };
-        if node.kind == NodeKind::Text {
+        if node.kind.is_text() {
             out.push_str(&node.data);
             return;
         }
@@ -1876,9 +1954,10 @@ impl DocumentTree {
         let kind = self.get(id)?.kind;
         match kind {
             NodeKind::Document | NodeKind::Doctype => Ok(()),
-            NodeKind::Text | NodeKind::Comment | NodeKind::ProcessingInstruction => {
-                self.set_data(id, text)
-            }
+            NodeKind::Text
+            | NodeKind::CData
+            | NodeKind::Comment
+            | NodeKind::ProcessingInstruction => self.set_data(id, text),
             NodeKind::Element | NodeKind::Fragment => {
                 let new_text_node = if text.is_empty() {
                     None
@@ -2171,7 +2250,7 @@ impl DocumentTree {
             .children
             .iter()
             .map(|id| &self.nodes[id])
-            .filter(|node| node.kind == NodeKind::Text)
+            .filter(|node| node.kind.is_text())
             .map(|node| node.data.as_str())
             .collect())
     }

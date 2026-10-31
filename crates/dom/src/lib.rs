@@ -6,6 +6,7 @@ pub mod html;
 mod input_color;
 pub mod selectors;
 pub mod tree;
+mod xml;
 
 pub use entities::decode_html_entities;
 pub use events::{
@@ -73,7 +74,7 @@ pub fn reconstruct_react_streams(tree: &mut DocumentTree) -> ReactStreamingRepor
         let mut src_text = String::new();
         for &ch_id in &script_node.children {
             if let Ok(ch_node) = tree.get(ch_id) {
-                if ch_node.kind == NodeKind::Text {
+                if ch_node.kind.is_text() {
                     src_text.push_str(&ch_node.data);
                 }
             }
@@ -1661,7 +1662,7 @@ pub fn textarea_default_value(doc: &DocumentTree, id: NodeId) -> Result<String, 
     let mut out = String::new();
     for &child_id in &node.children {
         if let Ok(child) = doc.get(child_id)
-            && child.kind == NodeKind::Text
+            && child.kind.is_text()
         {
             out.push_str(&child.data);
         }
@@ -3586,7 +3587,7 @@ pub fn is_rustdoc_line_number_anchor(
     let Ok(child) = doc.get(node.children[0]) else {
         return false;
     };
-    if child.kind != NodeKind::Text || child.data != id_val {
+    if !child.kind.is_text() || child.data != id_val {
         return false;
     }
     let mut parent = node.parent;
@@ -3788,7 +3789,7 @@ pub fn document_title_normalized(doc: &DocumentTree) -> String {
     let mut raw = String::new();
     for &cid in &title_node.children {
         if let Ok(c) = doc.get(cid)
-            && c.kind == NodeKind::Text
+            && c.kind.is_text()
         {
             raw.push_str(&c.data);
         }
@@ -3931,7 +3932,7 @@ pub fn extract_github_source_block(
             if has_div_classes(doc, nid, &["react-file-line"]) {
                 cell_id = nid;
             }
-            if node.kind == NodeKind::Text {
+            if node.kind.is_text() {
                 text.push_str(&node.data);
             }
             for &child in node.children.iter().rev() {
@@ -8758,9 +8759,10 @@ pub fn script_node_brand_matches(
         "DocumentFragment" => kind == NodeKind::Fragment,
         "CharacterData" => matches!(
             kind,
-            NodeKind::Text | NodeKind::Comment | NodeKind::ProcessingInstruction
+            NodeKind::Text | NodeKind::CData | NodeKind::Comment | NodeKind::ProcessingInstruction
         ),
-        "Text" => kind == NodeKind::Text,
+        "Text" => kind.is_text(),
+        "CDATASection" => kind == NodeKind::CData,
         "ProcessingInstruction" => kind == NodeKind::ProcessingInstruction,
         "Comment" => kind == NodeKind::Comment,
         "DocumentType" => kind == NodeKind::Doctype,

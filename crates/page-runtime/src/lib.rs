@@ -2354,7 +2354,7 @@ enum ScriptKind {
 
 fn has_script_text(tree: &DocumentTree, node: &agent_browser_dom::DocumentNode) -> bool {
     node.children.iter().any(|&id| {
-        tree.get(id).is_ok_and(|child| child.kind == NodeKind::Text && !child.data.is_empty())
+        tree.get(id).is_ok_and(|child| child.kind.is_text() && !child.data.is_empty())
     })
 }
 

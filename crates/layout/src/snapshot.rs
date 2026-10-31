@@ -773,7 +773,7 @@ fn collect_inline_markdown(
         return;
     };
     match &node.kind {
-        NodeKind::Text => {
+        NodeKind::Text | NodeKind::CData => {
             let transform = node
                 .parent
                 .and_then(|pid| layout.style_of(pid))
@@ -896,7 +896,7 @@ fn collect_preformatted_text(
         return;
     };
     match &node.kind {
-        NodeKind::Text => {
+        NodeKind::Text | NodeKind::CData => {
             out.push_str(&node.data);
         }
         NodeKind::Element => {
@@ -956,7 +956,7 @@ fn dedup_repeating_children(
                 let mut s = String::new();
                 if let Ok(n) = tree.get(cid) {
                     for &gc in &n.children {
-                        if let Ok(gn) = tree.get(gc) && gn.kind == NodeKind::Text {
+                        if let Ok(gn) = tree.get(gc) && gn.kind.is_text() {
                             s.push_str(gn.data.trim());
                         }
                     }
@@ -1001,7 +1001,7 @@ fn collect_visible_text(
         return;
     };
     match &node.kind {
-        NodeKind::Text => {
+        NodeKind::Text | NodeKind::CData => {
             let transform = node
                 .parent
                 .and_then(|pid| layout.style_of(pid))
@@ -1035,7 +1035,7 @@ fn collect_visible_text(
             let is_word_animation_span = tag == "span"
                 && node.children.iter().any(|&cid| {
                     tree.get(cid)
-                        .map(|cn| cn.kind == NodeKind::Text && cn.data.trim().chars().count() >= 2)
+                        .map(|cn| cn.kind.is_text() && cn.data.trim().chars().count() >= 2)
                         .unwrap_or(false)
                 })
                 && node
@@ -1058,7 +1058,7 @@ fn collect_visible_text(
                 || (tag == "span"
                     && node.children.iter().any(|&cid| {
                         tree.get(cid)
-                            .map(|cn| cn.kind == NodeKind::Text && cn.data.trim().contains(' '))
+                            .map(|cn| cn.kind.is_text() && cn.data.trim().contains(' '))
                             .unwrap_or(false)
                     }));
             let is_card_span = is_multiword_sibling_span
@@ -1379,7 +1379,7 @@ fn render_markdown_node(
         return;
     };
     match &node.kind {
-        NodeKind::Text => {
+        NodeKind::Text | NodeKind::CData => {
             let has_leading_ws = node.data.starts_with(char::is_whitespace);
             let has_trailing_ws = node.data.ends_with(char::is_whitespace);
             let transform = node
@@ -1740,7 +1740,7 @@ fn render_markdown_node(
                         && !out.ends_with(['\n', ' '])
                         && node.children.iter().any(|&cid| {
                             tree.get(cid)
-                                .map(|cn| cn.kind == NodeKind::Text && cn.data.trim().chars().count() >= 2)
+                                .map(|cn| cn.kind.is_text() && cn.data.trim().chars().count() >= 2)
                                 .unwrap_or(false)
                         })
                         && node

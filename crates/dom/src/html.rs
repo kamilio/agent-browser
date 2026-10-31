@@ -580,6 +580,17 @@ pub fn parse_html_document(
     parse_document(source, url, limits, None)
 }
 
+impl DocumentTree {
+    pub fn parse_secondary_html_document(
+        &mut self,
+        markup: &str,
+        url: &str,
+    ) -> Result<NodeId, DomError> {
+        let parsed = parse_html_document(markup, url, Some(self.limits()))?;
+        self.import_parsed_document(parsed, true)
+    }
+}
+
 /// Return connected scripts in the order the parser finished their elements.
 pub fn parse_html_document_with_scripts(
     source: &str,
@@ -1593,7 +1604,7 @@ pub fn serialize_html_dom_string(
         id: root_id,
         include: include_self,
         raw: include_self
-            && root.kind == NodeKind::Text
+            && root.kind.is_text()
             && root
                 .parent
                 .and_then(|id| tree.get(id).ok())
@@ -1618,7 +1629,7 @@ pub fn serialize_html_dom_string(
                             out.append(">")?;
                         }
                     }
-                    NodeKind::Text => {
+                    NodeKind::Text | NodeKind::CData => {
                         if include {
                             out.data(tree, id, &node.data, raw)?;
                         }

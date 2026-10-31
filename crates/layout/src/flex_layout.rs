@@ -56,7 +56,7 @@ pub(crate) fn measure_intrinsic_widths(
             .and_then(|s| s.properties.get("white-space"))
             .map_or(nowrap, |v| matches!(v.as_str(), "nowrap" | "pre"));
         let mut size = IntrinsicWidths::default();
-        if node.kind == NodeKind::Text {
+        if node.kind.is_text() {
             size.max = node.data.trim().chars().count() as f32 * 8.0;
             size.min = if nowrap {
                 size.max
@@ -90,7 +90,7 @@ pub(crate) fn measure_intrinsic_widths(
                     size.max += contribution.max + margin;
                     count += 1;
                 } else {
-                    let inline = tree.get(child).is_ok_and(|n| n.kind == NodeKind::Text)
+                    let inline = tree.get(child).is_ok_and(|n| n.kind.is_text())
                         || cs.is_some_and(|s| {
                             matches!(s.display, Display::Inline | Display::InlineBlock)
                         });
@@ -192,7 +192,7 @@ pub(crate) fn resolve_rows(
             in_flow(styles.get(child))
                 && tree.get(*child).is_ok_and(|n| {
                     n.kind == NodeKind::Element
-                        || (n.kind == NodeKind::Text && !n.data.trim().is_empty())
+                        || (n.kind.is_text() && !n.data.trim().is_empty())
                 })
         })
         .collect();

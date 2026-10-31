@@ -816,14 +816,14 @@
         get textContent() {
             const nt = this.nodeType;
             if (nt === 9 || nt === 10) return null;
-            if (nt === 3 || nt === 7 || nt === 8) return host.getData(this[ID]);
+            if (nt === 3 || nt === 4 || nt === 7 || nt === 8) return host.getData(this[ID]);
             return host.textContent(this[ID]);
         }
         set textContent(val) {
             const text = typeof val === 'string' ? val : val == null ? '' : `${val}`;
             const nt = this.nodeType;
             if (nt === 9 || nt === 10) return;
-            if (nt === 3 || nt === 7 || nt === 8) {
+            if (nt === 3 || nt === 4 || nt === 7 || nt === 8) {
                 setCharacterData(this, text);
                 return;
             }
@@ -839,12 +839,12 @@
         }
         get nodeValue() {
             const nt = this.nodeType;
-            if (nt === 3 || nt === 7 || nt === 8) return host.getData(this[ID]);
+            if (nt === 3 || nt === 4 || nt === 7 || nt === 8) return host.getData(this[ID]);
             return null;
         }
         set nodeValue(val) {
             const nt = this.nodeType;
-            if (nt === 3 || nt === 7 || nt === 8) {
+            if (nt === 3 || nt === 4 || nt === 7 || nt === 8) {
                 setCharacterData(this, typeof val === 'string' ? val : val == null ? '' : `${val}`);
             }
         }
@@ -1071,6 +1071,9 @@
             super();
             registerNode(this, host.createDataNode(3, typeof data === 'string' ? data : `${data}`));
         }
+    }
+    class CDATASection extends Text {
+        constructor() { throw new TypeError('Illegal constructor'); }
     }
     class ProcessingInstruction extends CharacterData {
         constructor() { throw new TypeError('Illegal constructor'); }
@@ -3459,12 +3462,15 @@
     let hasSecondaryDocuments = false;
     const secondaryTypes = new WeakMap(), implementations = new WeakMap(), implementationDocs = new WeakMap();
     const htmlNS = 'http://www.w3.org/1999/xhtml';
-    function initDocument(doc, type) {
-        registerNode(doc, host.createNode('document', type, ''));
+    function initDocument(doc, type, id = host.createNode('document', type, '')) {
+        registerNode(doc, id);
         secondaryTypes.set(doc, type);
         hasSecondaryDocuments = true;
         return doc;
     }
+    host.parsedDocument = (markup, type, url, frame) => initDocument(
+        Object.create(frame ? XMLDocument.prototype : Document.prototype), type,
+        host.parseDocument(markup.toWellFormed(), url, type === 'text/html'));
     function owned(doc, node) {
         if (doc !== docObj) host.setNodeDocument(node[ID], doc[ID]);
         return node;
@@ -3514,12 +3520,12 @@
         get doctype() { return wrapNode(host.navOne(this[ID], 'doctype')); }
         get charset() { return this.characterSet; }
         get inputEncoding() { return this.characterSet; }
-        get URL() { return this === docObj ? host.docStr('url') : 'about:blank'; }
-        get documentURI() { return this === docObj ? host.docStr('url') : 'about:blank'; }
+        get URL() { return this === docObj ? host.docStr('url') : host.parsedDocumentInfo(this[ID], false); }
+        get documentURI() { return this === docObj ? host.docStr('url') : host.parsedDocumentInfo(this[ID], false); }
         get origin() { return host.docStr('origin'); }
         get domain() { return host.docStr('domain'); }
         set domain(_v) { return false; }
-        get compatMode() { return this === docObj ? host.docStr('compatMode') : 'CSS1Compat'; }
+        get compatMode() { return this === docObj ? host.docStr('compatMode') : host.parsedDocumentInfo(this[ID], true); }
         get characterSet() { return 'UTF-8'; }
         get contentType() { return this === docObj ? 'text/html' : secondaryTypes.get(this); }
         get readyState() { return 'complete'; }
@@ -3543,6 +3549,10 @@
             if (target && typeof globalThis.__notifyMutation === 'function') {
                 globalThis.__notifyMutation('childList', target, {});
             }
+        }
+        get rootElement() {
+            const root = this.documentElement;
+            return root?.localName === 'svg' && root.namespaceURI === 'http://www.w3.org/2000/svg' ? root : null;
         }
         get documentElement() { return this === docObj ? documentNode('documentElement') : wrapNode(host.navOne(this[ID], 'documentElement')); }
         get scrollingElement() { return this.documentElement || this.body; }
@@ -3611,6 +3621,13 @@
         createElementNS(ns, tag) {
             if (arguments.length < 2) throw new TypeError('Expected namespace and qualified name');
             return owned(this, wrapNode(host.createNode('elementNS', ns == null ? '' : `${ns}`, `${tag}`)));
+        }
+        createCDATASection(data) {
+            if (!arguments.length) throw new TypeError('Expected CDATA');
+            data = `${data}`;
+            if (this.contentType === 'text/html') throw new DOMException('HTML document', 'NotSupportedError');
+            if (data.includes(']]>')) throw new DOMException('Invalid CDATA', 'InvalidCharacterError');
+            return owned(this, wrapNode(host.createDataNode(4, data)));
         }
         createTextNode(data) {
             if (!arguments.length) throw new TypeError('Expected text data');
@@ -3755,7 +3772,7 @@
         set type(value) { this.setAttribute('type', value); }
         get text() {
             let text = '';
-            for (const child of this.childNodes) if (child.nodeType === 3) text += child.data;
+            for (const child of this.childNodes) if (child instanceof Text) text += child.data;
             return text;
         }
         set text(value) { this.textContent = `${value}`; }
@@ -4302,6 +4319,7 @@
         else if (kindCode === 11) proto = DocumentFragment.prototype;
         else if (kindCode === 10) proto = DocumentType.prototype;
         else if (kindCode === 3) proto = Text.prototype;
+        else if (kindCode === 4) proto = CDATASection.prototype;
         else if (kindCode === 7) proto = ProcessingInstruction.prototype;
         else if (kindCode === 8) proto = Comment.prototype;
         else if (kindCode === 1) {
@@ -4419,6 +4437,7 @@
     globalThis.ProcessingInstruction = ProcessingInstruction;
     globalThis.CharacterData = CharacterData;
     globalThis.Text = Text;
+    globalThis.CDATASection = CDATASection;
     globalThis.Comment = Comment;
     globalThis.DocumentType = DocumentType;
     globalThis.DocumentFragment = DocumentFragment;

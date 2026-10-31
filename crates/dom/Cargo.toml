@@ -7,3 +7,4 @@ publish = false
 
 [dependencies]
 color = "0.3.3"
+xml = "1.4.0"

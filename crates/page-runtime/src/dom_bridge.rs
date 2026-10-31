@@ -444,11 +444,7 @@ impl DomState {
     }
 
     fn base_for_document(&self, doc: NodeId) -> Result<std::borrow::Cow<'_, str>, DomError> {
-        let url = if doc == self.tree.root() {
-            self.tree.url()?
-        } else {
-            "about:blank"
-        };
+        let url = self.tree.document_url(doc)?;
         Ok(self
             .tree
             .first_base_href_in(doc)
@@ -1672,6 +1668,7 @@ pub fn install_dom_bindings<'js>(
                     };
                     let id = match kind {
                         3 => dom.tree.create_text(&data),
+                        4 => dom.tree.create_cdata(&data),
                         7 => dom.tree.create_processing_instruction(
                             target.0.as_deref().unwrap_or(""),
                             &data,
@@ -2374,7 +2371,7 @@ pub fn install_dom_bindings<'js>(
                         "InvalidNodeTypeError",
                         "Cannot select the contents of a doctype",
                     )),
-                    NodeKind::Text | NodeKind::Comment | NodeKind::ProcessingInstruction => {
+                    NodeKind::Text | NodeKind::CData | NodeKind::Comment | NodeKind::ProcessingInstruction => {
                         Ok(agent_browser_dom::utf16_code_units(&node.data))
                     }
                     _ => Ok(node.children.len()),
@@ -2393,7 +2390,7 @@ pub fn install_dom_bindings<'js>(
                     let start = dom.tree.get(NodeId(id))?;
                     let element = match start.kind {
                         NodeKind::Element => Some(start),
-                        NodeKind::Text | NodeKind::Comment => start
+                        NodeKind::Text | NodeKind::CData | NodeKind::Comment => start
                             .parent
                             .map(|id| dom.tree.get(id))
                             .transpose()?
@@ -4358,6 +4355,22 @@ pub fn install_dom_bindings<'js>(
         )?;
     }
 
+    {
+        let st = state.clone();
+        host.set("parsedDocumentInfo", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, mode: bool| {
+            let dom = st.borrow();
+            let value = if mode {
+                if dom.tree.parsed_document_mode(NodeId(id)) == agent_browser_dom::DocumentMode::Quirks {"BackCompat"} else {"CSS1Compat"}
+            } else {dom.tree.document_url(NodeId(id)).map_err(|e| throw_dom_err(&ctx, e))?};
+            rquickjs::String::from_str(ctx, value)
+        })?)?;
+        let st = state.clone();
+        host.set("parseDocument", Function::new(ctx.clone(), move |ctx: Ctx<'_>, markup: String, url: String, html: bool| {
+            let mut dom = st.borrow_mut();
+            if html {dom.tree.parse_secondary_html_document(&markup, &url)} else {dom.tree.parse_xml_document(&markup, &url)}
+                .map(|id| id.0).map_err(|e| throw_dom_err(&ctx,e))
+        })?)?;
+    }
     // 14. DOMParser fragment/document helper
     {
         let st = state;
@@ -4455,6 +4468,7 @@ fn copy_node_between_trees(
             el
         }
         agent_browser_dom::NodeKind::Text => dst.create_text(&node.data)?,
+        agent_browser_dom::NodeKind::CData => dst.create_cdata(&node.data)?,
         agent_browser_dom::NodeKind::ProcessingInstruction => {
             dst.create_processing_instruction(&node.tag_name, &node.data)?
         }
@@ -4890,21 +4904,24 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     // 5. DOMParser, XMLSerializer, ResizeObserver, IntersectionObserver, Clipboard, Fullscreen, StyleSheets
     globalThis.DOMParser = class DOMParser {
-        parseFromString(markup, type = 'text/html') {
+        parseFromString(markup, type) {
+            if (arguments.length < 2) throw new TypeError('Expected markup and MIME type');
+            markup = `${markup}`; type = `${type}`;
             const validTypes = ['text/html', 'text/xml', 'application/xml', 'application/xhtml+xml', 'image/svg+xml'];
-            if (!validTypes.includes(String(type).toLowerCase())) {
+            if (!validTypes.includes(type)) {
                 throw new TypeError(`Unsupported DOMParser MIME type: ${type}`);
             }
-            const fragId = host.parseHtmlToFragment(String(markup ?? ''));
-            const frag = globalThis.__agentBrowserWrapNode(fragId);
-            frag.documentElement = (String(type).toLowerCase() === 'image/svg+xml' && frag.querySelector('svg')) || frag.firstElementChild;
-            return frag;
+            return host.parsedDocument(markup, type, document.URL, false);
         }
     };
 
     globalThis.XMLSerializer = class XMLSerializer {
         serializeToString(node) {
             if (!node) return '';
+            if (node.nodeType === 4) return '<![CDATA[' + node.data + ']]>';
+            if (node.nodeType === 10) return '<!DOCTYPE ' + node.name +
+                (node.publicId ? ' PUBLIC "' + node.publicId + '"' : node.systemId ? ' SYSTEM' : '') +
+                (node.systemId ? ' "' + node.systemId + '"' : '') + '>';
             if (node instanceof ProcessingInstruction) return `<?${node.target} ${node.data}?>`;
             if (typeof node.outerHTML === 'string') return node.outerHTML;
             if (typeof node.innerHTML === 'string') return node.innerHTML;
@@ -6765,7 +6782,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         const walk = (node) => {
             if (found) return;
             stepIndex++;
-            if (node === container && node.nodeType === 3) {
+            if (node === container && node instanceof Text) {
                 const txt = node.textContent || "";
                 const clamped = Math.max(0, Math.min(txt.length, Number(offset) || 0));
                 foundOffset = charCount + clamped;
@@ -6773,7 +6790,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 found = true;
                 return;
             }
-            if (node.nodeType === 3) {
+            if (node instanceof Text) {
                 charCount += (node.textContent || "").length;
                 return;
             }
@@ -8847,7 +8864,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     globalThis.__ensureIframeLoaded = function(iframeEl, parentBaseUrl) {
         if (!iframeEl || typeof iframeEl.getAttribute !== 'function') return null;
-        if (iframeEl.ownerDocument?.defaultView === null) return null;
+        const owner = iframeEl.ownerDocument;
+        if (owner?.defaultView === null || owner instanceof XMLDocument) return null;
         const rawSrc = iframeEl.getAttribute('src') || 'about:blank';
         const base = parentBaseUrl || (globalThis.location && globalThis.location.href) || 'http://127.0.0.1/';
         let resolvedUrl;
@@ -8861,9 +8879,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
         }
         if (iframeEl._frameState && iframeEl._frameState.fetchOk && iframeEl._frameState.url === resolvedUrl && iframeEl._frameState.mockHtml === iframeEl._mockHtml) {
+            if (iframeEl._frameState.document instanceof XMLDocument && iframeEl.hasAttribute('sandbox') &&
+                !iframeEl.getAttribute('sandbox').split(/\s+/).includes('allow-same-origin')) return null;
             return iframeEl._frameState;
         }
-        let htmlText = '';
+        let htmlText = '', xmlType, responseUrl = resolvedUrl;
         let fetchOk = true;
         if (typeof iframeEl._mockHtml === 'string') {
             htmlText = iframeEl._mockHtml;
@@ -8873,7 +8893,18 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             try {
                 const res = host.resolveAndCheckConnect(resolvedUrl, 'GET', '', '');
                 htmlText = String(res[2] || '');
+                const contentType = /^content-type:[ \t]*([^\r\n]+)/im.exec(res[5] || '');
+                const mime = contentType && host.parseXhrMime(contentType[1])?.[0].split(';')[0];
+                if (mime === 'text/xml' || mime === 'application/xml' || mime?.endsWith('+xml')) {
+                    xmlType = mime;
+                    responseUrl = res[0] || resolvedUrl;
+                    const origin = new globalThis.URL(responseUrl).origin;
+                    if (origin === 'null' || origin !== globalThis.location.origin ||
+                        (iframeEl.hasAttribute('sandbox') && !iframeEl.getAttribute('sandbox').split(/\s+/).includes('allow-same-origin'))) return null;
+                }
             } catch (_) {
+                if (xmlType) return null;
+                htmlText = '';
                 fetchOk = false;
             }
         }
@@ -8881,9 +8912,18 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         try {
             parsedLoc = resolvedUrl.startsWith('about:')
                 ? { href: resolvedUrl, origin: 'null', protocol: 'about:', host: '', hostname: '', port: '', pathname: 'blank', search: '', hash: '' }
-                : new globalThis.URL(resolvedUrl);
+                : new globalThis.URL(responseUrl);
         } catch (_) {
             parsedLoc = { href: resolvedUrl, origin: 'null', protocol: 'about:', host: '', hostname: '', port: '', pathname: 'blank', search: '', hash: '' };
+        }
+        if (xmlType) {
+            const doc = host.parsedDocument(htmlText, xmlType, responseUrl, true);
+            const win = {document: doc, location: parsedLoc, Node, Element, DOMException, Document, XMLDocument};
+            win.window = win.self = win;
+            Object.defineProperties(doc, {defaultView: {value: win}, location: {value: parsedLoc}});
+            host.frameWindows.add(win);
+            return iframeEl._frameState = {url: resolvedUrl, fetchOk, mockHtml: iframeEl._mockHtml,
+                window: win, document: doc, container: doc, listeners: {}, activeElement: null};
         }
         const frameContainer = document.createElement('div');
         frameContainer.innerHTML = htmlText;
@@ -9056,7 +9096,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             modProps = (typeof modProps === 'object' && modProps !== null) ? modProps : {};
         }
         const state = globalThis.__ensureIframeLoaded(iframeEl, parentBaseUrl);
-        if (!state) return false;
+        if (!state || state.document instanceof XMLDocument) return false;
 
         // Check if localX, localY hits a nested <iframe> inside state.container
         const nestedIframes = state.container.querySelectorAll('iframe');

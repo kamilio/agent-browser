@@ -1,0 +1,37 @@
+use agent_browser_page_runtime::{Limits, PageRuntime};
+use std::time::Duration;
+
+#[test]
+fn frame_parsing_uses_the_response_type_and_keeps_xml_inert() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html_with_setup(
+        Limits {memory_bytes: 32 << 20, stack_bytes: 1 << 20, source_bytes: 1 << 20},
+        "<iframe id='xml' src='/xml.html'></iframe><iframe id='html' src='/html.xml'></iframe><iframe id='restricted' sandbox src='/restricted'></iframe><iframe id='external' src='https://other.test/external'></iframe>",
+        "https://example.test/page", None, timeout, |page| {
+            for (url, mime) in [("/xml.html", "application/example+xml; charset=utf-8"), ("/html.xml", "text/html"), ("/restricted", "text/xml"), ("https://other.test/external", "text/xml")] {
+                let body = if mime == "text/html" { "<r></r>" } else { "<R xmlns='urn:test'><script>parent.window.ran = true</script></R>" };
+                page.register_virtual_response_with_headers(url,200, vec![("Content-Type".into(), mime.into())], body)?;
+            }
+            Ok(())
+        }
+    ).unwrap();
+    page.evaluate(r#"
+        const frame = document.querySelector('#xml'), doc = frame.contentDocument;
+        if (!(doc instanceof XMLDocument) || doc.contentType !== 'application/example+xml' ||
+            doc.documentElement.namespaceURI !== 'urn:test' || doc.URL !== 'https://example.test/xml.html' ||
+            doc.documentElement.ownerDocument !== doc || doc.defaultView !== frame.contentWindow ||
+            doc.location.href !== doc.URL || doc.documentElement.baseURI !== doc.URL || window.ran)
+            throw Error('XML frame metadata or script isolation');
+        if (document.querySelector('#restricted').contentDocument || document.querySelector('#external').contentDocument)
+            throw Error('exposed restricted XML frame');
+        if (document.querySelector('#html').contentDocument.querySelector('r').namespaceURI !== 'http://www.w3.org/1999/xhtml')
+            throw Error('file extension overrode MIME');
+        const parsed = new DOMParser().parseFromString('<r/>','text/xml');
+        const cdata = parsed.createCDATASection('<&');
+        parsed.documentElement.appendChild(cdata);
+        const copy = document.importNode(cdata, true);
+        if (!(copy instanceof Text) || !(copy instanceof CDATASection) || copy.nodeType !== 4 || copy.nodeValue !== '<&' ||
+            parsed.defaultView !== null || parsed.location !== null || parsed.URL !== document.URL)
+            throw Error('CDATA clone or parsed document identity');
+    "#, "parsed-documents.js",timeout).unwrap();
+}

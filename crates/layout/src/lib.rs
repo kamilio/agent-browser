@@ -210,7 +210,7 @@ pub fn extract_code_source_contexts(
                     return;
                 };
                 match n.kind {
-                    NodeKind::Text => {
+                    NodeKind::Text | NodeKind::CData => {
                         text.push_str(&n.data);
                     }
                     NodeKind::Element => {

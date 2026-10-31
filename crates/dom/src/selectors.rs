@@ -1136,7 +1136,7 @@ fn matches_simple(
             "empty" => node.children.iter().all(|&cid| {
                 tree.get(cid).is_ok_and(|cn| match cn.kind {
                     NodeKind::Element => false,
-                    NodeKind::Text => cn.data.is_empty(),
+                    NodeKind::Text | NodeKind::CData => cn.data.is_empty(),
                     _ => true,
                 })
             }),
