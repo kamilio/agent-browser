@@ -791,7 +791,7 @@ impl PageRuntime {
         &mut self,
         url: &str,
         status: u16,
-        body: &str,
+        body: impl AsRef<[u8]>,
     ) -> Result<(), RuntimeError> {
         self.with_dom_mut(|dom| -> Result<(), NetError> {
             let doc_url = dom.document_parsed_url()?;
@@ -801,7 +801,7 @@ impl PageRuntime {
                 VirtualResponse {
                     status,
                     headers: Vec::new(),
-                    body: body.to_owned(),
+                    body: body.as_ref().to_vec(),
                 },
             );
             Ok(())

@@ -1,7 +1,13 @@
 //! Run upstream static testharness HTML pages and classic window scripts offline, with optional static fetch fixtures:
 //! cargo run --example wpt_window -- tmp/wpt --resource url/resources/IdnaTestV2.json tmp/wpt/url/IdnaTestV2.any.js
 use agent_browser_page_runtime::{DocumentQueries, Limits, PageRuntime, parse_html_document};
-use std::{env, error::Error, fs, path::Path, time::Duration};
+use std::{
+    env,
+    error::Error,
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 const REPORT: &str = r#"setup({output:false});
     add_completion_callback((tests, status) => {
@@ -10,7 +16,7 @@ const REPORT: &str = r#"setup({output:false});
             status:status.status, failures:tests.filter(t => t.status !== 0).map(t => [t.name,t.message])});
     });"#;
 
-fn static_file(root: &Path, path: &Path) -> Result<String, Box<dyn Error>> {
+fn static_file(root: &Path, path: &Path) -> Result<PathBuf, Box<dyn Error>> {
     let file = path.canonicalize()?;
     file.strip_prefix(root)?;
     if file
@@ -31,18 +37,18 @@ fn static_file(root: &Path, path: &Path) -> Result<String, Box<dyn Error>> {
     {
         return Err(format!("{} needs the WPT HTTP server", path.display()).into());
     }
-    Ok(fs::read_to_string(file)?)
+    Ok(file)
 }
 
 fn run(
     root: &Path,
     harness: &str,
-    resources: &[(String, String)],
+    resources: &[(String, Vec<u8>)],
     path: &Path,
 ) -> Result<bool, Box<dyn Error>> {
     let path = path.canonicalize()?;
     let name = path.strip_prefix(root)?.to_str().ok_or("non-UTF8 path")?;
-    let source = static_file(root, &path)?;
+    let source = fs::read_to_string(static_file(root, &path)?)?;
     if name.ends_with(".html") {
         if name.contains(".https.") || name.ends_with("-manual.html") {
             return Err("expected an automated HTTP window test".into());
@@ -82,7 +88,7 @@ fn run(
             ) {
                 scripts.push((
                     script.href().to_owned(),
-                    static_file(root, &root.join(relative))?,
+                    fs::read_to_string(static_file(root, &root.join(relative))?)?,
                 ));
             }
         }
@@ -133,7 +139,10 @@ fn run(
                 } else {
                     path.parent().unwrap().join(src)
                 };
-                scripts.push((src.to_owned(), static_file(root, &file)?));
+                scripts.push((
+                    src.to_owned(),
+                    fs::read_to_string(static_file(root, &file)?)?,
+                ));
             }
             _ => return Err(format!("unsupported window metadata: {meta}").into()),
         }
@@ -184,7 +193,7 @@ fn run_page(
     url: &str,
     html: &str,
     harness: &str,
-    resources: &[(String, String)],
+    resources: &[(String, Vec<u8>)],
     scripts: &[(String, String)],
     timeout: Duration,
 ) -> Result<bool, Box<dyn Error>> {
@@ -243,7 +252,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     while let Some(arg) = args.next() {
         if arg == "--resource" {
             let name = args.next().ok_or("missing resource path")?;
-            let body = static_file(&root, &root.join(&name))?;
+            let body = fs::read(static_file(&root, &root.join(&name))?)?;
             resources.push((format!("/{name}"), body));
         } else {
             paths.push(arg)

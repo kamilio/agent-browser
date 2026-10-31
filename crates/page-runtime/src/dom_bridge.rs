@@ -33,7 +33,41 @@ pub struct ScheduledTimer {
 pub struct VirtualResponse {
     pub status: u16,
     pub headers: Vec<(String, String)>,
-    pub body: String,
+    pub body: Vec<u8>,
+}
+
+fn b64_encode(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = if chunk.len() > 1 { u32::from(chunk[1]) } else { 0 };
+        let b2 = if chunk.len() > 2 { u32::from(chunk[2]) } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(ALPHABET[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(ALPHABET[((triple >> 12) & 0x3F) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(ALPHABET[((triple >> 6) & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(ALPHABET[(triple & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+impl VirtualResponse {
+    fn fetch_result(&self, url: String, cookies: String) -> Vec<String> {
+        let text = String::from_utf8_lossy(&self.body);
+        let encoded = matches!(text, std::borrow::Cow::Owned(_)).then(|| b64_encode(&self.body));
+        let mut result = vec![url, self.status.to_string(), text.into_owned(), cookies];
+        result.extend(encoded);
+        result
+    }
 }
 
 pub struct DomState {
@@ -2245,19 +2279,14 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                       rquickjs::function::Opt(body_opt): rquickjs::function::Opt<String>,
                       rquickjs::function::Opt(headers_raw_opt): rquickjs::function::Opt<String>|
                       -> JsResult<Vec<String>> {
-                    let (doc_url, resolved, href, cookie_hdr, virtual_hit, live_enabled, now_ms) = {
+                    let (doc_url, resolved, href, cookie_hdr, live_enabled, now_ms) = {
                         let dom = st.borrow();
                         if dom.is_closed() {
                             return Err(throw_dom_err(&ctx, DomError::Closed));
                         }
                         if raw_url.starts_with("blob:") {
                             if let Some(resp) = dom.virtual_responses.get(&raw_url) {
-                                return Ok(vec![
-                                    raw_url,
-                                    resp.status.to_string(),
-                                    resp.body.clone(),
-                                    String::new(),
-                                ]);
+                                return Ok(resp.fetch_result(raw_url, String::new()));
                             }
                             return Err(throw_net_err(
                                 &ctx,
@@ -2280,28 +2309,19 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                         let cookie_hdr =
                             dom.cookies
                                 .cookie_header_for_url(&resolved, Some(&doc_url), dom.now_ms);
-                        let virtual_hit = dom
-                            .virtual_responses
-                            .get(&href)
-                            .map(|r| (r.status, r.body.clone()));
+                        if let Some(response) = dom.virtual_responses.get(&href) {
+                            return Ok(response.fetch_result(href, cookie_hdr));
+                        }
                         (
                             doc_url,
                             resolved,
                             href,
                             cookie_hdr,
-                            virtual_hit,
                             dom.live_socket_enabled,
                             dom.now_ms,
                         )
                     };
-                    if let Some((status, body)) = virtual_hit {
-                        Ok(vec![
-                            href,
-                            status.to_string(),
-                            body,
-                            cookie_hdr,
-                        ])
-                    } else if live_enabled {
+                    if live_enabled {
                         use agent_browser_net::{HttpTransport, LiveSocketTransport};
                         let method = method_opt.unwrap_or_else(|| "GET".to_owned());
                         let body_str = body_opt.unwrap_or_default();
@@ -2386,29 +2406,6 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                         } else {
                             Some(body_str.as_bytes())
                         };
-                        fn b64_encode(bytes: &[u8]) -> String {
-                            const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-                            let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-                            for chunk in bytes.chunks(3) {
-                                let b0 = u32::from(chunk[0]);
-                                let b1 = if chunk.len() > 1 { u32::from(chunk[1]) } else { 0 };
-                                let b2 = if chunk.len() > 2 { u32::from(chunk[2]) } else { 0 };
-                                let triple = (b0 << 16) | (b1 << 8) | b2;
-                                out.push(ALPHABET[((triple >> 18) & 0x3F) as usize] as char);
-                                out.push(ALPHABET[((triple >> 12) & 0x3F) as usize] as char);
-                                if chunk.len() > 1 {
-                                    out.push(ALPHABET[((triple >> 6) & 0x3F) as usize] as char);
-                                } else {
-                                    out.push('=');
-                                }
-                                if chunk.len() > 2 {
-                                    out.push(ALPHABET[(triple & 0x3F) as usize] as char);
-                                } else {
-                                    out.push('=');
-                                }
-                            }
-                            out
-                        }
                         let mut transport =
                             LiveSocketTransport::new(std::time::Duration::from_millis(2000));
                         let mut cur_url = resolved.clone();
@@ -2752,7 +2749,7 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                         VirtualResponse {
                             status: 200,
                             headers: Vec::new(),
-                            body: content,
+                            body: content.into_bytes(),
                         },
                     );
                     Ok(())
