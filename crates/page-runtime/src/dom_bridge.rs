@@ -2024,6 +2024,7 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
         })?,
     )?;
     host.set("decodePngPixels", Function::new(ctx.clone(), decode_png_pixels)?)?;
+    host.set("bitmapPixels", Function::new(ctx.clone(), crate::canvas_pixels::bitmap)?)?;
     host.set("canvasStyle", Function::new(ctx.clone(), crate::canvas_pixels::style)?)?;
     host.set("canvasBlendRect", Function::new(ctx.clone(), crate::canvas_pixels::blend_rect)?)?;
     host.set("canvasDrawPixels", Function::new(ctx.clone(), crate::canvas_pixels::draw)?)?;
@@ -8667,6 +8668,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this.#colorSpace = colorSpace;
             this.#width = Number(width) || 0;
             this.#height = Number(height) || 0;
+            // A byte view already contains RGBA8. Matching element types lets
+            // QuickJS snapshot it with a bulk copy instead of converting each byte.
+            if (pixels instanceof Uint8Array)
+                pixels = new Uint8ClampedArray(pixels.buffer,pixels.byteOffset,pixels.byteLength);
             this.#pixels = pixels ? new Uint8ClampedArray(pixels) : new Uint8ClampedArray(this.#width * this.#height * 4);
         }
         close() {
@@ -8847,36 +8852,68 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         return null;
     };
-    globalThis.createImageBitmap = async function(source) {
-        if (!source) throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
-        if (source instanceof globalThis.ImageBitmap) {
-            if (source.width <= 0 || source.height <= 0) throw new DOMException('The source image is detached.', 'InvalidStateError');
-            return new PageImageBitmap(source.width, source.height, source._pixels, source._pixelColorSpace);
+    function bitmapDimension(value) {
+        if (value === undefined) return undefined;
+        const size=Math.trunc(+value);
+        if (!(size>=0 && size<=0xffffffff)) throw new TypeError('Bitmap dimension out of range');
+        return size;
+    }
+    globalThis.createImageBitmap = async function(source, ...args) {
+        if (!source || typeof source !== 'object') throw new TypeError('Expected an image source');
+        const cropped = args.length >= 4;
+        if (args.length > 1 && !cropped) throw new TypeError('Incomplete crop rectangle');
+        let sx=0, sy=0, sw, sh;
+        if (cropped) {
+            [sx,sy,sw,sh] = args.slice(0,4).map(v=>v|0);
+            if (!sw || !sh) throw new RangeError('Empty crop rectangle');
+            if (sw<0) { sx+=sw; sw=-sw; }
+            if (sh<0) { sy+=sh; sh=-sh; }
         }
-        if (source instanceof globalThis.Blob) {
-            const decoded = globalThis.__decodeImageBlobSync(source);
-            if (!decoded) {
-                throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
+        const options = args[cropped ? 4 : 0];
+        if (options!=null && typeof options!=='object' && typeof options!=='function') throw new TypeError('Expected ImageBitmapOptions');
+        let dw,dh,flip=false,pixelated=false;
+        if (options) {
+            const orientation=options.imageOrientation, quality=options.resizeQuality;
+            if (orientation!==undefined && !['flipY','from-image'].includes(String(orientation))) throw new TypeError('Invalid image orientation');
+            if (quality!==undefined && !['pixelated','low','medium','high'].includes(String(quality))) throw new TypeError('Invalid resize quality');
+            dw=bitmapDimension(options.resizeWidth); dh=bitmapDimension(options.resizeHeight);
+            flip=String(orientation)==='flipY'; pixelated=String(quality)==='pixelated';
+        }
+        let w,h,bw,bh,pixels,space='srgb';
+        if (host.isVideoFrame(source)) {
+            w=source.displayWidth; h=source.displayHeight; bw=source.width; bh=source.height;
+            space=source.colorSpace.primaries==='smpte432' ? 'display-p3' : 'srgb';
+            pixels=host.imagePixels(source,space);
+        } else if (isBitmap(source) || isOffscreen(source) || source instanceof HTMLCanvasElement) {
+            w=source.width; h=source.height; pixels=source._pixels; space=source._pixelColorSpace ?? 'srgb';
+        } else if (host.imageDataView(source)) {
+            w=source.width; h=source.height; pixels=host.imageDataBytes(source); space=source.colorSpace;
+        } else if (source instanceof Blob || (source instanceof Element && (source.tagName==='IMG' || source.tagName==='VIDEO'))) {
+            const decoded=source instanceof Blob ? globalThis.__decodeImageBlobSync(source) : source._ensureDecodedImage(true);
+            if (decoded) {
+                w=decoded.width; h=decoded.height; bw=decoded.pixelWidth; bh=decoded.pixelHeight; pixels=decoded.pixels;
+            } else if (source.tagName==='VIDEO') {
+                const track=source.srcObject?.getVideoTracks?.()[0]?._sourceCanvas;
+                if (track) { w=source.videoWidth; h=source.videoHeight; bw=track.width; bh=track.height;
+                    pixels=track._pixels; space=track._pixelColorSpace ?? 'srgb'; }
             }
-            return new globalThis.ImageBitmap(decoded.width, decoded.height, decoded.pixels);
+        } else throw new TypeError('Expected an image source');
+        if (!(w>0 && h>0)) throw new DOMException('Empty or undecodable image','InvalidStateError');
+        bw??=w; bh??=h; sw??=w; sh??=h;
+        dw??=dh===undefined ? sw : Math.ceil(sw*dh/sh);
+        dh??=Math.ceil(sh*dw/sw);
+        if (!dw || !dh || dw*dh>0x3fffffff) throw new DOMException('Invalid bitmap dimensions','InvalidStateError');
+        const direct = !flip && sx===0 && sy===0 && sw===w && sh===h && dw===bw && dh===bh;
+        let bitmap;
+        try { bitmap=new PageImageBitmap(dw,dh,direct ? pixels : null,space); }
+        catch(e) { if (!(e instanceof RangeError)) throw e; throw new DOMException('Bitmap allocation failed','InvalidStateError'); }
+        if (!direct && pixels) {
+            const src=new Uint8Array(pixels.buffer,pixels.byteOffset,pixels.byteLength);
+            const dst=new Uint8Array(bitmap._pixels.buffer);
+            if (!host.bitmapPixels(src,dst,[bw,bh,dw,dh],[sx*bw/w,sy*bh/h,sw*bw/w,sh*bh/h],flip,pixelated))
+                throw new DOMException('Invalid image storage','InvalidStateError');
         }
-        if (source && typeof source._ensureDecodedImage === 'function') {
-            const dec = source._ensureDecodedImage();
-            if (dec && dec.width > 0 && dec.height > 0) {
-                return new globalThis.ImageBitmap(dec.width, dec.height, dec.pixels);
-            }
-            const w = source.naturalWidth || source.videoWidth || source.width || 0;
-            const h = source.naturalHeight || source.videoHeight || source.height || 0;
-            if (w <= 0 || h <= 0) throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
-            return new PageImageBitmap(w, h, source._pixels, source._pixelColorSpace);
-        }
-        if (source && typeof source.width === 'number' && typeof source.height === 'number') {
-            if (source.width <= 0 || source.height <= 0) throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
-            const space = source._pixelColorSpace ?? source.colorSpace;
-            const target = space === 'display-p3' || space?.primaries === 'smpte432' ? 'display-p3' : 'srgb';
-            return new PageImageBitmap(source.width, source.height, host.imagePixels(source,target) || host.imageDataBytes(source) || source.data, target);
-        }
-        throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
+        return bitmap;
     };
 
     const __namedWindowIds = new Set();

@@ -230,3 +230,89 @@ pub(crate) fn draw(
     }
     false
 }
+
+/// Resample the oriented source into a new bitmap. Samples beyond the source
+/// are transparent; filter taps at the edge of the crop stay inside the crop.
+pub(crate) fn bitmap(
+    source: TypedArray<'_, u8>,
+    destination: TypedArray<'_, u8>,
+    List((w, h, dw, dh)): List<(usize, usize, usize, usize)>,
+    List((sx, sy, sw, sh)): List<(f64, f64, f64, f64)>,
+    flip: bool,
+    pixelated: bool,
+) -> bool {
+    let (Some(src), Some(dst)) = (source.as_raw(), destination.as_raw()) else {
+        return false;
+    };
+    let size = |w: usize, h: usize| w.checked_mul(h)?.checked_mul(4);
+    if [w, h, dw, dh].contains(&0)
+        || size(w, h) != Some(src.len())
+        || size(dw, dh) != Some(dst.len())
+        || ![sx, sy, sw, sh].iter().all(|x| x.is_finite())
+        || sw <= 0.
+        || sh <= 0.
+    {
+        return false;
+    }
+    let s = src.cast::<u8>().as_ptr() as usize;
+    let d = dst.cast::<u8>().as_ptr() as usize;
+    if s < d + dst.len() && d < s + src.len() {
+        return false;
+    }
+    // Both non-overlapping views are rooted and no JS runs during sampling.
+    let (src, dst) = unsafe { (src.as_ref(), &mut *dst.as_ptr()) };
+    let sample = |x: i64, y: i64| -> &[u8] {
+        if x < 0 || y < 0 || x as usize >= w || y as usize >= h {
+            return &[0; 4];
+        }
+        let i = (y as usize * w + x as usize) * 4;
+        &src[i..i + 4]
+    };
+    let axis = |i: usize, n: usize, start: f64, span: f64, limit: usize| {
+        let pos = start + (i as f64 + 0.5) * span / n as f64;
+        // Edge extension for upscaling a cropped image.
+        (pos - 0.5)
+            .min((start + span).ceil() - 1.)
+            .max(start.floor())
+            .clamp(-1., limit as f64)
+    };
+    for (y, row) in dst.chunks_exact_mut(dw * 4).enumerate() {
+        let py = axis(if flip { dh - 1 - y } else { y }, dh, sy, sh, h);
+        for (x, p) in row.chunks_exact_mut(4).enumerate() {
+            let px = axis(x, dw, sx, sw, w);
+            let x0 = px.floor() as i64;
+            let y0 = py.floor() as i64;
+            let fx = px - px.floor();
+            let fy = py - py.floor();
+            if pixelated || (fx == 0. && fy == 0.) {
+                p.copy_from_slice(sample(x0 + i64::from(fx >= 0.5), y0 + i64::from(fy >= 0.5)));
+                continue;
+            }
+            // Interpolate premultiplied channels so hidden colors at transparent
+            // edges cannot bleed into the visible image.
+            let mut rgba = [0.; 4];
+            for (x, y, k) in [
+                (x0, y0, (1. - fx) * (1. - fy)),
+                (x0 + 1, y0, fx * (1. - fy)),
+                (x0, y0 + 1, (1. - fx) * fy),
+                (x0 + 1, y0 + 1, fx * fy),
+            ] {
+                let s = sample(x, y);
+                let weight = k * f64::from(s[3]);
+                rgba[3] += weight;
+                for i in 0..3 {
+                    rgba[i] += weight * f64::from(s[i]);
+                }
+            }
+            p[3] = rgba[3].round() as u8;
+            for i in 0..3 {
+                p[i] = if p[3] == 0 {
+                    0
+                } else {
+                    (rgba[i] / rgba[3]).round() as u8
+                };
+            }
+        }
+    }
+    true
+}

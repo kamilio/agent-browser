@@ -34,6 +34,12 @@
   RGB copy fixture passes 354/354 for sRGB and Display P3. The 10-bit
   canvas midtone matches Chromium in sRGB and Display P3; sixteen VideoFrame fixtures
   pass all 627 cases offline, including rotation, image sources and alpha compositing.
+  Nine VideoFrame and ImageBitmap fixtures improved from 45/53 to 53/53,
+  including display-sized frames, out-of-bounds crops and closed bitmap draws.
+  In alternating release runs, 1,000 snapshots of a 320×180 RGBA frame fell
+  from 1,417 to 28 ms; copying bitmaps and drawing opaque frames stayed near
+  27 ms. The resize page still stalls at its first XHR: async load fires inside
+  send(), and a blob response is returned as text. Unsized SVG resizing is open.
   WebGL orientation and RGBX texture readback pass 41/41, closed-frame uploads
   2/2, and source validation and row alignment 4/4. Four textured-quad shader
   cases still fail at attribute binding. PNG transparency and

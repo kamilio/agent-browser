@@ -57,6 +57,24 @@ fn frame_copy_and_canvas_readback_match_reference_colors() {
             const vertical = new OffscreenCanvas(1,2).getContext('2d');
             vertical.drawImage(upright,0,0,1,2);
             check(vertical.getImageData(0,0,1,2).data,[10,0,0,255,40,0,0,255]);
+            // Bitmap crop coordinates use the oriented display size (1x2),
+            // even though the frame holds four coded samples.
+            const flipped = await createImageBitmap(upright,0,0,1,2,{imageOrientation:'flipY'});
+            const turned = new VideoFrame(flipped,{timestamp:0});
+            flipped.close();
+            const turns = new Uint8Array(turned.allocationSize()); await turned.copyTo(turns);
+            check(turns,[40,0,0,255,10,0,0,255]);
+            // Scale two pixels to three. The center mixes transparent blue
+            // with opaque red and must remain red in unpremultiplied storage.
+            const input=new ImageData(Uint8ClampedArray.of(255,0,0,255,0,0,255,0),2,1);
+            const resized=await createImageBitmap(input,{resizeWidth:3,resizeHeight:1});
+            const view=new OffscreenCanvas(3,1).getContext('2d'); view.drawImage(resized,0,0);
+            check(view.getImageData(0,0,3,1).data,[255,0,0,255,255,0,0,128,0,0,0,0]);
+            // Snapshot only the supplied view, independently of the original buffer.
+            const backing=Uint8ClampedArray.of(0,0,0,0,33,67,99,255,0,0,0,0);
+            const snapshot=await createImageBitmap(new ImageData(backing.subarray(4,8),1,1));
+            backing.fill(0); view.drawImage(snapshot,0,0);
+            check(view.getImageData(0,0,1,1).data,[33,67,99,255]);
             const original = new Uint8Array(upright.allocationSize());
             await upright.copyTo(original);
             check(original,[10,0,0,255,10,0,0,255,40,0,0,255,40,0,0,255]);

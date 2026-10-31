@@ -2648,7 +2648,8 @@
                 drawImage(imgSource, ...args) {
                     if (!imgSource) return;
                     const frame = host.isVideoFrame(imgSource);
-                    if (frame && !imgSource.format) throw new DOMException('Closed VideoFrame','InvalidStateError');
+                    if (frame ? !imgSource.format : imgSource instanceof ImageBitmap && !imgSource.width)
+                        throw new DOMException('Closed image source','InvalidStateError');
                     let srcPixels = null;
                     let srcW = 0;
                     let srcH = 0;
