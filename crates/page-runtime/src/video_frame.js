@@ -1,5 +1,5 @@
     let isVideoFrame, copyVideoFrame;
-    const FrameBytes = Uint8Array, FramePixels = Uint8ClampedArray;
+    const FrameBytes = Uint8Array, FramePixels = Uint8ClampedArray, FrameWords = Uint32Array;
     const writeFrameBytes = Function.prototype.call.bind(FrameBytes.prototype.set);
     const frameResource = Symbol();
     const frameBuffer = Function.prototype.call.bind(Object.getOwnPropertyDescriptor(Object.getPrototypeOf(FrameBytes.prototype), 'buffer').get);
@@ -21,6 +21,11 @@
         get bottom() { return Math.max(this.#y,this.#y+this.#height); }
         toJSON() { const {x,y,width,height,top,right,bottom,left}=this; return {x,y,width,height,top,right,bottom,left}; }
     };
+    function frameRotation(value) {
+        const degrees = +value;
+        if (!Number.isFinite(degrees)) throw new TypeError('Invalid frame rotation');
+        return (Math.round((degrees % 360) / 90) * 90 + 360) % 360;
+    }
     function frameRect(rect, format, width, height) {
         const x = Math.trunc(rect.x ?? 0), y = Math.trunc(rect.y ?? 0);
         const w = Math.trunc(rect.width ?? 0), h = Math.trunc(rect.height ?? 0);
@@ -140,11 +145,23 @@
                 const r = source.#resource;
                 if (!r) return null;
                 const pixels = frameRgba(r,target);
-                if (!r.visible) return pixels;
+                if (!r.visible && !r.rotation && !r.flip) return pixels;
                 if (target === 'srgb' && r.visiblePixels) return r.visiblePixels;
-                const rect = r.visible;
-                const out = new FramePixels(rect.width*rect.height*4);
-                copyFramePlanes(out,framePlanes('RGBA',rect.width,rect.height),pixels,framePlanes('RGBA',r.width,r.height,null,rect));
+                const w = r.visible?.width ?? r.width, h = r.visible?.height ?? r.height;
+                const out = new FramePixels(w*h*4);
+                if (r.rotation || r.flip) {
+                    const src = new FrameWords(frameBuffer(pixels),frameOffset(pixels),r.width*r.height);
+                    const dst = new FrameWords(frameBuffer(out));
+                    const left = r.visible?.x ?? 0, top = r.visible?.y ?? 0;
+                    const stride = r.rotation % 180 ? h : w;
+                    for (let y=0; y<h; ++y) for (let x=0; x<w; ++x) {
+                        const dx = r.rotation===90 ? h-1-y : r.rotation===180 ? w-1-x : r.rotation===270 ? y : x;
+                        const dy = r.rotation===90 ? x : r.rotation===180 ? h-1-y : r.rotation===270 ? w-1-x : y;
+                        dst[dy*stride + (r.flip ? stride-1-dx : dx)] = src[(top+y)*r.width+left+x];
+                    }
+                } else {
+                    copyFramePlanes(out,framePlanes('RGBA',w,h),pixels,framePlanes('RGBA',r.width,r.height,null,r.visible));
+                }
                 if (target === 'srgb') r.visiblePixels = out;
                 return out;
             };
@@ -168,12 +185,15 @@
             if (data && typeof data === 'object' && #resource in data) {
                 if (!data.#resource) throw new DOMException('Closed VideoFrame', 'InvalidStateError');
                 this.#resource = data.#resource;
-                if (init.visibleRect !== undefined || init.displayWidth !== undefined || init.displayHeight !== undefined) {
+                if (init.rotation !== undefined || init.flip !== undefined || init.visibleRect !== undefined || init.displayWidth !== undefined || init.displayHeight !== undefined) {
                     const r = data.#resource;
                     const visible = init.visibleRect === undefined ? r.visible : frameRect(init.visibleRect,r.format,r.width,r.height);
-                    this.#resource = {...r, visible, visiblePixels:null, publicRect:null,
-                        displayWidth:Number(init.displayWidth ?? Math.round(r.displayWidth*(visible?.width ?? r.width)/(r.visible?.width ?? r.width))),
-                        displayHeight:Number(init.displayHeight ?? Math.round(r.displayHeight*(visible?.height ?? r.height)/(r.visible?.height ?? r.height)))};
+                    const delta = frameRotation(init.rotation ?? 0);
+                    const rotation = (r.rotation + (r.flip ? 360-delta : delta)) % 360;
+                    const swap = rotation % 180;
+                    this.#resource = {...r, visible, rotation, flip:r.flip !== Boolean(init.flip), visiblePixels:null, publicRect:null,
+                        displayWidth:Number((swap ? init.displayHeight : init.displayWidth) ?? Math.round(r.displayWidth*(visible?.width ?? r.width)/(r.visible?.width ?? r.width))),
+                        displayHeight:Number((swap ? init.displayWidth : init.displayHeight) ?? Math.round(r.displayHeight*(visible?.height ?? r.height)/(r.visible?.height ?? r.height)))};
                     this.#validateDisplay(init);
                 }
                 if (init.alpha === 'discard') this.#resource = discardFrameAlpha(this.#resource);
@@ -213,12 +233,14 @@
             if (!raw && format === 'RGBA') bytes = pixels ? new FrameBytes(pixels) : new FrameBytes(width*height*4);
             if (format.endsWith('X') && bytes) for (let i=3; i<bytes.length; i+=4) bytes[i]=255;
             const rgb = /^(RGB|BGR)/.test(format);
+            const rotation = frameRotation(init.rotation ?? 0);
+            const swap = rotation % 180;
             this.#resource = {
-                bytes, visible,
+                bytes, visible, rotation, flip:Boolean(init.flip),
                 pixels: owned === frameResource ? pixels : null,
                 format, width, height,
-                displayWidth:init.displayWidth === undefined ? visible?.width ?? width : Number(init.displayWidth),
-                displayHeight:init.displayHeight === undefined ? visible?.height ?? height : Number(init.displayHeight),
+                displayWidth:Number((swap ? init.displayHeight : init.displayWidth) ?? visible?.width ?? width),
+                displayHeight:Number((swap ? init.displayWidth : init.displayHeight) ?? visible?.height ?? height),
                 colorSpace:Object.freeze({...(init.colorSpace ?? {primaries:!raw && source?._pixelColorSpace === 'display-p3' ? 'smpte432' : 'bt709',transfer:rgb?"iec61966-2-1":"bt709",matrix:rgb?"rgb":"bt709",fullRange:rgb})})
             };
             this.#validateDisplay(init);
@@ -240,10 +262,12 @@
         get format() { return this.#resource?.format ?? null; }
         get codedWidth() { return this.#resource?.width ?? 0; }
         get codedHeight() { return this.#resource?.height ?? 0; }
-        get displayWidth() { return this.#resource?.displayWidth ?? 0; }
-        get displayHeight() { return this.#resource?.displayHeight ?? 0; }
-        get width() { return this.#resource?.visible?.width ?? this.codedWidth; }
-        get height() { return this.#resource?.visible?.height ?? this.codedHeight; }
+        get rotation() { return this.#resource?.rotation ?? 0; }
+        get flip() { return this.#resource?.flip ?? false; }
+        get displayWidth() { const r=this.#resource; return r ? r.rotation % 180 ? r.displayHeight : r.displayWidth : 0; }
+        get displayHeight() { const r=this.#resource; return r ? r.rotation % 180 ? r.displayWidth : r.displayHeight : 0; }
+        get width() { const r=this.#resource; return r ? r.rotation % 180 ? r.visible?.height ?? r.height : r.visible?.width ?? r.width : 0; }
+        get height() { const r=this.#resource; return r ? r.rotation % 180 ? r.visible?.width ?? r.width : r.visible?.height ?? r.height : 0; }
         get timestamp() { return this.#timestamp; }
         get duration() { return this.#duration; }
         get colorSpace() { return this.#resource?.colorSpace ?? closedFrameColor; }

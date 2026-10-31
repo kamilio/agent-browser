@@ -52,6 +52,14 @@ fn frame_copy_and_canvas_readback_match_reference_colors() {
             const crop = new OffscreenCanvas(1,1).getContext('2d');
             crop.drawImage(scaled,1,0,1,1,0,0,1,1);
             check(crop.getImageData(0,0,1,1).data,[40,0,0,255]);
+            // Rotation followed by a horizontal flip transposes these two pixels.
+            const upright = new VideoFrame(scaled,{rotation:90,flip:true});
+            const vertical = new OffscreenCanvas(1,2).getContext('2d');
+            vertical.drawImage(upright,0,0,1,2);
+            check(vertical.getImageData(0,0,1,2).data,[10,0,0,255,40,0,0,255]);
+            const original = new Uint8Array(upright.allocationSize());
+            await upright.copyTo(original);
+            check(original,[10,0,0,255,10,0,0,255,40,0,0,255,40,0,0,255]);
             // This P3 green is outside sRGB: routing a bitmap through sRGB loses it.
             const canvas = new OffscreenCanvas(1,1), wide=canvas.getContext('2d',{colorSpace:'display-p3'});
             const green = wide.createImageData(1,1); green.data.set([0,255,0,255]);
