@@ -127,8 +127,8 @@ fn is_block_tag(tag: &str) -> bool {
     )
 }
 
-fn adjust_svg_tag_name(tag: &str) -> &str {
-    match tag {
+fn adjust_svg_tag_name(tag: &mut String) {
+    let adjusted = match tag.as_str() {
         "altglyph" => "altGlyph",
         "altglyphdef" => "altGlyphDef",
         "altglyphitem" => "altGlyphItem",
@@ -166,8 +166,10 @@ fn adjust_svg_tag_name(tag: &str) -> &str {
         "lineargradient" => "linearGradient",
         "radialgradient" => "radialGradient",
         "textpath" => "textPath",
-        _ => tag,
-    }
+        _ => return,
+    };
+    tag.clear();
+    tag.push_str(adjusted);
 }
 
 fn adjust_svg_attr_name(name: &str) -> &str {
@@ -940,7 +942,9 @@ fn build_tree(
                     }
                 }
                 let (parent_id, before_id) =
-                    resolve_insertion_location(tree, &stack[scope..], &tag_names, true)?;
+                    resolve_insertion_location(tree, &stack[scope..], &tag_names, || {
+                        !data.bytes().all(|b| b.is_ascii_whitespace())
+                    })?;
                 tree.insert_parser_text(parent_id, before_id, data)?;
             }
             HtmlToken::StartTag {
@@ -1035,36 +1039,10 @@ fn build_tree(
                 // Implicit end-tag rules in HTML namespace
                 let mut current_ns = stack.last().map_or(HTML_NAMESPACE, |e| e.namespace);
                 if current_ns != HTML_NAMESPACE {
-                    let integration = |entry: &StackEntry| {
-                        let tag = tag_names[entry.tag_index].as_str();
-                        if entry.namespace == SVG_NAMESPACE {
-                            return matches!(tag, "foreignObject" | "desc" | "title");
-                        }
-                        if entry.namespace == MATHML_NAMESPACE && tag == "annotation-xml" {
-                            let id = fragment_ctx
-                                .filter(|c| c.0 == entry.id)
-                                .map_or(entry.id, |c| c.1);
-                            return tree
-                                .get(id)
-                                .ok()
-                                .and_then(|n| n.get_attribute("encoding"))
-                                .is_some_and(|v| {
-                                    v.eq_ignore_ascii_case("text/html")
-                                        || v.eq_ignore_ascii_case("application/xhtml+xml")
-                                });
-                        }
-                        false
-                    };
-                    let math_text = |entry: &StackEntry| {
-                        entry.namespace == MATHML_NAMESPACE
-                            && matches!(
-                                tag_names[entry.tag_index].as_str(),
-                                "mi" | "mo" | "mn" | "ms" | "mtext"
-                            )
-                    };
                     let top = stack.last().unwrap();
-                    if integration(top)
-                        || (math_text(top) && !matches!(name.as_str(), "mglyph" | "malignmark"))
+                    if html_integration_point(top, &tag_names, tree, fragment_ctx)
+                        || (math_text_point(top, &tag_names)
+                            && !matches!(name.as_str(), "mglyph" | "malignmark"))
                         || (current_ns == MATHML_NAMESPACE
                             && tag_names[top.tag_index] == "annotation-xml"
                             && name == "svg")
@@ -1120,13 +1098,7 @@ fn build_tree(
                             .iter()
                             .any(|(k, _)| matches!(k.as_str(), "color" | "face" | "size")))
                     {
-                        while stack.len() > 1
-                            && stack.last().is_some_and(|e| {
-                                e.namespace != HTML_NAMESPACE && !integration(e) && !math_text(e)
-                            })
-                        {
-                            stack.pop();
-                        }
+                        leave_foreign_content(&mut stack, &tag_names, tree, fragment_ctx);
                         current_ns = HTML_NAMESPACE;
                     }
                 }
@@ -1146,8 +1118,9 @@ fn build_tree(
                     if is_block_tag(&name)
                         && (name != "table"
                             || fragment_mode.unwrap_or_else(|| tree.mode()) != DocumentMode::Quirks)
+                        && let Some(pos) = paragraph_in_button_scope(&stack, &tag_names)
                     {
-                        close_if_in_button_scope(&mut stack, &tag_names, "p");
+                        stack.truncate(pos);
                     }
                     match name.as_str() {
                         "li" => close_open_element_before_list(&mut stack, &tag_names, &["li"]),
@@ -1233,14 +1206,8 @@ fn build_tree(
                     current_ns
                 };
 
-                let adjusted_tag = if element_ns == SVG_NAMESPACE {
-                    adjust_svg_tag_name(&name)
-                } else {
-                    &name
-                };
-
-                let is_foster_candidate = element_ns == HTML_NAMESPACE
-                    && !matches!(
+                let is_foster_candidate = || {
+                    !matches!(
                         name.as_str(),
                         "thead"
                             | "tbody"
@@ -1254,7 +1221,8 @@ fn build_tree(
                             | "script"
                             | "style"
                             | "template"
-                    );
+                    )
+                };
                 let (parent_id, before_id) = resolve_insertion_location(
                     tree,
                     &stack[scope..],
@@ -1262,12 +1230,34 @@ fn build_tree(
                     is_foster_candidate,
                 )?;
 
-                let el_id = tree.create_element_from_parts(
-                    Some(element_ns),
-                    None,
-                    adjusted_tag.to_owned(),
-                )?;
-                if adjusted_tag == "script" {
+                let mut local = name;
+                if element_ns == SVG_NAMESPACE {
+                    adjust_svg_tag_name(&mut local);
+                }
+                let adjusted_tag = local.as_str();
+                ignore_next_lf = element_ns == HTML_NAMESPACE
+                    && matches!(adjusted_tag, "pre" | "listing" | "textarea");
+
+                let effective_void = (element_ns == HTML_NAMESPACE && is_void_tag(adjusted_tag))
+                    || (element_ns != HTML_NAMESPACE && self_closing);
+                let tag_index = if !effective_void {
+                    if element_ns == HTML_NAMESPACE && adjusted_tag == "template" {
+                        templates.push(stack.len());
+                    }
+                    Some(intern_tag(&mut tag_names, adjusted_tag))
+                } else {
+                    None
+                };
+                let is_input = element_ns == HTML_NAMESPACE && adjusted_tag == "input";
+                let is_script = adjusted_tag == "script";
+                if element_ns == HTML_NAMESPACE
+                    && is_html_text_tag(adjusted_tag)
+                    && (scripting || adjusted_tag != "noscript")
+                {
+                    tokens.text_tag = Some(local.clone());
+                }
+                let el_id = tree.create_element_from_parts(Some(element_ns), None, local)?;
+                if is_script {
                     if matches!(element_ns, HTML_NAMESPACE | SVG_NAMESPACE)
                         && is_fragment
                         && scripts.is_none()
@@ -1280,7 +1270,7 @@ fn build_tree(
                         ids.push(el_id);
                     }
                 }
-                if !is_fragment && name == "script" {
+                if !is_fragment && is_script {
                     let span = &source[last..tokens.pos];
                     let mut breaks = span.match_indices('\n');
                     if let Some((at, _)) = breaks.next_back() {
@@ -1295,6 +1285,8 @@ fn build_tree(
                 for (attr_k, attr_v) in attributes {
                     let final_k = if element_ns == SVG_NAMESPACE {
                         adjust_svg_attr_name(&attr_k)
+                    } else if element_ns == MATHML_NAMESPACE && attr_k == "definitionurl" {
+                        "definitionURL"
                     } else {
                         attr_k.as_str()
                     };
@@ -1305,31 +1297,16 @@ fn build_tree(
                     };
                     tree.set_parser_attribute(el_id, namespace, final_k, &attr_v)?;
                 }
-                if element_ns == HTML_NAMESPACE && adjusted_tag == "input" {
+                if is_input {
                     tree.reset_input_value(el_id)?;
                 }
                 tree.insert(parent_id, el_id, before_id)?;
-                ignore_next_lf = element_ns == HTML_NAMESPACE
-                    && matches!(adjusted_tag, "pre" | "listing" | "textarea");
-
-                let effective_void = (element_ns == HTML_NAMESPACE && is_void_tag(adjusted_tag))
-                    || (element_ns != HTML_NAMESPACE && self_closing);
-                if !effective_void {
-                    if element_ns == HTML_NAMESPACE && adjusted_tag == "template" {
-                        templates.push(stack.len());
-                    }
-                    let tag_idx = intern_tag(&mut tag_names, adjusted_tag);
+                if let Some(tag_index) = tag_index {
                     stack.push(StackEntry {
                         id: el_id,
-                        tag_index: tag_idx,
+                        tag_index,
                         namespace: element_ns,
                     });
-                }
-                if element_ns == HTML_NAMESPACE
-                    && is_html_text_tag(&name)
-                    && (scripting || name != "noscript")
-                {
-                    tokens.text_tag = Some(name);
                 }
             }
             HtmlToken::EndTag { name } => {
@@ -1382,19 +1359,32 @@ fn build_tree(
                         _ => continue,
                     }
                 }
+                if matches!(name.as_str(), "p" | "br")
+                    && stack.last().is_some_and(|e| e.namespace != HTML_NAMESPACE)
+                {
+                    leave_foreign_content(&mut stack, &tag_names, tree, fragment_ctx);
+                }
                 if name == "br" {
                     let (parent_id, before_id) =
-                        resolve_insertion_location(tree, &stack[scope..], &tag_names, true)?;
+                        resolve_insertion_location(tree, &stack[scope..], &tag_names, || true)?;
                     let br = tree.create_element("br")?;
                     tree.insert(parent_id, br, before_id)?;
                     continue;
                 }
-                let position = stack[scope..].iter().rposition(|e| {
-                    let open = &tag_names[e.tag_index];
-                    open == &name
-                        || (e.namespace == SVG_NAMESPACE && open.eq_ignore_ascii_case(&name))
-                });
-                if let Some(pos) = position.map(|i| scope + i) {
+                let position = if name == "p" {
+                    paragraph_in_button_scope(&stack, &tag_names)
+                } else {
+                    stack[scope..]
+                        .iter()
+                        .rposition(|e| {
+                            let open = &tag_names[e.tag_index];
+                            open == &name
+                                || (e.namespace == SVG_NAMESPACE
+                                    && open.eq_ignore_ascii_case(&name))
+                        })
+                        .map(|i| scope + i)
+                };
+                if let Some(pos) = position {
                     if pos > 0 || !is_fragment {
                         if name == "script"
                             && pos + 1 == stack.len()
@@ -1412,7 +1402,7 @@ fn build_tree(
                     }
                 } else if name == "p" {
                     let (parent_id, before_id) =
-                        resolve_insertion_location(tree, &stack[scope..], &tag_names, true)?;
+                        resolve_insertion_location(tree, &stack[scope..], &tag_names, || true)?;
                     let p = tree.create_element("p")?;
                     tree.insert(parent_id, p, before_id)?;
                 }
@@ -1458,15 +1448,15 @@ fn resolve_insertion_location(
     tree: &DocumentTree,
     stack: &[StackEntry],
     tag_names: &[String],
-    allow_foster: bool,
+    allow_foster: impl FnOnce() -> bool,
 ) -> Result<(NodeId, Option<NodeId>), DomError> {
     let Some(top) = stack.last() else {
         return Ok((tree.root(), None));
     };
     let top_tag = tag_names[top.tag_index].as_str();
-    if allow_foster
+    if matches!(top_tag, "table" | "tbody" | "thead" | "tfoot" | "tr")
         && top.namespace == HTML_NAMESPACE
-        && matches!(top_tag, "table" | "tbody" | "thead" | "tfoot" | "tr")
+        && allow_foster()
         && let Some(table_idx) = stack
             .iter()
             .rposition(|e| e.namespace == HTML_NAMESPACE && tag_names[e.tag_index] == "table")
@@ -1479,29 +1469,89 @@ fn resolve_insertion_location(
     Ok((insertion_target(tree, top, top_tag)?, None))
 }
 
-fn close_if_in_button_scope(stack: &mut Vec<StackEntry>, tag_names: &[String], target: &str) {
+fn math_text_point(entry: &StackEntry, names: &[String]) -> bool {
+    entry.namespace == MATHML_NAMESPACE
+        && matches!(
+            names[entry.tag_index].as_str(),
+            "mi" | "mo" | "mn" | "ms" | "mtext"
+        )
+}
+
+fn html_integration_point(
+    entry: &StackEntry,
+    names: &[String],
+    tree: &DocumentTree,
+    fragment_ctx: Option<(NodeId, NodeId)>,
+) -> bool {
+    let tag = names[entry.tag_index].as_str();
+    if entry.namespace == SVG_NAMESPACE {
+        return matches!(tag, "foreignObject" | "desc" | "title");
+    }
+    if entry.namespace == MATHML_NAMESPACE && tag == "annotation-xml" {
+        let id = fragment_ctx
+            .filter(|c| c.0 == entry.id)
+            .map_or(entry.id, |c| c.1);
+        return tree
+            .get(id)
+            .ok()
+            .and_then(|n| n.get_attribute("encoding"))
+            .is_some_and(|v| {
+                v.eq_ignore_ascii_case("text/html")
+                    || v.eq_ignore_ascii_case("application/xhtml+xml")
+            });
+    }
+    false
+}
+
+fn leave_foreign_content(
+    stack: &mut Vec<StackEntry>,
+    names: &[String],
+    tree: &DocumentTree,
+    fragment_ctx: Option<(NodeId, NodeId)>,
+) {
+    while stack.len() > 1
+        && stack.last().is_some_and(|e| {
+            e.namespace != HTML_NAMESPACE
+                && !math_text_point(e, names)
+                && !html_integration_point(e, names, tree, fragment_ctx)
+        })
+    {
+        stack.pop();
+    }
+}
+
+fn paragraph_in_button_scope(stack: &[StackEntry], names: &[String]) -> Option<usize> {
     for idx in (1..stack.len()).rev() {
-        let tag = tag_names[stack[idx].tag_index].as_str();
-        if tag == target {
-            stack.truncate(idx);
-            return;
-        }
-        if matches!(
-            tag,
-            "applet"
-                | "caption"
-                | "html"
-                | "table"
-                | "td"
-                | "th"
-                | "marquee"
-                | "object"
-                | "template"
-                | "button"
-        ) {
-            return;
+        let entry = &stack[idx];
+        let tag = names[entry.tag_index].as_str();
+        if entry.namespace == HTML_NAMESPACE {
+            if tag == "p" {
+                return Some(idx);
+            }
+            if matches!(
+                tag,
+                "applet"
+                    | "caption"
+                    | "html"
+                    | "table"
+                    | "td"
+                    | "th"
+                    | "marquee"
+                    | "object"
+                    | "template"
+                    | "button"
+            ) {
+                break;
+            }
+        } else if math_text_point(entry, names)
+            || (entry.namespace == MATHML_NAMESPACE && tag == "annotation-xml")
+            || (entry.namespace == SVG_NAMESPACE
+                && matches!(tag, "foreignObject" | "desc" | "title"))
+        {
+            break;
         }
     }
+    None
 }
 
 fn close_open_element_before_list(

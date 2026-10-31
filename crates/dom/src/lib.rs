@@ -2514,7 +2514,7 @@ pub fn foreign_attribute_namespace(name: &str) -> Option<AttributeNamespace> {
         });
     }
     let (prefix, local) = name.split_once(':')?;
-    if prefix == "xml" && matches!(local, "base" | "lang" | "space") {
+    if prefix == "xml" && matches!(local, "lang" | "space") {
         return Some(AttributeNamespace {
             namespace_uri: XML_NAMESPACE,
             prefix: Some(prefix.to_owned()),

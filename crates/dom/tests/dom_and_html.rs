@@ -6,6 +6,32 @@ use agent_browser_dom::{
 };
 
 #[test]
+fn foreign_end_tags_use_the_fragment_context_and_paragraph_scope() {
+    let mut tree = DocumentTree::new("about:blank", None).unwrap();
+    let context = tree.create_element("div").unwrap();
+    for (markup, expected) in [
+        (
+            "<p><math><annotation-xml></p>x",
+            "<p><math><annotation-xml></annotation-xml></math></p>x",
+        ),
+        (
+            "<p><math><annotation-xml encoding=text/html></p>x",
+            "<p><math><annotation-xml encoding=\"text/html\"><p></p>x</annotation-xml></math></p>",
+        ),
+        (
+            "<svg><g></br><span>x",
+            "<svg><g></g></svg><br><span>x</span>",
+        ),
+    ] {
+        set_inner_html(&mut tree, context, markup).unwrap();
+        assert_eq!(
+            serialize_html(&tree, context, false, None).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
 fn secondary_doctype_identifiers_respect_the_shared_text_budget() {
     let mut tree = DocumentTree::new(
         "about:blank",

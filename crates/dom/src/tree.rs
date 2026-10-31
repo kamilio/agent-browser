@@ -1782,6 +1782,7 @@ impl DocumentTree {
             ));
         }
         if let Some(before) = before_id
+            && parent.children.last() != Some(&before)
             && !parent.children.contains(&before)
         {
             return Err(DomError::NotFound(
@@ -1930,9 +1931,17 @@ impl DocumentTree {
                 old_parent_node.children.retain(|&c| c != inc_id);
             }
             let parent_node = self.nodes.get_mut(&parent_id).unwrap();
-            if let Some(before) = before_id
-                && let Some(idx) = parent_node.children.iter().position(|&c| c == before)
-            {
+            if let Some(before) = before_id {
+                // Foster-parented nodes usually precede the last child (the open table).
+                let idx = if parent_node.children.last() == Some(&before) {
+                    parent_node.children.len() - 1
+                } else {
+                    parent_node
+                        .children
+                        .iter()
+                        .position(|&c| c == before)
+                        .unwrap_or(parent_node.children.len())
+                };
                 parent_node.children.insert(idx, inc_id);
             } else {
                 parent_node.children.push(inc_id);

@@ -40,13 +40,16 @@
   112/112 XML element cases and 26/26 Document.body cases. Two XMLSerializer
   namespace assertions and five scripting-dependent noscript cases still fail.
   The named character reference fixture passes 2,231/2,231 (321 before).
-  Across 61 offline html5lib URL variants, 1,428/1,945 pass (1,394 before),
+  Across 61 offline html5lib URL variants, 1,469/1,945 pass (1,428 before),
   with no prior pass lost. Ordinary document parsing passes all 37 doctype and
   four quirks tree cases. Fragments use the context document’s mode for tables;
   streaming still uses html5ever’s rule for empty HTML 4.01 system identifiers.
-  In 35 paired release runs, ordinary parsing used 0.39 ms less CPU per 150
-  documents; the three other workloads also held or improved. Live Zoom captured
-  both cameras and 3.89/3.82 audible seconds with zero gap in either direction.
+  SVG and MathML roots precede the table when foster-parented; HTML-only
+  whitespace stays inside. Paragraph scope respects foreign namespaces.
+  Both foreign-context and DOM-property fixtures pass (5/5). In 35 paired
+  release runs, 180 ordinary, foreign and mixed-table documents used 0.53,
+  0.30 and 0.54 ms less CPU respectively. Live Zoom captured both cameras
+  and 4.00/4.03 audible seconds with zero gap in either direction.
   No bots remained and both browsers exited. Tokenized attributes retain their
   names and a DOM budget error stops parsing instead of dropping the attribute.
   CDATA now passes 23/23 document and 15/15 fragment cases; the adjusted
