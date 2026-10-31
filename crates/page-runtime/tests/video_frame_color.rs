@@ -123,3 +123,49 @@ fn frame_copy_and_canvas_readback_match_reference_colors() {
         "pass"
     );
 }
+
+#[test]
+fn framebuffer_reads_the_attached_texture_after_the_source_frame_closes() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "",
+        "https://color.test/",
+        None,
+    )
+    .unwrap();
+    let result = page.evaluate_to_string(r#"(() => {
+        const gl = new OffscreenCanvas(2,2).getContext('webgl');
+        const t = gl.createTexture(), fb = gl.createFramebuffer();
+        gl.bindTexture(gl.TEXTURE_2D,t);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,2,2,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+        const frame = new VideoFrame(Uint8Array.of(200,80,40,128, 10,20,30,255),
+                                    {format:'RGBA',codedWidth:1,codedHeight:2,timestamp:0});
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+        gl.texSubImage2D(gl.TEXTURE_2D,0,1,0,gl.RGBA,gl.UNSIGNED_BYTE,frame);
+        frame.close();
+        gl.bindTexture(gl.TEXTURE_2D,null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
+        const bytes = new Uint8Array(8);
+        gl.readPixels(1,0,1,2,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+        const uploaded = String(bytes);
+        gl.clearColor(0,1,0,0.5);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.readPixels(-1,1,2,1,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+        const cleared = String(bytes);
+        gl.deleteTexture(t);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT)
+            throw Error('deleted attachment still bound');
+        if (gl.getError() !== gl.NO_ERROR) throw Error('unexpected upload or read error');
+        gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+        if (gl.getError() !== gl.INVALID_FRAMEBUFFER_OPERATION) throw Error('incomplete read accepted');
+        return uploaded+';'+cleared;
+    })()"#, "framebuffer.js", timeout).unwrap();
+    assert_eq!(result, "10,20,30,255,100,40,20,128;0,0,0,0,0,255,0,128");
+}

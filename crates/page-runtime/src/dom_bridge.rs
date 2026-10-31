@@ -7915,6 +7915,81 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
             return { buf: canvasEl._pixels, w, h, rawW, rawH };
         };
+        const textures = new WeakMap(), framebuffers = new WeakMap();
+        let framebuffer = null, flipY = false, premultiply = false, alignment = 4, error = 0;
+        const fail = code => { if (!error) error = code; };
+        const attachment = () => framebuffers.get(framebuffer)?.image;
+        const renderTarget = () => {
+            if (!framebuffer) return ensureGlPixels();
+            const slot = attachment();
+            const image = slot?.levels.get(slot.level);
+            if (!image?.width || !image.height) { fail(0x0506); return null; }
+            return {buf:image.data,w:image.width,h:image.height,rawW:image.width,rawH:image.height,format:image.format};
+        };
+        // Store RGB and RGBA color levels as RGBA rows in GL coordinate order.
+        // Snapshot DOM sources: closing a frame or repainting a canvas cannot
+        // change an existing texture. Typed-array uploads already use GL order.
+        function isTextureSource(source) {
+            return source !== null && typeof source === 'object' && (
+                host.isVideoFrame(source) || source instanceof OffscreenCanvas || source instanceof ImageBitmap ||
+                (source instanceof Element && ['CANVAS','IMG','VIDEO'].includes(source.tagName)) ||
+                (typeof ImageData === 'function' && source instanceof ImageData));
+        }
+        function uploadColor(gl,target,level,format,type,source,width,height,x,y,sub,dom) {
+            if (target !== gl.TEXTURE_2D || type !== gl.UNSIGNED_BYTE ||
+                (format !== gl.RGB && format !== gl.RGBA)) return fail(gl.INVALID_ENUM);
+            level |= 0; x |= 0; y |= 0;
+            const levels = textures.get(gl._boundUnits[gl._activeUnit]);
+            if (!levels) return fail(gl.INVALID_OPERATION);
+            let pixels = source, rowWidth = width;
+            if (dom) {
+                const decoded = source?.tagName === 'IMG' ? source._ensureDecodedImage(true) : null;
+                const image = source.tagName === 'VIDEO' ? source.srcObject?.getVideoTracks?.()[0]?._sourceCanvas : source;
+                rowWidth = decoded?.width ?? image?.width;
+                const sourceHeight = decoded?.height ?? image?.height;
+                pixels = decoded?.pixels ?? host.imagePixels(image) ?? image?.data;
+                if (!rowWidth || !sourceHeight || (!pixels && source.tagName !== 'CANVAS' && !(source instanceof OffscreenCanvas)))
+                    return fail(gl.INVALID_OPERATION);
+                width ??= rowWidth;
+                height ??= sourceHeight;
+                if (width > rowWidth || height > sourceHeight) return fail(gl.INVALID_OPERATION);
+            }
+            if (!Number.isInteger(level) || level < 0 || level > 14 ||
+                !Number.isInteger(width) || !Number.isInteger(height) || width < 0 || height < 0 ||
+                width > (16384 >> level) || height > (16384 >> level)) return fail(gl.INVALID_VALUE);
+            const channels = dom || format === gl.RGBA ? 4 : 3;
+            const stride = dom ? rowWidth*4 : Math.ceil(width*channels/alignment)*alignment;
+            if (pixels && (!ArrayBuffer.isView(pixels) || pixels.BYTES_PER_ELEMENT !== 1 ||
+                (height && pixels.byteLength < (height-1)*stride + width*channels))) return fail(gl.INVALID_OPERATION);
+            let image;
+            if (sub) {
+                image = levels.get(level);
+                if (!image || image.format !== format) return fail(gl.INVALID_OPERATION);
+                if (x < 0 || y < 0 || x+width > image.width || y+height > image.height) return fail(gl.INVALID_VALUE);
+                if (!pixels && !dom) return fail(gl.INVALID_VALUE);
+            } else {
+                let data;
+                try { data = new Uint8Array(width*height*4); } catch (_) { return fail(gl.OUT_OF_MEMORY); }
+                image = {data,width,height,format};
+                levels.set(level,image);
+            }
+            const dst = image.data, rgb = format === gl.RGB;
+            if (!pixels && !rgb && !sub) return;
+            if (pixels && !rgb && (!dom || (!flipY && !premultiply)) && x === 0 && width === image.width && stride === width*4) {
+                dst.set(pixels.subarray(0,width*height*4),y*image.width*4);
+                return;
+            }
+            for (let row=0; row<height; row++) {
+                let i = (dom && flipY ? height-1-row : row)*stride;
+                let j = ((y+row)*image.width+x)*4;
+                for (let col=0; col<width; col++,i+=channels,j+=4) {
+                    const alpha = !pixels ? 0 : channels === 4 ? pixels[i+3] : 255;
+                    for (let c=0; c<3; c++) dst[j+c] = !pixels ? 0 :
+                        dom && premultiply ? Math.round(pixels[i+c]*alpha/255) : pixels[i+c];
+                    dst[j+3] = rgb ? 255 : alpha;
+                }
+            }
+        }
         const gl = Object.create(globalThis.WebGL2RenderingContext.prototype);
         Object.assign(gl, {
             canvas: canvasEl,
@@ -7940,7 +8015,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             RG8: 0x822B,
             RGBA: 0x1908,
             UNSIGNED_BYTE: 0x1401,
-            UNPACK_ALIGNMENT: 0x0CF5,
+            RGB: 0x1907, RGB8: 0x8051, RGBA8: 0x8058, FRAMEBUFFER: 0x8D40, FRAMEBUFFER_BINDING: 0x8CA6, COLOR_ATTACHMENT0: 0x8CE0,
+            FRAMEBUFFER_COMPLETE: 0x8CD5, FRAMEBUFFER_INCOMPLETE_ATTACHMENT: 0x8CD6, FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT: 0x8CD7,
+            NO_ERROR: 0, INVALID_ENUM: 0x0500, INVALID_VALUE: 0x0501, INVALID_OPERATION: 0x0502,
+            INVALID_FRAMEBUFFER_OPERATION: 0x0506, OUT_OF_MEMORY: 0x0505,
+            TEXTURE_MIN_FILTER: 0x2801, TEXTURE_MAG_FILTER: 0x2800, TEXTURE_WRAP_S: 0x2802, TEXTURE_WRAP_T: 0x2803,
+            NEAREST: 0x2600, CLAMP_TO_EDGE: 0x812F, TEXTURE_BINDING_2D: 0x8069,
+            UNPACK_FLIP_Y_WEBGL: 0x9240, UNPACK_PREMULTIPLY_ALPHA_WEBGL: 0x9241, UNPACK_ALIGNMENT: 0x0CF5,
             _activeUnit: 0,
             _boundUnits: [null, null, null, null, null, null, null, null],
             _viewport: null,
@@ -7959,11 +8040,58 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             createBuffer() { return {}; },
             bindBuffer() {},
             bufferData() {},
-            createTexture() { return { width: 0, height: 0, format: 0x1909, data: null }; },
+            getError() { const code = error; error = 0; return code; },
+            createTexture() {
+                const tex = { width:0,height:0,format:this.LUMINANCE,data:null };
+                textures.set(tex,new Map());
+                return tex;
+            },
+            deleteTexture(tex) {
+                if (!textures.has(tex)) return;
+                const levels = textures.get(tex);
+                for (let i=0;i<this._boundUnits.length;i++) if (this._boundUnits[i] === tex) this._boundUnits[i] = null;
+                if (attachment()?.levels === levels) framebuffers.get(framebuffer).image = null;
+                textures.delete(tex);
+            },
+            createFramebuffer() { const fb = {}; framebuffers.set(fb,{image:null}); return fb; },
+            bindFramebuffer(target,fb) {
+                if (target !== this.FRAMEBUFFER) return fail(this.INVALID_ENUM);
+                if (fb !== null && !framebuffers.has(fb)) return fail(this.INVALID_OPERATION);
+                framebuffer = fb;
+            },
+            deleteFramebuffer(fb) {
+                if (fb === framebuffer) framebuffer = null;
+                framebuffers.delete(fb);
+            },
+            framebufferTexture2D(target,point,textarget,tex,level) {
+                if (target !== this.FRAMEBUFFER || point !== this.COLOR_ATTACHMENT0 || textarget !== this.TEXTURE_2D) return fail(this.INVALID_ENUM);
+                if (!framebuffer || (tex !== null && !textures.has(tex))) return fail(this.INVALID_OPERATION);
+                if (level < 0 || (kind !== 'webgl2' && level !== 0)) return fail(this.INVALID_VALUE);
+                framebuffers.get(framebuffer).image = tex ? {levels:textures.get(tex),level} : null;
+            },
+            checkFramebufferStatus(target) {
+                if (target !== this.FRAMEBUFFER) { fail(this.INVALID_ENUM); return 0; }
+                if (!framebuffer) return this.FRAMEBUFFER_COMPLETE;
+                const slot = attachment();
+                if (!slot) return this.FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT;
+                const image = slot.levels.get(slot.level);
+                return image?.width && image.height ? this.FRAMEBUFFER_COMPLETE : this.FRAMEBUFFER_INCOMPLETE_ATTACHMENT;
+            },
             activeTexture(unit) { this._activeUnit = Math.max(0, Math.min(7, (unit | 0) - 0x84C0)); },
-            bindTexture(_target, tex) { this._boundUnits[this._activeUnit] = tex || null; },
+            bindTexture(target, tex) {
+                if (target !== this.TEXTURE_2D) return fail(this.INVALID_ENUM);
+                if (tex !== null && !textures.has(tex)) return fail(this.INVALID_OPERATION);
+                this._boundUnits[this._activeUnit] = tex;
+            },
             texParameteri() {},
-            pixelStorei() {},
+            pixelStorei(name,value) {
+                if (name === this.UNPACK_FLIP_Y_WEBGL) flipY = Boolean(value);
+                else if (name === this.UNPACK_PREMULTIPLY_ALPHA_WEBGL) premultiply = Boolean(value);
+                else if (name === this.UNPACK_ALIGNMENT) {
+                    if (![1,2,4,8].includes(value)) return fail(this.INVALID_VALUE);
+                    alignment = value;
+                }
+            },
             getUniformLocation(_prog, name) { return { name: String(name) }; },
             getAttribLocation(_prog, name) { return String(name).length % 4; },
             enableVertexAttribArray() {},
@@ -7987,26 +8115,49 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     Math.round(Math.max(0, Math.min(1, Number(a ?? 1)) * 255)),
                 ];
             },
-            clear() {
-                const { buf, w, h } = ensureGlPixels();
-                const [r, g, b, a] = this._clearColor;
+            clear(mask) {
+                if (!(mask & this.COLOR_BUFFER_BIT)) return;
+                const target = renderTarget();
+                if (!target) return;
+                const { buf,w,h } = target;
+                const [r, g, b, alpha] = this._clearColor;
+                const a = target.format === this.RGB ? 255 : alpha;
                 for (let i = 0; i < buf.length; i += 4) {
                     buf[i] = r; buf[i + 1] = g; buf[i + 2] = b; buf[i + 3] = a;
                 }
-                recordCanvasOp(`fillRect|0|0|${w}|${h}|rgb(${r},${g},${b})`);
+                if (!framebuffer) recordCanvasOp(`fillRect|0|0|${w}|${h}|rgb(${r},${g},${b})`);
             },
             texSubImage2D(_target, _level, _xoff, _yoff, width, height, format, _type, pixels) {
+                if (arguments.length === 7) {
+                    if (!isTextureSource(format)) throw new TypeError('Expected a TexImageSource');
+                    return uploadColor(this,_target,_level,width,height,format,null,null,_xoff,_yoff,true,true);
+                }
+                if (format === this.RGB || format === this.RGBA)
+                    return uploadColor(this,_target,_level,format,_type,pixels,width,height,_xoff,_yoff,true,kind === 'webgl2' && isTextureSource(pixels));
                 const tex = this._boundUnits[this._activeUnit];
                 if (tex) { tex.width = width; tex.height = height; tex.format = format; tex.data = pixels ? Array.from(pixels) : []; }
                 canvasEl._canvasOps.push({ op: 'webglTexSubImage2D', width, height });
             },
             texImage2D(_target, _level, _internalFormat, width, height, _border, format, _type, pixels) {
+                const dom = arguments.length === 6;
+                if (dom && !isTextureSource(_border)) throw new TypeError('Expected a TexImageSource');
+                if (dom || format === this.RGB || format === this.RGBA) {
+                    const external = dom ? width : format;
+                    if (_internalFormat !== external && !(kind === 'webgl2' &&
+                        ((_internalFormat === this.RGB8 && external === this.RGB) ||
+                         (_internalFormat === this.RGBA8 && external === this.RGBA)))) return fail(this.INVALID_OPERATION);
+                    if (!dom && _border !== 0) return fail(this.INVALID_VALUE);
+                    return uploadColor(this,_target,_level,external,dom ? height : _type,dom ? _border : pixels,
+                        dom ? null : width,dom ? null : height,0,0,false,dom || (kind === 'webgl2' && isTextureSource(pixels)));
+                }
                 const tex = this._boundUnits[this._activeUnit];
-                if (tex && typeof width === 'number') { tex.width = width; tex.height = height; tex.format = format; tex.data = pixels ? Array.from(pixels) : []; }
+                if (tex && typeof width === 'number') { textures.get(tex)?.delete(_level); tex.width = width; tex.height = height; tex.format = format; tex.data = pixels ? Array.from(pixels) : []; }
                 canvasEl._canvasOps.push({ op: 'webglTexImage2D' });
             },
             _blitBoundYuvToViewport() {
-                const { buf, w, h, rawW, rawH } = ensureGlPixels();
+                const target = renderTarget();
+                if (!target) return;
+                const { buf, w, h, rawW, rawH } = target;
                 const vp = this._viewport || [0, 0, rawW, rawH];
                 const vx = Math.max(0, Math.min(rawW - 1, Math.floor(vp[0])));
                 const vy = Math.max(0, Math.min(rawH - 1, Math.floor(vp[1])));
@@ -8028,7 +8179,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     buf[i + 2] = b;
                     buf[i + 3] = 255;
                 }
-                recordCanvasOp(`webglQuad|${vx}|${vy}|${vw}|${vh}|rgb(${r},${g},${b})`);
+                if (!framebuffer) recordCanvasOp(`webglQuad|${vx}|${vy}|${vw}|${vh}|rgb(${r},${g},${b})`);
                 return rgba;
             },
             drawArrays(mode, first, count) {
@@ -8039,23 +8190,29 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 this._blitBoundYuvToViewport();
                 canvasEl._canvasOps.push({ op: 'webglDrawElements', mode, count, type, offset });
             },
-            readPixels(x, y, w, h, _format, _type, dst) {
-                if (!dst || typeof dst.length !== 'number') return;
-                const yTex = this._boundUnits[0];
-                const uTex = this._boundUnits[1];
-                const vTex = this._boundUnits[2];
-                const yArr = (yTex && Array.isArray(yTex.data) && yTex.data.length > 0) ? yTex.data.slice(0, 64) : [140];
-                const uArr = (uTex && Array.isArray(uTex.data) && uTex.data.length > 0) ? uTex.data.slice(0, 16) : [110];
-                const vArr = (vTex && Array.isArray(vTex.data) && vTex.data.length > 0) ? vTex.data.slice(0, 16) : [154];
-                const rgba = host.webglBlitYuv420pToRgba(2, 2, yArr, uArr, vArr);
-                const r = rgba[0] || 0;
-                const g = rgba[1] || 0;
-                const b = rgba[2] || 0;
-                for (let i = 0; i + 3 < dst.length; i += 4) {
-                    dst[i] = r;
-                    dst[i + 1] = g;
-                    dst[i + 2] = b;
-                    dst[i + 3] = 255;
+            readPixels(x,y,w,h,format,type,dst) {
+                x |= 0; y |= 0; w |= 0; h |= 0;
+                if (format !== this.RGBA || type !== this.UNSIGNED_BYTE) return fail(this.INVALID_ENUM);
+                if (w < 0 || h < 0 || !dst) return fail(this.INVALID_VALUE);
+                if (!(dst instanceof Uint8Array) || dst.length < w*h*4) return fail(this.INVALID_OPERATION);
+                const target = renderTarget();
+                if (!target) return;
+                if (!w || !h) return;
+                const {buf,rawW,rawH} = target;
+                if (framebuffer && x === 0 && y === 0 && w === rawW && h === rawH) { dst.set(buf); return; }
+                for (let row=0;row<h;row++) {
+                    const dy=y+row, j=row*w*4;
+                    if (dy < 0 || dy >= rawH) { dst.fill(0,j,j+w*4); continue; }
+                    const sy = framebuffer ? dy : Math.floor((rawH-1-dy)*target.h/rawH);
+                    if (target.w === rawW && x >= 0 && x+w <= rawW) {
+                        const i=(sy*rawW+x)*4;
+                        dst.set(buf.subarray(i,i+w*4),j);
+                    } else for (let col=0;col<w;col++) {
+                        const dx=x+col, k=j+col*4;
+                        if (dx<0 || dx>=rawW) { dst.fill(0,k,k+4); continue; }
+                        const i=(sy*target.w+Math.floor(dx*target.w/rawW))*4;
+                        for (let c=0;c<4;c++) dst[k+c]=buf[i+c];
+                    }
                 }
             },
             getSupportedExtensions() {
@@ -8063,6 +8220,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             },
             getExtension(name) { return { name, UNMASKED_VENDOR_WEBGL: 0x9245, UNMASKED_RENDERER_WEBGL: 0x9246, loseContext() {}, restoreContext() {} }; },
             getParameter(pname) {
+                if (pname === this.FRAMEBUFFER_BINDING) return framebuffer;
+                if (pname === this.TEXTURE_BINDING_2D) return this._boundUnits[this._activeUnit];
+                if (pname === this.UNPACK_FLIP_Y_WEBGL) return flipY;
+                if (pname === this.UNPACK_PREMULTIPLY_ALPHA_WEBGL) return premultiply;
+                if (pname === this.UNPACK_ALIGNMENT) return alignment;
                 if (pname === 0x9245) return 'AgentBrowser Native Rust';
                 return 'AgentBrowser WebGL2 BT.709 YUV420p Zoom Video Compositor';
             },
