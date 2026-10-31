@@ -246,6 +246,7 @@ pub struct DocumentTree {
     limits: DocumentLimits,
     root: NodeId,
     nodes: BTreeMap<NodeId, DocumentNode>,
+    html_bases: Vec<NodeId>,
     text_code_units: usize,
     revision: u64,
     active_element: Option<NodeId>,
@@ -307,6 +308,7 @@ impl DocumentTree {
             limits,
             root: root_id,
             nodes,
+            html_bases: Vec::new(),
             text_code_units: 0,
             revision: 0,
             active_element: None,
@@ -332,6 +334,31 @@ impl DocumentTree {
     pub fn url(&self) -> Result<&str, DomError> {
         self.ensure_open()?;
         Ok(&self.url)
+    }
+
+    /// The first connected HTML base with an href, in tree order.
+    pub fn first_base_href(&self) -> Option<&str> {
+        let href = |node: &DocumentNode| node.attribute_index_ns(None, "href");
+        let mut bases = self.html_bases.iter().filter_map(|&id| {
+            let node = self.nodes.get(&id)?;
+            let index = href(node)?;
+            self.is_connected(id).then_some(node.attributes[index].1.as_str())
+        });
+        let first = bases.next()?;
+        if bases.next().is_none() {
+            return Some(first);
+        }
+        let mut stack = vec![self.root];
+        while let Some(node_id) = stack.pop() {
+            let node = self.nodes.get(&node_id)?;
+            if node.tag_name == "base" && node.namespace_uri.as_deref() == Some(HTML_NAMESPACE)
+                && let Some(index) = href(node)
+            {
+                return Some(&node.attributes[index].1);
+            }
+            stack.extend(node.children.iter().rev());
+        }
+        None
     }
 
     pub fn set_url(&mut self, url: &str) -> Result<(), DomError> {
@@ -379,6 +406,7 @@ impl DocumentTree {
         }
         self.closed = true;
         self.nodes.clear();
+        self.html_bases.clear();
         self.text_code_units = 0;
         self.active_element = None;
         self.hovered_element = None;
@@ -522,6 +550,9 @@ impl DocumentTree {
         } else {
             None
         };
+        if tag_name == "base" && namespace_uri.as_deref() == Some(HTML_NAMESPACE) {
+            self.html_bases.push(id);
+        }
         self.nodes.insert(
             id,
             DocumentNode {

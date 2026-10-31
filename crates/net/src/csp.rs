@@ -48,6 +48,19 @@ impl ContentSecurityPolicy {
         })
     }
 
+    pub fn allows_base_url(&self, document: &str, base: &str) -> bool {
+        // Unlike fetch directives, base-uri never falls back to default-src.
+        self.policies.iter().all(|policy| {
+            policy.directives.get("base-uri").is_none_or(|sources| {
+                let (Ok(document), Ok(base)) = (ParsedUrl::parse(document), ParsedUrl::parse(base))
+                else {
+                    return false;
+                };
+                matches_source_list(sources, &document, &base, None)
+            })
+        })
+    }
+
     pub fn allows_script_url(
         &self,
         document_url: &ParsedUrl,
@@ -229,13 +242,13 @@ fn matches_single_source(expr: &str, document_url: &ParsedUrl, target_url: &Pars
         return scheme_matches(scheme_only, &target_url.scheme);
     }
 
-    let (scheme_part, rest) = if let Some((s, r)) = lower.split_once("://") {
-        (Some(s), r)
+    let (scheme_part, rest) = if let Some((s, r)) = expr.split_once("://") {
+        (Some(s.to_ascii_lowercase()), r)
     } else {
-        (None, lower.as_str())
+        (None, expr)
     };
     if let Some(s) = scheme_part {
-        if !scheme_matches(s, &target_url.scheme) {
+        if !scheme_matches(&s, &target_url.scheme) {
             return false;
         }
     } else if !scheme_matches(&document_url.scheme, &target_url.scheme) {
@@ -253,6 +266,9 @@ fn matches_single_source(expr: &str, document_url: &ParsedUrl, target_url: &Pars
     if !crate::policy::host_matches_pattern(&target_url.host, host_pattern) {
         return false;
     }
+    if port_pattern.is_none() && target_url.port.is_some() {
+        return false;
+    }
     if let Some(port_pat) = port_pattern
         && port_pat != "*"
     {
@@ -265,7 +281,11 @@ fn matches_single_source(expr: &str, document_url: &ParsedUrl, target_url: &Pars
     }
     if let Some(prefix) = path_prefix
         && prefix != "/"
-        && !crate::cookies::path_matches(&target_url.path, prefix)
+        && !(if prefix.ends_with('/') {
+            target_url.path.starts_with(prefix)
+        } else {
+            target_url.path == prefix
+        })
     {
         return false;
     }
@@ -279,10 +299,8 @@ fn matches_self(document_url: &ParsedUrl, target_url: &ParsedUrl) -> bool {
     if !scheme_matches(&document_url.scheme, &target_url.scheme) {
         return false;
     }
-    if document_url.port.is_some() && document_url.effective_port() != target_url.effective_port() {
-        return false;
-    }
-    true
+    (document_url.port.is_none() && target_url.port.is_none())
+        || document_url.effective_port() == target_url.effective_port()
 }
 
 fn scheme_matches(source_scheme: &str, target_scheme: &str) -> bool {

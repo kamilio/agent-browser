@@ -16,8 +16,10 @@
 - WPT goal: pass the full upstream suite while preserving Zoom behavior and
   performance. At WPT `b05966edb580`, the browser passed all 2,024 constructor,
   setter, origin, query, static method, JSON and setter-whitespace subtests
-  exercised on the local HTTP server. IDNA passed 2,669/2,676. HTML hyperlinks,
-  worker, reference rendering, WebDriver and full-suite performance remain open.
+  exercised on the local HTTP server. IDNA passed 2,669/2,676. With local
+  fixtures, anchor/area setters passed 557/557 and ASCII hosts passed 784/784;
+  anchor parsing and origin still reject two unpaired-surrogate cases. HTTP
+  revalidation, worker, reference rendering, WebDriver and full-suite performance remain open.
   The Zoom candidate passed two-way tone continuity, both camera tiles and
   receiver-verified departure after guarding video decoder startup.
 

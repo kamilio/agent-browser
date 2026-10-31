@@ -577,6 +577,11 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                     let dom = st.borrow();
                     let url = dom.tree.url().map_err(|e| throw_dom_err(&ctx, e))?;
                     match field.as_str() {
+                        "baseURI" => Ok(dom.tree.first_base_href()
+                            .and_then(|raw| ada_url::Url::parse(raw, Some(url)).ok())
+                            .filter(|base| !matches!(base.protocol(), "data:" | "javascript:")
+                                && dom.csp.allows_base_url(url, base.href()))
+                            .map_or_else(|| url.to_owned(), |base| base.href().to_owned())),
                         "url" => Ok(url.to_owned()),
                         "origin" => Ok(dom.tree.document_origin()),
                         "domain" => Ok(dom.tree.document_domain()),
@@ -3323,6 +3328,7 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         get nextSibling() { return wrapNode(host.navOne(this[ID], 'nextSibling')); }
         get childNodes() { return host.navList(this[ID], 'childNodes').map(wrapNode); }
         get isConnected() { return host.isConnected(this[ID]); }
+        get baseURI() { return host.docStr('baseURI'); }
         get ownerDocument() {
             return this.nodeType === 9 ? null : wrapNode(host.docNode('root'));
         }
@@ -4433,14 +4439,18 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         }
         _parsedHrefUrl() {
             const raw = this.getAttribute('href') ?? this.getAttribute('src') ?? '';
-            if (!raw) return null;
             try {
-                return new URL(raw, host.docStr('url') || 'https://localhost/');
+                return new URL(raw, this.localName === 'base' ? host.docStr('url') : this.baseURI);
             } catch (_) {
                 return null;
             }
         }
-        get src() { return this.getAttribute('src') ?? ''; }
+        get src() {
+            const raw = this.getAttribute('src');
+            if (raw === null) return '';
+            if (this.localName === 'img') return host.parseURL(raw, this.baseURI)?.href ?? raw;
+            return raw;
+        }
         set src(v) {
             const s = String(v ?? '');
             this.setAttribute('src', s);
@@ -4477,8 +4487,8 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         }
         get href() {
             const attr = this.getAttribute('href');
-            if (attr === null) return '';
-            if (this.localName === 'a' || this.localName === 'area' || this.localName === 'link' || this.localName === 'base') {
+            if (attr === null) return this.localName === 'base' ? host.docStr('url') : '';
+            if (this.localName === 'link' || this.localName === 'base') {
                 const u = this._parsedHrefUrl();
                 if (u) return u.href;
             }
@@ -5536,12 +5546,12 @@ const BOOTSTRAP_SCRIPT: &str = r#"
                     details._inSummaryClickToggle = false;
                     details.dispatchEvent(new Event('toggle', { bubbles: false, cancelable: false, __trusted: trusted }));
                 }
-                const anchorEl = typeof this.closest === 'function' ? this.closest('a[href]') : (this.localName === 'a' && this.href ? this : null);
+                const anchorEl = typeof this.closest === 'function' ? this.closest('a[href], area[href]') : (this.localName === 'a' && this.href ? this : null);
                 const isDownloadAnchor = Boolean(anchorEl && anchorEl.href && (anchorEl.hasAttribute('download') || /\/file($|\/|\?)/i.test(String(anchorEl.href||'')) || /\.(txt|pdf|zip|csv|webm|png|jpg|jpeg|bin)($|\?)/i.test(String(anchorEl.href || ''))));
                 if (anchorEl && !isDownloadAnchor) {
-                    const rawHref = anchorEl.getAttribute('href') || '';
-                    if (rawHref.startsWith('#')) {
-                        globalThis.location.hash = rawHref;
+                    const targetHref = anchorEl.href;
+                    if (targetHref.includes('#') && targetHref.split('#')[0] === globalThis.location.href.split('#')[0]) {
+                        globalThis.location.hash = targetHref.slice(targetHref.indexOf('#'));
                     } else if (anchorEl.href && !anchorEl.href.startsWith('javascript:')) {
                         globalThis.__navGen = (globalThis.__navGen || 0) + 1; globalThis.__pendingPageNavigation = { method: 'GET', url: anchorEl.href, gen: globalThis.__navGen };
                     }
@@ -5746,6 +5756,41 @@ const BOOTSTRAP_SCRIPT: &str = r#"
         }
     }
 
+    class HTMLAnchorElement extends HTMLElement {}
+    class HTMLAreaElement extends HTMLElement {}
+    const hyperlinkCache = new WeakMap();
+    function hyperlink(element) {
+        const raw = element.getAttributeNS(null, 'href');
+        const base = element.baseURI;
+        let link = hyperlinkCache.get(element);
+        if (!link || link.raw !== raw || link.base !== base) {
+            link = {raw, base, url: raw === null ? null : host.parseURL(raw, base)};
+            hyperlinkCache.set(element, link);
+        }
+        return link;
+    }
+    for (const field of ['href', 'origin', 'protocol', 'username', 'password', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']) {
+        const descriptor = {
+            configurable: true, enumerable: true,
+            get() {
+                const link = hyperlink(this);
+                return link.url ? link.url[field] : field === 'href' ? (link.raw ?? '') : field === 'protocol' ? ':' : '';
+            }
+        };
+        if (field !== 'origin') descriptor.set = function(value) {
+            const v = `${value}`.toWellFormed();
+            if (field === 'href') { this.setAttribute('href', v); return; }
+            const link = hyperlink(this);
+            if (link.url) this.setAttribute('href', host.parseURL(link.url.href, null, field, v).href);
+        };
+        Object.defineProperty(HTMLAnchorElement.prototype, field, descriptor);
+        Object.defineProperty(HTMLAreaElement.prototype, field, descriptor);
+    }
+    for (const proto of [HTMLAnchorElement.prototype, HTMLAreaElement.prototype]) {
+        Object.defineProperty(proto, 'toString', {
+            configurable: true, enumerable: true, writable: true, value() { return this.href; }
+        });
+    }
     class HTMLInputElement extends HTMLElement {
         get value() { return host.getControlValue(this[ID]); }
         set value(v) {
@@ -6059,6 +6104,8 @@ const BOOTSTRAP_SCRIPT: &str = r#"
             } else {
                 const tagUpper = String(info[1] || '').toUpperCase();
                 if (tagUpper === 'INPUT') proto = HTMLInputElement.prototype;
+                else if (ns === 'http://www.w3.org/1999/xhtml' && tagUpper === 'A') proto = HTMLAnchorElement.prototype;
+                else if (ns === 'http://www.w3.org/1999/xhtml' && tagUpper === 'AREA') proto = HTMLAreaElement.prototype;
                 else if (tagUpper === 'TEXTAREA') proto = HTMLTextAreaElement.prototype;
                 else if (tagUpper === 'BUTTON') proto = HTMLButtonElement.prototype;
                 else if (tagUpper === 'SELECT') proto = HTMLSelectElement.prototype;
@@ -6141,6 +6188,8 @@ const BOOTSTRAP_SCRIPT: &str = r#"
     globalThis.DocumentFragment = DocumentFragment;
     globalThis.Element = Element;
     globalThis.HTMLElement = HTMLElement;
+    globalThis.HTMLAnchorElement = HTMLAnchorElement;
+    globalThis.HTMLAreaElement = HTMLAreaElement;
     globalThis.HTMLInputElement = HTMLInputElement;
     globalThis.HTMLTextAreaElement = HTMLTextAreaElement;
     globalThis.HTMLButtonElement = HTMLButtonElement;

@@ -1147,3 +1147,23 @@ fn document_profile_env_and_script_protocol_frame_limits_validate() {
     );
     assert!(validate_script_protocol_frame(SCRIPT_FRAME_LIMIT + 1, 8).is_err());
 }
+
+#[test]
+fn base_uri_uses_its_own_sources_and_respects_origin_ports_and_path_case() {
+    let document = "https://app.example/";
+    let mut policy = ContentSecurityPolicy::new();
+    policy.add_policy_header("default-src 'none'");
+    assert!(policy.allows_base_url(document, "https://other.example/"));
+
+    policy.add_policy_header("base-uri 'self' https://cdn.example/Docs/");
+    assert!(policy.allows_base_url(document, "https://app.example:443/path"));
+    assert!(policy.allows_base_url(document, "https://cdn.example/Docs/path"));
+    for blocked in [
+        "https://other.example/",
+        "https://app.example:8443/",
+        "https://cdn.example:8443/Docs/",
+        "https://cdn.example/docs/",
+    ] {
+        assert!(!policy.allows_base_url(document, blocked), "{blocked}");
+    }
+}
