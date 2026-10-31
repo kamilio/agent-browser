@@ -247,7 +247,7 @@ impl PageRuntime {
         let module_slot: Rc<RefCell<Option<Rc<RefCell<DomState>>>>> = Rc::new(RefCell::new(None));
         runtime.set_loader(
             PageModuleResolver {
-                last_base: None,
+                last_url: None,
                 slot: module_slot.clone(),
             },
             PageModuleLoader {
@@ -580,7 +580,12 @@ impl PageRuntime {
                         if !allowed {
                             continue;
                         }
-                        let mod_url = format!("{url}#inline-module-{}", idx + 1);
+                        let mod_url = format!("<inline-module-{}>", idx + 1);
+                        page.with_dom_mut(|dom| -> Result<(), DomError> {
+                            dom.inline_module_bases
+                                .insert(mod_url.clone(), dom.document_base()?);
+                            Ok(())
+                        })??;
                         if let Err(err) = page.evaluate_module(&code, &mod_url, timeout) && !is_live_socket {
                             return Err(err);
                         }
@@ -781,13 +786,11 @@ impl PageRuntime {
         specifier: &str,
         target_url: &str,
     ) -> Result<(), RuntimeError> {
-        self.with_dom_mut(|dom| -> Result<(), NetError> {
-            let doc_url = dom.document_parsed_url()?;
-            let resolved = doc_url.resolve(target_url)?;
-            dom.import_map.insert(specifier.to_owned(), resolved.href());
+        self.with_dom_mut(|dom| -> Result<(), DomError> {
+            dom.add_import_entry(&dom.document_base()?, None, specifier, Some(target_url));
             Ok(())
-        })?
-        .map_err(RuntimeError::from)
+        })??;
+        Ok(())
     }
 
     /// First URL served by the empty offline fallback instead of a registered resource.
@@ -819,13 +822,27 @@ impl PageRuntime {
 
     fn parse_and_register_import_map(&mut self, json_text: &str) -> Result<(), RuntimeError> {
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
-        let entries: Vec<Vec<String>> = engine.context.with(|ctx| {
+        let entries: Vec<rquickjs::prelude::List<(Option<String>, String, Option<String>)>> = engine.context.with(|ctx| {
             let parse_fn: Function = ctx
                 .eval(
                     r#"(raw) => {
                         const obj = JSON.parse(raw);
-                        if (!obj || typeof obj.imports !== 'object' || obj.imports === null) return [];
-                        return Object.entries(obj.imports).map(([k, v]) => [String(k), String(v)]);
+                        const entries = [];
+                        const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+                        if (!record(obj)) return [];
+                        function add(scope, map) {
+                            if (!record(map)) return false;
+                            for (const [key, value] of Object.entries(map))
+                                entries.push([scope, key, typeof value === 'string' ? value : null]);
+                            return true;
+                        }
+                        if (Object.hasOwn(obj, 'imports') && !add(null, obj.imports)) return [];
+                        if (Object.hasOwn(obj, 'scopes')) {
+                            if (!record(obj.scopes)) return [];
+                            for (const [scope, map] of Object.entries(obj.scopes))
+                                if (!add(scope, map)) return [];
+                        }
+                        return entries;
                     }"#,
                 )
                 .catch(&ctx)
@@ -835,11 +852,13 @@ impl PageRuntime {
                 .catch(&ctx)
                 .map_err(|e| RuntimeError::JavaScript(e.to_string()))
         })?;
-        for pair in entries {
-            if pair.len() == 2 {
-                self.register_import_map_entry(&pair[0], &pair[1])?;
+        self.with_dom_mut(|dom| -> Result<(), DomError> {
+            let base = dom.document_base()?;
+            for rquickjs::prelude::List((scope, key, target)) in entries {
+                dom.add_import_entry(&base, scope.as_deref(), &key, target.as_deref());
             }
-        }
+            Ok(())
+        })??;
         Ok(())
     }
 
@@ -1475,8 +1494,19 @@ impl PageRuntime {
                         self.stop_reason()
                             .unwrap_or_else(|| RuntimeError::JavaScript(error.to_string()))
                     })?;
-                if let Ok(meta) = module.meta() {
-                    let _ = meta.set("url", module_url);
+                if let Some(dom) = &self.dom {
+                    let state = dom.borrow();
+                    let url = state
+                        .inline_module_bases
+                        .get(module_url)
+                        .map_or(module_url, String::as_str);
+                    dom_bridge::set_module_meta(&ctx, &module, url, dom)
+                        .catch(&ctx)
+                        .map_err(|error| RuntimeError::JavaScript(error.to_string()))?;
+                } else if let Ok(meta) = module.meta() {
+                    meta.set("url", module_url)
+                        .catch(&ctx)
+                        .map_err(|error| RuntimeError::JavaScript(error.to_string()))?;
                 }
                 let (_evaluated_mod, promise) = module
                     .eval()

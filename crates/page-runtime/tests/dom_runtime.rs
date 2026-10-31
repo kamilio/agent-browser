@@ -383,6 +383,49 @@ fn blob_modules_enforce_mime_csp_and_opaque_base_urls() {
 }
 
 #[test]
+fn modules_resolve_against_their_own_base_and_block_unmapped_bare_imports() {
+    let mut page = PageRuntime::load_html_with_setup(
+        default_limits(),
+        r#"<base href="/app/main/"><script type="importmap">{
+            "imports":{"pkg/":"/global/","outer":"/global.js","blocked":"/fallback.js"},
+            "scopes":{"/app/":{"outer":"./outer.js"},"./":{"pkg/":"/local/","blocked":null}}
+        }</script>
+        <script type="module">
+            import {resolve} from "./lib/external.js";
+            const own = import.meta.resolve;
+            if (import.meta.url !== "https://modules.test/app/main/" ||
+                own("pkg/file") !== "https://modules.test/local/file" ||
+                own("outer") !== "https://modules.test/app/main/outer.js" ||
+                resolve("../x") !== "https://modules.test/app/main/x")
+                throw Error("incorrect module base or scope");
+            for (const name of ["blocked", "pkg/../outside", "registered", Symbol()]) {
+                try { own(name); } catch (e) { if (e instanceof TypeError) continue; throw e; }
+                throw Error("unexpectedly resolved " + String(name));
+            }
+            globalThis.results = [];
+            const blob = URL.createObjectURL(new Blob(["export default 1"], { type: "text/javascript" }));
+            for (const name of ["registered", blob]) {
+                if (name.startsWith("blob:") && own(name) !== name) throw Error("CSP applied during resolution");
+                import(name).then(() => results.push(false), e => results.push(e instanceof TypeError));
+            }
+        </script>"#,
+        "https://modules.test/index.html",
+        None,
+        Duration::from_secs(2),
+        |page| {
+            page.set_csp_header("script-src 'self' 'unsafe-inline'")?;
+            page.register_module("/app/main/registered", "export default 1")?;
+            page.register_module("/app/main/lib/external.js", "export const resolve = import.meta.resolve")
+        },
+    ).unwrap();
+    eval(
+        &mut page,
+        "if (results.join() !== 'true,true') throw Error(results)",
+    )
+    .unwrap();
+}
+
+#[test]
 fn executes_es_modules_import_maps_and_enforces_csp_and_cookies() {
     let mut page = PageRuntime::load_html_with_setup(
         default_limits(),

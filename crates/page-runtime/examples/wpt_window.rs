@@ -217,6 +217,11 @@ fn run_page(
                 page.register_module(src, code)?;
             }
             for (src, body) in resources {
+                if (src.ends_with(".mjs") || src.ends_with(".js"))
+                    && let Ok(code) = std::str::from_utf8(body)
+                {
+                    page.register_module(src, code)?;
+                }
                 page.register_virtual_response(src, 200, body)?;
             }
             Ok(())

@@ -142,7 +142,8 @@ impl BlobUrl {
             .bytes
             .strip_prefix(b"\xef\xbb\xbf")
             .unwrap_or(&self.bytes);
-        String::from_utf8_lossy(bytes).into_owned()
+        String::from_utf8(bytes.to_vec())
+            .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
     }
 
     fn fetch(
@@ -184,6 +185,8 @@ pub struct DomState {
     pub network_policy: NetworkPolicy,
     pub modules: HashMap<String, String>,
     pub import_map: HashMap<String, String>,
+    scoped_imports: BTreeMap<String, HashMap<String, String>>,
+    pub(crate) inline_module_bases: HashMap<String, String>,
     blob_urls: HashMap<String, Rc<BlobUrl>>,
     pub virtual_responses: HashMap<String, VirtualResponse>,
     pub(crate) first_missing_offline_resource: Option<String>,
@@ -239,6 +242,8 @@ impl DomState {
             network_policy: NetworkPolicy::default(),
             modules: HashMap::new(),
             import_map: HashMap::new(),
+            scoped_imports: BTreeMap::new(),
+            inline_module_bases: HashMap::new(),
             blob_urls: HashMap::new(),
             virtual_responses: HashMap::new(),
             first_missing_offline_resource: None,
@@ -291,6 +296,8 @@ impl DomState {
         self.modules.clear();
         self.evaluated_modules.clear();
         self.import_map.clear();
+        self.scoped_imports.clear();
+        self.inline_module_bases.clear();
         self.blob_urls.clear();
         self.virtual_responses.clear();
         self.local_storage.clear();
@@ -311,45 +318,91 @@ impl DomState {
         ParsedUrl::parse(raw)
     }
 
+    pub(crate) fn document_base(&self) -> Result<String, DomError> {
+        let url = self.tree.url()?;
+        Ok(self
+            .tree
+            .first_base_href()
+            .and_then(|href| ada_url::Url::parse(href, Some(url)).ok())
+            .map_or_else(|| url.to_owned(), |base| base.href().to_owned()))
+    }
+
+    pub(crate) fn add_import_entry(
+        &mut self,
+        base: &str,
+        scope: Option<&str>,
+        key: &str,
+        target: Option<&str>,
+    ) {
+        if key.is_empty() {
+            return;
+        }
+        let map = if let Some(scope) = scope {
+            let Ok(scope) = ada_url::Url::parse(scope, Some(base)) else {
+                return;
+            };
+            self.scoped_imports
+                .entry(scope.href().to_owned())
+                .or_default()
+        } else {
+            &mut self.import_map
+        };
+        let normalized = specifier_url(key, base);
+        // No URL serializes to an empty string; it marks an entry that blocks resolution.
+        let address = target
+            .and_then(|s| specifier_url(s, base))
+            .filter(|url| !key.ends_with('/') || url.href().ends_with('/'));
+        map.insert(
+            normalized.as_ref().map_or(key, |url| url.href()).to_owned(),
+            address.map_or_else(String::new, |url| url.href().to_owned()),
+        );
+    }
+
     fn resolve_module_specifier(
         &self,
         base: &str,
         name: &str,
-        last_base: &mut Option<(String, ParsedUrl)>,
-    ) -> Result<ParsedUrl, NetError> {
+        url: Option<&ada_url::Url>,
+    ) -> Result<String, NetError> {
         if self.is_closed() {
             return Err(NetError::InvalidUrl("Document is closed".to_owned()));
         }
-        let mapped = self.import_map.get(name).map_or(name, String::as_str);
-        // Absolute Blob URLs have no base and never go through network transport.
-        let resolved = if mapped.starts_with("blob:") {
-            let url = ParsedUrl::parse(mapped)?;
-            if !self.csp.is_empty() {
-                self.csp
-                    .allows_script_url(&self.document_parsed_url()?, &url, None)?;
+        let key = url.as_ref().map_or(name, |url| url.href());
+        let invalid = || NetError::InvalidUrl(format!("Cannot resolve module specifier {name:?}"));
+        for map in self
+            .scoped_imports
+            .iter()
+            .rev()
+            .filter(|(scope, _)| {
+                base == scope.as_str() || (scope.ends_with('/') && base.starts_with(scope.as_str()))
+            })
+            .map(|(_, map)| map)
+            .chain(std::iter::once(&self.import_map))
+        {
+            if let Some(address) = map.get(key) {
+                return if address.is_empty() {
+                    Err(invalid())
+                } else {
+                    Ok(address.clone())
+                };
             }
-            url
-        } else {
-            let doc_url = self.document_parsed_url()?;
-            let mut base_url = &doc_url;
-            if base.contains(':') {
-                if last_base.as_ref().is_none_or(|(key, _)| key != base) {
-                    *last_base = ParsedUrl::parse(base)
-                        .ok()
-                        .map(|url| (base.to_owned(), url));
+            if !map.is_empty()
+                && url
+                    .as_ref()
+                    .is_none_or(|url| url.scheme_type() != ada_url::SchemeType::NotSpecial)
+            {
+                for (i, _) in key.rmatch_indices('/') {
+                    if let Some(address) = map.get(&key[..=i]) {
+                        return ada_url::Url::parse(&key[i + 1..], Some(address))
+                            .ok()
+                            .filter(|url| !address.is_empty() && url.href().starts_with(address))
+                            .map(|url| url.href().to_owned())
+                            .ok_or_else(invalid);
+                    }
                 }
-                if let Some((_, url)) = last_base.as_ref() {
-                    base_url = url;
-                }
             }
-            let resolved = base_url.resolve(mapped)?;
-            if resolved.scheme != "blob" {
-                self.network_policy.check_subresource(&doc_url, &resolved)?;
-            }
-            self.csp.allows_script_url(&doc_url, &resolved, None)?;
-            resolved
-        };
-        Ok(resolved)
+        }
+        url.map(|url| url.href().to_owned()).ok_or_else(invalid)
     }
 
     pub fn schedule_timer(
@@ -433,9 +486,44 @@ impl<'js> rquickjs::class::JsClass<'js> for ImportBlob {
     }
 }
 
+fn specifier_url(name: &str, base: &str) -> Option<ada_url::Url> {
+    let relative = name.starts_with('/') || name.starts_with("./") || name.starts_with("../");
+    ada_url::Url::parse(name, relative.then_some(base)).ok()
+}
+
+pub(crate) fn set_module_meta<'js>(
+    ctx: &Ctx<'js>,
+    module: &Module<'js, Declared>,
+    url: &str,
+    dom: &Rc<RefCell<DomState>>,
+) -> JsResult<()> {
+    let meta = module.meta()?;
+    meta.set("url", url)?;
+    let base = url.to_owned();
+    let dom = Rc::downgrade(dom);
+    let resolve = Function::new(
+        ctx.clone(),
+        move |ctx: Ctx<'js>, name: rquickjs::function::Opt<rquickjs::Coerced<String>>| {
+            let name = name.0.as_ref().map_or("undefined", |s| s.0.as_str());
+            let dom = dom
+                .upgrade()
+                .ok_or_else(|| Exception::throw_type(&ctx, "Document is closed"))?;
+            let resolved = dom.borrow().resolve_module_specifier(
+                &base,
+                name,
+                specifier_url(name, &base).as_ref(),
+            );
+            resolved.map_err(|err| Exception::throw_type(&ctx, &err.to_string()))
+        },
+    )?
+    .with_name("resolve")?
+    .with_length(1)?;
+    meta.set("resolve", resolve)
+}
+
 pub struct PageModuleResolver {
     pub slot: Rc<RefCell<Option<Rc<RefCell<DomState>>>>>,
-    pub last_base: Option<(String, ParsedUrl)>,
+    pub last_url: Option<(String, String, ada_url::Url)>,
 }
 
 impl Resolver for PageModuleResolver {
@@ -453,11 +541,40 @@ impl Resolver for PageModuleResolver {
             ));
         };
         let dom = state_rc.borrow();
-        let resolved = dom
-            .resolve_module_specifier(base, name, &mut self.last_base)
+        let base = dom
+            .inline_module_bases
+            .get(base)
+            .map(String::as_str)
+            .unwrap_or(base);
+        let base = if base.contains(':') {
+            base
+        } else {
+            dom.tree.url().unwrap_or(base)
+        };
+        if self
+            .last_url
+            .as_ref()
+            .is_none_or(|(b, n, _)| n != name || b != base)
+        {
+            self.last_url =
+                specifier_url(name, base).map(|url| (base.to_owned(), name.to_owned(), url));
+        }
+        let href = dom
+            .resolve_module_specifier(base, name, self.last_url.as_ref().map(|(_, _, url)| url))
             .map_err(|e| Exception::throw_type(ctx, &e.to_string()))?;
-        let href = resolved.href();
-        if resolved.scheme == "blob" {
+        let blob = href.starts_with("blob:");
+        if !blob || !dom.csp.is_empty() {
+            (|| -> Result<(), NetError> {
+                let doc_url = dom.document_parsed_url()?;
+                let resolved = ParsedUrl::parse(&href)?;
+                if !blob {
+                    dom.network_policy.check_subresource(&doc_url, &resolved)?;
+                }
+                dom.csp.allows_script_url(&doc_url, &resolved, None)
+            })()
+            .map_err(|e| Exception::throw_type(ctx, &e.to_string()))?;
+        }
+        if blob {
             // Only a dynamic root has a slot. QuickJS owns its value through the queued load.
             let slot = unsafe { rquickjs::qjs::JS_GetModuleRequestDataSlot(ctx.as_raw().as_ptr()) };
             if !slot.is_null() {
@@ -586,9 +703,11 @@ impl Loader for PageModuleLoader {
                 "Module exceeds the source byte limit",
             ));
         }
+        // Only the literal import keyword can access module metadata.
+        let uses_import = source.contains("import");
         let module = Module::declare(ctx.clone(), name, source)?;
-        if let Ok(meta) = module.meta() {
-            let _ = meta.set("url", name);
+        if uses_import {
+            set_module_meta(ctx, &module, name, state_rc)?;
         }
         Ok(module)
     }

@@ -64,10 +64,17 @@
   and evaluation remain asynchronous. The 30 adjacent URL and 62 range cases still
   pass. In 11 alternating release runs, 30,000 cached HTTP/Blob imports took
   47/39 ms (49/45 before); 1,000 new small modules took 8 vs 9 ms and 150
-  new 256 KiB modules stayed at 31 ms. Bare module specifiers without an import-map
-  match are still incorrectly treated as relative paths. The patched engine passed
+  new 256 KiB modules stayed at 31 ms. The patched engine passed
   live Zoom with two camera tiles, four seconds each way with no audio gap, verified
   departure, and both browsers closed.
+  Module imports and `import.meta.resolve` now reject unmapped bare names and honor
+  scoped and package mappings. The upstream import-meta import-map page passes 4/4,
+  the Blob import page 6/6, and 228/228 upstream JSON resolution expectations
+  match in a native driver. The iframe and worker harnesses remain unverified.
+  Across 11 alternating release runs, 30,000 cached HTTP/Blob imports took
+  43/35 ms (47/39 before); 1,000 fresh small and 150 fresh 256 KiB Blob modules
+  stayed at 11 and 40 ms. Live Zoom passed with both cameras, 4.03/3.89 audible
+  seconds (0/30 ms maximum gaps), verified departure and both browsers closed.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).
