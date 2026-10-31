@@ -32,7 +32,9 @@
   cases. Color input passed 227/227 parsing, color-space, alpha and type-change
   cases. Input transitions passed 380/380 plus 82/82 for week/month, and input
   selection applicability passed 48/48. Number, range, date, week, local datetime,
-  URL and password fixtures passed; month and time stepping remain incomplete. Length-tracking views,
+  URL and password fixtures passed. Numeric/date conversion and stepping now pass all
+  334 cases in 24 offline input fixtures. Numeric constraint validity still passes
+  only 109/163, including a failure to update :invalid after the step base changes. Length-tracking views,
   growable shared memory, stream transfer, error stack slots, cross-realm,
   IDL and HTTP checks remain open.
 

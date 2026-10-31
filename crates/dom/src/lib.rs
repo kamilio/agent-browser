@@ -151,73 +151,74 @@ pub struct CalendarValidityState {
     pub step_mismatch: bool,
 }
 
+const DAY_MS: i64 = 86_400_000;
+
+// March-based Gregorian eras keep leap days at the end of the calendar year.
+fn epoch_day(year: i64, month: i64, day: i64) -> i64 {
+    let year = year - i64::from(month <= 2);
+    let y = year.rem_euclid(400);
+    let m = (month + 9) % 12;
+    year.div_euclid(400) * 146097 + y * 365 + y / 4 - y / 100 + (153 * m + 2) / 5 + day - 1 - 719468
+}
+
+fn calendar_date(day: i64) -> (i64, i64, i64) {
+    let z = day + 719468;
+    let d = z.rem_euclid(146097);
+    let y = (d - d / 1460 + d / 36524 - d / 146096) / 365;
+    let doy = d - (365 * y + y / 4 - y / 100);
+    let m = (5 * doy + 2) / 153;
+    let month = (m + 2) % 12 + 1;
+    (
+        z.div_euclid(146097) * 400 + y + i64::from(month <= 2),
+        month,
+        doy - (153 * m + 2) / 5 + 1,
+    )
+}
+
+fn first_iso_monday(year: i64) -> i64 {
+    let jan4 = epoch_day(year, 1, 4);
+    jan4 - (jan4 + 3).rem_euclid(7)
+}
+
 fn parse_calendar_units(input_type: &str, raw: &str) -> Option<i64> {
-    let s = raw.trim();
-    if s.is_empty() {
+    let canonical = sanitize_calendar_input(input_type, raw)?;
+    if canonical.is_empty() {
         return None;
     }
-    match input_type {
-        "date" => {
-            let parts: Vec<&str> = s.split('-').collect();
-            if parts.len() != 3 {
-                return None;
-            }
-            let y = parts[0].parse::<i64>().ok()?;
-            let m = parts[1].parse::<i64>().ok()?;
-            let d = parts[2].parse::<i64>().ok()?;
-            let max_d = match m {
-                1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-                4 | 6 | 9 | 11 => 30,
-                2 => {
-                    if (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0) {
-                        29
-                    } else {
-                        28
-                    }
-                }
-                _ => return None,
-            };
-            if !(1..=max_d).contains(&d) {
-                return None;
-            }
-            Some((y * 365 + m * 31 + d) * 86_400_000)
+    let (date, time) = match input_type {
+        "datetime-local" => canonical.split_once('T')?,
+        "time" => ("", canonical.as_str()),
+        _ => (canonical.as_str(), ""),
+    };
+    let mut units = 0;
+    if !date.is_empty() {
+        let mut parts = date.split('-');
+        let year = parts.next()?.parse::<i64>().ok()?;
+        if year > 275760 {
+            return None;
         }
-        "month" => {
-            let parts: Vec<&str> = s.split('-').collect();
-            if parts.len() != 2 {
-                return None;
+        let part = parts.next()?;
+        if input_type == "week" {
+            let week = part.strip_prefix('W')?.parse::<i64>().ok()?;
+            units = (first_iso_monday(year) + (week - 1) * 7) * DAY_MS;
+        } else {
+            let month = part.parse::<i64>().ok()?;
+            if input_type == "month" {
+                return Some((year - 1970) * 12 + month - 1);
             }
-            let y = parts[0].parse::<i64>().ok()?;
-            let m = parts[1].parse::<i64>().ok()?;
-            if !(1..=12).contains(&m) {
-                return None;
-            }
-            Some(y * 12 + (m - 1))
+            units = epoch_day(year, month, parts.next()?.parse().ok()?) * DAY_MS;
         }
-        "time" => {
-            let parts: Vec<&str> = s.split(':').collect();
-            if parts.len() < 2 {
-                return None;
-            }
-            let h = parts[0].parse::<i64>().ok()?;
-            let min = parts[1].parse::<i64>().ok()?;
-            let sec = if parts.len() >= 3 {
-                parts[2]
-                    .split('.')
-                    .next()
-                    .unwrap_or("0")
-                    .parse::<i64>()
-                    .ok()?
-            } else {
-                0
-            };
-            if !(0..=23).contains(&h) || !(0..=59).contains(&min) || !(0..=59).contains(&sec) {
-                return None;
-            }
-            Some((h * 3600 + min * 60 + sec) * 1000)
-        }
-        _ => None,
     }
+    if !time.is_empty() {
+        let mut parts = time.split(':');
+        let hour = parts.next()?.parse::<i64>().ok()?;
+        let minute = parts.next()?.parse::<i64>().ok()?;
+        let seconds = parts.next().unwrap_or("0");
+        let (sec, frac) = seconds.split_once('.').unwrap_or((seconds, ""));
+        let ms = frac.parse::<i64>().unwrap_or(0) * 10_i64.pow(3 - frac.len() as u32);
+        units += (hour * 3600 + minute * 60 + sec.parse::<i64>().ok()?) * 1000 + ms;
+    }
+    Some(units)
 }
 
 /// Evaluates HTML5 `rangeUnderflow`, `rangeOverflow`, and `stepMismatch` for calendar inputs
@@ -247,11 +248,16 @@ pub fn evaluate_calendar_validity(
             if step_num > 0 {
                 let scale = match input_type {
                     "date" => 86_400_000,
-                    "time" => 1000,
+                    "time" | "datetime-local" => 1000,
+                    "week" => 604_800_000,
                     _ => 1,
                 };
-                let base = min_units.unwrap_or(0);
-                ((val_units - base).abs() % (step_num * scale)) != 0
+                let base = min_units.unwrap_or(if input_type == "week" {
+                    -259_200_000
+                } else {
+                    0
+                });
+                i128::from(val_units - base) % (i128::from(step_num) * i128::from(scale)) != 0
             } else {
                 false
             }
@@ -5247,43 +5253,7 @@ pub fn input_value_as_number(input_type: &str, value: &str) -> f64 {
                 f64::NAN
             }
         }
-        "month" => {
-            let Some((y_str, m_str)) = value.split_once('-') else {
-                return f64::NAN;
-            };
-            let (Ok(year), Ok(month)) = (y_str.parse::<i64>(), m_str.parse::<i64>()) else {
-                return f64::NAN;
-            };
-            if !(1..=275_760).contains(&year) || !(1..=12).contains(&month) {
-                return f64::NAN;
-            }
-            ((year - 1970) * 12 + (month - 1)) as f64
-        }
-        "time" => {
-            let parts: Vec<&str> = value.split(':').collect();
-            if parts.len() < 2 || parts.len() > 3 {
-                return f64::NAN;
-            }
-            let (Ok(h), Ok(m)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>()) else {
-                return f64::NAN;
-            };
-            if h > 23 || m > 59 {
-                return f64::NAN;
-            }
-            let sec_ms = if parts.len() == 3 {
-                let Ok(s) = parts[2].parse::<f64>() else {
-                    return f64::NAN;
-                };
-                if !(0.0..60.0).contains(&s) {
-                    return f64::NAN;
-                }
-                (s * 1000.0).round()
-            } else {
-                0.0
-            };
-            f64::from(h) * 3_600_000.0 + f64::from(m) * 60_000.0 + sec_ms
-        }
-        _ => f64::NAN,
+        _ => parse_calendar_units(input_type, value).map_or(f64::NAN, |n| n as f64),
     }
 }
 
@@ -5302,7 +5272,18 @@ pub fn input_number_value(input_type: &str, value: f64) -> Result<String, String
         return Ok(String::new());
     }
     match input_type {
-        "number" | "range" => Ok(format!("{value}")),
+        "number" | "range" => Ok(if value == 0.0 {
+            "0".to_owned()
+        } else if !(1e-6..1e21).contains(&value.abs()) {
+            let scientific = format!("{value:e}");
+            if value.abs() >= 1e21 {
+                scientific.replace('e', "e+")
+            } else {
+                scientific
+            }
+        } else {
+            value.to_string()
+        }),
         "month" => {
             let rounded = value.round() as i64;
             let year = 1970 + rounded.div_euclid(12);
@@ -5313,7 +5294,7 @@ pub fn input_number_value(input_type: &str, value: f64) -> Result<String, String
             Ok(format!("{year:04}-{month:02}"))
         }
         "time" => {
-            let rounded = (value.round() as i64).rem_euclid(86_400_000);
+            let rounded = value.trunc().rem_euclid(DAY_MS as f64) as i64;
             let hour = rounded / 3_600_000;
             let minute = (rounded / 60_000) % 60;
             let second = (rounded / 1000) % 60;
@@ -5328,6 +5309,31 @@ pub fn input_number_value(input_type: &str, value: f64) -> Result<String, String
                 out.push_str(frac_str.trim_end_matches('0'));
             }
             Ok(out)
+        }
+        "date" | "week" | "datetime-local" => {
+            if value.abs() > 8.64e15 {
+                return Ok(String::new());
+            }
+            let ms = value.trunc() as i64;
+            let day = ms.div_euclid(DAY_MS);
+            let (year, month, dom) = calendar_date(day);
+            if year < 1 {
+                return Ok(String::new());
+            }
+            if input_type == "week" {
+                let monday = day - (day + 3).rem_euclid(7);
+                let (week_year, _, _) = calendar_date(monday + 3);
+                let week = (monday - first_iso_monday(week_year)) / 7 + 1;
+                return Ok(format!("{week_year:04}-W{week:02}"));
+            }
+            let date = format!("{year:04}-{month:02}-{dom:02}");
+            if input_type == "date" {
+                return Ok(date);
+            }
+            Ok(format!(
+                "{date}T{}",
+                input_number_value("time", ms.rem_euclid(DAY_MS) as f64)?
+            ))
         }
         _ => Ok(String::new()),
     }
@@ -5936,7 +5942,7 @@ pub fn step_input_value(
     let parse_attr = |val: Option<&str>| -> Option<f64> {
         let s = val?;
         if input_type == "number" || input_type == "range" {
-            s.trim().parse::<f64>().ok().filter(|n| n.is_finite())
+            parse_number_attribute(Some(s))
         } else {
             let n = input_value_as_number(input_type, s);
             if n.is_nan() { None } else { Some(n) }
@@ -5957,15 +5963,14 @@ pub fn step_input_value(
     {
         return Ok(None);
     }
-    let base = minimum
+    let base = parse_attr(min_attr)
         .or_else(|| parse_attr(default_value_attr))
         .unwrap_or(if input_type == "week" {
             -259_200_000.0
         } else {
             0.0
         });
-    let parsed_step = step_attr
-        .and_then(|s| s.trim().parse::<f64>().ok())
+    let parsed_step = parse_number_attribute(step_attr)
         .filter(|n| *n > 0.0 && n.is_finite())
         .unwrap_or(if matches!(input_type, "time" | "datetime-local") {
             60.0
@@ -5976,32 +5981,56 @@ pub fn step_input_value(
     let current_num = input_value_as_number(input_type, raw);
     let invalid = current_num.is_nan();
     let current = if invalid { 0.0 } else { current_num };
-    let total_steps = f64::from(count * direction);
-    let rem = ((current - base) % interval + interval) % interval;
-    let mut target = if total_steps > 0.0 {
-        current + total_steps * interval - rem
-    } else if total_steps < 0.0 {
-        current
-            + total_steps * interval
-            + if rem.abs() < 1e-9 {
-                0.0
-            } else {
-                interval - rem
-            }
-    } else {
-        current
-    };
-    if let Some(min_v) = minimum {
-        let first = min_v + (((base - min_v) % interval) + interval) % interval;
-        if target < first {
-            target = first;
-        }
+    let total_steps = f64::from(count) * f64::from(direction);
+    if !interval.is_finite() || interval <= 0.0 {
+        return Ok(None);
     }
-    if let Some(max_v) = maximum {
-        let last = max_v - (((max_v - base) % interval) + interval) % interval;
-        if target > last {
-            target = last;
+    // Calculate on the decimal grid when it fits in binary64's integer precision.
+    // This keeps, for example, 1.2 - 0.3 at 0.9 when serialized.
+    let decimals = |value: f64| {
+        if value.fract() == 0.0 {
+            return 0;
         }
+        let repr = value.to_string();
+        repr.split_once('.')
+            .map_or(0, |(_, tail)| tail.len() as i32)
+    };
+    let values = [
+        base,
+        current,
+        interval,
+        minimum.unwrap_or(0.0),
+        maximum.unwrap_or(0.0),
+    ];
+    let scale = 10_f64.powi(values.iter().copied().map(decimals).max().unwrap_or(0));
+    let scaled = values
+        .iter()
+        .all(|v| (v * scale).abs() < (1_u64 << 52) as f64);
+    let units = |v: f64| if scaled { (v * scale).round() } else { v };
+    let origin = units(base);
+    let spacing = units(interval);
+    let index = |v: f64| (units(v) - origin) / spacing;
+    let pos = index(current);
+    let mut next = if pos.fract() == 0.0 {
+        pos + total_steps
+    } else if direction > 0 {
+        pos.ceil()
+    } else {
+        pos.floor()
+    };
+    let first = minimum.map_or(f64::NEG_INFINITY, |m| index(m).ceil());
+    let last = maximum.map_or(f64::INFINITY, |m| index(m).floor());
+    if first > last {
+        return Ok(None);
+    }
+    next = next.clamp(first, last);
+    let target = (origin + next * spacing) / if scaled { scale } else { 1.0 };
+    if !target.is_finite()
+        || (!invalid
+            && ((total_steps >= 0.0 && target < current)
+                || (total_steps <= 0.0 && target > current)))
+    {
+        return Ok(None);
     }
     input_number_value(input_type, target).map(Some)
 }

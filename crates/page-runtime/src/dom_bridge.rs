@@ -1276,6 +1276,56 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
     }
 
     // 8. Form control state & focus
+    host.set(
+        "inputValueAsNumber",
+        Function::new(ctx.clone(), |ty: String, value: String| {
+            agent_browser_dom::input_value_as_number(&ty, &value)
+        })?,
+    )?;
+    host.set(
+        "inputNumberValue",
+        Function::new(ctx.clone(), |ty: String, number: f64| {
+            agent_browser_dom::input_number_value(&ty, number).ok()
+        })?,
+    )?;
+    {
+        let st = state.clone();
+        host.set(
+            "stepInput",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, id: i64, direction: i32, count: i32| -> JsResult<bool> {
+                    let mut state = st.borrow_mut();
+                    let tree = &mut state.tree;
+                    let id = NodeId(id as u64);
+                    let node = tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                    let attr = |name| {
+                        node.attribute_index_ns(None, name)
+                            .map(|i| node.attributes[i].1.as_str())
+                    };
+                    let ty = attr("type").unwrap_or("text").to_ascii_lowercase();
+                    let raw = tree.control_value(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                    match agent_browser_dom::step_input_value(
+                        &ty,
+                        &raw,
+                        attr("min"),
+                        attr("max"),
+                        attr("step"),
+                        attr("value"),
+                        direction,
+                        count,
+                    ) {
+                        Ok(Some(next)) => tree
+                            .set_control_value(id, &next)
+                            .map_err(|e| throw_dom_err(&ctx, e))?,
+                        Ok(None) => {}
+                        Err(_) => return Ok(false),
+                    }
+                    Ok(true)
+                },
+            )?,
+        )?;
+    }
     {
         let st = state.clone();
         host.set(

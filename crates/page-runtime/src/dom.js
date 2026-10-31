@@ -1965,14 +1965,6 @@
         get validationMessage() {
             return this.validity.valid ? '' : (this._customValidity || 'Constraints not satisfied');
         }
-        stepUp(n = 1) {
-            const step = Number(this.getAttribute('step') || 1) || 1;
-            const cur = Number(this.value || 0) || 0;
-            this.value = String(cur + Number(n) * step);
-        }
-        stepDown(n = 1) {
-            this.stepUp(-Number(n));
-        }
         checkValidity() {
             if (this.localName === 'form') {
                 const controls = this.querySelectorAll('input, select, textarea');
@@ -3093,6 +3085,8 @@
             if (host.fileListEntries(list) === entries) syncFilename(input, entries);
         });
     };
+    const InputDate = Date;
+    const dateTimeValue = Function.prototype.call.bind(InputDate.prototype.getTime);
     class HTMLInputElement extends HTMLElement {
         get files() {
             if (this.type !== 'file') return null;
@@ -3119,6 +3113,33 @@
             host.setControlValue(this[ID], str);
             // The default getters read the end of the sanitized value.
             this._selectionStart = this._selectionEnd = undefined;
+        }
+        stepUp(n = 1) {
+            if (!host.stepInput(this[ID], 1, n | 0)) throw new DOMException('No allowed value step', 'InvalidStateError');
+        }
+        stepDown(n = 1) {
+            if (!host.stepInput(this[ID], -1, n | 0)) throw new DOMException('No allowed value step', 'InvalidStateError');
+        }
+        get valueAsNumber() { return host.inputValueAsNumber(this.type, this.value); }
+        set valueAsNumber(v) {
+            const number = +v;
+            if (number === Infinity || number === -Infinity) throw new TypeError('Expected a finite number or NaN');
+            const value = host.inputNumberValue(this.type, number);
+            if (value == null) throw new DOMException('Input has no numeric value', 'InvalidStateError');
+            this.value = value;
+        }
+        get valueAsDate() {
+            const type = this.type;
+            if (!['date', 'month', 'week', 'time'].includes(type)) return null;
+            const ms = type === 'month' ? host.inputValueAsNumber('date', this.value + '-01') : this.valueAsNumber;
+            const date = new InputDate(ms);
+            return Number.isNaN(dateTimeValue(date)) ? null : date;
+        }
+        set valueAsDate(v) {
+            const ms = v == null ? NaN : dateTimeValue(v);
+            const type = this.type;
+            if (!['date', 'month', 'week', 'time'].includes(type)) throw new DOMException('Input has no date value', 'InvalidStateError');
+            this.value = type === 'month' ? host.inputNumberValue('date', ms).slice(0, -3) : host.inputNumberValue(type, ms);
         }
         get alpha() { return this.hasAttribute('alpha'); }
         set alpha(v) { this.toggleAttribute('alpha', Boolean(v)); }
