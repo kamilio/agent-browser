@@ -161,11 +161,19 @@
   attribute prefixes. The upstream fragment serializer page passes 238/238.
   Across 17 related pages the clean checkout passes 386/408 (384 before);
   the working tree passes 387/408 (385 before). Markup setters still reject
-  lone surrogates, and parsing leading newlines in pre/textarea/listing remains open.
+  lone surrogates.
   All six serialization medians held or improved in 11 alternating release runs;
   8,000 reads of markup with attributes took 18 ms (39 before).
   Live Zoom captured both cameras, with 3.99/4.00 audible seconds and zero gap.
   The receiver verified departure and both browsers exited.
+  All eight initial-linefeed WPT checks pass: HTML pre, listing and textarea
+  consume one parser-supplied LF. Textarea/title fragments decode references;
+  raw-text fragments preserve markup. Of 206 upstream fragment trees, 90 match
+  (85 before); 408/455 assertions pass on 19 related pages (400 before).
+  Range.createContextualFragment is missing and HTML-context fragments still
+  omit implied head/body elements. Six parser timing medians held or improved
+  in 11 alternating release runs. Live Zoom captured both cameras and 4.00
+  audible seconds each way with no gap; departure and both exits were verified.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

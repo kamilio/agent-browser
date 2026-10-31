@@ -573,13 +573,31 @@ pub fn parse_html_fragment(
         ));
     }
     let ctx_node = tree.get(context_element)?;
+    let normalized = normalize_html_input(source, false);
+    let tag = ctx_node.tag_name.as_str();
+    if ctx_node.namespace_uri.as_deref() == Some(HTML_NAMESPACE)
+        && (is_rcdata_tag(tag) || is_raw_text_tag(tag) || tag == "plaintext")
+    {
+        // A fragment has no preceding start-tag token, so even its context
+        // element's end tag is literal text.
+        let text = if is_rcdata_tag(tag) && normalized.contains('&') {
+            std::borrow::Cow::Owned(decode_html_entities(&normalized, false))
+        } else {
+            normalized
+        };
+        let fragment = tree.create_fragment()?;
+        if !text.is_empty() {
+            let child = tree.create_text(&text)?;
+            tree.append(fragment, child)?;
+        }
+        return Ok(fragment);
+    }
     let ctx_tag = ctx_node.tag_name.clone();
     let ctx_ns = match ctx_node.namespace_uri.as_deref() {
         Some(SVG_NAMESPACE) => SVG_NAMESPACE,
         Some(MATHML_NAMESPACE) => MATHML_NAMESPACE,
         _ => HTML_NAMESPACE,
     };
-    let normalized = normalize_html_input(source, false);
     let tokens = tokenize_html(&normalized);
     let fragment = tree.create_fragment()?;
     build_tree(tree, tokens, Some((fragment, &ctx_tag, ctx_ns)), &[])?;
@@ -688,7 +706,9 @@ fn build_tree(
     let tbody_tag_idx = intern_tag(&mut tag_names, "tbody");
 
     let mut script_starts = script_starts.iter();
+    let mut ignore_next_lf = false;
     for token in tokens {
+        let ignore_lf = std::mem::take(&mut ignore_next_lf);
         match token {
             HtmlToken::Doctype {
                 name,
@@ -725,6 +745,11 @@ fn build_tree(
                 tree.append(target, node)?;
             }
             HtmlToken::Text(data) => {
+                let data = if ignore_lf {
+                    data.strip_prefix('\n').unwrap_or(&data)
+                } else {
+                    &data
+                };
                 if data.is_empty() {
                     continue;
                 }
@@ -737,7 +762,7 @@ fn build_tree(
                         && data.chars().all(|c| c.is_ascii_whitespace())
                     {
                         if let Some(top) = stack.last() {
-                            append_or_merge_text(tree, top.id, None, &data)?;
+                            append_or_merge_text(tree, top.id, None, data)?;
                         }
                         continue;
                     }
@@ -759,7 +784,7 @@ fn build_tree(
                 }
                 let (parent_id, before_id) =
                     resolve_insertion_location(tree, &stack, &tag_names, true)?;
-                append_or_merge_text(tree, parent_id, before_id, &data)?;
+                append_or_merge_text(tree, parent_id, before_id, data)?;
             }
             HtmlToken::StartTag {
                 name,
@@ -944,9 +969,9 @@ fn build_tree(
                 };
 
                 let adjusted_tag = if element_ns == SVG_NAMESPACE {
-                    adjust_svg_tag_name(&name).to_owned()
+                    adjust_svg_tag_name(&name)
                 } else {
-                    name.clone()
+                    &name
                 };
 
                 let is_foster_candidate = element_ns == HTML_NAMESPACE
@@ -968,7 +993,7 @@ fn build_tree(
                 let (parent_id, before_id) =
                     resolve_insertion_location(tree, &stack, &tag_names, is_foster_candidate)?;
 
-                let el_id = tree.create_element_ns(Some(element_ns), &adjusted_tag)?;
+                let el_id = tree.create_element_ns(Some(element_ns), adjusted_tag)?;
                 if let Some(&position) = start {
                     tree.script_starts.push((el_id, position));
                 }
@@ -995,11 +1020,13 @@ fn build_tree(
                     tree.reset_input_value(el_id)?;
                 }
                 tree.insert(parent_id, el_id, before_id)?;
+                ignore_next_lf = element_ns == HTML_NAMESPACE
+                    && matches!(adjusted_tag, "pre" | "listing" | "textarea");
 
-                let effective_void = (element_ns == HTML_NAMESPACE && is_void_tag(&adjusted_tag))
+                let effective_void = (element_ns == HTML_NAMESPACE && is_void_tag(adjusted_tag))
                     || (element_ns != HTML_NAMESPACE && self_closing);
                 if !effective_void {
-                    let tag_idx = intern_tag(&mut tag_names, &adjusted_tag);
+                    let tag_idx = intern_tag(&mut tag_names, adjusted_tag);
                     stack.push(StackEntry {
                         id: el_id,
                         tag_index: tag_idx,

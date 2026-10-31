@@ -6,6 +6,71 @@ use agent_browser_dom::{
 };
 
 #[test]
+fn html_start_tags_ignore_only_the_immediately_following_line_feed() {
+    let markup = "<pre>\r\n\nA</pre><listing>&#10;B</listing><textarea>\n</textarea>\n<pre><!--keep-->\nC</pre><pre> \nD</pre>";
+    let expected = "<pre>\nA</pre><listing>B</listing><textarea></textarea>\n<pre><!--keep-->\nC</pre><pre> \nD</pre>";
+    let mut tree = parse_html_document(markup, "https://example.test/", None).unwrap();
+    let body = DocumentQueries::query_selector(&tree, tree.root(), "body")
+        .unwrap()
+        .unwrap();
+    assert_eq!(serialize_html(&tree, body, false, None).unwrap(), expected);
+    set_inner_html(&mut tree, body, markup).unwrap();
+    assert_eq!(serialize_html(&tree, body, false, None).unwrap(), expected);
+    let textarea = DocumentQueries::query_selector(&tree, body, "textarea")
+        .unwrap()
+        .unwrap();
+    assert!(tree.get(textarea).unwrap().children.is_empty());
+}
+
+#[test]
+fn fragment_text_depends_on_context_namespace_and_tokenizer_state() {
+    let mut tree = DocumentTree::new("https://example.test/", None).unwrap();
+    for tag in [
+        "textarea",
+        "title",
+        "script",
+        "style",
+        "xmp",
+        "iframe",
+        "noembed",
+        "noframes",
+        "noscript",
+        "plaintext",
+    ] {
+        let el = tree.create_element(tag).unwrap();
+        let markup = format!("\r\n&amp;<i><!--</{tag}>");
+        set_inner_html(&mut tree, el, &markup).unwrap();
+        let expected = if matches!(tag, "title" | "textarea") {
+            "&"
+        } else {
+            "&amp;"
+        };
+        let children = &tree.get(el).unwrap().children;
+        assert_eq!(children.len(), 1, "{tag}");
+        assert_eq!(
+            tree.child_text_content(el).unwrap(),
+            format!("\n{expected}<i><!--</{tag}>")
+        );
+        set_inner_html(&mut tree, el, "").unwrap();
+        assert!(tree.get(el).unwrap().children.is_empty());
+    }
+    let pre = tree.create_element("pre").unwrap();
+    set_inner_html(&mut tree, pre, "\n<b>B</b>").unwrap();
+    assert_eq!(
+        serialize_html(&tree, pre, false, None).unwrap(),
+        "\n<b>B</b>"
+    );
+    let svg = tree
+        .create_element_ns(Some(SVG_NAMESPACE), "title")
+        .unwrap();
+    set_inner_html(&mut tree, svg, "<g>\n</g>").unwrap();
+    assert_eq!(
+        serialize_html(&tree, svg, false, None).unwrap(),
+        "<g>\n</g>"
+    );
+}
+
+#[test]
 fn html_serialization_limits_count_escaped_utf16_units() {
     let mut tree = DocumentTree::new("https://example.test/", None).unwrap();
     let text = tree.create_text("").unwrap();
