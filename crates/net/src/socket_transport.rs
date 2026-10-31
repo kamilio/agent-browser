@@ -692,6 +692,10 @@ impl LiveSocketTransport {
 
         let has_body = !req_body.is_empty() || matches!(method, "POST" | "PUT" | "PATCH");
         if has_body {
+            // --data-binary supplies a form content type unless explicitly suppressed.
+            if parsed_req.as_ref().is_none_or(|req| req.header("content-type").is_none()) {
+                curl_cmd.args(["-H", "Content-Type:"]);
+            }
             curl_cmd.args(["--data-binary", "@-"]);
         }
         curl_cmd.arg(&url.href());

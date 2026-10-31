@@ -1,0 +1,90 @@
+use agent_browser_net::{LiveHttpServer, RawHttpExchange};
+use agent_browser_page_runtime::{Limits, PageRuntime};
+use std::{
+    sync::{Arc, mpsc},
+    time::Duration,
+};
+
+#[test]
+fn request_uploads_copy_exact_bytes_before_running_user_code() {
+    let (tx, rx) = mpsc::channel();
+    let server = LiveHttpServer::start(
+        Arc::new(move |req| {
+            tx.send((
+                req.body.clone(),
+                req.header("content-type").map(str::to_owned),
+            ))
+            .unwrap();
+            RawHttpExchange {
+                status: 200,
+                headers: vec![],
+                body: vec![],
+            }
+        }),
+        None,
+    )
+    .unwrap();
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 1 << 20,
+            source_bytes: 1 << 20,
+        },
+        "<!doctype html>",
+        &server.base_url(),
+        None,
+    )
+    .unwrap();
+    page.set_live_socket_enabled(true).unwrap();
+    let timeout = Duration::from_secs(3);
+    let mut run = |js: &str| {
+        page.evaluate(js, "upload.js", timeout).unwrap();
+        rx.recv_timeout(timeout).unwrap()
+    };
+    assert_eq!(
+        run(r#"
+        const req = new XMLHttpRequest(), bytes = Uint8Array.of(0,255,0,128,0);
+        const view = new DataView(bytes.buffer,1,3);
+        Object.defineProperty(view,'buffer',{get(){throw Error('shadowed buffer')}});
+        req.open('POST','/echo');
+        req.onloadstart = () => bytes.fill(9);
+        req.send(view);
+    "#),
+        (vec![255, 0, 128], None)
+    );
+    assert_eq!(
+        run(r#"
+        const sync = new XMLHttpRequest();
+        sync.open('POST','/echo',false);
+        const rab = new ArrayBuffer(0,{maxByteLength:4});
+        for (const body of [rab,new Uint8Array(rab),new DataView(rab)]) {
+            let threw = false;
+            try { sync.send(body); } catch(e) { threw=e instanceof TypeError; }
+            if (!threw || sync.readyState!==1) throw Error('request was dispatched');
+        }
+        sync.send('__B64_BODY__:YQ==\uD800');
+    "#),
+        (
+            "__B64_BODY__:YQ==�".as_bytes().to_vec(),
+            Some("text/plain;charset=UTF-8".into())
+        )
+    );
+    assert_eq!(
+        run(r#"
+        const fetchBytes = Uint8Array.of(1,127,255,3);
+        const request = new Request('/echo',{method:'POST',body:fetchBytes.subarray(1,3)});
+        fetchBytes.fill(0);
+        fetch(request);
+    "#),
+        (vec![127, 255], None)
+    );
+    assert_eq!(
+        run(r#"
+        const again = new XMLHttpRequest();
+        again.open('POST','/echo',false);
+        const body = {toString(){ again.open('GET','/other',false); return 'discarded'; }};
+        again.send(body);
+    "#),
+        (vec![], None)
+    );
+}

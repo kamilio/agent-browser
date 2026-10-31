@@ -1178,6 +1178,18 @@ fn parse_page_url<'js>(
 }
 
 // Use the engine's internal class, without invoking Proxy traps or Symbol.toStringTag.
+fn request_body_bytes(body: Option<rquickjs::Value<'_>>) -> JsResult<Option<Vec<u8>>> {
+    let Some(body) = body.filter(|v| !v.is_undefined() && !v.is_null()) else {
+        return Ok(None);
+    };
+    if let Some(text) = body.as_string() {
+        return Ok(Some(text.to_string()?.into_bytes()));
+    }
+    let bytes = rquickjs::TypedArray::<u8>::from_value(body)?;
+    // Copy the private Uint8Array snapshot before any JS can run again.
+    Ok(Some(unsafe { bytes.as_bytes() }.unwrap_or_default().to_vec()))
+}
+
 fn clone_view_length<'js>(ctx: Ctx<'js>, view: Object<'js>) -> JsResult<rquickjs::Value<'js>> {
     unsafe {
         let length =
@@ -3497,7 +3509,7 @@ pub fn install_dom_bindings<'js>(
                 move |_ctx: Ctx<'_>,
                       raw_url: String,
                       rquickjs::function::Opt(method_opt): rquickjs::function::Opt<String>,
-                      rquickjs::function::Opt(body_opt): rquickjs::function::Opt<String>,
+                      rquickjs::function::Opt(body_opt): rquickjs::function::Opt<rquickjs::Value<'_>>,
                       rquickjs::function::Opt(headers_raw_opt): rquickjs::function::Opt<String>|
                       -> JsResult<u64> {
                     if raw_url.starts_with("blob:") || raw_url.starts_with("data:") {
@@ -3525,7 +3537,7 @@ pub fn install_dom_bindings<'js>(
                         return Ok(0);
                     }
                     let method = method_opt.unwrap_or_else(|| "GET".to_owned());
-                    let body_str = body_opt.unwrap_or_default();
+                    let body_bytes = request_body_bytes(body_opt)?;
                     let ticket = st_start.borrow().async_fetch.reserve().ok_or_else(|| {
                         Exception::throw_type(&_ctx, "Asynchronous fetch request limit exceeded")
                     })?;
@@ -3546,55 +3558,18 @@ pub fn install_dom_bindings<'js>(
                             .unwrap_or(false);
                         headers.push(("Origin".to_owned(), origin_str));
                         headers.push(("Sec-Fetch-Site".to_owned(), if same_origin { "same-origin".to_owned() } else { "cross-site".to_owned() }));
-                        let mut has_content_type = false;
                         if let Some(raw_hdrs) = headers_raw_opt {
                             for line in raw_hdrs.lines() {
                                 if let Some((k, v)) = line.split_once(':') {
                                     let key = k.trim();
                                     let val = v.trim();
                                     if !key.is_empty() {
-                                        if key.eq_ignore_ascii_case("content-type") {
-                                            has_content_type = true;
-                                        }
                                         headers.push((key.to_owned(), val.to_owned()));
                                     }
                                 }
                             }
                         }
-                        if !body_str.is_empty() && !has_content_type && !body_str.starts_with("__B64_BODY__:") {
-                            headers.push(("Content-Type".to_owned(), "application/json".to_owned()));
-                        }
-                        let body_bytes = if let Some(b64) = body_str.strip_prefix("__B64_BODY__:") {
-                            fn val(b: u8) -> Option<u8> {
-                                match b {
-                                    b'A'..=b'Z' => Some(b - b'A'),
-                                    b'a'..=b'z' => Some(b - b'a' + 26),
-                                    b'0'..=b'9' => Some(b - b'0' + 52),
-                                    b'+' => Some(62),
-                                    b'/' => Some(63),
-                                    _ => None,
-                                }
-                            }
-                            let mut out = Vec::with_capacity(b64.len() * 3 / 4);
-                            let mut buf: u32 = 0;
-                            let mut bits: u8 = 0;
-                            for &b in b64.as_bytes() {
-                                if b == b'=' { break; }
-                                if let Some(v) = val(b) {
-                                    buf = (buf << 6) | u32::from(v);
-                                    bits += 6;
-                                    if bits >= 8 {
-                                        bits -= 8;
-                                        out.push(((buf >> bits) & 0xFF) as u8);
-                                    }
-                                }
-                            }
-                            Some(out)
-                        } else if body_str.is_empty() {
-                            None
-                        } else {
-                            Some(body_str.into_bytes())
-                        };
+
                         let mut transport = LiveSocketTransport::new(std::time::Duration::from_millis(2500));
                         let res_vec = match transport.send(&method, &resolved, &headers, body_bytes.as_deref()) {
                             Ok(exchange) => {
@@ -3689,7 +3664,7 @@ pub fn install_dom_bindings<'js>(
                 move |ctx: Ctx<'_>,
                       raw_url: String,
                       rquickjs::function::Opt(method_opt): rquickjs::function::Opt<String>,
-                      rquickjs::function::Opt(body_opt): rquickjs::function::Opt<String>,
+                      rquickjs::function::Opt(body_opt): rquickjs::function::Opt<rquickjs::Value<'_>>,
                       rquickjs::function::Opt(headers_raw_opt): rquickjs::function::Opt<String>|
                       -> JsResult<Vec<String>> {
                     let (doc_url, resolved, href, cookie_hdr, live_enabled, now_ms) = {
@@ -3768,9 +3743,9 @@ pub fn install_dom_bindings<'js>(
                     if live_enabled {
                         use agent_browser_net::{HttpTransport, LiveSocketTransport};
                         let method = method_opt.unwrap_or_else(|| "GET".to_owned());
-                        let body_str = body_opt.unwrap_or_default();
+                        let body_bytes = request_body_bytes(body_opt)?;
                         let is_cacheable_script = method.eq_ignore_ascii_case("GET")
-                            && body_str.is_empty()
+                            && body_bytes.is_none()
                             && (href.ends_with(".js")
                                 || href.ends_with(".webpack")
                                 || href.contains(".js?"));
@@ -3794,69 +3769,25 @@ pub fn install_dom_bindings<'js>(
                             .unwrap_or(false);
                         headers.push(("Origin".to_owned(), origin_str));
                         headers.push(("Sec-Fetch-Site".to_owned(), if same_origin { "same-origin".to_owned() } else { "cross-site".to_owned() }));
-                        let mut has_content_type = false;
                         if let Some(raw_hdrs) = headers_raw_opt {
                             for line in raw_hdrs.lines() {
                                 if let Some((k, v)) = line.split_once(':') {
                                     let key = k.trim();
                                     let val = v.trim();
                                     if !key.is_empty() {
-                                        if key.eq_ignore_ascii_case("content-type") {
-                                            has_content_type = true;
-                                        }
                                         headers.push((key.to_owned(), val.to_owned()));
                                     }
                                 }
                             }
                         }
-                        fn b64_decode_raw(input: &str) -> Vec<u8> {
-                            fn val(b: u8) -> Option<u8> {
-                                match b {
-                                    b'A'..=b'Z' => Some(b - b'A'),
-                                    b'a'..=b'z' => Some(b - b'a' + 26),
-                                    b'0'..=b'9' => Some(b - b'0' + 52),
-                                    b'+' => Some(62),
-                                    b'/' => Some(63),
-                                    _ => None,
-                                }
-                            }
-                            let mut out = Vec::with_capacity(input.len() * 3 / 4);
-                            let mut buf: u32 = 0;
-                            let mut bits: u8 = 0;
-                            for &b in input.as_bytes() {
-                                if b == b'=' { break; }
-                                if let Some(v) = val(b) {
-                                    buf = (buf << 6) | u32::from(v);
-                                    bits += 6;
-                                    if bits >= 8 {
-                                        bits -= 8;
-                                        out.push(((buf >> bits) & 0xFF) as u8);
-                                    }
-                                }
-                            }
-                            out
-                        }
-                        let decoded_b64_vec = body_str.strip_prefix("__B64_BODY__:").map(b64_decode_raw);
-                        if !body_str.is_empty() && !has_content_type && decoded_b64_vec.is_none() {
-                            headers.push((
-                                "Content-Type".to_owned(),
-                                "application/json".to_owned(),
-                            ));
-                        }
-                        let body_slice: Option<&[u8]> = if let Some(ref raw_bytes) = decoded_b64_vec {
-                            Some(raw_bytes.as_slice())
-                        } else if body_str.is_empty() {
-                            None
-                        } else {
-                            Some(body_str.as_bytes())
-                        };
+
                         let mut transport =
                             LiveSocketTransport::new(std::time::Duration::from_millis(2000));
                         let mut crossed_origin = false;
                         let mut cur_url = resolved.clone();
                         let mut cur_method = method.clone();
                         let mut cur_headers = headers.clone();
-                        let mut cur_body = body_slice.map(|s| s.to_vec());
+                        let mut cur_body = body_bytes;
                         let mut exchange = transport
                             .send(&cur_method, &cur_url, &cur_headers, cur_body.as_deref())
                             .map_err(|e| throw_net_err(&ctx, e))?;
@@ -4804,7 +4735,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return encodeURIComponent(value).replace(/%20|[!'()~]/g, c =>
             c === '%20' ? '+' : '%' + c.charCodeAt(0).toString(16).toUpperCase());
     }
+    let isSearchParams;
     class URLSearchParams {
+        #brand;
+        static { isSearchParams = v => #brand in v; }
         constructor(init = '') {
             this._entries = [];
             this._onMutate = null;
@@ -5599,19 +5533,75 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
     globalThis.Headers = Headers;
     const blobResponses = new Map();
-    let getRequestBlob;
+    let getRequestBlob, getRequestBody;
     const missingBlob = () => { throw new TypeError('Revoked or unknown blob URL'); };
     const retainBlob = url => blobResponses.get(url.includes('#') ? url.slice(0,url.indexOf('#')) : url) || missingBlob;
+    const RequestBytes = Uint8Array;
+    const wellFormedBody = Function.prototype.call.bind(String.prototype.toWellFormed);
+    function checkRequestMethodBody(method, body) {
+        if (body !== undefined && (method === 'GET' || method === 'HEAD'))
+            throw new TypeError('GET and HEAD requests cannot have a body');
+    }
+    const convertRequestBody = (() => {
+        const bind = fn => Function.prototype.call.bind(fn);
+        const get = (proto, name) => bind(Object.getOwnPropertyDescriptor(proto, name).get);
+        const resizable = get(ArrayBuffer.prototype, 'resizable'), detached = get(ArrayBuffer.prototype, 'detached');
+        const typed = Object.getPrototypeOf(Uint8Array.prototype);
+        const typedBuffer = get(typed, 'buffer'), typedOffset = get(typed, 'byteOffset'), typedLength = get(typed, 'byteLength');
+        const dataBuffer = get(DataView.prototype, 'buffer'), dataOffset = get(DataView.prototype, 'byteOffset'), dataLength = get(DataView.prototype, 'byteLength');
+        const isView = ArrayBuffer.isView, kind = host.cloneClass, query = bind(URLSearchParams.prototype.toString);
+        return body => {
+            if (body == null) return undefined;
+            if (typeof body === 'object') {
+                if (isSearchParams(body)) return query(body);
+                if (isBlob(body)) body = body._bytes;
+                const type = kind(body), view = isView(body), data = type === 'DataView';
+                if (view || type === 'ArrayBuffer' || type === 'SharedArrayBuffer') {
+                    const buffer = view ? (data ? dataBuffer(body) : typedBuffer(body)) : body;
+                    // The ArrayBuffer getter rejects shared backing stores, including across realms.
+                    if (resizable(buffer)) throw new TypeError('Expected a fixed length buffer');
+                    if (detached(buffer)) return new RequestBytes(0);
+                    return view ? new RequestBytes(buffer, data ? dataOffset(body) : typedOffset(body),
+                        data ? dataLength(body) : typedLength(body)) : new RequestBytes(buffer);
+                }
+            }
+            return wellFormedBody(typeof body === 'string' ? body : `${body}`);
+        };
+    })();
+
+    const snapshotRequestBody = body => typeof body === 'object' ? new RequestBytes(body) : body;
+    function requestBodyType(source, data, fetchBody) {
+        if (data === undefined) return '';
+        if (source && typeof source === 'object' && isBlob(source)) {
+            const type = source.type;
+            return typeof type === 'string' && !/[^\x20-\x7e]/.test(type) ? type : '';
+        }
+        if (typeof data !== 'string') return '';
+        if (source && typeof source === 'object') {
+            if (isSearchParams(source)) return 'application/x-www-form-urlencoded;charset=UTF-8';
+            if (fetchBody && source instanceof ReadableStream) return '';
+        }
+        return 'text/plain;charset=UTF-8';
+    }
+
     class Request {
         #blob;
-        static { getRequestBlob = obj => #blob in obj ? obj.#blob : undefined; }
+        #body;
+        static {
+            getRequestBlob = obj => #blob in obj ? obj.#blob : undefined;
+            getRequestBody = (obj, method) => {
+                if (!(#body in obj)) return undefined;
+                checkRequestMethodBody(method, obj.#body);
+                return obj.#consume();
+            };
+        }
         constructor(input, init = {}) {
             if (input instanceof Request) {
                 this.url = input.url;
                 this.#blob = input.#blob;
                 this.method = String(init.method || input.method || "GET").toUpperCase();
                 this.headers = new Headers(init.headers || input.headers);
-                this._body = init.body !== undefined ? init.body : input._body;
+                this.#body = input.#body;
             } else {
                 const raw = String(input ?? "");
                 const blob = raw.startsWith('blob:') && blobResponses.get(raw);
@@ -5628,18 +5618,38 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 }
                 this.method = String(init.method || "GET").toUpperCase();
                 this.headers = new Headers(init.headers);
-                this._body = init.body !== undefined ? init.body : null;
             }
-            this.bodyUsed = false;
+            const source = init.body;
+            if (source != null) {
+                this.#body = snapshotRequestBody(convertRequestBody(source));
+                const type = requestBodyType(source, this.#body, true);
+                if (type && !this.headers.has('content-type')) this.headers.set('content-type', type);
+            }
+            checkRequestMethodBody(this.method, this.#body);
+            if (source == null && input instanceof Request && this.#body !== undefined) input.#consume();
         }
-        clone() { return new Request(this); }
-        text() { this.bodyUsed = true; return Promise.resolve(this._body != null ? String(this._body) : ""); }
-        json() { this.bodyUsed = true; try { return Promise.resolve(JSON.parse(String(this._body ?? ""))); } catch (e) { return Promise.reject(e); } }
-        arrayBuffer() {
-            this.bodyUsed = true;
-            const bytes = new globalThis.TextEncoder().encode(this._body != null ? String(this._body) : "");
-            return Promise.resolve(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+        #used = false;
+        get bodyUsed() { return this.#used; }
+        #consume() {
+            if (this.#used) throw new TypeError('Request body already used');
+            if (this.#body !== undefined) this.#used = true;
+            return this.#body;
         }
+        clone() {
+            if (this.#used) throw new TypeError('Request body already used');
+            return new Request(this, {body:this.#body});
+        }
+        async bytes() {
+            const body = this.#consume();
+            return typeof body === 'object' ? new RequestBytes(body) : new TextEncoder().encode(body ?? '');
+        }
+        async text() {
+            const body = this.#consume();
+            return typeof body === 'object' ? new TextDecoder().decode(new RequestBytes(body)) : (body ?? '').replace(/^\uFEFF/, '');
+        }
+        async json() { return JSON.parse(await this.text()); }
+        async arrayBuffer() { return (await this.bytes()).buffer; }
+        async blob() { return new Blob([await this.bytes()], {type:this.headers.get('content-type') || ''}); }
     }
     globalThis.Request = Request;
 
@@ -5743,6 +5753,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return lines.join("\n");
     };
 
+    function fetchBody(input, source, method) {
+        if (source == null) return input ? getRequestBody(input, method) : undefined;
+        const body = convertRequestBody(source);
+        checkRequestMethodBody(method, body);
+        return snapshotRequestBody(body);
+    }
+
     globalThis.fetch = function(input, _init = {}) {
         const rawUrl = typeof input === 'string' ? input : String(input && input.url ? input.url : input);
         if (/\/frame\?after=[^&]+/.test(rawUrl) && !(_init && _init.__deferredPoll)) {
@@ -5768,24 +5785,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const sig = _init && _init.signal;
                 const isReqObj = input && typeof input === "object" && "url" in input;
                 const reqMethod = String((_init && _init.method) || (isReqObj && input.method) || "GET").toUpperCase();
-                const rawBodyVal = (_init && _init.body != null) ? _init.body : (isReqObj && input._body != null ? input._body : "");
-                let reqBody = "";
-                if (rawBodyVal && typeof rawBodyVal === 'object') {
-                    const bArr = rawBodyVal._bytes instanceof Uint8Array
-                        ? rawBodyVal._bytes
-                        : (rawBodyVal instanceof Uint8Array
-                            ? rawBodyVal
-                            : (rawBodyVal instanceof ArrayBuffer ? new Uint8Array(rawBodyVal) : null));
-                    if (bArr) {
-                        let bin = "";
-                        for (let i = 0; i < bArr.length; i++) bin += String.fromCharCode(bArr[i]);
-                        reqBody = "__B64_BODY__:" + globalThis.btoa(bin);
-                    } else {
-                        reqBody = String(rawBodyVal);
-                    }
-                } else if (rawBodyVal != null) {
-                    reqBody = String(rawBodyVal);
-                }
+                const source = _init?.body;
+                const reqBody = fetchBody(isReqObj ? input : null, source, reqMethod);
+                globalThis.__networkRequests.push({method:reqMethod, url:rawUrl, status:200, mocked:false});
                 const blob = isReqObj && getRequestBlob(input);
                 let resTuple;
                 if (blob) {
@@ -5793,6 +5795,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     resTuple = blob(rawUrl, reqMethod, (headers instanceof Headers ? headers : new Headers(headers)).get('range'));
                 } else {
                     let reqHeaders = serializeJsHeaders((_init && _init.headers) || (isReqObj && input.headers));
+                    const type = requestBodyType(source, reqBody, true);
+                    if (type && !/^content-type:/im.test(reqHeaders))
+                        reqHeaders += (reqHeaders ? '\n' : '') + 'Content-Type: ' + type;
                     const lowerHdrs = reqHeaders.toLowerCase();
                     if (!lowerHdrs.includes('user-agent:') && globalThis.navigator && globalThis.navigator.userAgent) {
                         reqHeaders += (reqHeaders ? '\n' : '') + 'User-Agent: ' + globalThis.navigator.userAgent;
@@ -7587,13 +7592,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         const method = String(init?.method || input?.method || 'GET').toUpperCase();
         const route = matchNetworkRoute(urlStr);
         if (route) {
+            try { fetchBody(typeof input === 'object' ? input : null, init?.body, method); }
+            catch (error) { return Promise.reject(error); }
             const status = Number(route.status) || 200;
             const body = method==='HEAD' || nullBodyStatus(status) ? null : String(route.body ?? '');
             globalThis.__networkRequests.push({ method, url: urlStr, status, mocked: true });
             return Promise.resolve(new Response(body, {status, url:urlStr, type:'basic',
                 headers:{'content-type':route.contentType || 'application/json'}}));
         }
-        globalThis.__networkRequests.push({ method, url: urlStr, status: 200, mocked: false });
         return origFetch(input, init);
     };
 
@@ -7813,8 +7819,37 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (observed.get('load')?.length) this.#progress('load',loaded,total);
             if (observed.get('loadend')?.length) this.#progress('loadend',loaded,total);
         }
+        #receiveAvailable(req,route,data,headers) {
+            let res;
+            try {
+                if (req.ticket) {
+                    res=host.pollAsyncFetch(req.ticket);
+                    if (!res?.length) return false;
+                    req.ticket=0;
+                    if (res[0]==='__ERR__') throw new Error(res[1]);
+                } else res=route ? [this._url,String(route.status||200),String(route.body??''),'','',
+                    'content-type: '+(route.contentType||'application/json')] :
+                    this.#blob ? this.#blob(this._url,this._method,headers) :
+                    host.resolveAndCheckConnect(this._url,this._method,data,headers);
+            } catch {
+                if (!this._async) { this.#cancel(); this.#resetResponse(); this.#state=4; throw new DOMException('Request failed','NetworkError'); }
+                this.#fail('error'); return true;
+            }
+            this.#receive(req,res);
+            return true;
+        }
         send(body=null) {
+            let data, type;
+            if (typeof body === 'string') {
+                data = wellFormedBody(body);
+                type = 'text/plain;charset=UTF-8';
+            } else if (body != null) {
+                data = convertRequestBody(body);
+                type = requestBodyType(body, data, false);
+            }
             if (this.#state!==1 || this.#pending) throw new DOMException('Request is not open','InvalidStateError');
+            if (this._method==='GET' || this._method==='HEAD') data = undefined;
+            else if (typeof data === 'object') data = new RequestBytes(data);
             const req=this.#pending={ticket:0,timer:0};
             if (this._async) {
                 this.#progress('loadstart');
@@ -7822,32 +7857,21 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
             const route=matchNetworkRoute(this._url);
             globalThis.__networkRequests.push({ method:this._method, url:this._url, status:route ? Number(route.status)||200 : 200, mocked:Boolean(route) });
-            const headers=this.#blob ? this.#headers?.range : serializeJsHeaders(this.#headers);
-            const data=body==null || this._method==='GET' || this._method==='HEAD' ? '' : String(body);
-            const receive=() => {
-                if (this.#pending!==req) return;
-                let res;
-                try {
-                    if (req.ticket) {
-                        res=host.pollAsyncFetch(req.ticket);
-                        if (!res?.length) { req.timer=setTimeout(receive,10); return; }
-                        req.ticket=0;
-                        if (res[0]==='__ERR__') throw new Error(res[1]);
-                    } else res=route ? [this._url,String(route.status||200),String(route.body??''),'','',
-                        'content-type: '+(route.contentType||'application/json')] :
-                        this.#blob ? this.#blob(this._url,this._method,headers) :
-                        host.resolveAndCheckConnect(this._url,this._method,data,headers);
-                } catch {
-                    if (!this._async) { this.#cancel(); this.#resetResponse(); this.#state=4; throw new DOMException('Request failed','NetworkError'); }
-                    this.#fail('error'); return;
-                }
-                this.#receive(req,res);
-            };
+            let headers;
+            if (!route) {
+                headers = this.#blob ? this.#headers?.range : this.#headers ? serializeJsHeaders(this.#headers) : '';
+                if (!this.#blob && data !== undefined && type && this.#headers?.['content-type'] === undefined)
+                    headers += (headers ? '\n' : '') + 'Content-Type: ' + type;
+            }
             if (this._async) {
                 try { if (!this.#blob && !route) req.ticket=host.startAsyncFetch(this._url,this._method,data,headers); }
                 catch { req.timer=setTimeout(()=>{ if (this.#pending===req) this.#fail('error'); },0); return; }
+                const receive=() => {
+                    if (this.#pending===req && !this.#receiveAvailable(req,route,data,headers))
+                        req.timer=setTimeout(receive,10);
+                };
                 req.timer=setTimeout(receive,0);
-            } else receive();
+            } else this.#receiveAvailable(req,route,data,headers);
         }
     }
     for (const [i,key] of ['UNSENT','OPENED','HEADERS_RECEIVED','LOADING','DONE'].entries()) {
@@ -7875,6 +7899,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             },
         });
     }
+    Object.defineProperty(XMLHttpRequest.prototype, Symbol.toStringTag, {value:'XMLHttpRequest',configurable:true});
     globalThis.XMLHttpRequest = XMLHttpRequest;
 
     // CustomElements Registry (window.customElements)
@@ -9190,7 +9215,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             htmlText = srcdoc;
         } else if (!about) {
             try {
-                const res = host.resolveAndCheckConnect(resolvedUrl, 'GET', '', '');
+                const res = host.resolveAndCheckConnect(resolvedUrl, 'GET', undefined, '');
                 responseUrl = res[0] || resolvedUrl;
                 const origin = new globalThis.URL(responseUrl).origin;
                 if (origin === 'null' || origin !== globalThis.location.origin) return null;

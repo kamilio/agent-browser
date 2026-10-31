@@ -13,6 +13,16 @@
 
 ## Current status
 
+- XHR and Fetch preserve upload bytes and reject shared or resizable buffers.
+  All 14 XHR shared-buffer checks pass. Five XHR fixtures passed 17/17 checks
+  with an in-process echo (10/17 before); four Fetch Request fixtures improved
+  from 34/79 to 71/79. All 92 adjacent Blob URL and range checks still pass.
+  Across 23 paired release runs, in-process GET and text POST took 43.64 and
+  45.79 ms per 2,500 requests (45.16 and 47.25 before); 600 binary POSTs
+  took 28.45 vs 44.01 ms. Zoom captured both cameras and four gap-free
+  seconds of audio each way; departure and browser cleanup were verified.
+  Next: FormData serialization and reading, Response.bytes(), and Request
+  as an initialization dictionary. Streaming uploads remain unverified.
 - All 72 window checks across the 11 Wasm memory fixtures at WPT
   `b05966edb580` pass on clean sources (59 before). Ordinary conversions
   detach the previous buffer; shared fixed views preserve their length and
