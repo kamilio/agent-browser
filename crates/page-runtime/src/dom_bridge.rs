@@ -947,7 +947,7 @@ fn throw_dom_err(ctx: &Ctx<'_>, err: DomError) -> JsError {
 
 // QuickJS returns WTF-8 for an unpaired surrogate. Keep that exceptional case
 // in UTF-16 without converting ordinary browser strings twice.
-fn unpaired_units(ctx: &Ctx<'_>, text: &rquickjs::String<'_>) -> JsResult<Vec<u16>> {
+fn string_units(ctx: &Ctx<'_>, text: &rquickjs::String<'_>) -> JsResult<Vec<u16>> {
     unsafe {
         let mut len = 0;
         let raw =
@@ -1005,11 +1005,14 @@ fn set_js_attribute<'js>(
         Ok(value) if namespaced => tree.set_attribute_ns(id, ns, name, value),
         Ok(value) => tree.set_attribute(id, name, value),
         Err(_) if namespaced => {
-            tree.set_attribute_ns_utf16(id, ns, name, &unpaired_units(ctx, &value)?)
+            tree.set_attribute_ns_utf16(id, ns, name, &string_units(ctx, &value)?)
         }
-        Err(_) => tree.set_attribute_utf16(id, name, &unpaired_units(ctx, &value)?),
+        Err(_) => tree.set_attribute_utf16(id, name, &string_units(ctx, &value)?),
     }
-    .map_err(|e| throw_dom_err(ctx, e))
+    .map_err(|e| match e {
+        DomError::InvalidInput(msg) => Exception::throw_dom(ctx, "InvalidCharacterError", &msg),
+        other => throw_dom_err(ctx, other),
+    })
 }
 
 fn js_node_data<'js>(
@@ -1112,7 +1115,7 @@ fn parse_page_url<'js>(
 ) -> JsResult<Option<Object<'js>>> {
     let input = match input.to_string() {
         Ok(text) => text,
-        Err(JsError::Utf8(_)) => String::from_utf16_lossy(&unpaired_units(&ctx, &input)?),
+        Err(JsError::Utf8(_)) => String::from_utf16_lossy(&string_units(&ctx, &input)?),
         Err(error) => return Err(error),
     };
     let Ok(mut url) = ada_url::Url::parse(input, base.as_deref()) else {
@@ -1652,7 +1655,7 @@ pub fn install_dom_bindings<'js>(
                     let (data, units) = match text.to_string() {
                         Ok(data) => (data, None),
                         Err(JsError::Utf8(_)) => {
-                            let units = unpaired_units(&ctx, &text)?;
+                            let units = string_units(&ctx, &text)?;
                             (String::from_utf16_lossy(&units), Some(units))
                         }
                         Err(err) => return Err(err),
@@ -2053,11 +2056,19 @@ pub fn install_dom_bindings<'js>(
             "hasAttr",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, id: i64, name: String| -> JsResult<bool> {
-                    st.borrow()
+                move |ctx: Ctx<'_>,
+                      id: i64,
+                      name: rquickjs::function::Opt<String>|
+                      -> JsResult<bool> {
+                    let dom = st.borrow();
+                    let node = dom
                         .tree
-                        .has_attribute(NodeId(id as u64), &name)
-                        .map_err(|e| throw_dom_err(&ctx, e))
+                        .get(NodeId(id as u64))
+                        .map_err(|e| throw_dom_err(&ctx, e))?;
+                    Ok(name.0.as_deref().map_or_else(
+                        || !node.attributes.is_empty(),
+                        |name| node.has_attribute(name),
+                    ))
                 },
             )?,
         )?;
@@ -2141,6 +2152,11 @@ pub fn install_dom_bindings<'js>(
                                 .map(|i| js_attribute(&ctx, &dom.tree, node, i))
                                 .transpose()
                         }
+                        "attach" => dom
+                            .tree
+                            .set_attribute_node(id, ns, &name, &string_units(&ctx, &value)?)
+                            .map(|_| None)
+                            .map_err(|e| throw_dom_err(&ctx, e)),
                         "set" => set_js_attribute(&ctx, &mut dom.tree, id, ns, &name, value, true)
                             .map(|()| None),
                         "remove" => dom
@@ -2160,37 +2176,60 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
+            "treeRevision",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>| {
+                let dom = st.borrow();
+                if dom.is_closed() {
+                    return Err(throw_dom_err(&ctx, DomError::Closed));
+                }
+                Ok(dom.tree.revision() as f64)
+            })?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
             "attrInfo",
-            Function::new(
-                ctx.clone(),
-                move |ctx: Ctx<'js>, id: u64| {
-                    let dom = st.borrow();
-                    let node = dom
-                        .tree
-                        .get(NodeId(id))
-                        .map_err(|error| throw_dom_err(&ctx, error))?;
-                    node
-                        .attributes
-                        .iter()
-                        .enumerate()
-                        .map(|(index, (name, _))| {
-                            let namespace = node.attribute_namespace(index).unwrap_or("");
-                            let prefix = if namespace.is_empty() {
-                                ""
-                            } else {
-                                name.split_once(':').map_or("", |(prefix, _)| prefix)
-                            };
-                            Ok(rquickjs::prelude::List((
-                                name.clone(),
-                                js_attribute(&ctx, &dom.tree, node, index)?,
-                                namespace.to_owned(),
-                                node.attribute_local_name(index).to_owned(),
-                                prefix.to_owned(),
-                            )))
-                        })
-                        .collect::<JsResult<Vec<_>>>()
-                },
-            )?,
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64| {
+                let mut dom = st.borrow_mut();
+                let node = dom
+                    .tree
+                    .get(NodeId(id))
+                    .map_err(|error| throw_dom_err(&ctx, error))?;
+                let items = node
+                    .attributes
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (name, _))| {
+                        let namespace = node.attribute_namespace(index).unwrap_or("");
+                        let prefix = if namespace.is_empty() {
+                            ""
+                        } else {
+                            name.split_once(':').map_or("", |(prefix, _)| prefix)
+                        };
+                        Ok(rquickjs::prelude::List((
+                            name.clone(),
+                            js_attribute(&ctx, &dom.tree, node, index)?,
+                            namespace.to_owned(),
+                            node.attribute_local_name(index).to_owned(),
+                            prefix.to_owned(),
+                        )))
+                    })
+                    .collect::<JsResult<Vec<_>>>()?;
+                let removed = dom
+                    .tree
+                    .observe_attribute_list(NodeId(id))
+                    .map_err(|e| throw_dom_err(&ctx, e))?
+                    .into_iter()
+                    .map(|(index, units)| {
+                        Ok(rquickjs::prelude::List((
+                            index,
+                            js_utf16(ctx.clone(), &units)?,
+                        )))
+                    })
+                    .collect::<JsResult<Vec<_>>>()?;
+                Ok::<_, JsError>(rquickjs::prelude::List((items, removed)))
+            })?,
         )?;
     }
 
@@ -2370,7 +2409,7 @@ pub fn install_dom_bindings<'js>(
                     };
                     match std::str::from_utf8(bytes) {
                         Ok(text) => dom.tree.set_data(id, text),
-                        Err(_) => dom.tree.set_data_utf16(id, unpaired_units(&ctx, &data)?),
+                        Err(_) => dom.tree.set_data_utf16(id, string_units(&ctx, &data)?),
                     }
                     .map_err(|e| throw_dom_err(&ctx, e))?;
                     Ok::<_, JsError>(old)
@@ -2396,7 +2435,7 @@ pub fn install_dom_bindings<'js>(
                     let arg1 = match arg1.to_string() {
                         Ok(text) => text,
                         Err(JsError::Utf8(_)) if op == "setText" => {
-                            let units = unpaired_units(&ctx, &arg1)?;
+                            let units = string_units(&ctx, &arg1)?;
                             dom.tree
                                 .set_text_content(nid, &String::from_utf16_lossy(&units))
                                 .map_err(|e| throw_dom_err(&ctx, e))?;

@@ -72,6 +72,13 @@ fn utf16_attributes_preserve_quota_and_namespace_indices_across_copy() {
             .is_err()
     );
     assert_eq!(dst.attribute_unpaired_units(dest, 1), Some(lone.as_slice()));
+    // A replacement node can change the prefix, but its longer name must fit.
+    assert!(
+        dst.set_attribute_node(dest, Some("u"), "long:a", &lone)
+            .is_err()
+    );
+    assert_eq!(dst.get(dest).unwrap().attributes[1].0, "p:a");
+    assert_eq!(dst.attribute_unpaired_units(dest, 1), Some(lone.as_slice()));
     dst.remove_attribute(dest, "x").unwrap();
     assert_eq!(dst.attribute_unpaired_units(dest, 0), Some(lone.as_slice()));
     dst.set_attribute_ns(dest, Some("u"), "q:a", "�").unwrap();

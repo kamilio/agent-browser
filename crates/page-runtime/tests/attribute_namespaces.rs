@@ -42,7 +42,9 @@ fn namespaced_svg_attributes_survive_replacement_cloning_and_parsing() {
         if (attr.namespaceURI !== ns || attr.localName !== 'href' || attr.prefix !== 'xlink' || attr.value !== '#changed') throw Error('Attribute metadata missing');
         let invalid = false; try { use.setAttributeNS(null, 'x:value', 'no'); } catch(e) { invalid = e.name === 'NamespaceError'; }
         if (!invalid) throw Error('Invalid namespace accepted');
-        invalid = false; try { use.setAttributeNS(ns, 'a:1bad', 'no'); } catch(e) { invalid = e.name === 'NamespaceError'; }
+        use.setAttributeNS(ns, 'a:1ok', 'yes');
+        if (use.getAttributeNS(ns, '1ok') !== 'yes') throw Error('Valid numeric local name rejected');
+        invalid = false; try { use.setAttributeNS(ns, 'a:', 'no'); } catch(e) { invalid = e.name === 'InvalidCharacterError'; }
         if (!invalid) throw Error('Invalid qualified local name accepted');
         const html = document.createElement('div'); html.setAttributeNS(null, 'UPPER', 'yes');
         if (html.getAttributeNS(null, 'UPPER') !== 'yes' || html.getAttributeNames()[0] !== 'UPPER') throw Error('Namespace API lowercased names');
@@ -92,4 +94,38 @@ fn content_attributes_preserve_utf16_while_hyperlinks_parse_scalar_values() {
             if (clone.getAttributeNS('urn:test', 'new') !== 'ok') throw Error('stale namespace value');
         }
     "#, "attribute-utf16.js", Duration::from_secs(2)).unwrap();
+}
+
+#[test]
+fn native_removal_detaches_the_original_attribute_even_after_reinsertion() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<details open title='kept'><summary>Toggle</summary></details>",
+        "https://attributes.example/",
+        None,
+    )
+    .unwrap();
+    let summary = page.query_selector("summary").unwrap().unwrap();
+    page.evaluate(
+        r#"
+        const details = document.querySelector('details'), attrs = details.attributes;
+        const old = attrs.open, kept = attrs.title;
+        old.value = '\ud800x';
+    "#,
+        "hold-attributes.js",
+        timeout,
+    )
+    .unwrap();
+    page.click(summary, timeout).unwrap();
+    page.click(summary, timeout).unwrap();
+    page.evaluate(r#"
+        if (old.ownerElement !== null || old.value !== '\ud800x') throw Error('lost detached value');
+        if (attrs.open === old || attrs.open.ownerElement !== details) throw Error('reused removed node');
+        if (attrs[0] !== kept || attrs[1] !== attrs.open) throw Error('lost order or sibling identity');
+    "#, "check-attributes.js", timeout).unwrap();
 }

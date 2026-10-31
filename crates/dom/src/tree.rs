@@ -359,6 +359,7 @@ pub struct DocumentTree {
     unpaired_data: BTreeMap<NodeId, Vec<u16>>,
     // Retain original DOMStrings only where the scalar attribute value lost a surrogate.
     unpaired_attributes: BTreeMap<NodeId, Vec<(usize, Vec<u16>)>>,
+    observed_attribute_lists: BTreeMap<NodeId, ObservedAttributes>,
     html_bases: Vec<NodeId>,
     text_code_units: usize,
     revision: u64,
@@ -379,6 +380,22 @@ impl fmt::Debug for DocumentTree {
             .field("closed", &self.closed)
             .finish()
     }
+}
+
+// Only exposed NamedNodeMaps need removal history. Each slot in the last
+// observed list can be detached once, even if native code removes and re-adds
+// its qualified name many times before the next JavaScript read.
+#[derive(Default)]
+struct ObservedAttributes {
+    len: usize,
+    removed: Vec<(usize, Vec<u16>)>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum AttributeMatch {
+    Name,
+    Namespace,
+    ReplaceNode,
 }
 
 impl DocumentTree {
@@ -425,6 +442,7 @@ impl DocumentTree {
             nodes,
             unpaired_data: BTreeMap::new(),
             unpaired_attributes: BTreeMap::new(),
+            observed_attribute_lists: BTreeMap::new(),
             html_bases: Vec::new(),
             text_code_units: 0,
             revision: 0,
@@ -533,6 +551,7 @@ impl DocumentTree {
         self.nodes.clear();
         self.unpaired_data.clear();
         self.unpaired_attributes.clear();
+        self.observed_attribute_lists.clear();
         self.script_starts.clear();
         self.html_bases.clear();
         self.text_code_units = 0;
@@ -830,7 +849,14 @@ impl DocumentTree {
         name: &str,
         value: &str,
     ) -> Result<(), DomError> {
-        self.set_attribute_impl(element, None, name, (value, None), false, false)
+        self.set_attribute_impl(
+            element,
+            None,
+            name,
+            (value, None),
+            AttributeMatch::Name,
+            false,
+        )
     }
 
     pub fn set_attribute_ns(
@@ -855,7 +881,6 @@ impl DocumentTree {
         if let Some((prefix, local)) = name.split_once(':') {
             if prefix.is_empty()
                 || local.is_empty()
-                || local.contains(':')
                 || namespace.is_none()
                 || (prefix == "xml" && namespace != Some(crate::XML_NAMESPACE))
                 || (prefix == "xmlns" && namespace != Some(crate::XMLNS_NAMESPACE))
@@ -872,7 +897,38 @@ impl DocumentTree {
         {
             return Err(DomError::InvalidInput("Invalid xmlns attribute".to_owned()));
         }
-        self.set_attribute_impl(element, namespace, name, (value, units), true, false)
+        self.set_attribute_impl(
+            element,
+            namespace,
+            name,
+            (value, units),
+            AttributeMatch::Namespace,
+            false,
+        )
+    }
+
+    /// An Attr replacement can change the prefix but keeps its position in the list.
+    pub fn set_attribute_node(
+        &mut self,
+        element: NodeId,
+        namespace: Option<&str>,
+        name: &str,
+        units: &[u16],
+    ) -> Result<(), DomError> {
+        let text = String::from_utf16_lossy(units);
+        let original = units
+            .iter()
+            .copied()
+            .ne(text.encode_utf16())
+            .then_some(units);
+        self.set_attribute_impl(
+            element,
+            namespace,
+            name,
+            (&text, original),
+            AttributeMatch::ReplaceNode,
+            false,
+        )
     }
 
     pub fn attribute_unpaired_units(&self, id: NodeId, index: usize) -> Option<&[u16]> {
@@ -897,7 +953,7 @@ impl DocumentTree {
             None,
             name,
             (&String::from_utf16_lossy(units), Some(units)),
-            false,
+            AttributeMatch::Name,
             false,
         )
     }
@@ -927,7 +983,14 @@ impl DocumentTree {
         name: &str,
         value: &str,
     ) -> Result<(), DomError> {
-        self.set_attribute_impl(element, None, name, (value, None), false, true)
+        self.set_attribute_impl(
+            element,
+            None,
+            name,
+            (value, None),
+            AttributeMatch::Name,
+            true,
+        )
     }
 
     fn set_attribute_impl(
@@ -936,7 +999,7 @@ impl DocumentTree {
         namespace: Option<&str>,
         name: &str,
         (value, units): (&str, Option<&[u16]>),
-        match_namespace: bool,
+        lookup: AttributeMatch,
         initial: bool,
     ) -> Result<(), DomError> {
         let node = self.get(element)?;
@@ -945,38 +1008,32 @@ impl DocumentTree {
                 "Attributes are only supported on elements".to_owned(),
             ));
         }
-        if name.is_empty()
+        let local_name = if namespace.is_some() {
+            name.split_once(':').map_or(name, |(_, local)| local)
+        } else {
+            name
+        };
+        if local_name.is_empty()
+            || local_name.contains('=')
             || name
-                .chars()
-                .any(|c| c.is_whitespace() || matches!(c, '\0' | '=' | '>' | '/' | '"'))
+                .bytes()
+                .any(|b| matches!(b, 0 | b'\t' | b'\n' | b'\x0c' | b'\r' | b' ' | b'/' | b'>'))
         {
             return Err(DomError::InvalidInput(format!(
                 "Invalid attribute name: {name:?}"
             )));
         }
-        let index = if match_namespace {
-            node.attribute_index_ns(
-                namespace,
-                if namespace.is_some() {
-                    name.split_once(':').map_or(name, |(_, local)| local)
-                } else {
-                    name
-                },
-            )
-        } else {
+        let index = if lookup == AttributeMatch::Name {
             node.attribute_index(name)
+        } else {
+            node.attribute_index_ns(namespace, local_name)
         };
-        // An existing namespace/local-name pair retains its prefix and namespace.
-        let stored_name = index.map_or_else(
-            || {
-                if match_namespace {
-                    name.to_owned()
-                } else {
-                    node.normalize_attr_name(name)
-                }
-            },
-            |i| node.attributes[i].0.clone(),
-        );
+        let stored_name = match (lookup, index) {
+            (AttributeMatch::ReplaceNode, _) => name.to_owned(),
+            (_, Some(i)) => node.attributes[i].0.clone(),
+            (AttributeMatch::Name, None) => node.normalize_attr_name(name),
+            _ => name.to_owned(),
+        };
         let stored_namespace = index.map_or(namespace, |i| node.attribute_namespace(i));
         let is_html = node.is_html_element() && stored_namespace.is_none();
         let input = node.tag_name == "input";
@@ -1056,6 +1113,9 @@ impl DocumentTree {
             node_mut.control.user_edited_value = false;
         }
         if let Some(index) = index {
+            if lookup == AttributeMatch::ReplaceNode {
+                name.clone_into(&mut node_mut.attributes[index].0);
+            }
             value.clone_into(&mut node_mut.attributes[index].1);
         } else {
             node_mut
@@ -1158,7 +1218,7 @@ impl DocumentTree {
                 source.attribute_namespace(index),
                 name,
                 (value, units),
-                true,
+                AttributeMatch::Namespace,
                 true,
             )?;
         }
@@ -1197,6 +1257,16 @@ impl DocumentTree {
         self.remove_attribute_at(element, index)
     }
 
+    pub fn observe_attribute_list(
+        &mut self,
+        element: NodeId,
+    ) -> Result<Vec<(usize, Vec<u16>)>, DomError> {
+        let len = self.get(element)?.attributes.len();
+        let watch = self.observed_attribute_lists.entry(element).or_default();
+        watch.len = len;
+        Ok(std::mem::take(&mut watch.removed))
+    }
+
     fn remove_attribute_at(
         &mut self,
         element: NodeId,
@@ -1212,6 +1282,30 @@ impl DocumentTree {
             return Ok(false);
         };
         let is_html = node.is_html_element() && node.attribute_namespace(index).is_none();
+        if let Some(watch) = self.observed_attribute_lists.get_mut(&element) {
+            let mut original = index;
+            let mut pos = 0;
+            while pos < watch.removed.len() && watch.removed[pos].0 <= original {
+                original += 1;
+                pos += 1;
+            }
+            if original < watch.len {
+                let units = self
+                    .unpaired_attributes
+                    .get(&element)
+                    .and_then(|saved| saved.iter().find(|(i, _)| *i == index))
+                    .map_or_else(
+                        || {
+                            self.nodes[&element].attributes[index]
+                                .1
+                                .encode_utf16()
+                                .collect()
+                        },
+                        |(_, units)| units.clone(),
+                    );
+                watch.removed.insert(pos, (original, units));
+            }
+        }
         let node = self.nodes.get_mut(&element).unwrap();
         if let Some(saved) = self.unpaired_attributes.get_mut(&element) {
             saved.retain_mut(|(i, _)| {

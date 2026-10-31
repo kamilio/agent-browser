@@ -857,7 +857,7 @@
         isEqualNode(other = null) {
             if (other === null || other === undefined) return false;
             if (!(other instanceof Node)) throw new TypeError('Expected a DOM Node');
-            return host.nodesEqual(this[ID], other[ID]);
+            return !attrData.has(other) && host.nodesEqual(this[ID], other[ID]);
         }
         contains(other) {
             if (!other || typeof other !== 'object' || !(ID in other)) return false;
@@ -1082,6 +1082,11 @@
             registerNode(this, host.createDataNode(8, typeof data === 'string' ? data : `${data}`));
         }
     }
+    const arrayIndex = key => {
+        if (typeof key !== 'string') return -1;
+        const n = key >>> 0;
+        return n !== 0xffffffff && String(n) === key ? n : -1;
+    };
     class DocumentType extends Node {
         get name() { return this.nodeName; }
     }
@@ -1357,6 +1362,210 @@
                 {colorSpace:settings?.colorSpace ?? space,pixelFormat:settings?.pixelFormat});
         }
     };
+    const attrData = new WeakMap(), mapForElement = new WeakMap(), mapData = new WeakMap();
+    const attributeNameInvalid = /[\0\t\n\f\r />=]/;
+    const prefixInvalid = /[\0\t\n\f\r />]/;
+    function checkAttributeName(name) {
+        if (!name || attributeNameInvalid.test(name))
+            throw new DOMException('Invalid attribute name', 'InvalidCharacterError');
+    }
+    function attributeLocalName(ns, name) {
+        const colon = name.indexOf(':');
+        const prefix = colon < 0 ? null : name.slice(0, colon);
+        const local = colon < 0 ? name : name.slice(colon + 1);
+        if (prefix === '' || (prefix && prefixInvalid.test(prefix)))
+            throw new DOMException('Invalid attribute prefix', 'InvalidCharacterError');
+        checkAttributeName(local);
+        if ((prefix && !ns) || (prefix === 'xml' && ns !== 'http://www.w3.org/XML/1998/namespace') ||
+            ((prefix === 'xmlns' || name === 'xmlns') !== (ns === 'http://www.w3.org/2000/xmlns/')))
+            throw new DOMException('Invalid attribute namespace', 'NamespaceError');
+        return local;
+    }
+    const asciiLowerName = name => /[A-Z]/.test(name) ? name.replace(/[A-Z]/g, ch => ch.toLowerCase()) : name;
+    function makeAttr(doc, owner, name, value, ns, local, prefix) {
+        const attr = Object.create(Attr.prototype);
+        attrData.set(attr, {doc, owner, name, value, ns, local, prefix});
+        return attr;
+    }
+    class Attr extends Node {
+        constructor() { throw new TypeError('Illegal constructor'); }
+        get name() { return attrData.get(this).name; }
+        get localName() { return attrData.get(this).local; }
+        get prefix() { return attrData.get(this).prefix; }
+        get namespaceURI() { return attrData.get(this).ns; }
+        get ownerElement() { return currentAttr(this).owner; }
+        get ownerDocument() { return attrData.get(this).doc; }
+        get specified() { return true; }
+        get nodeType() { return 2; }
+        get nodeName() { return this.name; }
+        get value() {
+            return currentAttr(this).value;
+        }
+        set value(v) {
+            v = `${v}`;
+            const d = currentAttr(this);
+            if (d.owner) writeAttributeNS(d.owner, 'attach', d.ns, d.name, d.local, v);
+            else d.value = v;
+        }
+        get nodeValue() { return this.value; }
+        set nodeValue(v) { this.value = v == null ? '' : v; }
+        get textContent() { return this.value; }
+        set textContent(v) { this.nodeValue = v; }
+        get parentNode() { return null; }
+        get parentElement() { return null; }
+        get firstChild() { return null; }
+        get lastChild() { return null; }
+        get nextSibling() { return null; }
+        get previousSibling() { return null; }
+        get childNodes() { return []; }
+        get isConnected() { return false; }
+        hasChildNodes() { return false; }
+        contains(other) { return this === other; }
+        cloneNode() {
+            const d = attrData.get(this);
+            return makeAttr(d.doc, null, d.name, this.value, d.ns, d.local, d.prefix);
+        }
+        isEqualNode(other) {
+            const d = attrData.get(other);
+            return !!d && this.namespaceURI === d.ns && this.localName === d.local && this.value === other.value;
+        }
+    }
+    // Only elements whose attribute nodes have been requested need wrappers.
+    // Native attributes stay authoritative, including changes from reflected properties.
+    function mapItems(s) {
+        const revision = host.treeRevision();
+        if (s.revision !== revision) {
+            const [rows, removed] = host.attrInfo(s.el[ID]);
+            let previous = s.items;
+            for (const [i, value] of removed) {
+                const d = attrData.get(previous[i]);
+                d.owner = null;
+                d.value = value;
+            }
+            if (removed.length) previous = previous.filter(a => attrData.get(a).owner);
+            s.items = rows.map(([name, value, ns, local, prefix], i) => {
+                if (!previous[i]) return makeAttr(s.el.ownerDocument, s.el, name, value, ns || null, local, prefix || null);
+                attrData.get(previous[i]).value = value;
+                return previous[i];
+            });
+            s.revision = revision;
+        }
+        return s.items;
+    }
+    function currentAttr(attr) {
+        const d = attrData.get(attr);
+        if (d.owner) mapItems(mapData.get(mapForElement.get(d.owner)));
+        return d;
+    }
+    function setAttrNode(el, attr) {
+        const d = attrData.get(attr);
+        if (!d) throw new TypeError('Expected an Attr');
+        if (d.owner) currentAttr(attr);
+        if (d.owner === el) return attr;
+        if (d.owner) throw new DOMException('Attribute already has an owner', 'InUseAttributeError');
+        const s = mapData.get(attributeMap(el)), items = mapItems(s);
+        const i = items.findIndex(a => attrData.get(a).ns === d.ns && attrData.get(a).local === d.local);
+        const old = i < 0 ? null : items[i], oldValue = old && attrData.get(old).value;
+        writeAttributeNS(el, 'attach', d.ns, d.name, d.local, d.value, () => {
+            if (old) Object.assign(attrData.get(old), {owner:null, value:oldValue});
+            d.owner = el;
+            d.doc = el.ownerDocument;
+            items[i < 0 ? items.length : i] = attr;
+            s.revision = -1;
+            mapItems(s);
+        });
+        return old;
+    }
+    function removeAttrNode(el, attr) {
+        if (!attrData.has(attr)) throw new TypeError('Expected an Attr');
+        const d = currentAttr(attr);
+        if (d.owner !== el) throw new DOMException('Attribute not found', 'NotFoundError');
+        el.removeAttributeNS(d.ns, d.local);
+        return attr;
+    }
+    class NamedNodeMap {
+        constructor() { throw new TypeError('Illegal constructor'); }
+        get length() { return mapItems(mapData.get(this)).length; }
+        item(i) {
+            if (!arguments.length) throw new TypeError('Missing index');
+            return mapItems(mapData.get(this))[i >>> 0] ?? null;
+        }
+        getNamedItem(name) {
+            if (!arguments.length) throw new TypeError('Missing name');
+            const s = mapData.get(this);
+            name = `${name}`;
+            if (s.html) name = asciiLowerName(name);
+            return mapItems(s).find(a => attrData.get(a).name === name) ?? null;
+        }
+        getNamedItemNS(ns, local) {
+            if (arguments.length < 2) throw new TypeError('Expected namespace and local name');
+            ns = ns == null || ns === '' ? null : `${ns}`; local = `${local}`;
+            return mapItems(mapData.get(this)).find(a => attrData.get(a).ns === ns && attrData.get(a).local === local) ?? null;
+        }
+        setNamedItem(attr) { return setAttrNode(mapData.get(this).el, attr); }
+        setNamedItemNS(attr) { return setAttrNode(mapData.get(this).el, attr); }
+        removeNamedItem(name) {
+            const attr = this.getNamedItem(name);
+            if (!attr) throw new DOMException('Attribute not found', 'NotFoundError');
+            return removeAttrNode(mapData.get(this).el, attr);
+        }
+        removeNamedItemNS(ns, local) {
+            const attr = this.getNamedItemNS(ns, local);
+            if (!attr) throw new DOMException('Attribute not found', 'NotFoundError');
+            return removeAttrNode(mapData.get(this).el, attr);
+        }
+    }
+    Object.defineProperty(NamedNodeMap.prototype, Symbol.iterator, {value:Array.prototype.values, configurable:true, writable:true});
+    function attributeMap(el) {
+        let map = mapForElement.get(el);
+        if (map) return map;
+        const s = {el, html: el.namespaceURI === 'http://www.w3.org/1999/xhtml' && el.ownerDocument.contentType === 'text/html', revision:-1, items:[]};
+        function entry(target, key) {
+            const i = arrayIndex(key);
+            if (i >= 0) return mapItems(s)[i];
+            if (typeof key === 'string' && !Reflect.has(target, key) && (!s.html || !/[A-Z]/.test(key))) {
+                return mapItems(s).find(a => attrData.get(a).name === key);
+            }
+        }
+        map = new Proxy(Object.create(NamedNodeMap.prototype), {
+            get(t, k, receiver) { return entry(t, k) ?? Reflect.get(t, k, receiver); },
+            has(t, k) { return Reflect.has(t, k) || entry(t, k) !== undefined; },
+            getOwnPropertyDescriptor(t, k) {
+                const attr = entry(t, k);
+                return attr ? {value:attr, writable:false, configurable:true, enumerable:arrayIndex(k) >= 0} : Reflect.getOwnPropertyDescriptor(t, k);
+            },
+            ownKeys(t) {
+                const items = mapItems(s), keys = new Set(items.map((_, i) => String(i)));
+                for (const a of items) {
+                    const {name} = attrData.get(a);
+                    if (arrayIndex(name) < 0 && (!s.html || !/[A-Z]/.test(name)) && !Reflect.has(t, name)) keys.add(name);
+                }
+                return [...keys, ...Reflect.ownKeys(t)];
+            },
+            defineProperty(t, k, d) { return arrayIndex(k) < 0 && !entry(t, k) && Reflect.defineProperty(t, k, d); },
+            deleteProperty(t, k) { return !entry(t, k) && Reflect.deleteProperty(t, k); },
+            preventExtensions() { return false; },
+        });
+        mapData.set(map, s);
+        mapForElement.set(el, map);
+        return map;
+    }
+    Object.defineProperty(Attr.prototype, Symbol.toStringTag, {value:'Attr', configurable:true});
+    Object.defineProperty(NamedNodeMap.prototype, Symbol.toStringTag, {value:'NamedNodeMap', configurable:true});
+    globalThis.Attr = Attr;
+    globalThis.NamedNodeMap = NamedNodeMap;
+    function writeAttributeNS(el, op, ns, name, localName, v, attached) {
+        const observed = host.hasMutationObservers;
+        const typeChange = !ns && name === 'type' && el instanceof HTMLInputElement;
+        const oldValue = observed || typeChange ? el.getAttributeNS(ns, localName) : null;
+        host.attrNS(op, el[ID], ns, name, v);
+        if (attached) attached();
+        if ((!ns && name === 'src' && el instanceof HTMLScriptElement) ||
+            (localName === 'href' && (!ns || ns === xlinkNS) && el instanceof SVGScriptElement)) host.prepareScripts([el[ID]]);
+        if (!ns && name.startsWith('on')) updateHandler(el, name, v);
+        if (typeChange) inputTypeChanged(el, oldValue, v);
+        if (observed) globalThis.__notifyMutation('attributes', el, {attributeName: localName, attributeNamespace: ns, oldValue});
+    }
     class Element extends Node {
         get tagName() { return this.nodeName; }
         get localName() { return host.nodeInfo(this[ID])[1]; }
@@ -1472,6 +1681,7 @@
             }
             return this.__styleDecl;
         }
+        set style(value) { this.style.cssText = value; }
         get dataset() {
             if (!this.__dataset) {
                 Object.defineProperty(this, '__dataset', { value: createDataset(this) });
@@ -1591,23 +1801,8 @@
         setAttributeNS(namespace, qualifiedName, value) {
             const ns = namespace == null || namespace === '' ? null : String(namespace);
             const name = String(qualifiedName), v = String(value);
-            if (!xmlName.test(name)) throw new DOMException('Invalid attribute name', 'InvalidCharacterError');
-            const parts = name.split(':'), prefix = parts.length === 2 ? parts[0] : null;
-            if (parts.length > 2 || parts.some(part => !xmlName.test(part)) || (prefix && !ns) ||
-                (prefix === 'xml' && ns !== 'http://www.w3.org/XML/1998/namespace') ||
-                ((prefix === 'xmlns' || name === 'xmlns') && ns !== 'http://www.w3.org/2000/xmlns/') ||
-                (ns === 'http://www.w3.org/2000/xmlns/' && prefix !== 'xmlns' && name !== 'xmlns')) {
-                throw new DOMException('Invalid attribute namespace', 'NamespaceError');
-            }
-            const localName = parts.at(-1), observed = host.hasMutationObservers;
-            const typeChange = !ns && name === 'type' && this instanceof HTMLInputElement;
-            const oldValue = observed || typeChange ? this.getAttributeNS(ns, localName) : null;
-            host.attrNS('set', this[ID], ns, name, v);
-            if ((!ns && name === 'src' && this instanceof HTMLScriptElement) ||
-                (localName === 'href' && (!ns || ns === xlinkNS) && this instanceof SVGScriptElement)) host.prepareScripts([this[ID]]);
-            if (!ns && name.startsWith('on')) updateHandler(this, name, v);
-            if (typeChange) inputTypeChanged(this, oldValue, v);
-            if (observed) globalThis.__notifyMutation('attributes', this, {attributeName: localName, attributeNamespace: ns, oldValue});
+            const local = attributeLocalName(ns, name);
+            writeAttributeNS(this, 'set', ns, name, local, v);
         }
         removeAttributeNS(namespace, localName) {
             const ns = namespace == null || namespace === '' ? null : String(namespace);
@@ -1618,32 +1813,25 @@
             if (oldValue !== null && typeof globalThis.__notifyMutation === 'function') globalThis.__notifyMutation('attributes', this, {attributeName: name, attributeNamespace: ns, oldValue});
         }
         toggleAttribute(name, force) {
-            const k = String(name);
-            if (force === undefined) {
-                if (this.hasAttribute(k)) {
-                    this.removeAttribute(k);
-                    return false;
-                }
-                this.setAttribute(k, "");
-                return true;
+            if (!arguments.length) throw new TypeError('Missing attribute name');
+            name = `${name}`;
+            checkAttributeName(name);
+            const present = this.hasAttribute(name);
+            if (force === undefined || Boolean(force) !== present) {
+                if (present) this.removeAttribute(name);
+                else this.setAttribute(name, '');
+                return !present;
             }
-            if (force) {
-                this.setAttribute(k, "");
-                return true;
-            }
-            this.removeAttribute(k);
-            return false;
+            return present;
         }
+        hasAttributes() { return host.hasAttr(this[ID]); }
         getAttributeNames() { return host.attrNames(this[ID]); }
-        get attributes() {
-            const list = host.attrInfo(this[ID]).map(([name, value, ns, localName, prefix]) => {
-                return { name, value, nodeName: name, nodeValue: value, namespaceURI: ns || null, localName, prefix: prefix || null, specified: true };
-            });
-            list.getNamedItem = (name) => list.find((a) => a.name === String(name)) || null;
-            list.getNamedItemNS = (ns, localName) => list.find(a => a.namespaceURI === (ns == null || ns === '' ? null : String(ns)) && a.localName === String(localName)) || null;
-            list.item = (i) => list[i] || null;
-            return list;
-        }
+        get attributes() { return attributeMap(this); }
+        getAttributeNode(name) { return attributeMap(this).getNamedItem(...arguments); }
+        getAttributeNodeNS(ns, name) { return attributeMap(this).getNamedItemNS(...arguments); }
+        setAttributeNode(attr) { return setAttrNode(this, attr); }
+        setAttributeNodeNS(attr) { return setAttrNode(this, attr); }
+        removeAttributeNode(attr) { return removeAttrNode(this, attr); }
         getClientRects() {
             const makeList = (items) => {
                 items.item = (i) => items[i] || null;
@@ -3325,6 +3513,19 @@
         querySelectorAll(sel) { return host.queryList(this[ID], 'querySelectorAll', String(sel)).map(wrapNode); }
         getElementsByTagName(tag) { return host.queryList(this[ID], 'getElementsByTagName', String(tag)).map(wrapNode); }
         getElementsByClassName(cls) { return host.queryList(this[ID], 'getElementsByClassName', String(cls)).map(wrapNode); }
+        createAttribute(name) {
+            if (!arguments.length) throw new TypeError('Missing attribute name');
+            name = `${name}`;
+            checkAttributeName(name);
+            if (this.contentType === 'text/html') name = asciiLowerName(name);
+            return makeAttr(this, null, name, '', null, name, null);
+        }
+        createAttributeNS(ns, name) {
+            if (arguments.length < 2) throw new TypeError('Expected namespace and qualified name');
+            ns = ns == null || ns === '' ? null : `${ns}`; name = `${name}`;
+            const local = attributeLocalName(ns, name);
+            return makeAttr(this, null, name, '', ns, local, local === name ? null : name.slice(0, name.indexOf(':')));
+        }
         createElement(tag) { return wrapNode(host.createNode('element', String(tag), '')); }
         createElementNS(ns, tag) {
             return wrapNode(host.createNode('elementNS', ns === null || ns === undefined ? '' : String(ns), String(tag)));
