@@ -30,9 +30,14 @@ impl ContentSecurityPolicy {
     }
 
     pub fn allows_inline_script(&self, nonce: Option<&str>) -> bool {
-        self.policies
-            .iter()
-            .all(|p| p.allows_inline("script-src", nonce))
+        self.policies.iter().all(|p| {
+            let directive = if p.directives.contains_key("script-src-elem") {
+                "script-src-elem"
+            } else {
+                "script-src"
+            };
+            p.allows_inline(directive, nonce)
+        })
     }
 
     pub fn allows_inline_handler(&self) -> bool {
@@ -180,13 +185,8 @@ impl SinglePolicy {
                 || lower.starts_with("'sha384-")
                 || lower.starts_with("'sha512-")
         });
-        if let Some(n) = nonce
-            && !n.is_empty()
-        {
-            let expected = format!("'nonce-{n}'");
-            if sources.iter().any(|s| s.eq_ignore_ascii_case(&expected)) {
-                return true;
-            }
+        if matches_nonce(sources, nonce) {
+            return true;
         }
         if has_strict_dynamic || has_any_nonce_or_hash {
             return false;
@@ -210,6 +210,18 @@ impl SinglePolicy {
     }
 }
 
+fn matches_nonce(sources: &[String], nonce: Option<&str>) -> bool {
+    nonce.is_some_and(|nonce| {
+        !nonce.is_empty()
+            && sources.iter().any(|source| {
+                source
+                    .get(..7)
+                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case("'nonce-"))
+                    && source[7..].strip_suffix('\'') == Some(nonce)
+            })
+    })
+}
+
 fn matches_source_list(
     sources: &[String],
     document_url: &ParsedUrl,
@@ -219,13 +231,8 @@ fn matches_source_list(
     if sources.iter().any(|s| s.eq_ignore_ascii_case("'none'")) {
         return false;
     }
-    if let Some(n) = nonce
-        && !n.is_empty()
-    {
-        let expected = format!("'nonce-{n}'");
-        if sources.iter().any(|s| s.eq_ignore_ascii_case(&expected)) {
-            return true;
-        }
+    if matches_nonce(sources, nonce) {
+        return true;
     }
     if sources
         .iter()

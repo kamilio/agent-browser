@@ -135,6 +135,12 @@ fn evaluates_csp_script_connect_worker_nonces_and_wasm_eval() {
     let doc = ParsedUrl::parse("https://app.zoom.us/wc/7982110526/join").unwrap();
     assert!(!csp.allows_inline_script(None));
     assert!(csp.allows_inline_script(Some("zN0nc3")));
+    assert!(!csp.allows_inline_script(Some("ZN0nc3")));
+    let mut element_only = ContentSecurityPolicy::new();
+    element_only.add_policy_header("script-src 'unsafe-inline'; script-src-elem 'NONCE-AbC'");
+    assert!(element_only.allows_inline_script(Some("AbC")));
+    assert!(!element_only.allows_inline_script(Some("abc")));
+    assert!(!element_only.allows_inline_script(None));
     assert!(!csp.allows_eval());
     assert!(csp.allows_wasm_eval());
 
