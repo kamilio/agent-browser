@@ -87,7 +87,9 @@ pub(super) fn is_head_tag(tag: &str) -> bool {
     )
 }
 
-fn is_block_tag(tag: &str) -> bool {
+const HEADINGS: &[&str; 6] = &["h1", "h2", "h3", "h4", "h5", "h6"];
+
+fn closes_paragraph(tag: &str) -> bool {
     matches!(
         tag,
         "address"
@@ -122,6 +124,13 @@ fn is_block_tag(tag: &str) -> bool {
             | "pre"
             | "search"
             | "section"
+            | "li"
+            | "dt"
+            | "dd"
+            | "listing"
+            | "plaintext"
+            | "summary"
+            | "xmp"
             | "table"
             | "ul"
     )
@@ -880,6 +889,7 @@ fn build_tree(
     let html_tag_idx = intern_tag(&mut tag_names, "html");
     let head_tag_idx = intern_tag(&mut tag_names, "head");
     let body_tag_idx = intern_tag(&mut tag_names, "body");
+    let p_tag_idx = intern_tag(&mut tag_names, "p");
     let tbody_tag_idx = intern_tag(&mut tag_names, "tbody");
 
     let mut tokens = HtmlTokenizer::new(source);
@@ -1235,25 +1245,63 @@ fn build_tree(
                         }
                         return Ok(());
                     }
-                    if is_block_tag(&name)
+                    if matches!(name.as_str(), "li" | "dt" | "dd") {
+                        let targets: &[&str] = if name == "li" { &["li"] } else { &["dt", "dd"] };
+                        close_open_element_before_list(&mut stack, &tag_names, targets);
+                    }
+                    if closes_paragraph(&name)
                         && (name != "table"
                             || fragment_mode.unwrap_or_else(|| tree.mode()) != DocumentMode::Quirks)
-                        && let Some(pos) = paragraph_in_button_scope(&stack, &tag_names)
+                        && let Some(pos) = stack.iter().rposition(|e| {
+                            e.tag_index == p_tag_idx && e.namespace == ParserNamespace::Html
+                        })
+                        && pos != 0
+                        && !stack[pos + 1..]
+                            .iter()
+                            .any(|e| scope_boundary(e, &tag_names, &["button"]))
                     {
                         stack.truncate(pos);
                     }
                     match name.as_str() {
-                        "li" => {
-                            frameset_ok = false;
-                            close_open_element_before_list(&mut stack, &tag_names, &["li"]);
+                        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                            close_top_if(&mut stack, &tag_names, HEADINGS);
                         }
-                        "dt" | "dd" => {
+                        "button" => {
                             frameset_ok = false;
-                            close_open_element_before_list(&mut stack, &tag_names, &["dt", "dd"]);
+                            if let Some(pos) = in_scope(&stack, &tag_names, &["button"], &[]) {
+                                stack.truncate(pos);
+                            }
                         }
-                        "pre" | "listing" | "button" | "applet" | "marquee" | "object"
-                        | "table" | "area" | "br" | "embed" | "img" | "image" | "keygen"
-                        | "wbr" | "hr" | "textarea" | "xmp" | "iframe" | "select" | "template" => {
+                        "rb" | "rp" | "rt" | "rtc" => {
+                            if in_scope(&stack, &tag_names, &["ruby"], &[]).is_some() {
+                                let keep_rtc = matches!(name.as_str(), "rp" | "rt");
+                                while stack.len() > 1
+                                    && stack.last().is_some_and(|e| {
+                                        let tag = tag_names[e.tag_index].as_str();
+                                        e.namespace == ParserNamespace::Html
+                                            && matches!(
+                                                tag,
+                                                "dd" | "dt"
+                                                    | "li"
+                                                    | "option"
+                                                    | "optgroup"
+                                                    | "p"
+                                                    | "rb"
+                                                    | "rp"
+                                                    | "rt"
+                                                    | "rtc"
+                                            )
+                                            && !(keep_rtc && tag == "rtc")
+                                    })
+                                {
+                                    stack.pop();
+                                }
+                            }
+                        }
+                        "li" | "dt" | "dd" | "pre" | "listing" | "applet" | "marquee"
+                        | "object" | "table" | "area" | "br" | "embed" | "img" | "image"
+                        | "keygen" | "wbr" | "hr" | "textarea" | "xmp" | "iframe" | "select"
+                        | "template" => {
                             frameset_ok = false;
                         }
                         "input" if frameset_ok => {
@@ -1517,19 +1565,8 @@ fn build_tree(
                     tree.insert(parent_id, br, before_id)?;
                     continue;
                 }
-                let position = if name == "p" {
-                    paragraph_in_button_scope(&stack, &tag_names)
-                } else {
-                    stack[scope..]
-                        .iter()
-                        .rposition(|e| {
-                            let open = &tag_names[e.tag_index];
-                            open == &name
-                                || (e.namespace == ParserNamespace::Svg
-                                    && open.eq_ignore_ascii_case(&name))
-                        })
-                        .map(|i| scope + i)
-                };
+                let position =
+                    end_tag_position(&stack[scope..], &tag_names, &name).map(|i| scope + i);
                 if let Some(pos) = position {
                     if pos > 0 || !is_fragment {
                         if name == "script"
@@ -1752,52 +1789,160 @@ fn leave_foreign_content(
     }
 }
 
-fn paragraph_in_button_scope(stack: &[StackEntry], names: &[String]) -> Option<usize> {
+fn end_tag_position(stack: &[StackEntry], names: &[String], name: &str) -> Option<usize> {
+    for (idx, entry) in stack.iter().enumerate().rev() {
+        if entry.namespace == ParserNamespace::Html {
+            break;
+        }
+        if names[entry.tag_index].eq_ignore_ascii_case(name) {
+            return Some(idx);
+        }
+    }
+    match name {
+        "p" => in_scope(stack, names, &["p"], &["button"]),
+        "li" => in_scope(stack, names, &["li"], &["ul", "ol"]),
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => in_scope(stack, names, HEADINGS, &[]),
+        "address" | "article" | "aside" | "blockquote" | "button" | "center" | "dd" | "details"
+        | "dialog" | "dir" | "div" | "dl" | "dt" | "fieldset" | "figcaption" | "figure"
+        | "footer" | "header" | "hgroup" | "listing" | "main" | "menu" | "nav" | "ol" | "pre"
+        | "search" | "section" | "select" | "summary" | "ul" | "applet" | "marquee" | "object" => {
+            in_scope(stack, names, &[name], &[])
+        }
+        // These elements have their own end-tag rules, not the generic special-element barrier.
+        "a" | "b" | "big" | "code" | "em" | "font" | "i" | "nobr" | "s" | "small" | "strike"
+        | "strong" | "tt" | "u" | "html" | "body" | "head" | "form" | "template" | "table"
+        | "tr" | "td" | "th" | "tbody" | "tfoot" | "thead" | "caption" | "colgroup" | "option"
+        | "optgroup" => stack
+            .iter()
+            .rposition(|e| e.namespace == ParserNamespace::Html && names[e.tag_index] == name),
+        _ => {
+            for (idx, entry) in stack.iter().enumerate().rev() {
+                let tag = names[entry.tag_index].as_str();
+                if entry.namespace == ParserNamespace::Html {
+                    if tag == name {
+                        return Some(idx);
+                    }
+                    if special_html_tag(tag) {
+                        break;
+                    }
+                } else if foreign_scope_boundary(entry, names) {
+                    break;
+                }
+            }
+            None
+        }
+    }
+}
+
+fn foreign_scope_boundary(entry: &StackEntry, names: &[String]) -> bool {
+    let tag = names[entry.tag_index].as_str();
+    math_text_point(entry, names)
+        || (entry.namespace == ParserNamespace::Math && tag == "annotation-xml")
+        || (entry.namespace == ParserNamespace::Svg
+            && matches!(tag, "foreignObject" | "desc" | "title"))
+}
+
+fn in_scope<const N: usize, const M: usize>(
+    stack: &[StackEntry],
+    names: &[String],
+    targets: &[&str; N],
+    extra: &[&str; M],
+) -> Option<usize> {
     for idx in (1..stack.len()).rev() {
         let entry = &stack[idx];
         let tag = names[entry.tag_index].as_str();
-        if entry.namespace == ParserNamespace::Html {
-            if tag == "p" {
-                return Some(idx);
-            }
-            if matches!(
-                tag,
-                "applet"
-                    | "caption"
-                    | "html"
-                    | "table"
-                    | "td"
-                    | "th"
-                    | "marquee"
-                    | "object"
-                    | "template"
-                    | "button"
-            ) {
-                break;
-            }
-        } else if math_text_point(entry, names)
-            || (entry.namespace == ParserNamespace::Math && tag == "annotation-xml")
-            || (entry.namespace == ParserNamespace::Svg
-                && matches!(tag, "foreignObject" | "desc" | "title"))
-        {
+        if entry.namespace == ParserNamespace::Html && targets.contains(&tag) {
+            return Some(idx);
+        }
+        if scope_boundary(entry, names, extra) {
             break;
         }
     }
     None
 }
 
-fn close_open_element_before_list(
-    stack: &mut Vec<StackEntry>,
-    tag_names: &[String],
-    targets: &[&str],
-) {
+fn scope_boundary<const M: usize>(entry: &StackEntry, names: &[String], extra: &[&str; M]) -> bool {
+    if entry.namespace != ParserNamespace::Html {
+        return foreign_scope_boundary(entry, names);
+    }
+    let tag = names[entry.tag_index].as_str();
+    matches!(
+        tag,
+        "applet"
+            | "caption"
+            | "html"
+            | "table"
+            | "td"
+            | "th"
+            | "marquee"
+            | "object"
+            | "select"
+            | "template"
+    ) || extra.contains(&tag)
+}
+
+fn special_html_tag(tag: &str) -> bool {
+    (tag != "dialog" && closes_paragraph(tag))
+        || matches!(
+            tag,
+            "applet"
+                | "area"
+                | "base"
+                | "basefont"
+                | "bgsound"
+                | "body"
+                | "br"
+                | "button"
+                | "caption"
+                | "col"
+                | "colgroup"
+                | "embed"
+                | "frame"
+                | "frameset"
+                | "head"
+                | "html"
+                | "iframe"
+                | "img"
+                | "input"
+                | "link"
+                | "marquee"
+                | "meta"
+                | "noembed"
+                | "noframes"
+                | "noscript"
+                | "object"
+                | "param"
+                | "script"
+                | "select"
+                | "source"
+                | "style"
+                | "tbody"
+                | "td"
+                | "template"
+                | "textarea"
+                | "tfoot"
+                | "th"
+                | "thead"
+                | "title"
+                | "tr"
+                | "track"
+                | "wbr"
+        )
+}
+
+fn close_open_element_before_list(stack: &mut Vec<StackEntry>, names: &[String], targets: &[&str]) {
     for idx in (1..stack.len()).rev() {
-        let tag = tag_names[stack[idx].tag_index].as_str();
-        if targets.contains(&tag) {
-            stack.truncate(idx);
-            return;
-        }
-        if matches!(tag, "ul" | "ol" | "dl" | "menu" | "template" | "html") {
+        let entry = &stack[idx];
+        let tag = names[entry.tag_index].as_str();
+        if entry.namespace == ParserNamespace::Html {
+            if targets.contains(&tag) {
+                stack.truncate(idx);
+                return;
+            }
+            if !matches!(tag, "address" | "div" | "p") && special_html_tag(tag) {
+                return;
+            }
+        } else if foreign_scope_boundary(entry, names) {
             return;
         }
     }
@@ -1806,6 +1951,7 @@ fn close_open_element_before_list(
 fn close_top_if(stack: &mut Vec<StackEntry>, tag_names: &[String], targets: &[&str]) {
     if stack.len() > 1
         && let Some(top) = stack.last()
+        && top.namespace == ParserNamespace::Html
         && targets.contains(&tag_names[top.tag_index].as_str())
     {
         stack.pop();

@@ -40,8 +40,18 @@
   112/112 XML element cases and 26/26 Document.body cases. Two XMLSerializer
   namespace assertions and five scripting-dependent noscript cases still fail.
   The named character reference fixture passes 2,231/2,231 (321 before).
-  Across 61 offline html5lib URL variants, 1,612/1,945 pass (1,585 before),
-  with no prior pass lost. Ordinary document parsing passes all 37 doctype and
+  Across 61 offline html5lib URL variants, 1,665/1,945 pass (1,612 before),
+  with no prior pass lost. Scoped end tags fix ruby (21/21), block elements
+  (48/48), headings, buttons and list items. The two remaining search-element
+  cases involve formatting elements. Both template implied-end-tag fixtures
+  pass (12/12). In 35 paired release runs of 200 documents, median CPU fell
+  by 0.45 ms for ordinary HTML, 0.44 ms for lists, 0.49 ms for headings and
+  3.88 ms for ruby. Live Zoom captured both cameras on all three runs. The first
+  candidate failed outbound continuity (90 ms gap); the unpatched workspace
+  also failed (890 ms inbound, 120 ms outbound). The candidate repeat passed
+  with 4.06/3.84 audible seconds and 0/20 ms maximum gaps. All three runs
+  verified departure and both browsers exited.
+  Ordinary document parsing passes all 37 doctype and
   four quirks tree cases. Fragments use the context document’s mode for tables;
   streaming still uses html5ever’s rule for empty HTML 4.01 system identifiers.
   SVG and MathML roots precede the table when foster-parented; HTML-only

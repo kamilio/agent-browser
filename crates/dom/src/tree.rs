@@ -1815,8 +1815,12 @@ impl DocumentTree {
                 }
                 None => break,
             };
-            ancestor = &self.nodes[&next];
             parent_depth += 1;
+            // A document cannot be inserted as a child and has no parent.
+            if next == self.root {
+                break;
+            }
+            ancestor = &self.nodes[&next];
         }
         let incoming = if child.kind == NodeKind::Fragment {
             child.children.as_slice()

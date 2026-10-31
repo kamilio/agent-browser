@@ -90,6 +90,32 @@ fn foreign_end_tags_use_the_fragment_context_and_paragraph_scope() {
 }
 
 #[test]
+fn implied_end_tags_respect_nested_scopes() {
+    let mut tree = DocumentTree::new("about:blank", None).unwrap();
+    let context = tree.create_element("div").unwrap();
+    for (markup, expected) in [
+        (
+            "<p><svg><foreignObject><p>x</p></foreignObject></svg><h1>y",
+            "<p><svg><foreignObject><p>x</p></foreignObject></svg></p><h1>y</h1>",
+        ),
+        (
+            "<ruby><rtc>a<rt>b<rp>c<rb>d",
+            "<ruby><rtc>a<rt>b</rt><rp>c</rp></rtc><rb>d</rb></ruby>",
+        ),
+        (
+            "<ul><li>a<search><li>b",
+            "<ul><li>a<search><li>b</li></search></li></ul>",
+        ),
+    ] {
+        set_inner_html(&mut tree, context, markup).unwrap();
+        assert_eq!(
+            serialize_html(&tree, context, false, None).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
 fn secondary_doctype_identifiers_respect_the_shared_text_budget() {
     let mut tree = DocumentTree::new(
         "about:blank",
