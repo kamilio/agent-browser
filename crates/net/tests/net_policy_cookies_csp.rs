@@ -1181,3 +1181,12 @@ fn base_uri_uses_its_own_sources_and_respects_origin_ports_and_path_case() {
         assert!(!policy.allows_base_url(document, blocked), "{blocked}");
     }
 }
+
+#[test]
+fn resolved_request_paths_preserve_empty_segments_and_remove_encoded_dots() {
+    let base = ParsedUrl::parse("https://example.test/a//b/").unwrap();
+    assert_eq!(base.path, "/a//b/");
+    assert_eq!(base.resolve("%2e%2E/c//").unwrap().path, "/a//c//");
+    assert_eq!(base.resolve("/..").unwrap().path, "/");
+    assert_eq!(base.resolve("/a//..").unwrap().path, "/a/");
+}

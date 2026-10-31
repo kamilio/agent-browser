@@ -253,24 +253,27 @@ fn parse_host_port(scheme: &str, raw: &str) -> Result<(String, Option<u16>), Net
 }
 
 pub fn normalize_path(path: &str) -> String {
-    let trailing_slash = path.ends_with('/') || path.ends_with("/.") || path.ends_with("/..");
-    let mut segments: Vec<&str> = Vec::new();
-    for seg in path.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                segments.pop();
-            }
-            other => segments.push(other),
-        }
+    // Resolved request URLs usually already have an absolute path with no dot segments.
+    if path.starts_with('/') && !path.contains("/.") && !path.contains("/%") {
+        return path.to_owned();
     }
-    if segments.is_empty() {
-        "/".to_owned()
-    } else {
-        let mut out = format!("/{}", segments.join("/"));
-        if trailing_slash && !out.ends_with('/') {
+    let mut out = String::with_capacity(path.len() + 1);
+    let mut parts = path.strip_prefix('/').unwrap_or(path).split('/').peekable();
+    while let Some(part) = parts.next() {
+        if part == ".."
+            || part.eq_ignore_ascii_case(".%2e")
+            || part.eq_ignore_ascii_case("%2e.")
+            || part.eq_ignore_ascii_case("%2e%2e")
+        {
+            out.truncate(out.rfind('/').unwrap_or(0));
+        } else if part != "." && !part.eq_ignore_ascii_case("%2e") {
+            out.push('/');
+            out.push_str(part);
+            continue;
+        }
+        if parts.peek().is_none() {
             out.push('/');
         }
-        out
     }
+    out
 }
