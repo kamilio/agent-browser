@@ -1479,3 +1479,42 @@ fn react_controlled_input_tracker_and_character_data_mutation_observer_work() {
         r#"{"charObserver":1,"email":"user@example.test","btnDisabled":false}"#
     );
 }
+
+#[test]
+fn video_frame_copy_to_crops_each_plane_and_reserves_trailing_padding() {
+    let mut page =
+        PageRuntime::from_html(default_limits(), "", "https://example.test/", None).unwrap();
+    eval(
+        &mut page,
+        r#"
+        const frame = new VideoFrame(Uint8Array.from({length: 24}, (_, i) => i), {
+            format: 'I420', codedWidth: 4, codedHeight: 4, timestamp: 0
+        });
+        const options = {
+            rect: {x: 2, y: 2, width: 2, height: 2},
+            layout: [{offset: 0, stride: 3}, {offset: 6, stride: 2}, {offset: 8, stride: 2}]
+        };
+        const size = frame.allocationSize(options);
+        if (size !== 10) throw Error('allocationSize: ' + size);
+        const dest = new Uint8Array(size).fill(99);
+        (async () => {
+            try {
+                await frame.copyTo(dest.subarray(0, 9), options);
+                throw Error('accepted a destination missing the final padding byte');
+            } catch (e) { if (!(e instanceof TypeError)) throw e; }
+            await frame.copyTo(dest, options);
+            return String(dest);
+        })().then(value => globalThis.copied = value, e => globalThis.copied = String(e));
+    "#,
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string(
+            "String(globalThis.copied)",
+            "result.js",
+            Duration::from_secs(2)
+        )
+        .unwrap(),
+        "10,11,99,14,15,99,19,99,23,99"
+    );
+}
