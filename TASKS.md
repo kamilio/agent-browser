@@ -19,14 +19,21 @@
   growable views track growth through any live handle. All four nontransferable
   byte-stream checks now pass (0/4 before). One of eight adjacent serialization
   checks still expects TypeError where postMessage throws DataCloneError.
-  A separate probe can clone a resizable buffer with an explicit maximum;
-  cloning the implicit 4 GiB maximum fails at QuickJS's ordinary ArrayBuffer limit.
+  Cloning a Wasm buffer now preserves its implicit 4 GiB maximum without
+  reserving 4 GiB. Cloned fixed views keep their length; cloned tracking
+  views follow resizes. The structured-clone fixture passes 150/152 checks
+  (148 before); growable SharedArrayBuffer and a transferable stream subclass
+  remain open. All 224 ArrayBuffer and 32 DataView/BigInt index-conversion
+  Test262 executions pass across strict and sloppy modes. Across 23 paired
+  clean release runs, 40,000 fixed-view clones took 213 vs 224 ms CPU;
+  tracking-view clones took 217 vs 227 ms.
   Six Web Audio fixtures remain at 133/138; source-node acquisition and
   offline rendering remain open.
   In 23 paired Linux release runs, 750 ordinary grows took 23.32 vs
-  54.14 ms CPU on clean sources. Live Zoom captured both cameras and
-  4.01 s of audio in each direction with no measured gap. Both participants
-  left and both browsers exited.
+  54.14 ms CPU on clean sources. One final-build Zoom run had a 290 ms
+  inbound gap; the baseline and candidate rerun both passed. The rerun
+  captured both cameras and 4.00/3.99 s of audio with no measured gap.
+  Both participants left and both browsers exited in all three runs.
 - WPT goal: pass the full upstream suite while preserving Zoom behavior and
   performance. At WPT `b05966edb580`, the browser passed all 2,024 constructor,
   setter, origin, query, static method, JSON and setter-whitespace subtests

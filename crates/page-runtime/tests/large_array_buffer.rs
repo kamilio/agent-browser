@@ -20,7 +20,16 @@ fn cloning_wasm_memory_preserves_the_maximum_without_reserving_it() {
         const memory = new WebAssembly.Memory({initial: 1});
         const original = memory.toResizableBuffer();
         new Uint8Array(original)[0] = 42;
-        const clone = structuredClone(original), moved = clone.transfer(4);
+        const copy = structuredClone({
+            buffer: original, track: new Uint8Array(original, 1),
+            fixed: new Uint8Array(original, 1, 65535), data: new DataView(original, 1),
+        });
+        const clone = copy.buffer;
+        clone.resize(65538);
+        if (copy.track.length !== 65537 || copy.fixed.length !== 65535 ||
+            copy.data.byteLength !== 65537 || copy.track.buffer !== clone)
+            throw Error('lost view bounds or buffer identity');
+        const moved = clone.transfer(4);
         const bytes = new Uint8Array(moved);
         if (!clone.detached || moved.maxByteLength !== 2**32 || bytes[0] !== 42)
             throw Error('lost data or maximum on transfer');
@@ -58,7 +67,7 @@ fn native_buffer_serialization_distinguishes_wide_limits_from_fixed_buffers() {
                 maxima.map(n => {
                     const b = new ArrayBuffer(n === 0 ? 0 : 1, {maxByteLength:n});
                     if (b.byteLength) new Uint8Array(b)[0] = 51;
-                    return b;
+                    return [b, new Uint8Array(b), new Uint8Array(b, 0, b.byteLength)];
                 })
                 "#,
             )
@@ -66,9 +75,14 @@ fn native_buffer_serialization_distinguishes_wide_limits_from_fixed_buffers() {
         let result = unsafe {
             let raw = ctx.as_raw().as_ptr();
             let mut size = 0;
-            let data = qjs::JS_WriteObject(raw, &mut size, source.as_raw(), 0);
+            let data = qjs::JS_WriteObject(
+                raw,
+                &mut size,
+                source.as_raw(),
+                qjs::JS_WRITE_OBJ_REFERENCE as i32,
+            );
             assert!(!data.is_null());
-            let copy = qjs::JS_ReadObject(raw, data, size, 0);
+            let copy = qjs::JS_ReadObject(raw, data, size, qjs::JS_READ_OBJ_REFERENCE as i32);
             qjs::js_free(raw, data.cast());
             assert!(!qjs::JS_IsException(copy));
             Value::from_raw(ctx.clone(), copy)
@@ -77,10 +91,18 @@ fn native_buffer_serialization_distinguishes_wide_limits_from_fixed_buffers() {
         assert!(
             ctx.eval::<bool, _>(
                 r#"
-            copies.every((b, i) => b.resizable === (maxima[i] !== undefined) &&
-                b.maxByteLength === (maxima[i] ?? 1) &&
-                (b.byteLength === 0 || new Uint8Array(b)[0] === 51))
-        "#
+            copies.every(([b, tracking, fixed], i) => {
+                if (b.resizable !== (maxima[i] !== undefined) ||
+                    b.maxByteLength !== (maxima[i] ?? 1) ||
+                    tracking.buffer !== b || fixed.buffer !== b ||
+                    (b.byteLength && tracking[0] !== 51)) return false;
+                if (maxima[i] > 1) {
+                    b.resize(8);
+                    return tracking.length === 8 && fixed.length === 1;
+                }
+                return true;
+            })
+            "#
             )
             .unwrap()
         );

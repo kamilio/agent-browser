@@ -22,11 +22,11 @@
         const detached = get(bufferProto, 'detached'), capacity = get(bufferProto, 'maxByteLength');
         const byteLength = get(bufferProto, 'byteLength'), resizable = get(bufferProto, 'resizable');
         const transferBuffer = Function.prototype.call.bind(bufferProto.transfer);
+        const viewLength = host.cloneViewLength;
         const typed = getPrototypeOf(Uint8Array.prototype);
-        const typedOffset = get(typed, 'byteOffset'), typedLength = get(typed, 'length');
+        const typedOffset = get(typed, 'byteOffset');
         const typedBuffer = get(typed, 'buffer'), dataBuffer = get(DataView.prototype, 'buffer');
-        const dataOffset = get(DataView.prototype, 'byteOffset'), dataLength = get(DataView.prototype, 'byteLength');
-        const typedValues = Function.prototype.call.bind(typed.values);
+        const dataOffset = get(DataView.prototype, 'byteOffset');
         const stackOf = get(Error.prototype, 'stack');
         const arrayTypes = new Map([Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array,
             Int32Array, Uint32Array, BigInt64Array, BigUint64Array, Float32Array, Float64Array,
@@ -120,9 +120,8 @@
                     const data = type === 'DataView';
                     let offset, length;
                     try {
-                        if (!data) typedValues(v); // Validate bounds, including after resize.
+                        length = viewLength(v);
                         offset = data ? dataOffset(v) : typedOffset(v);
-                        length = data ? dataLength(v) : typedLength(v);
                     } catch { bad(); }
                     const buffer = visit(data ? dataBuffer(v) : typedBuffer(v));
                     const C = data ? DataView : mapGet(arrayTypes, type);

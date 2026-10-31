@@ -1178,6 +1178,17 @@ fn parse_page_url<'js>(
 }
 
 // Use the engine's internal class, without invoking Proxy traps or Symbol.toStringTag.
+fn clone_view_length<'js>(ctx: Ctx<'js>, view: Object<'js>) -> JsResult<rquickjs::Value<'js>> {
+    unsafe {
+        let length =
+            rquickjs::qjs::JS_GetArrayBufferViewCloneLength(ctx.as_raw().as_ptr(), view.as_raw());
+        if rquickjs::qjs::JS_IsException(length) {
+            return Err(JsError::Exception);
+        }
+        Ok(rquickjs::Value::from_raw(ctx, length))
+    }
+}
+
 fn clone_class<'js>(ctx: Ctx<'js>, object: Object<'js>) -> JsResult<rquickjs::Value<'js>> {
     use rquickjs::qjs;
     let raw = ctx.as_raw().as_ptr();
@@ -1410,6 +1421,10 @@ pub fn install_dom_bindings<'js>(
         Function::new(ctx.clone(), clone_flat_record)?,
     )?;
     host.set("cloneClass", Function::new(ctx.clone(), clone_class)?)?;
+    host.set(
+        "cloneViewLength",
+        Function::new(ctx.clone(), clone_view_length)?,
+    )?;
     host.set("forbiddenXhrHeaders", crate::FORBIDDEN_XHR_HEADERS.to_vec())?;
     host.set("encodeUTF8", Function::new(ctx.clone(), text_encoder)?)?;
     host.set("textDecoder", Function::new(ctx.clone(), text_decoder)?)?;

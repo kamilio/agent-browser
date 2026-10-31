@@ -39389,9 +39389,14 @@ static int JS_WriteTypedArray(BCWriterState *s, JSValueConst obj)
     JSObject *p = JS_VALUE_GET_OBJ(obj);
     JSTypedArray *ta = p->u.typed_array;
 
+    if (typed_array_is_oob(p)) {
+        JS_ThrowTypeError(s->ctx, "cannot serialize an out-of-bounds typed array");
+        return -1;
+    }
     bc_put_u8(s, BC_TAG_TYPED_ARRAY);
     bc_put_u8(s, p->class_id - JS_CLASS_UINT8C_ARRAY);
-    bc_put_leb128(s, p->u.array.count);
+    /* No actual view can be UINT32_MAX elements long. */
+    bc_put_leb128(s, ta->track_rab ? UINT32_MAX : p->u.array.count);
     bc_put_leb128(s, ta->offset);
     if (JS_WriteObjectRec(s, JS_MKPTR(JS_TAG_OBJECT, ta->buffer)))
         return -1;
@@ -40561,13 +40566,16 @@ static JSValue JS_ReadTypedArray(BCReaderState *s)
     array_buffer = JS_ReadObjectRec(s);
     if (JS_IsException(array_buffer))
         return JS_EXCEPTION;
-    if (!js_get_array_buffer(ctx, array_buffer)) {
-        JS_FreeValue(ctx, array_buffer);
-        return JS_EXCEPTION;
+    JSArrayBuffer *abuf = js_get_array_buffer(ctx, array_buffer);
+    if (!abuf)
+        goto fail;
+    if (len == UINT32_MAX && !array_buffer_is_resizable(abuf)) {
+        JS_ThrowTypeError(ctx, "invalid length-tracking typed array");
+        goto fail;
     }
     args[0] = array_buffer;
     args[1] = js_int64(offset);
-    args[2] = js_int64(len);
+    args[2] = len == UINT32_MAX ? JS_UNDEFINED : js_int64(len);
     obj = js_typed_array_constructor(ctx, JS_UNDEFINED,
                                      3, args,
                                      JS_CLASS_UINT8C_ARRAY + array_tag);
@@ -62847,6 +62855,21 @@ static bool dataview_is_oob(JSObject *p)
     if (ta->track_rab)
         return false;
     return (int64_t)ta->offset + ta->length > abuf->byte_length;
+}
+
+/* Length argument for reconstructing a structured-cloned view. */
+JSValue JS_GetArrayBufferViewCloneLength(JSContext *ctx, JSValueConst obj)
+{
+    JSClassID id = JS_GetClassID(obj);
+    if (!is_typed_array(id) && id != JS_CLASS_DATAVIEW)
+        return JS_ThrowTypeError(ctx, "not an ArrayBuffer view");
+    JSObject *p = JS_VALUE_GET_OBJ(obj);
+    if (id == JS_CLASS_DATAVIEW ? dataview_is_oob(p) : typed_array_is_oob(p))
+        return JS_ThrowTypeErrorArrayBufferOOB(ctx);
+    JSTypedArray *ta = p->u.typed_array;
+    if (ta->track_rab)
+        return JS_UNDEFINED;
+    return js_uint32(id == JS_CLASS_DATAVIEW ? ta->length : p->u.array.count);
 }
 
 static JSObject *get_dataview(JSContext *ctx, JSValueConst this_val)
