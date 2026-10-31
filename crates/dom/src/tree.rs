@@ -1103,17 +1103,15 @@ impl DocumentTree {
         public_id: &str,
         system_id: &str,
     ) -> Result<NodeId, DomError> {
-        self.allocate_node(
-            NodeKind::Doctype,
-            String::new(),
-            None,
-            String::new(),
-            Some(Doctype {
-                name: name.to_owned(),
-                public_id: public_id.to_owned(),
-                system_id: system_id.to_owned(),
-            }),
-        )
+        self.create_doctype_node(Doctype {
+            name: name.to_owned(),
+            public_id: public_id.to_owned(),
+            system_id: system_id.to_owned(),
+        })
+    }
+
+    pub(super) fn create_doctype_node(&mut self, doctype: Doctype) -> Result<NodeId, DomError> {
+        self.allocate_node(NodeKind::Doctype, String::new(), None, String::new(), Some(doctype))
     }
 
     pub fn template_content(&self, template_id: NodeId) -> Result<Option<NodeId>, DomError> {

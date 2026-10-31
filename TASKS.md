@@ -40,9 +40,15 @@
   112/112 XML element cases and 26/26 Document.body cases. Two XMLSerializer
   namespace assertions and five scripting-dependent noscript cases still fail.
   The named character reference fixture passes 2,231/2,231 (321 before).
-  Across all 61 offline html5lib URL variants, 1,394/1,945 pass (1,381 before);
-  no prior pass was lost. Tokenized attributes retain their names and a DOM
-  budget error stops parsing instead of silently dropping the attribute.
+  Across 61 offline html5lib URL variants, 1,428/1,945 pass (1,394 before),
+  with no prior pass lost. Ordinary document parsing passes all 37 doctype and
+  four quirks tree cases. Fragments use the context document’s mode for tables;
+  streaming still uses html5ever’s rule for empty HTML 4.01 system identifiers.
+  In 35 paired release runs, ordinary parsing used 0.39 ms less CPU per 150
+  documents; the three other workloads also held or improved. Live Zoom captured
+  both cameras and 3.89/3.82 audible seconds with zero gap in either direction.
+  No bots remained and both browsers exited. Tokenized attributes retain their
+  names and a DOM budget error stops parsing instead of dropping the attribute.
   CDATA now passes 23/23 document and 15/15 fragment cases; the adjusted
   current node's namespace determines whether the content is text or a comment.
   Whole-string and single-character document writes each pass 1,633/1,739

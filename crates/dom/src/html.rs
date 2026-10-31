@@ -234,8 +234,8 @@ fn adjust_svg_attr_name(name: &str) -> &str {
     }
 }
 
-fn normalize_html_input(input: &str) -> std::borrow::Cow<'_, str> {
-    if !input.as_bytes().contains(&b'\r') && !input.as_bytes().contains(&0) {
+pub(super) fn normalize_html_input(input: &str) -> std::borrow::Cow<'_, str> {
+    if memchr::memchr2(b'\r', 0, input.as_bytes()).is_none() {
         return std::borrow::Cow::Borrowed(input);
     }
     let mut out = String::with_capacity(input.len());
@@ -256,7 +256,8 @@ fn normalize_html_input(input: &str) -> std::borrow::Cow<'_, str> {
 }
 
 pub fn tokenize_html(input: &str) -> Vec<HtmlToken> {
-    let mut scanner = HtmlTokenizer::new(input);
+    let normalized = normalize_html_input(input);
+    let mut scanner = HtmlTokenizer::new(&normalized);
     let mut tokens = Vec::new();
     while let Some(token) = scanner.next(|| false) {
         if let HtmlToken::StartTag { name, .. } = &token
@@ -314,34 +315,6 @@ impl<'a> HtmlTokenizer<'a> {
                 return Some(HtmlToken::Text(decode_html_entities(slice, false)));
             }
 
-            if input[pos..].starts_with("<!--") {
-                let start = pos + 4;
-                let (length, consumed) = comment_end(&bytes[start..]);
-                self.pos = start + consumed;
-                return Some(HtmlToken::Comment(input[start..start + length].to_owned()));
-            }
-
-            if bytes[pos..].len() >= 9 && bytes[pos..pos + 9].eq_ignore_ascii_case(b"<!doctype") {
-                let after = pos + 9;
-                let close = input[after..].find('>').map_or(len, |off| after + off);
-                let inner = input[after..close].trim();
-                let name = inner
-                    .split_ascii_whitespace()
-                    .next()
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                let force_quirks = name != "html"
-                    || inner.to_ascii_lowercase().contains("public")
-                    || inner.to_ascii_lowercase().contains("system");
-                self.pos = (close + 1).min(len);
-                return Some(HtmlToken::Doctype {
-                    name,
-                    public_id: String::new(),
-                    system_id: String::new(),
-                    force_quirks,
-                });
-            }
-
             let end_tag = input[pos..].starts_with("</");
             if end_tag {
                 let start = pos + 2;
@@ -362,6 +335,27 @@ impl<'a> HtmlTokenizer<'a> {
 
             let start = pos + if end_tag { 2 } else { 1 };
             if start < len && (bytes[start] == b'?' || bytes[start] == b'!') {
+                if input[pos..].starts_with("<!--") {
+                    let start = pos + 4;
+                    let (length, consumed) = comment_end(&bytes[start..]);
+                    self.pos = start + consumed;
+                    return Some(HtmlToken::Comment(input[start..start + length].to_owned()));
+                }
+
+                if bytes[pos..].len() >= 9 && bytes[pos..pos + 9].eq_ignore_ascii_case(b"<!doctype")
+                {
+                    let after = pos + 9;
+                    let close = input[after..].find('>').map_or(len, |off| after + off);
+                    let token = crate::doctype::parse_body(&input[after..close], close < len);
+                    self.pos = (close + 1).min(len);
+                    return Some(HtmlToken::Doctype {
+                        name: token.name.unwrap_or_default(),
+                        public_id: token.public_id.unwrap_or_default(),
+                        system_id: token.system_id.unwrap_or_default(),
+                        force_quirks: token.force_quirks,
+                    });
+                }
+
                 if bytes[start..].starts_with(b"![CDATA[") && allow_cdata() {
                     let data = start + 8;
                     let close = memchr::memmem::find(&bytes[data..], b"]]>").map(|i| data + i);
@@ -417,10 +411,7 @@ impl<'a> HtmlTokenizer<'a> {
             {
                 idx += 1;
             }
-            let mut tag_name = input[start..idx].to_ascii_lowercase();
-            if tag_name.as_bytes().contains(&0) {
-                tag_name = tag_name.replace('\0', "\u{fffd}");
-            }
+            let tag_name = input[start..idx].to_ascii_lowercase();
             let mut attributes: Vec<(String, String)> = Vec::new();
             let mut self_closing = false;
             let mut complete = false;
@@ -718,6 +709,14 @@ fn build_tree(
     scripting: bool,
 ) -> Result<(), DomError> {
     let is_fragment = fragment_ctx.is_some();
+    let fragment_mode = fragment_ctx.map(|(_, context)| {
+        let doc = tree.node_document(context);
+        if doc == tree.root() {
+            tree.mode()
+        } else {
+            tree.parsed_document_mode(doc)
+        }
+    });
     let mut tag_names = Vec::with_capacity(8);
     fn intern_tag(tag_names: &mut Vec<String>, name: &str) -> usize {
         if let Some(pos) = tag_names.iter().position(|t| t == name) {
@@ -857,15 +856,21 @@ fn build_tree(
                 system_id,
                 force_quirks,
             } => {
-                if !is_fragment && html_id.is_none() {
+                if !seen_doctype && html_id.is_none() {
                     seen_doctype = true;
-                    let dt = tree.create_doctype(&name, &public_id, &system_id)?;
+                    let mode = crate::resolve_doctype_mode(
+                        &name,
+                        Some(&public_id),
+                        Some(&system_id),
+                        force_quirks,
+                    );
+                    let dt = tree.create_doctype_node(crate::Doctype {
+                        name,
+                        public_id,
+                        system_id,
+                    })?;
                     tree.append(tree.root(), dt)?;
-                    tree.set_mode(if force_quirks {
-                        DocumentMode::Quirks
-                    } else {
-                        DocumentMode::NoQuirks
-                    });
+                    tree.set_mode(mode);
                 }
             }
             HtmlToken::Comment(ref data) | HtmlToken::ProcessingInstruction { ref data, .. } => {
@@ -886,7 +891,7 @@ fn build_tree(
                 tree.append(target, node)?;
             }
             HtmlToken::Text(data) => {
-                let data = if ignore_lf {
+                let mut data = if ignore_lf {
                     data.strip_prefix('\n').unwrap_or(&data)
                 } else {
                     &data
@@ -899,13 +904,24 @@ fn build_tree(
                 }
                 if !is_fragment && body_id.is_none() && templates.is_empty() {
                     let top_tag = stack.last().map(|s| tag_names[s.tag_index].as_str());
-                    if matches!(top_tag, None | Some("html" | "head"))
-                        && data.chars().all(|c| c.is_ascii_whitespace())
-                    {
-                        if let Some(top) = stack.last() {
-                            tree.insert_parser_text(top.id, None, data)?;
+                    if matches!(top_tag, None | Some("html" | "head")) {
+                        let rest = data.trim_start_matches(|c: char| c.is_ascii_whitespace());
+                        // Before the head, leading space is ignored. In and after
+                        // the head it belongs to the current node, not the body.
+                        if rest.len() < data.len()
+                            && head_id.is_some()
+                            && let Some(top) = stack.last()
+                        {
+                            tree.insert_parser_text(
+                                top.id,
+                                None,
+                                &data[..data.len() - rest.len()],
+                            )?;
                         }
-                        continue;
+                        data = rest;
+                        if data.is_empty() {
+                            continue;
+                        }
                     }
                     if !matches!(top_tag, Some("title" | "style" | "script" | "template")) {
                         if !seen_doctype {
@@ -1127,7 +1143,10 @@ fn build_tree(
                     {
                         continue;
                     }
-                    if is_block_tag(&name) {
+                    if is_block_tag(&name)
+                        && (name != "table"
+                            || fragment_mode.unwrap_or_else(|| tree.mode()) != DocumentMode::Quirks)
+                    {
                         close_if_in_button_scope(&mut stack, &tag_names, "p");
                     }
                     match name.as_str() {
@@ -1314,6 +1333,55 @@ fn build_tree(
                 }
             }
             HtmlToken::EndTag { name } => {
+                // A matching current element needs no scope search. Scripts and
+                // templates still have work to do when their end tag is seen.
+                if stack.len() > 1
+                    && !matches!(name.as_str(), "script" | "template" | "br")
+                    && stack.last().is_some_and(|e| tag_names[e.tag_index] == name)
+                {
+                    stack.pop();
+                    after_html = false;
+                    continue;
+                }
+                if !is_fragment
+                    && body_id.is_none()
+                    && templates.is_empty()
+                    && stack
+                        .last()
+                        .is_none_or(|e| matches!(tag_names[e.tag_index].as_str(), "html" | "head"))
+                {
+                    if !seen_doctype {
+                        seen_doctype = true;
+                        tree.set_mode(DocumentMode::Quirks);
+                    }
+                    match name.as_str() {
+                        "head" => {
+                            ensure_head(
+                                tree,
+                                &mut html_id,
+                                &mut head_id,
+                                &mut stack,
+                                html_tag_idx,
+                            )?;
+                            if stack.last().is_some_and(|e| Some(e.id) == head_id) {
+                                stack.pop();
+                            }
+                            continue;
+                        }
+                        "body" | "html" | "br" => {
+                            ensure_body(
+                                tree,
+                                &mut html_id,
+                                &mut head_id,
+                                &mut body_id,
+                                &mut stack,
+                                html_tag_idx,
+                                body_tag_idx,
+                            )?;
+                        }
+                        _ => continue,
+                    }
+                }
                 if name == "br" {
                     let (parent_id, before_id) =
                         resolve_insertion_location(tree, &stack[scope..], &tag_names, true)?;
@@ -1321,18 +1389,12 @@ fn build_tree(
                     tree.insert(parent_id, br, before_id)?;
                     continue;
                 }
-                if name == "p" && !stack[scope..].iter().any(|e| tag_names[e.tag_index] == "p") {
-                    let (parent_id, before_id) =
-                        resolve_insertion_location(tree, &stack[scope..], &tag_names, true)?;
-                    let p = tree.create_element("p")?;
-                    tree.insert(parent_id, p, before_id)?;
-                    continue;
-                }
-                if let Some(pos) = stack[scope..]
-                    .iter()
-                    .rposition(|e| tag_names[e.tag_index].eq_ignore_ascii_case(&name))
-                    .map(|i| scope + i)
-                {
+                let position = stack[scope..].iter().rposition(|e| {
+                    let open = &tag_names[e.tag_index];
+                    open == &name
+                        || (e.namespace == SVG_NAMESPACE && open.eq_ignore_ascii_case(&name))
+                });
+                if let Some(pos) = position.map(|i| scope + i) {
                     if pos > 0 || !is_fragment {
                         if name == "script"
                             && pos + 1 == stack.len()
@@ -1348,6 +1410,11 @@ fn build_tree(
                         let min_keep = usize::from(!is_fragment && pos == 0);
                         stack.truncate(pos.max(min_keep));
                     }
+                } else if name == "p" {
+                    let (parent_id, before_id) =
+                        resolve_insertion_location(tree, &stack[scope..], &tag_names, true)?;
+                    let p = tree.create_element("p")?;
+                    tree.insert(parent_id, p, before_id)?;
                 }
             }
         }

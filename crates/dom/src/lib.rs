@@ -1,5 +1,7 @@
 //! Rust-owned DOM tree, HTML parser, CSS selector queries, and DOM Event model.
 
+mod doctype;
+pub use doctype::{HtmlDoctypeToken, read_html_doctype, resolve_doctype_mode};
 pub mod entities;
 pub mod events;
 pub mod html;
@@ -2539,40 +2541,6 @@ pub fn foreign_attribute_namespace(name: &str) -> Option<AttributeNamespace> {
         });
     }
     None
-}
-
-/// Resolves `DocumentMode` from a parsed HTML `<!DOCTYPE ...>` token (`src/document-mode.ts` `doctypeMode`).
-pub fn resolve_doctype_mode(
-    name: &str,
-    public_id: Option<&str>,
-    system_id: Option<&str>,
-    force_quirks: bool,
-) -> DocumentMode {
-    let pub_low = public_id.unwrap_or("").to_ascii_lowercase();
-    let sys_low = system_id.unwrap_or("").to_ascii_lowercase();
-    let is_html4 = pub_low.starts_with("-//w3c//dtd html 4.01 frameset//")
-        || pub_low.starts_with("-//w3c//dtd html 4.01 transitional//");
-    if force_quirks
-        || !name.eq_ignore_ascii_case("html")
-        || matches!(
-            pub_low.as_str(),
-            "-//w3o//dtd w3 html strict 3.0//en//" | "-/w3c/dtd html 4.0 transitional/en" | "html"
-        )
-        || sys_low == "http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd"
-        || pub_low.starts_with("-//w3c//dtd html 3.2")
-        || pub_low.starts_with("-//w3c//dtd html 4.0 ")
-        || pub_low.starts_with("-//ietf//dtd html")
-        || (is_html4 && sys_low.is_empty())
-    {
-        return DocumentMode::Quirks;
-    }
-    if is_html4
-        || pub_low.starts_with("-//w3c//dtd xhtml 1.0 frameset//")
-        || pub_low.starts_with("-//w3c//dtd xhtml 1.0 transitional//")
-    {
-        return DocumentMode::LimitedQuirks;
-    }
-    DocumentMode::NoQuirks
 }
 
 /// Enforces HTML `<details name="...">` exclusive accordion groups when `opened_details_id` is open,
@@ -9097,52 +9065,6 @@ pub fn is_rustdoc_line_number_anchor_id(id_attr: &str, href_attr: &str, label_te
         return false;
     }
     label_text == id_attr && href_attr.strip_prefix('#') == Some(id_attr)
-}
-
-/// HTML doctype token parsing (`src/html-doctype.ts`), document origin (`src/html-document-family.ts`),
-/// selector validity control tags (`src/selector-validity.ts`), and root scroll properties (`src/root-scroll.ts`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HtmlDoctypeToken {
-    pub name: Option<String>,
-    pub public_id: Option<String>,
-    pub system_id: Option<String>,
-    pub force_quirks: bool,
-}
-
-pub fn read_html_doctype(source: &str) -> HtmlDoctypeToken {
-    let trimmed = source.trim();
-    let inner = trimmed
-        .strip_prefix("<!DOCTYPE")
-        .or_else(|| trimmed.strip_prefix("<!doctype"))
-        .and_then(|s| s.strip_suffix('>'))
-        .map(str::trim);
-    let Some(body) = inner else {
-        return HtmlDoctypeToken {
-            name: None,
-            public_id: None,
-            system_id: None,
-            force_quirks: true,
-        };
-    };
-    if body.is_empty() {
-        return HtmlDoctypeToken {
-            name: None,
-            public_id: None,
-            system_id: None,
-            force_quirks: true,
-        };
-    }
-    let name = body
-        .split_ascii_whitespace()
-        .next()
-        .map(str::to_ascii_lowercase);
-    let force_quirks = name.as_deref() != Some("html");
-    HtmlDoctypeToken {
-        name,
-        public_id: None,
-        system_id: None,
-        force_quirks,
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

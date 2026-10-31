@@ -6,6 +6,69 @@ use agent_browser_dom::{
 };
 
 #[test]
+fn secondary_doctype_identifiers_respect_the_shared_text_budget() {
+    let mut tree = DocumentTree::new(
+        "about:blank",
+        Some(DocumentLimits {
+            max_text_code_units: 64,
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    tree.create_text(&"x".repeat(50)).unwrap();
+    let before = (tree.node_count(), tree.text_code_units());
+    assert!(matches!(
+        tree.parse_secondary_html_document(
+            "<!doctype html PUBLIC '1234567890' '1234567890'>",
+            "about:blank",
+            false,
+        ),
+        Err(DomError::ResourceLimit(_))
+    ));
+    assert_eq!((tree.node_count(), tree.text_code_units()), before);
+}
+
+#[test]
+fn doctype_mode_belongs_to_the_context_document() {
+    use agent_browser_dom::DocumentMode;
+    let mut tree =
+        parse_html_document("<!doctype html><p>", "https://example.test/", None).unwrap();
+    for (declaration, mode, in_paragraph) in [
+        ("<!doctype html PUBLIC 'HTML'>", DocumentMode::Quirks, true),
+        (
+            "<!doctype html PUBLIC '-//IETF//DTD HTML custom//EN'>",
+            DocumentMode::NoQuirks,
+            false,
+        ),
+        (
+            "<!doctype html PUBLIC '-//W3C//DTD HTML 4.01 Transitional//EN' ''>",
+            DocumentMode::Quirks,
+            true,
+        ),
+        (
+            "<!doctype html PUBLIC '-//W3C//DTD HTML 4.01 Transitional//EN' 'x'>",
+            DocumentMode::LimitedQuirks,
+            false,
+        ),
+        ("</ignored><!doctype html>", DocumentMode::Quirks, true),
+    ] {
+        let doc = tree
+            .parse_secondary_html_document(declaration, "about:blank", false)
+            .unwrap();
+        assert_eq!(tree.parsed_document_mode(doc), mode, "{declaration}");
+        let body = tree.document_body(doc).unwrap().unwrap();
+        set_inner_html(&mut tree, body, "<p><table>").unwrap();
+        let p = tree.first_child(body).unwrap().unwrap();
+        assert_eq!(
+            tree.first_child(p).unwrap().is_some(),
+            in_paragraph,
+            "{declaration}"
+        );
+        assert_eq!(tree.mode(), DocumentMode::NoQuirks);
+    }
+}
+
+#[test]
 fn character_references_use_the_longest_match_and_respect_attribute_context() {
     let tree = parse_html_document(
         "<p title='&notit;|&not=|&not!|&notin;|&acE;' data-next=&ampx>&notit;|&not=|&not!|&notin;|&acE;|&#x80;|&amp;lt;",
