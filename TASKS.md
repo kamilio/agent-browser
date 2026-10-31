@@ -14,9 +14,12 @@
 ## Current status
 
 - WPT goal: pass the full upstream suite while preserving Zoom behavior and
-  performance. At WPT `b05966edb580`, the 12 URL query window files pass
-  all 94 subtests. Full-suite execution (including workers, reference rendering
-  and WebDriver), broad performance comparison and live Zoom revalidation remain open.
+  performance. At WPT `b05966edb580`, the browser passed all 2,024 constructor,
+  setter, origin, query, static method, JSON and setter-whitespace subtests
+  exercised on the local HTTP server. IDNA passed 2,669/2,676. HTML hyperlinks,
+  worker, reference rendering, WebDriver and full-suite performance remain open.
+  The Zoom candidate passed two-way tone continuity, both camera tiles and
+  receiver-verified departure after guarding video decoder startup.
 
 - Zoom guest host-end (7939/reason 8) drains the publisher and recorder before
   showing the ended state. Unexpected transport loss remains a capture failure.

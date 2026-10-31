@@ -379,6 +379,65 @@ fn encode_target_id(target: EventTargetId) -> i64 {
     }
 }
 
+// Store the resulting strings in QuickJS so retained URLs count against the page heap.
+fn parse_page_url<'js>(
+    ctx: Ctx<'js>,
+    input: String,
+    base: Option<String>,
+    field: rquickjs::function::Opt<String>,
+    value: rquickjs::function::Opt<String>,
+) -> JsResult<Option<Object<'js>>> {
+    let Ok(mut url) = ada_url::Url::parse(input, base.as_deref()) else {
+        return Ok(None);
+    };
+    if let (Some(field), Some(value)) = (field.0, value.0) {
+        let v = Some(value.as_str());
+        match field.as_str() {
+            "protocol" => {
+                let _ = url.set_protocol(&value);
+            }
+            "username" => {
+                let _ = url.set_username(v);
+            }
+            "password" => {
+                let _ = url.set_password(v);
+            }
+            "host" => {
+                let _ = url.set_host(v);
+            }
+            "hostname" => {
+                let _ = url.set_hostname(v);
+            }
+            "port" => {
+                let _ = url.set_port(v);
+            }
+            "pathname" => {
+                let _ = url.set_pathname(v);
+            }
+            "search" => url.set_search(v),
+            "hash" => url.set_hash(v),
+            _ => return Err(Exception::throw_type(&ctx, "Invalid URL component")),
+        }
+    }
+    let record = Object::new_proto(ctx, None)?;
+    for (key, value) in [
+        ("href", url.href()),
+        ("protocol", url.protocol()),
+        ("username", url.username()),
+        ("password", url.password()),
+        ("host", url.host()),
+        ("hostname", url.hostname()),
+        ("port", url.port()),
+        ("pathname", url.pathname()),
+        ("search", url.search()),
+        ("hash", url.hash()),
+        ("origin", url.origin().as_str()),
+    ] {
+        record.set(key, value)?;
+    }
+    Ok(Some(record))
+}
+
 pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsResult<()> {
     let globals = ctx.globals();
     let host = Object::new(ctx.clone())?;
@@ -398,6 +457,13 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
         )?,
     )?;
 
+    host.set(
+        "canParseURL",
+        Function::new(ctx.clone(), |input: String, base: Option<String>| {
+            ada_url::Url::can_parse(&input, base.as_deref())
+        })?,
+    )?;
+    host.set("parseURL", Function::new(ctx.clone(), parse_page_url)?)?;
     host.set(
         "parseFormQuery",
         Function::new(ctx.clone(), |query: String| -> Vec<Vec<String>> {
@@ -8720,100 +8786,61 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = r#"
 
 
     class URL {
-        #query = '';
+        #record;
         #params;
-        #opaque = false;
-        constructor(input, base) {
-            let raw = String(input ?? '');
-            if (/^(blob|data|about|javascript|mailto):/i.test(raw)) {
-                const colonIdx = raw.indexOf(':');
-                this.protocol = raw.slice(0, colonIdx + 1).toLowerCase();
-                this.hostname = '';
-                this.port = '';
-                this.host = '';
-                this.origin = 'null';
-                this.#opaque = true;
-                const hash = raw.indexOf('#');
-                this.hash = hash < 0 ? '' : raw.slice(hash);
-                const pathQuery = raw.slice(colonIdx + 1, hash < 0 ? undefined : hash);
-                const q = pathQuery.indexOf('?');
-                this.pathname = q < 0 ? pathQuery : pathQuery.slice(0, q);
-                if (q >= 0 || hash >= 0) {
-                    if (this.pathname.endsWith(' ')) this.pathname = this.pathname.slice(0, -1) + '%20';
-                } else {
-                    this.pathname = this.pathname.replace(/ +$/, '');
-                }
-                this.search = q < 0 ? '' : pathQuery.slice(q);
-                return;
+        #queryChanged = false;
+        #current() {
+            if (this.#queryChanged) {
+                this.#record = host.parseURL(this.#record.href, null, 'search', this.#params.toString());
+                this.#queryChanged = false;
             }
-            if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
-                const b = String(base ?? host.docStr('url'));
-                const mBase = b.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/?#]+)(\/[^?#]*)?/);
-                const origin = mBase ? mBase[1] : 'https://app.zoom.us';
-                if (raw.startsWith('/')) raw = origin + raw;
-                else {
-                    const basePath = (mBase && mBase[2]) ? mBase[2].replace(/\/[^/]*$/, '/') : '/';
-                    raw = origin + basePath + raw;
-                }
-            }
-            const m = raw.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:)\/\/([^/:?#]+)(?::(\d+))?(\/[^?#]*)?(\?[^#]*)?(#.*)?$/);
-            this.protocol = m ? m[1].toLowerCase() : 'https:';
-            this.hostname = m ? m[2].toLowerCase() : 'localhost';
-            this.port = (m && m[3]) ? m[3] : '';
-            this.host = this.port ? `${this.hostname}:${this.port}` : this.hostname;
-            this.origin = `${this.protocol}//${this.host}`;
-            this.pathname = (m && m[4]) ? m[4] : '/';
-            const initialSearch = (m && m[5]) ? m[5] : '';
-            this.hash = (m && m[6]) ? m[6] : '';
-            this.search = initialSearch;
+            return this.#record;
         }
+        constructor(url, base = undefined) {
+            if (!arguments.length) throw new TypeError('Missing URL');
+            this.#record = host.parseURL(scalarString(url), base === undefined ? null : scalarString(base));
+            if (!this.#record) throw new TypeError('Invalid URL');
+        }
+        static parse(url, base = undefined) {
+            if (!arguments.length) throw new TypeError('Missing URL');
+            const input = scalarString(url);
+            const baseURL = base === undefined ? undefined : scalarString(base);
+            try { return new URL(input, baseURL); } catch (e) { if (e instanceof TypeError) return null; throw e; }
+        }
+        static canParse(url, base = undefined) {
+            if (!arguments.length) throw new TypeError('Missing URL');
+            return host.canParseURL(scalarString(url), base === undefined ? null : scalarString(base));
+        }
+        static {
+            for (const field of ['href', 'protocol', 'username', 'password', 'host', 'hostname', 'port', 'pathname', 'search', 'hash']) {
+                Object.defineProperty(this.prototype, field, {
+                    configurable: true,
+                    enumerable: true,
+                    get() { return this.#current()[field]; },
+                    set(value) {
+                        const v = scalarString(value);
+                        const record = field === 'href' ? host.parseURL(v, null)
+                            : host.parseURL((field === 'search' ? this.#record : this.#current()).href, null, field, v);
+                        if (!record) throw new TypeError('Invalid URL');
+                        this.#record = record;
+                        this.#queryChanged = false;
+                        if (this.#params && (field === 'search' || field === 'href')) {
+                            this.#params._entries = new URLSearchParams(this.#record.search)._entries;
+                        }
+                    }
+                });
+            }
+        }
+        get origin() { return this.#record.origin; }
         get searchParams() {
             if (!this.#params) {
-                this.#params = new URLSearchParams(this.#query);
-                this.#params._onMutate = () => {
-                    const query = this.#params.toString();
-                    this.#query = query ? '?' + query : '';
-                };
+                this.#params = new URLSearchParams(this.#record.search);
+                this.#params._onMutate = () => { this.#queryChanged = true; };
             }
             return this.#params;
         }
-        get search() {
-            return this.#query.length > 1 ? this.#query : '';
-        }
-        set search(val) {
-            let query = scalarString(val);
-            if (query) {
-                if (!query.startsWith('?')) query = '?' + query;
-                if (/[\x00-\x20#<>"'\x7f-\uffff]/.test(query)) {
-                    const special = ['http:', 'https:', 'ws:', 'wss:', 'ftp:', 'file:'].includes(this.protocol);
-                    query = query.replace(/[\t\n\r]/g, '').replace(
-                        special ? /[\x00-\x20"'#<>\x7f-\u{10ffff}]/gu : /[\x00-\x20#<>"\x7f-\u{10ffff}]/gu,
-                        c => c === "'" ? '%27' : encodeURIComponent(c)
-                    );
-                }
-            }
-            this.#query = query;
-            if (this.#params) this.#params._entries = new URLSearchParams(query)._entries;
-        }
-        get href() {
-            const prefix = this.#opaque ? this.protocol : this.protocol + '//' +
-                (this.port ? this.hostname + ':' + this.port : this.hostname);
-            return prefix + this.pathname + this.#query + this.hash;
-        }
-        set href(val) {
-            const next = new URL(val);
-            this.#opaque = next.#opaque;
-            this.protocol = next.protocol;
-            this.hostname = next.hostname;
-            this.port = next.port;
-            this.host = next.host;
-            this.origin = next.origin;
-            this.pathname = next.pathname;
-            this.hash = next.hash;
-            this.search = next.#query;
-        }
-        toString() { return this.href; }
-        toJSON() { return this.href; }
+        toString() { return this.#current().href; }
+        toJSON() { return this.#current().href; }
     }
     let nextBlobId = 1;
     globalThis.__blobObjectMap = new Map();
