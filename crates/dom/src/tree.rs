@@ -114,11 +114,27 @@ pub struct DocumentNode {
     pub template_content: Option<NodeId>,
 }
 
+// In the default and default/on modes the value IDL attribute reflects markup.
+fn reflected_input_default(ty: &str) -> Option<&'static str> {
+    if ty.eq_ignore_ascii_case("checkbox") || ty.eq_ignore_ascii_case("radio") {
+        Some("on")
+    } else if ["hidden", "submit", "image", "reset", "button"]
+        .iter()
+        .any(|s| ty.eq_ignore_ascii_case(s))
+    {
+        Some("")
+    } else {
+        None
+    }
+}
+
 impl DocumentNode {
-    fn sanitize_input_value(&self, raw: &str) -> String {
-        let ty = self
-            .attribute_index_ns(None, "type")
-            .map(|i| self.attributes[i].1.as_str());
+    fn input_attribute(&self, name: &str) -> Option<&str> {
+        self.attribute_index_ns(None, name)
+            .map(|i| self.attributes[i].1.as_str())
+    }
+
+    fn sanitize_input_value(&self, ty: Option<&str>, raw: &str) -> String {
         if let Some(ty) = ty {
             if ty.eq_ignore_ascii_case("color") {
                 return crate::input_color::serialize(self, raw);
@@ -126,8 +142,20 @@ impl DocumentNode {
             if ty.eq_ignore_ascii_case("email") || ty.eq_ignore_ascii_case("url") {
                 return crate::sanitize_email_value(
                     raw,
-                    ty.eq_ignore_ascii_case("email") && self.has_attribute("multiple"),
+                    ty.eq_ignore_ascii_case("email") && self.input_attribute("multiple").is_some(),
                 );
+            }
+            if ty.eq_ignore_ascii_case("range") {
+                return crate::sanitize_range(
+                    raw,
+                    crate::range_settings_from(|name| self.input_attribute(name)),
+                );
+            }
+            if ty.eq_ignore_ascii_case("number") && !crate::valid_number_value(raw) {
+                return String::new();
+            }
+            if let Some(value) = crate::sanitize_calendar_input(ty, raw) {
+                return value;
             }
         }
         if raw.bytes().any(|b| matches!(b, b'\r' | b'\n')) {
@@ -144,11 +172,6 @@ impl DocumentNode {
                     | "file"
                     | "number"
                     | "range"
-                    | "date"
-                    | "datetime-local"
-                    | "time"
-                    | "month"
-                    | "week"
             ) {
                 return raw.replace(['\r', '\n'], "");
             }
@@ -157,12 +180,18 @@ impl DocumentNode {
     }
 
     fn resanitize_input_value(&mut self, use_current: bool) {
+        let ty = self.input_attribute("type");
+        if let Some(default) = ty.and_then(reflected_input_default) {
+            self.control.value = Some(self.input_attribute("value").unwrap_or(default).to_owned());
+            self.control.dirty_value = false;
+            return;
+        }
         let raw = if use_current {
             self.control.value.as_deref()
         } else {
-            self.get_attribute("value")
+            self.input_attribute("value")
         };
-        self.control.value = Some(self.sanitize_input_value(raw.unwrap_or("")));
+        self.control.value = Some(self.sanitize_input_value(ty, raw.unwrap_or("")));
     }
 
     pub fn attribute_namespace(&self, index: usize) -> Option<&str> {
@@ -639,7 +668,7 @@ impl DocumentTree {
     {
         let id = self.create_element(tag_name)?;
         for (name, value) in attributes {
-            if let Err(err) = self.set_attribute(id, name, value) {
+            if let Err(err) = self.set_initial_attribute(id, name, value) {
                 self.nodes.remove(&id);
                 return Err(err);
             }
@@ -727,7 +756,7 @@ impl DocumentTree {
         name: &str,
         value: &str,
     ) -> Result<(), DomError> {
-        self.set_attribute_impl(element, None, name, value, false)
+        self.set_attribute_impl(element, None, name, value, false, false)
     }
 
     pub fn set_attribute_ns(
@@ -758,7 +787,16 @@ impl DocumentTree {
         {
             return Err(DomError::InvalidInput("Invalid xmlns attribute".to_owned()));
         }
-        self.set_attribute_impl(element, namespace, name, value, true)
+        self.set_attribute_impl(element, namespace, name, value, true, false)
+    }
+
+    pub(crate) fn set_initial_attribute(
+        &mut self,
+        element: NodeId,
+        name: &str,
+        value: &str,
+    ) -> Result<(), DomError> {
+        self.set_attribute_impl(element, None, name, value, false, true)
     }
 
     fn set_attribute_impl(
@@ -768,6 +806,7 @@ impl DocumentTree {
         name: &str,
         value: &str,
         match_namespace: bool,
+        initial: bool,
     ) -> Result<(), DomError> {
         let node = self.get(element)?;
         if node.kind != NodeKind::Element {
@@ -814,7 +853,9 @@ impl DocumentTree {
             && tag_name == "input"
             && stored_name == "value"
             && !node.control.dirty_value
-            && !node.get_attribute("type").is_some_and(|ty| ty.eq_ignore_ascii_case("file"));
+            && !node
+                .input_attribute("type")
+                .is_some_and(|ty| ty.eq_ignore_ascii_case("file"));
         let old_units = index.map_or(0, |index| {
             let (key, value) = &node.attributes[index];
             utf16_code_units(key)
@@ -828,6 +869,35 @@ impl DocumentTree {
             return Err(DomError::ResourceLimit(
                 "DOM text code unit limit exceeded".to_owned(),
             ));
+        }
+        let reflected_value = if !initial
+            && is_html
+            && tag_name == "input"
+            && stored_name == "type"
+            && reflected_input_default(value).is_some()
+            && !node.input_attribute("type").is_some_and(|old| {
+                old.eq_ignore_ascii_case("file") || reflected_input_default(old).is_some()
+            }) {
+            node.control
+                .value
+                .as_ref()
+                .filter(|v| !v.is_empty() && Some(v.as_str()) != node.input_attribute("value"))
+                .cloned()
+        } else {
+            None
+        };
+        if let Some(raw) = &reflected_value {
+            // Both the type change and the reflected attribute must fit before either is written.
+            let old_value_units = node
+                .input_attribute("value")
+                .map_or(0, |v| 5 + utf16_code_units(v));
+            if self.text_code_units + new_units + 5 + utf16_code_units(raw)
+                > self.limits.max_text_code_units + old_units + old_value_units
+            {
+                return Err(DomError::ResourceLimit(
+                    "DOM text code unit limit exceeded".to_owned(),
+                ));
+            }
         }
         let file_mode_changed = is_html
             && tag_name == "input"
@@ -851,9 +921,11 @@ impl DocumentTree {
         let normalized_name = stored_name;
         if is_html {
             if tag_name == "input" {
-                let ty = node_mut.get_attribute("type").unwrap_or("text");
+                let ty = node_mut.input_attribute("type").unwrap_or("text");
                 if sync_default_value
                     || (normalized_name == "type" && !ty.eq_ignore_ascii_case("file"))
+                    || (matches!(normalized_name.as_str(), "min" | "max" | "step" | "value")
+                        && ty.eq_ignore_ascii_case("range"))
                     || (normalized_name == "multiple" && ty.eq_ignore_ascii_case("email"))
                     || (matches!(normalized_name.as_str(), "alpha" | "colorspace")
                         && ty.eq_ignore_ascii_case("color"))
@@ -875,14 +947,28 @@ impl DocumentTree {
                 node_mut.control.selected = Some(true);
             }
         }
+        if let Some(raw) = reflected_value {
+            self.set_attribute_ns(element, None, "value", &raw)?;
+        }
         self.revision += 1;
         Ok(())
     }
 
     /// Copy attributes exactly, including ordinary colon names and namespace metadata.
-    pub fn copy_attributes(&mut self, element: NodeId, source: &DocumentNode) -> Result<(), DomError> {
+    pub fn copy_attributes(
+        &mut self,
+        element: NodeId,
+        source: &DocumentNode,
+    ) -> Result<(), DomError> {
         for (index, (name, value)) in source.attributes.iter().enumerate() {
-            self.set_attribute_impl(element, source.attribute_namespace(index), name, value, true)?;
+            self.set_attribute_impl(
+                element,
+                source.attribute_namespace(index),
+                name,
+                value,
+                true,
+                true,
+            )?;
         }
         Ok(())
     }
@@ -946,11 +1032,13 @@ impl DocumentTree {
                 if name == "type" && value.eq_ignore_ascii_case("file") {
                     node.control.dirty_value = false;
                 }
-                let ty = node.get_attribute("type").unwrap_or("text");
+                let ty = node.input_attribute("type").unwrap_or("text");
                 if name == "type"
                     || (name == "value"
                         && !node.control.dirty_value
                         && !ty.eq_ignore_ascii_case("file"))
+                    || (matches!(name.as_str(), "min" | "max" | "step" | "value")
+                        && ty.eq_ignore_ascii_case("range"))
                     || (name == "multiple" && ty.eq_ignore_ascii_case("email"))
                     || (matches!(name.as_str(), "alpha" | "colorspace")
                         && ty.eq_ignore_ascii_case("color"))
@@ -1613,7 +1701,7 @@ impl DocumentTree {
     pub fn reset_input_value(&mut self, id: NodeId) -> Result<(), DomError> {
         let node = self.get_mut(id)?;
         node.control.dirty_value = false;
-        let ty = node.get_attribute("type").unwrap_or("");
+        let ty = node.input_attribute("type").unwrap_or("");
         if ty.eq_ignore_ascii_case("file") {
             node.control.value = Some(String::new());
         } else {
@@ -1627,7 +1715,13 @@ impl DocumentTree {
         let node_mut = self.get_mut(id)?;
         node_mut.control.value = Some(
             if node_mut.tag_name == "input" && node_mut.is_html_element() {
-                node_mut.sanitize_input_value(value)
+                let ty = node_mut
+                    .input_attribute("type")
+                    .filter(|s| !s.eq_ignore_ascii_case("text"));
+                if ty.and_then(reflected_input_default).is_some() {
+                    return self.set_attribute_ns(id, None, "value", value);
+                }
+                node_mut.sanitize_input_value(ty, value)
             } else {
                 value.to_owned()
             },

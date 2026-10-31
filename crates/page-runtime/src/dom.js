@@ -1226,8 +1226,10 @@
         setAttribute(name, value) {
             const k = String(name);
             const v = String(value);
+            const typeChange = k.toLowerCase() === 'type' && this instanceof HTMLInputElement;
+            const oldType = typeChange && this.getAttribute(k);
             host.setAttr(this[ID], k, v);
-            if (k.toLowerCase() === 'type') discardChangedFileSelection(this, v);
+            if (typeChange) inputTypeChanged(this, oldType, v);
             if (this.localName === 'iframe' && k.toLowerCase() === 'src') {
                 const hadState = Boolean(this._frameState);
                 delete this._frameState;
@@ -1250,8 +1252,10 @@
         }
         removeAttribute(name) {
             const key = String(name);
+            const typeChange = key.toLowerCase() === 'type' && this instanceof HTMLInputElement;
+            const oldType = typeChange && this.getAttribute(key);
             host.removeAttr(this[ID], key);
-            if (key.toLowerCase() === 'type') discardChangedFileSelection(this, '');
+            if (typeChange) inputTypeChanged(this, oldType, '');
         }
         hasAttribute(name) { return host.hasAttr(this[ID], String(name)); }
         getAttributeNS(namespace, localName) {
@@ -1273,14 +1277,14 @@
             }
             const localName = parts.at(-1), oldValue = this.getAttributeNS(ns, localName);
             host.attrNS('set', this[ID], ns, name, v);
-            if (!ns && name === 'type') discardChangedFileSelection(this, v);
+            if (!ns && name === 'type' && this instanceof HTMLInputElement) inputTypeChanged(this, oldValue, v);
             if (typeof globalThis.__notifyMutation === 'function') globalThis.__notifyMutation('attributes', this, {attributeName: localName, attributeNamespace: ns, oldValue});
         }
         removeAttributeNS(namespace, localName) {
             const ns = namespace == null || namespace === '' ? null : String(namespace);
             const name = String(localName), oldValue = this.getAttributeNS(ns, name);
             host.attrNS('remove', this[ID], ns, name, '');
-            if (!ns && name === 'type') discardChangedFileSelection(this, '');
+            if (!ns && name === 'type' && this instanceof HTMLInputElement) inputTypeChanged(this, oldValue, '');
             if (oldValue !== null && typeof globalThis.__notifyMutation === 'function') globalThis.__notifyMutation('attributes', this, {attributeName: name, attributeNamespace: ns, oldValue});
         }
         toggleAttribute(name, force) {
@@ -1638,28 +1642,35 @@
         get name() { return this.getAttribute('name') ?? ''; }
         set name(v) { this.setAttribute('name', String(v)); }
         get selectionStart() {
+            if (selectionUnavailable(this)) return null;
             if (typeof this._selectionStart === 'number') return this._selectionStart;
             return (this.value || '').length;
         }
         set selectionStart(v) {
+            requireSelection(this);
             const len = (this.value || '').length;
             this._selectionStart = Math.max(0, Math.min(len, Number(v) || 0));
         }
         get selectionEnd() {
+            if (selectionUnavailable(this)) return null;
             if (typeof this._selectionEnd === 'number') return this._selectionEnd;
             return (this.value || '').length;
         }
         set selectionEnd(v) {
+            requireSelection(this);
             const len = (this.value || '').length;
             this._selectionEnd = Math.max(0, Math.min(len, Number(v) || 0));
         }
         get selectionDirection() {
+            if (selectionUnavailable(this)) return null;
             return this._selectionDirection || 'none';
         }
         set selectionDirection(v) {
+            requireSelection(this);
             this._selectionDirection = String(v || 'none');
         }
         setSelectionRange(start, end, direction = 'none') {
+            requireSelection(this);
             const len = (this.value || '').length;
             const s = Math.max(0, Math.min(len, Number(start) || 0));
             const e = Math.max(s, Math.min(len, Number(end) || 0));
@@ -1669,10 +1680,18 @@
             this.dispatchEvent(new Event('select', { bubbles: true }));
         }
         select() {
+            if (selectionUnavailable(this)) {
+                if (/^(?:email|date|month|week|time|datetime-local|number|color|file)$/i.test(this.type)) {
+                    this.focus();
+                    this.dispatchEvent(new Event('select', { bubbles: true }));
+                }
+                return;
+            }
             this.focus();
             this.setSelectionRange(0, (this.value || '').length, 'none');
         }
         setRangeText(replacement, start, end, selectionMode = 'preserve') {
+            requireSelection(this);
             const val = this.value || '';
             const s = start === undefined ? this.selectionStart : Math.max(0, Math.min(val.length, Number(start) || 0));
             const e = end === undefined ? this.selectionEnd : Math.max(s, Math.min(val.length, Number(end) || 0));
@@ -3052,7 +3071,18 @@
     const setSelection = selectedFiles.set.bind(selectedFiles);
     const clearSelection = selectedFiles.delete.bind(selectedFiles);
     const forEachSelection = selectedFiles.forEach.bind(selectedFiles);
-    function discardChangedFileSelection(el, type) {
+    const noSelection = /^(?:hidden|email|date|month|week|time|datetime-local|number|range|color|checkbox|radio|file|submit|image|reset|button)$/i;
+    function selectionUnavailable(el) {
+        return el instanceof HTMLInputElement && noSelection.test(el.getAttribute('type'));
+    }
+    function requireSelection(el) {
+        if (selectionUnavailable(el)) throw new DOMException('Input type has no text selection', 'InvalidStateError');
+    }
+    function inputTypeChanged(el, oldType, type) {
+        if (noSelection.test(oldType) && !noSelection.test(type)) {
+            el._selectionStart = el._selectionEnd = 0;
+            el._selectionDirection = 'none';
+        }
         if (type.toLowerCase() !== 'file') clearSelection(el);
     }
     function syncFilename(el, files) {
@@ -3081,7 +3111,8 @@
         get value() { return host.getControlValue(this[ID]); }
         set value(v) {
             const str = String(v ?? '');
-            if (this.type === 'file') {
+            const type = this.getAttribute('type');
+            if (type && type.toLowerCase() === 'file') {
                 if (str !== '') throw new DOMException('Cannot assign a filename', 'InvalidStateError');
                 clearSelection(this);
             }
@@ -3095,6 +3126,12 @@
             return /^display-p3$/i.test(this.getAttribute('colorspace')) ? 'display-p3' : 'limited-srgb';
         }
         set colorSpace(v) { this.setAttribute('colorspace', `${v}`); }
+        get min() { return this.getAttribute('min') ?? ''; }
+        set min(v) { this.setAttribute('min', String(v)); }
+        get max() { return this.getAttribute('max') ?? ''; }
+        set max(v) { this.setAttribute('max', String(v)); }
+        get step() { return this.getAttribute('step') ?? ''; }
+        set step(v) { this.setAttribute('step', String(v)); }
         get defaultValue() { return this.getAttribute('value') ?? ''; }
         set defaultValue(v) { this.setAttribute('value', String(v ?? '')); }
         get checked() { return Boolean(host.getControlFlag(this[ID], 'checked')); }
@@ -3104,7 +3141,12 @@
             if (v) this.setAttribute('checked', '');
             else this.removeAttribute('checked');
         }
-        get type() { return (this.getAttribute('type') || 'text').toLowerCase(); }
+        get type() {
+            const raw = this.getAttribute('type');
+            if (!raw) return 'text';
+            const type = raw.toLowerCase();
+            return noSelection.test(type) || /^(?:text|search|tel|url|password)$/.test(type) ? type : 'text';
+        }
         set type(v) { this.setAttribute('type', String(v ?? 'text')); }
         get name() { return this.getAttribute('name') ?? ''; }
         set name(v) { this.setAttribute('name', String(v ?? '')); }

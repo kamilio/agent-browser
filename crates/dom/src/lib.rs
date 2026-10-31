@@ -885,19 +885,26 @@ pub const INPUT_EVENT_MAX_TYPE_CODE_UNITS: usize = 256;
 
 #[must_use]
 pub fn sanitize_calendar_input(input_type: &str, value: &str) -> Option<String> {
+    // The Gregorian calendar repeats every 400 years. Keep arbitrary-length
+    // HTML years valid without converting the full year to a machine integer.
+    let cycle_year = |s: &str| -> Option<u32> {
+        if s.len() < 4 || !s.bytes().all(|b| b.is_ascii_digit()) || !s.bytes().any(|b| b != b'0') {
+            return None;
+        }
+        Some(s[s.len() - 4..].parse::<u32>().ok()? % 400)
+    };
     let check_date = |s: &str, month_only: bool| -> bool {
         let parts: Vec<&str> = s.split('-').collect();
         let expected = if month_only { 2 } else { 3 };
         if parts.len() != expected
-            || parts[0].len() < 4
-            || !parts[0].bytes().all(|b| b.is_ascii_digit())
-            || !parts[0].bytes().any(|b| b != b'0')
             || parts[1].len() != 2
             || !parts[1].bytes().all(|b| b.is_ascii_digit())
         {
             return false;
         }
-        let year = parts[0][parts[0].len() - 4..].parse::<u32>().unwrap_or(0) % 400;
+        let Some(year) = cycle_year(parts[0]) else {
+            return false;
+        };
         let month = parts[1].parse::<u32>().unwrap_or(0);
         if !(1..=12).contains(&month) {
             return false;
@@ -952,24 +959,56 @@ pub fn sanitize_calendar_input(input_type: &str, value: &str) -> Option<String> 
         }
         true
     };
-    match input_type {
-        "date" => Some(if check_date(value, false) {
-            value.to_owned()
-        } else {
-            String::new()
-        }),
-        "month" => Some(if check_date(value, true) {
-            value.to_owned()
-        } else {
-            String::new()
-        }),
-        "time" => Some(if check_time(value) {
-            value.to_owned()
-        } else {
-            String::new()
-        }),
-        _ => None,
-    }
+    let valid = if input_type.eq_ignore_ascii_case("date") {
+        check_date(value, false)
+    } else if input_type.eq_ignore_ascii_case("month") {
+        check_date(value, true)
+    } else if input_type.eq_ignore_ascii_case("time") {
+        check_time(value)
+    } else if input_type.eq_ignore_ascii_case("week") {
+        value.split_once("-W").is_some_and(|(year, week)| {
+            let Some(year) = cycle_year(year) else {
+                return false;
+            };
+            if week.len() != 2 || !week.bytes().all(|b| b.is_ascii_digit()) {
+                return false;
+            }
+            // Year 1 started on Monday; ISO week 53 contains December 28.
+            let prev = (year + 399) % 400;
+            let jan1 = (365 * prev + prev / 4 - prev / 100) % 7;
+            let leap = year % 4 == 0 && (year % 100 != 0 || year == 0);
+            ("01"..="52").contains(&week) || (week == "53" && (jan1 == 3 || (jan1 == 2 && leap)))
+        })
+    } else if input_type.eq_ignore_ascii_case("datetime-local") {
+        return Some(
+            value
+                .split_once(['T', ' '])
+                .and_then(|(date, time)| {
+                    if !check_date(date, false) || !check_time(time) {
+                        return None;
+                    }
+                    let time = if time.contains('.') {
+                        time.trim_end_matches('0').trim_end_matches('.')
+                    } else {
+                        time
+                    };
+                    let time = if time.len() == 8 && time.ends_with(":00") {
+                        &time[..5]
+                    } else {
+                        time
+                    };
+                    Some(format!("{date}T{time}"))
+                })
+                .unwrap_or_default(),
+        );
+    } else {
+        return None;
+    };
+    Some(if valid {
+        value.to_owned()
+    } else {
+        String::new()
+    })
 }
 
 pub fn validate_browser_input_event(input_type: &str) -> Result<&str, &'static str> {
@@ -3183,13 +3222,14 @@ pub struct RangeSettings {
 
 /// Resolves `<input type="range">` settings from attributes (`src/input-range.ts`).
 pub fn range_settings(attributes: &BTreeMap<String, String>) -> RangeSettings {
-    let min = parse_number_attribute(attributes.get("min").map(String::as_str));
-    let max = parse_number_attribute(attributes.get("max").map(String::as_str));
-    let parsed_step = parse_number_attribute(attributes.get("step").map(String::as_str));
-    let step = if attributes
-        .get("step")
-        .is_some_and(|s| s.eq_ignore_ascii_case("any"))
-    {
+    range_settings_from(|name| attributes.get(name).map(String::as_str))
+}
+
+fn range_settings_from<'a>(attribute: impl Fn(&str) -> Option<&'a str>) -> RangeSettings {
+    let min = parse_number_attribute(attribute("min"));
+    let max = parse_number_attribute(attribute("max"));
+    let parsed_step = parse_number_attribute(attribute("step"));
+    let step = if attribute("step").is_some_and(|s| s.eq_ignore_ascii_case("any")) {
         None
     } else {
         Some(parsed_step.filter(|&s| s > 0.0).unwrap_or(1.0))
@@ -3198,7 +3238,7 @@ pub fn range_settings(attributes: &BTreeMap<String, String>) -> RangeSettings {
         minimum: min.unwrap_or(0.0),
         maximum: max.unwrap_or(100.0),
         base: min
-            .or_else(|| parse_number_attribute(attributes.get("value").map(String::as_str)))
+            .or_else(|| parse_number_attribute(attribute("value")))
             .unwrap_or(0.0),
         step,
     }
@@ -3206,7 +3246,10 @@ pub fn range_settings(attributes: &BTreeMap<String, String>) -> RangeSettings {
 
 /// Sanitizes and step-aligns an `<input type="range">` value (`src/input-range.ts`).
 pub fn sanitize_range_input(raw: &str, attributes: &BTreeMap<String, String>) -> String {
-    let settings = range_settings(attributes);
+    sanitize_range(raw, range_settings(attributes))
+}
+
+fn sanitize_range(raw: &str, settings: RangeSettings) -> String {
     let valid = valid_number_value(raw);
     let diff = settings.maximum - settings.minimum;
     let fallback = if settings.maximum < settings.minimum {
@@ -3226,20 +3269,27 @@ pub fn sanitize_range_input(raw: &str, attributes: &BTreeMap<String, String>) ->
         value = value.min(settings.maximum);
     }
     if let Some(step) = settings.step {
-        let steps = ((value - settings.base) / step).round();
-        let candidate = settings.base + steps * step;
-        if candidate >= settings.minimum
+        let steps = (value - settings.base) / step;
+        let lower = settings.base + steps.floor() * step;
+        let upper = settings.base + steps.ceil() * step;
+        let candidate = if lower < settings.minimum
+            || (upper <= settings.maximum && upper - value <= value - lower)
+        {
+            upper
+        } else {
+            lower
+        };
+        if candidate.is_finite()
+            && candidate >= settings.minimum
             && (settings.maximum < settings.minimum || candidate <= settings.maximum)
         {
             value = candidate;
         }
     }
-    if valid && (value - original).abs() < 1e-12 {
+    if valid && value == original {
         raw.to_owned()
-    } else if value.fract() == 0.0 {
-        format!("{}", value as i64)
     } else {
-        format!("{value}")
+        value.to_string()
     }
 }
 

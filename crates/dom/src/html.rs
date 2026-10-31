@@ -908,7 +908,7 @@ fn build_tree(
                         )?;
                         continue;
                     }
-                    let _ = tree.set_attribute(el_id, final_k, &attr_v);
+                    let _ = tree.set_initial_attribute(el_id, final_k, &attr_v);
                 }
                 if element_ns == HTML_NAMESPACE && adjusted_tag == "input" {
                     tree.reset_input_value(el_id)?;
