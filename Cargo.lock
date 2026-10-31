@@ -30,6 +30,7 @@ dependencies = [
  "agent-browser-net",
  "agent-browser-page-runtime",
  "agent-browser-svg",
+ "data-url",
  "jpeg-decoder",
 ]
 
@@ -46,6 +47,7 @@ name = "agent-browser-dom"
 version = "0.1.0"
 dependencies = [
  "color",
+ "encoding_rs",
  "xml",
 ]
 

@@ -3472,6 +3472,15 @@
     host.parsedDocument = (markup, type, url, frame) => initDocument(
         Object.create(frame && type !== 'text/html' ? XMLDocument.prototype : Document.prototype), type,
         host.parseDocument(markup.toWellFormed(), url, type === 'text/html', frame));
+    let mainEncoding;
+    const responseEncodings = new WeakMap();
+    host.responseDocument = (source, type, url, scripting, label, parentEncoding) => {
+        const html = type === 'text/html';
+        const [id, encoding] = host.parseResponseDocument(source, url, html, scripting, label, parentEncoding);
+        const doc = initDocument(Object.create(html ? Document.prototype : XMLDocument.prototype), type, id);
+        responseEncodings.set(doc, encoding);
+        return doc;
+    };
     function owned(doc, node) {
         if (doc !== docObj) host.setNodeDocument(node[ID], doc[ID]);
         return node;
@@ -3527,7 +3536,7 @@
         get domain() { return host.docStr('domain'); }
         set domain(_v) { return false; }
         get compatMode() { return this === docObj ? host.docStr('compatMode') : host.parsedDocumentInfo(this[ID], true); }
-        get characterSet() { return 'UTF-8'; }
+        get characterSet() { return this === docObj ? (mainEncoding ??= host.docStr('encoding')) : responseEncodings.get(this) ?? 'UTF-8'; }
         get contentType() { return this === docObj ? 'text/html' : secondaryTypes.get(this) ?? host.getContent(this[ID], 'documentType'); }
         get readyState() { return 'complete'; }
         get cookie() { return this === docObj ? host.docStr('cookie') : ''; }
@@ -4536,7 +4545,7 @@
         configurable: true,
         enumerable: true,
         get() {
-            host.docStr('url');
+            host.docNode('root');
             return docObj;
         },
     });

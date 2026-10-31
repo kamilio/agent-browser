@@ -7,6 +7,8 @@ mod input_color;
 pub mod selectors;
 pub mod tree;
 mod xml;
+mod encoding;
+pub use encoding::decode_document;
 pub use xml::{serialize_xml, serialize_xml_fragment};
 
 pub use entities::decode_html_entities;
@@ -5251,60 +5253,8 @@ pub fn collect_heading_targets(
 
 /// Sniffs the HTML document character encoding from the first 1024 bytes (`src/html-encoding.ts`).
 pub fn html_encoding(bytes: &[u8], fallback: &str) -> String {
-    let head = &bytes[..bytes.len().min(1024)];
-    let text = head.iter().map(|&b| b as char).collect::<String>();
-    let lower = text.to_ascii_lowercase();
-    let mut cursor = 0usize;
-    while let Some(pos) = lower[cursor..].find("<meta") {
-        let start = cursor + pos;
-        let Some(end_rel) = lower[start..].find('>') else {
-            break;
-        };
-        let tag_slice = &lower[start..start + end_rel + 1];
-        cursor = start + end_rel + 1;
-        let label = if let Some(cs_idx) = tag_slice.find("charset") {
-            let after_cs = tag_slice[cs_idx + 7..].trim_start();
-            if let Some(after_eq) = after_cs.strip_prefix('=') {
-                let trimmed = after_eq.trim_start();
-                let unquoted = trimmed
-                    .strip_prefix('"')
-                    .and_then(|s| s.split('"').next())
-                    .or_else(|| {
-                        trimmed
-                            .strip_prefix('\'')
-                            .and_then(|s| s.split('\'').next())
-                    })
-                    .unwrap_or_else(|| {
-                        trimmed
-                            .split([' ', '\t', '\r', '\n', ';', '>', '/'])
-                            .next()
-                            .unwrap_or("")
-                    });
-                Some(unquoted.trim())
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        let Some(raw_label) = label.filter(|s| !s.is_empty()) else {
-            continue;
-        };
-        if raw_label == "x-user-defined" {
-            return "windows-1252".to_owned();
-        }
-        if raw_label.starts_with("utf-16") {
-            return "utf-8".to_owned();
-        }
-        return match raw_label {
-            "utf-8" | "utf8" | "unicode-1-1-utf-8" => "utf-8".to_owned(),
-            "windows-1252" | "iso-8859-1" | "latin1" | "us-ascii" | "ascii" => {
-                "windows-1252".to_owned()
-            }
-            _ => fallback.to_owned(),
-        };
-    }
-    fallback.to_owned()
+    encoding::prescan_html_encoding(bytes)
+        .map_or_else(|| fallback.to_owned(), |e| e.name().to_ascii_lowercase())
 }
 
 /// Parses an `<input>` value string into a numeric `valueAsNumber` (`src/input-value-number.ts`).

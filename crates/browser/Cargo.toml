@@ -13,6 +13,7 @@ name = "playwright-cli"
 path = "src/bin/playwright-cli.rs"
 
 [dependencies]
+data-url = "0.3.2"
 agent-browser-browsh = { workspace = true }
 agent-browser-dom = { workspace = true }
 agent-browser-layout = { workspace = true }

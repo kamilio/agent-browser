@@ -123,7 +123,7 @@ impl HttpResponse {
             .any(|hop| !ParsedUrl::parse(hop).is_ok_and(|url| url.origin() == origin))
     }
 
-    pub fn body_text(&self) -> String {
+    pub fn decompressed_body(&self) -> std::borrow::Cow<'_, [u8]> {
         if self.body.starts_with(&[0x1f, 0x8b]) {
             use std::io::Write;
             use std::process::{Command, Stdio};
@@ -140,9 +140,16 @@ impl HttpResponse {
                 if let Ok(out) = child.wait_with_output()
                     && !out.stdout.is_empty()
                 {
-                    return String::from_utf8_lossy(&out.stdout).into_owned();
+                    return out.stdout.into();
                 }
             }
+        }
+        (&self.body[..]).into()
+    }
+
+    pub fn body_text(&self) -> String {
+        if let std::borrow::Cow::Owned(bytes) = self.decompressed_body() {
+            return String::from_utf8_lossy(&bytes).into_owned();
         }
         if let Ok(valid) = std::str::from_utf8(&self.body) {
             return valid.to_owned();

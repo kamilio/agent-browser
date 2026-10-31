@@ -1525,6 +1525,7 @@ pub fn install_dom_bindings<'js>(
                         "url" => Ok(url.to_owned()),
                         "origin" => Ok(dom.tree.document_origin()),
                         "domain" => Ok(dom.tree.document_domain()),
+                        "encoding" => Ok(dom.tree.encoding.to_owned()),
                         "compatMode" => Ok(match dom.tree.mode() {
                             agent_browser_dom::DocumentMode::Quirks => "BackCompat".to_owned(),
                             _ => "CSS1Compat".to_owned(),
@@ -4400,6 +4401,24 @@ pub fn install_dom_bindings<'js>(
                 if dom.tree.parsed_document_mode(NodeId(id)) == agent_browser_dom::DocumentMode::Quirks {"BackCompat"} else {"CSS1Compat"}
             } else {dom.tree.document_url(NodeId(id)).map_err(|e| throw_dom_err(&ctx, e))?};
             rquickjs::String::from_str(ctx, value)
+        })?)?;
+        let st = state.clone();
+        host.set("parseResponseDocument", Function::new(ctx.clone(), move |ctx: Ctx<'_>, source: rquickjs::Value<'_>, url: String, html: bool, scripting: bool, label: Option<String>, parent: String| -> JsResult<_> {
+            let markup;
+            let view;
+            let bytes = if source.is_string() {
+                markup = source.into_string().unwrap().to_string()?;
+                markup.as_bytes()
+            } else {
+                view = rquickjs::TypedArray::<u8>::from_value(source)?;
+                // The bytes are decoded and parsed without invoking JavaScript.
+                unsafe { view.as_bytes() }.unwrap_or_default()
+            };
+            let (text, encoding) = agent_browser_dom::decode_document(bytes, label.as_deref(), html, Some(&parent));
+            let mut dom = st.borrow_mut();
+            let doc = if html { dom.tree.parse_secondary_html_document(&text, &url, scripting) }
+                else { dom.tree.parse_xml_document(&text, &url) }.map_err(|e| throw_dom_err(&ctx, e))?;
+            Ok(rquickjs::convert::List((doc.0, encoding)))
         })?)?;
         let st = state.clone();
         host.set("parseDocument", Function::new(ctx.clone(), move |ctx: Ctx<'_>, markup: String, url: String, html: bool, scripting: bool| {
@@ -8917,7 +8936,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         if (iframeEl._frameState && iframeEl._frameState.fetchOk && iframeEl._frameState.url === resolvedUrl && iframeEl._frameState.mockHtml === iframeEl._mockHtml) {
             return iframeEl._frameState;
         }
-        let htmlText = '', xmlType, responseUrl = resolvedUrl;
+        let htmlText = '', xmlType, responseUrl = resolvedUrl, responseSource, charset;
         let fetchOk = true;
         if (typeof iframeEl._mockHtml === 'string') {
             htmlText = iframeEl._mockHtml;
@@ -8933,7 +8952,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 if (origin === 'null' || origin !== globalThis.location.origin) return null;
                 htmlText = String(res[2] || '');
                 const contentType = /^content-type:[ \t]*([^\r\n]+)/im.exec(res[5] || '');
-                const mime = contentType && host.parseXhrMime(contentType[1])?.[0].split(';')[0];
+                const parsedMime = contentType && contentType[1] !== 'text/html' && host.parseXhrMime(contentType[1]);
+                const mime = parsedMime?.[0]?.split(';')[0];
+                charset = parsedMime?.[1] ?? null;
+                responseSource = res[4] ? Uint8Array.fromBase64(res[4]) : htmlText;
                 if (mime === 'text/xml' || mime === 'application/xml' || mime?.endsWith('+xml')) {
                     xmlType = mime;
                 }
@@ -8961,7 +8983,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return state;
         }
         if (xmlType) {
-            const doc = host.parsedDocument(htmlText, xmlType, responseUrl, true);
+            const doc = host.responseDocument(responseSource, xmlType, responseUrl, false, charset, owner.characterSet);
             const win = {document: doc, location: parsedLoc, Node, Element, DOMException, Document, XMLDocument};
             win.window = win.self = win;
             Object.defineProperties(doc, {defaultView: {value: win}, location: {value: parsedLoc}});
@@ -8970,10 +8992,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 window: win, document: doc, container: doc, listeners: {}, activeElement: null});
         }
         const scriptsAllowed = !sandbox || sandbox.includes('allow-scripts');
-        const frameDoc = host.parsedDocument(htmlText, 'text/html', responseUrl, scriptsAllowed);
+        const frameDoc = responseSource === undefined
+            ? host.parsedDocument(htmlText, 'text/html', responseUrl, scriptsAllowed)
+            : host.responseDocument(responseSource, 'text/html', responseUrl, scriptsAllowed, charset, owner.characterSet);
 
+        // A UTF-16 response can contain tags that the UTF-8 preview cannot see.
+        const wideEncoding = responseSource !== undefined && frameDoc.characterSet.startsWith('UTF-16');
         // Parse simple CSS rules from <style> for child button/iframe positioning
-        const styleTags = /<style/i.test(htmlText) ? frameDoc.querySelectorAll('style') : [];
+        const styleTags = (wideEncoding || /<style/i.test(htmlText)) ? frameDoc.querySelectorAll('style') : [];
         let cssTextAll = '';
         for (let i = 0; i < styleTags.length; i++) {
             cssTextAll += (styleTags[i].textContent || '') + '\n';
@@ -9025,7 +9051,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         frameWin.self = frameWin;
 
         Object.defineProperties(frameDoc, {defaultView: {value: frameWin}, location: {value: frameWin.location}});
-        const autoEl = /autofocus/i.test(htmlText) ? frameDoc.querySelector('[autofocus]') : null;
+        const autoEl = (wideEncoding || /autofocus/i.test(htmlText)) ? frameDoc.querySelector('[autofocus]') : null;
         const state = {
             url: resolvedUrl,
             fetchOk,
@@ -9048,7 +9074,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             globalThis.__iframeFocusedElement = autoEl;
         }
         commit(state);
-        const scripts = scriptsAllowed && /<script/i.test(htmlText) ? frameDoc.querySelectorAll('script') : [];
+        const scripts = scriptsAllowed && (wideEncoding || /<script/i.test(htmlText)) ? frameDoc.querySelectorAll('script') : [];
         for (let i = 0; i < scripts.length; i++) {
             const code = scripts[i].textContent || '';
             if (!code.trim()) continue;

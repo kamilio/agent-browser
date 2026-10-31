@@ -29,7 +29,7 @@
   failing XML/XHTML frame cases. DOMParser returns inert native documents.
   The original 840 registered creation and parsing cases passed. The last run
   across 21 fixtures passed 883/888; the three template failures from that run
-  now pass. Two XML namespace assertions and Windows-1252 setup remain open.
+  now pass. Two XML namespace assertions remain open.
   Template contents now stay inert and retain the correct document through
   nesting, cloning and adoption. Ten template and fragment fixtures pass 38/38
   (32/38 before). Same-origin HTML frames now own native documents and dispatch
@@ -39,8 +39,17 @@
   In 15 serialization and body fixtures, 546/553 passed (418 before), including
   112/112 XML element cases and 26/26 Document.body cases. Two XMLSerializer
   namespace assertions and five scripting-dependent noscript cases still fail.
-  Independent frame script realms, cross-origin WindowProxy behavior and
-  byte-level encoding sniffing remain open. In 21 paired release runs, 6,000
+  HTML response bytes now honor BOMs, HTTP charset, meta declarations and
+  inherited frame encoding; XML uses its declaration when there is no BOM or
+  transport charset. Ten offline DOMParser, BOM and meta fixtures pass 15/15
+  (2/11 registered before). Two frame charset fixtures each pass 15/22 (0/22
+  and a setup failure before). Late declarations and parser context still
+  account for 14 failures; XHR document responses return null (0/22).
+  An in-memory navigation verifies the header before scripts and after history
+  restoration. In 21 paired release runs each, UTF-8 markup, frame navigation
+  and charset reads showed no measurable slowdown (median changes +0.01,
+  +0.06 and +0.17 ms; all three 95% intervals include zero).
+  Independent frame script realms and cross-origin WindowProxy behavior remain open. In 21 paired release runs, 6,000
   frame document/body reads improved by 1.72 ms, 180 frame creations by 0.70 ms,
   450 subtree moves by 0.67 ms and 9,000 leaf edits by 13.61 ms (median paired
   differences). Live Zoom captured both cameras,
@@ -55,8 +64,7 @@
   stream fixture; that decoder change was discarded. XHR now honors MIME
   overrides and BOMs: the replacement and unsupported encoding fixtures pass
   26/26 (previously 0/26). Data URL checks matched all 168 single-byte labels
-  on bytes 0–254 and all 74 Blob MIME corpus values. HTTP response decoding,
-  including XML declaration sniffing, and header-dependent pages remain open.
+  on bytes 0–254 and all 74 Blob MIME corpus values. Live header-dependent WPT pages remain unverified.
   Streams passed 1,174/1,193 general window cases and 102/102 standalone
   encoding-stream cases. Structured clone and window messaging each passed
   148/152 offline; transfer errors passed 17/17 and error stacks 8/10.

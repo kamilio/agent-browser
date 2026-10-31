@@ -103,11 +103,12 @@ fn run(
     if name.contains(".https.") {
         return Err("HTTPS tests require a secure WPT server".into());
     }
-    let source = fs::read_to_string(static_file(root, &path)?)?;
+    let bytes = fs::read(static_file(root, &path)?)?;
     if name.ends_with(".html") || name.ends_with(".htm") {
         if name.ends_with("-manual.html") || name.ends_with("-manual.htm") {
             return Err("expected an automated HTTP window test".into());
         }
+        let (source, encoding) = agent_browser_dom::decode_document(&bytes, None, true, None);
         let url = format!("http://web-platform.test/{name}");
         let (tree, script_ids) = parse_html_document_with_scripts(&source, &url, None)?;
         let mut variants = Vec::new();
@@ -158,6 +159,7 @@ fn run(
             ok &= run_page(
                 &format!("{name}{variant}"),
                 &source,
+                encoding,
                 harness,
                 resources,
                 &scripts,
@@ -166,6 +168,7 @@ fn run(
         }
         return Ok(ok);
     }
+    let source = String::from_utf8(bytes)?;
     let window = name
         .strip_suffix(".js")
         .filter(|s| s.ends_with(".any") || s.ends_with(".window"))
@@ -238,6 +241,7 @@ fn run(
         ok &= run_page(
             &format!("{window}{variant}"),
             &html,
+            "UTF-8",
             harness,
             resources,
             &scripts,
@@ -250,6 +254,7 @@ fn run(
 fn run_page(
     url: &str,
     html: &str,
+    encoding: &'static str,
     harness: &str,
     resources: &[(String, Vec<u8>)],
     scripts: &[(String, String)],
@@ -266,6 +271,7 @@ fn run_page(
         None,
         timeout,
         |page| {
+            page.with_tree_mut(|tree| tree.encoding = encoding)?;
             page.register_module("/resources/testharness.js", harness)?;
             page.register_module("/resources/testharnessreport.js", REPORT)?;
             for (src, code) in scripts {
@@ -366,6 +372,7 @@ fn a_missing_fixture_cannot_pass_as_an_empty_response() {
         run_page(
             "fixture.html",
             html,
+            "UTF-8",
             "",
             resources,
             &[],

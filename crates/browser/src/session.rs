@@ -83,8 +83,31 @@ pub struct BrowserStateSnapshot {
     pub session_storage: BTreeMap<String, String>,
 }
 
+fn decode_html_response(response: &agent_browser_net::HttpResponse) -> (String, &'static str) {
+    let mime = response
+        .headers
+        .iter()
+        .rev()
+        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+        .and_then(|(_, value)| value.parse::<data_url::mime::Mime>().ok());
+    let html = mime.as_ref().is_none_or(|m| m.matches("text", "html"));
+    let xml = mime
+        .as_ref()
+        .is_some_and(|m| m.subtype == "xml" || m.subtype.ends_with("+xml"));
+    let charset = mime.as_ref().and_then(|m| m.get_parameter("charset"));
+    let bytes = response.decompressed_body();
+    let (text, encoding) = agent_browser_dom::decode_document(
+        &bytes,
+        charset.or((!html && !xml).then_some("UTF-8")),
+        html,
+        None,
+    );
+    (text.into_owned(), encoding)
+}
+
 #[derive(Clone)]
 struct HistoryDetail {
+    encoding: &'static str,
     document_id: u64,
     state_json: String,
     csp_headers: Vec<String>,
@@ -322,7 +345,7 @@ impl BrowserSession {
         }
         let mut resp = resp;
         let mut final_href = final_href;
-        let mut html = resp.body_text();
+        let (mut html, mut encoding) = decode_html_response(&resp);
         if html.contains("id=\"anubis_challenge\"")
             && let Some(c_pos) = html.find("id=\"anubis_challenge\"")
             && let Some(gt_rel) = html[c_pos..].find('>')
@@ -402,10 +425,11 @@ impl BrowserSession {
                         )
                         && pass_resp.status == 200
                     {
-                        let pass_body = pass_resp.body_text();
+                        let (pass_body, pass_encoding) = decode_html_response(&pass_resp);
                         if !pass_body.contains("id=\"anubis_challenge\"") && pass_body.len() > 200 {
                             final_href = pass_resp.final_url.href();
                             html = pass_body;
+                            encoding = pass_encoding;
                             resp = pass_resp;
                         }
                     }
@@ -1115,6 +1139,7 @@ impl BrowserSession {
             Some(self.doc_limits),
             self.default_timeout,
             |p| {
+                p.with_tree_mut(|tree| tree.encoding = encoding)?;
                 let _ = p.set_live_socket_enabled(true);
                 let _ = p.set_cookie_jar(session_cookies);
                 if let Some((ref l, ref s)) = prev_storage {
@@ -1145,6 +1170,7 @@ impl BrowserSession {
                 }
                 let mut fallback_page =
                     PageRuntime::from_html(self.limits, &html, &final_href, Some(self.doc_limits))?;
+                fallback_page.with_tree_mut(|tree| tree.encoding = encoding)?;
                 let _ = fallback_page.set_live_socket_enabled(true);
                 let _ = fallback_page.set_cookie_jar(self.cookies.clone());
                 for sc in &set_cookies {
@@ -1260,6 +1286,7 @@ impl BrowserSession {
                 )
             {
                 page = clean_ssr_page;
+                page.with_tree_mut(|tree| tree.encoding = encoding)?;
             }
         }
         let _ = page.evaluate(
@@ -1334,13 +1361,14 @@ impl BrowserSession {
                     && post_resp.status < 400
                 {
                     let next_href = post_resp.final_url.href();
-                    let next_html = post_resp.body_text();
+                    let (next_html, next_encoding) = decode_html_response(&post_resp);
                     if let Ok(mut next_page) = PageRuntime::from_html(
                         self.limits,
                         &next_html,
                         &next_href,
                         Some(self.doc_limits),
                     ) {
+                        next_page.with_tree_mut(|tree| tree.encoding = next_encoding)?;
                         let _ = next_page.set_live_socket_enabled(true);
                         let _ = next_page.set_cookie_jar(self.cookies.clone());
                         let snapshot = next_page.snapshot()?;
@@ -1410,7 +1438,7 @@ impl BrowserSession {
                 break;
             }
             let next_href = redir_resp.final_url.href();
-            let next_html = redir_resp.body_text();
+            let (next_html, next_encoding) = decode_html_response(&redir_resp);
             if next_html.trim().is_empty() {
                 break;
             }
@@ -1433,6 +1461,7 @@ impl BrowserSession {
                     Some(self.doc_limits),
                     Duration::from_millis(2000),
                     |p| {
+                        p.with_tree_mut(|tree| tree.encoding = next_encoding)?;
                         let _ = p.set_live_socket_enabled(true);
                         let _ = p.set_cookie_jar(redir_cookies);
                         Ok(())
@@ -1450,6 +1479,7 @@ impl BrowserSession {
             let Ok(mut next_page) = maybe_next_page else {
                 break;
             };
+            next_page.with_tree_mut(|tree| tree.encoding = next_encoding)?;
             let _ = next_page.set_live_socket_enabled(true);
             let _ = next_page.set_cookie_jar(self.cookies.clone());
             let _ = next_page.advance_timers(Duration::from_millis(200), self.default_timeout);
@@ -1964,6 +1994,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         self.history_details.truncate(keep);
         self.history.push((url, html.into()));
         self.history_details.push(HistoryDetail {
+            encoding: page.with_tree(|tree| tree.encoding)?,
             document_id: page.with_tree(|tree| tree.root().0)?,
             state_json: "null".to_owned(),
             csp_headers: csp_headers.to_vec(),
@@ -2069,6 +2100,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             Some(self.doc_limits),
             self.default_timeout,
             |p| {
+                p.with_tree_mut(|tree| tree.encoding = history_policy.encoding)?;
                 let _ = p.set_live_socket_enabled(true);
                 let _ = p.set_cookie_jar(session_cookies);
                 for policy in &history_policy.csp_headers {

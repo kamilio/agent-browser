@@ -234,12 +234,7 @@ fn adjust_svg_attr_name(name: &str) -> &str {
     }
 }
 
-fn normalize_html_input(source: &str, strip_bom: bool) -> std::borrow::Cow<'_, str> {
-    let input = if strip_bom {
-        source.strip_prefix('\u{FEFF}').unwrap_or(source)
-    } else {
-        source
-    };
+fn normalize_html_input(input: &str) -> std::borrow::Cow<'_, str> {
     if !input.as_bytes().contains(&b'\r') && !input.as_bytes().contains(&0) {
         return std::borrow::Cow::Borrowed(input);
     }
@@ -616,7 +611,7 @@ fn parse_document(
             "HTML source text limit exceeded".to_owned(),
         ));
     }
-    let normalized = normalize_html_input(source, true);
+    let normalized = normalize_html_input(source);
     build_tree(&mut tree, &normalized, None, scripts, scripting)?;
     Ok(tree)
 }
@@ -652,7 +647,7 @@ fn parse_fragment(
         ));
     }
     let ctx_node = tree.get(context_element)?;
-    let normalized = normalize_html_input(source, false);
+    let normalized = normalize_html_input(source);
     let tag = ctx_node.tag_name.as_str();
     let scripting = tree.node_document(context_element) == tree.root();
     if is_html_text_tag(tag)
