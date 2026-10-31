@@ -6,6 +6,34 @@ use agent_browser_dom::{
 };
 
 #[test]
+fn html_serialization_limits_count_escaped_utf16_units() {
+    let mut tree = DocumentTree::new("https://example.test/", None).unwrap();
+    let text = tree.create_text("").unwrap();
+    assert_eq!(serialize_html(&tree, text, true, Some(0)).unwrap(), "");
+    for units in [vec![0xd800, 38, 0xdfff], vec![0xd83d, 0xde00, 38]] {
+        tree.set_data_utf16(text, units.clone()).unwrap();
+        let expected = String::from_utf16_lossy(&units).replace('&', "&amp;");
+        assert_eq!(
+            serialize_html(&tree, text, true, Some(7)).unwrap(),
+            expected
+        );
+        assert!(matches!(
+            serialize_html(&tree, text, true, Some(6)),
+            Err(DomError::ResourceLimit(_))
+        ));
+    }
+    let el = tree.create_element("p").unwrap();
+    tree.set_attribute(el, "x", "¢😀\u{a0}<&>\"").unwrap();
+    let expected = "<p x=\"¢😀&nbsp;&lt;&amp;&gt;&quot;\"></p>";
+    let limit = expected.encode_utf16().count();
+    assert_eq!(
+        serialize_html(&tree, el, true, Some(limit)).unwrap(),
+        expected
+    );
+    assert!(serialize_html(&tree, el, true, Some(limit - 1)).is_err());
+}
+
+#[test]
 fn character_data_limit_counts_utf16_and_failed_writes_preserve_unpaired_units() {
     let limits = DocumentLimits {
         max_text_code_units: 4,

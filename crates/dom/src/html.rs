@@ -1173,93 +1173,240 @@ fn close_table_to_context(stack: &mut Vec<StackEntry>, tag_names: &[String], con
     }
 }
 
+/// HTML can contain unpaired UTF-16 surrogates from DOM CharacterData.
+pub enum SerializedHtml {
+    Utf8(String),
+    Utf16(Vec<u16>),
+}
+
+#[derive(Default)]
+struct HtmlOutput {
+    chunk: String,
+    wide: Option<Vec<u16>>,
+    remaining: usize,
+}
+
+fn output_limit() -> DomError {
+    DomError::ResourceLimit("HTML serialization output limit exceeded".to_owned())
+}
+
+fn html_entity(code: u32, attribute: bool) -> Option<&'static str> {
+    match char::from_u32(code)? {
+        '&' => Some("&amp;"),
+        '<' => Some("&lt;"),
+        '>' => Some("&gt;"),
+        '"' if attribute => Some("&quot;"),
+        '\u{00a0}' => Some("&nbsp;"),
+        _ => None,
+    }
+}
+
+impl HtmlOutput {
+    #[inline]
+    fn append(&mut self, text: &str) -> Result<(), DomError> {
+        self.remaining = self
+            .remaining
+            .checked_sub(utf16_code_units(text))
+            .ok_or_else(output_limit)?;
+        self.chunk.push_str(text);
+        Ok(())
+    }
+
+    fn escaped(&mut self, data: &str, attribute: bool) -> Result<(), DomError> {
+        // Most text has no markup. Copy its initial literal run in one go.
+        let first = data
+            .bytes()
+            .position(|b| matches!(b, b'&' | b'<' | b'>' | 0xc2) || (attribute && b == b'"'));
+        let Some(first) = first else {
+            return self.append(data);
+        };
+        let tail = &data[first..];
+        // Six ASCII units is the longest escape. Only preflight the exact
+        // length when the worst case would exceed the remaining budget.
+        if data.len() > self.remaining / 6 {
+            let mut budget = self.remaining;
+            for ch in data.chars() {
+                let size = html_entity(ch as u32, attribute).map_or(ch.len_utf16(), str::len);
+                budget = budget.checked_sub(size).ok_or_else(output_limit)?;
+            }
+        }
+        let mut bytes = Vec::with_capacity(data.len());
+        bytes.extend_from_slice(&data.as_bytes()[..first]);
+        let mut iter = tail.bytes().peekable();
+        while let Some(byte) = iter.next() {
+            match byte {
+                b'&' => bytes.extend_from_slice(b"&amp;"),
+                b'<' => bytes.extend_from_slice(b"&lt;"),
+                b'>' => bytes.extend_from_slice(b"&gt;"),
+                b'"' if attribute => bytes.extend_from_slice(b"&quot;"),
+                0xc2 if iter.next_if_eq(&0xa0).is_some() => bytes.extend_from_slice(b"&nbsp;"),
+                _ => bytes.push(byte),
+            }
+        }
+        let escaped = String::from_utf8(bytes).expect("escaping preserves UTF-8");
+        self.remaining -= utf16_code_units(&escaped);
+        if self.chunk.is_empty() {
+            self.chunk = escaped;
+        } else {
+            self.chunk.push_str(&escaped);
+        }
+        Ok(())
+    }
+
+    fn data(
+        &mut self,
+        tree: &DocumentTree,
+        id: NodeId,
+        data: &str,
+        raw: bool,
+    ) -> Result<(), DomError> {
+        let Some(units) = tree.unpaired_data(id) else {
+            return if raw {
+                self.append(data)
+            } else {
+                self.escaped(data, false)
+            };
+        };
+        self.remaining = self
+            .remaining
+            .checked_sub(units.len())
+            .ok_or_else(output_limit)?;
+        let wide = self.wide.get_or_insert_with(Vec::new);
+        wide.extend(self.chunk.encode_utf16());
+        self.chunk.clear();
+        if raw {
+            wide.extend_from_slice(units);
+        } else {
+            for &unit in units {
+                let Some(entity) = html_entity(unit.into(), false) else {
+                    wide.push(unit);
+                    continue;
+                };
+                self.remaining = self
+                    .remaining
+                    .checked_sub(entity.len() - 1)
+                    .ok_or_else(output_limit)?;
+                wide.extend(entity.bytes().map(u16::from));
+            }
+        }
+        Ok(())
+    }
+}
+
 pub fn serialize_html(
     tree: &DocumentTree,
     root_id: NodeId,
     include_self: bool,
     max_code_units: Option<usize>,
 ) -> Result<String, DomError> {
-    tree.get(root_id)?;
-    let limit = max_code_units.unwrap_or_else(|| tree.limits().max_text_code_units);
-    let mut out = String::new();
-    let mut current_units = 0usize;
+    Ok(
+        match serialize_html_dom_string(tree, root_id, include_self, max_code_units)? {
+            SerializedHtml::Utf8(text) => text,
+            SerializedHtml::Utf16(units) => String::from_utf16_lossy(&units),
+        },
+    )
+}
 
-    let mut append = |chunk: &str| -> Result<(), DomError> {
-        let extra = utf16_code_units(chunk);
-        if current_units + extra > limit {
-            return Err(DomError::ResourceLimit(
-                "HTML serialization output limit exceeded".to_owned(),
-            ));
-        }
-        current_units += extra;
-        out.push_str(chunk);
-        Ok(())
+pub fn serialize_html_dom_string(
+    tree: &DocumentTree,
+    root_id: NodeId,
+    include_self: bool,
+    max_code_units: Option<usize>,
+) -> Result<SerializedHtml, DomError> {
+    let raw_parent = |node: &crate::DocumentNode| {
+        (is_raw_text_tag(&node.tag_name) || node.tag_name == "plaintext")
+            && node.namespace_uri.as_deref() == Some(HTML_NAMESPACE)
     };
-
+    let root = tree.get(root_id)?;
+    let mut out = HtmlOutput {
+        remaining: max_code_units.unwrap_or_else(|| tree.limits().max_text_code_units),
+        ..Default::default()
+    };
     enum Task<'a> {
-        Open { id: NodeId, include: bool },
+        Open {
+            id: NodeId,
+            include: bool,
+            raw: bool,
+        },
         Close(&'a str),
     }
 
     let mut pending = vec![Task::Open {
         id: root_id,
         include: include_self,
+        raw: include_self
+            && root.kind == NodeKind::Text
+            && root
+                .parent
+                .and_then(|id| tree.get(id).ok())
+                .is_some_and(raw_parent),
     }];
 
     while let Some(task) = pending.pop() {
         match task {
             Task::Close(tag) => {
-                append("</")?;
-                append(tag)?;
-                append(">")?;
+                out.append("</")?;
+                out.append(tag)?;
+                out.append(">")?;
             }
-            Task::Open { id, include } => {
+            Task::Open { id, include, raw } => {
                 let node = tree.get(id)?;
                 match node.kind {
                     NodeKind::Doctype => {
                         if include {
                             let name = node.doctype.as_ref().map_or("", |d| d.name.as_str());
-                            append(&format!("<!DOCTYPE {name}>"))?;
+                            out.append("<!DOCTYPE ")?;
+                            out.append(name)?;
+                            out.append(">")?;
                         }
                     }
                     NodeKind::Text => {
                         if include {
-                            let is_raw =
-                                node.parent.and_then(|p| tree.get(p).ok()).is_some_and(|p| {
-                                    p.is_html_element() && is_raw_text_tag(&p.tag_name)
-                                });
-                            if is_raw {
-                                append(&node.data)?;
-                            } else {
-                                append(&escape_html_text(&node.data, false))?;
-                            }
+                            out.data(tree, id, &node.data, raw)?;
                         }
                     }
                     NodeKind::ProcessingInstruction => {
                         if include {
-                            append("<?")?;
-                            append(&node.tag_name)?;
-                            append(" ")?;
-                            append(&node.data)?;
-                            append("?>")?;
+                            out.append("<?")?;
+                            out.append(&node.tag_name)?;
+                            out.append(" ")?;
+                            out.data(tree, id, &node.data, true)?;
+                            out.append("?>")?;
                         }
                     }
                     NodeKind::Comment => {
                         if include {
-                            append("<!--")?;
-                            append(&node.data)?;
-                            append("-->")?;
+                            out.append("<!--")?;
+                            out.data(tree, id, &node.data, true)?;
+                            out.append("-->")?;
                         }
                     }
                     NodeKind::Element => {
                         let is_void = node.is_html_element() && is_void_tag(&node.tag_name);
                         if include {
-                            append("<")?;
-                            append(&node.tag_name)?;
-                            for (name, val) in &node.attributes {
-                                append(&format!(" {name}=\"{}\"", escape_html_text(val, true)))?;
+                            out.append("<")?;
+                            out.append(&node.tag_name)?;
+                            for (index, (name, val)) in node.attributes.iter().enumerate() {
+                                out.append(" ")?;
+                                let prefix = match node.attribute_namespace(index) {
+                                    Some(crate::XML_NAMESPACE) => Some("xml:"),
+                                    Some(crate::XMLNS_NAMESPACE) if name != "xmlns" => {
+                                        Some("xmlns:")
+                                    }
+                                    Some(crate::XLINK_NAMESPACE) => Some("xlink:"),
+                                    _ => None,
+                                };
+                                if let Some(prefix) = prefix {
+                                    out.append(prefix)?;
+                                    out.append(node.attribute_local_name(index))?;
+                                } else {
+                                    out.append(name)?;
+                                }
+                                out.append("=\"")?;
+                                out.escaped(val, true)?;
+                                out.append("\"")?;
                             }
-                            append(">")?;
+                            out.append(">")?;
                             if !is_void {
                                 pending.push(Task::Close(&node.tag_name));
                             }
@@ -1274,13 +1421,16 @@ pub fn serialize_html(
                             pending.push(Task::Open {
                                 id: tpl,
                                 include: false,
+                                raw: false,
                             });
                             continue;
                         }
+                        let raw = raw_parent(node);
                         for &child in node.children.iter().rev() {
                             pending.push(Task::Open {
                                 id: child,
                                 include: true,
+                                raw,
                             });
                         }
                     }
@@ -1289,6 +1439,7 @@ pub fn serialize_html(
                             pending.push(Task::Open {
                                 id: child,
                                 include: true,
+                                raw: false,
                             });
                         }
                     }
@@ -1296,22 +1447,12 @@ pub fn serialize_html(
             }
         }
     }
-    Ok(out)
-}
-
-fn escape_html_text(input: &str, attribute: bool) -> String {
-    let mut out = String::with_capacity(input.len());
-    for ch in input.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' if attribute => out.push_str("&quot;"),
-            '\u{00A0}' => out.push_str("&nbsp;"),
-            other => out.push(other),
-        }
-    }
-    out
+    Ok(if let Some(mut units) = out.wide {
+        units.extend(out.chunk.encode_utf16());
+        SerializedHtml::Utf16(units)
+    } else {
+        SerializedHtml::Utf8(out.chunk)
+    })
 }
 
 pub fn set_inner_html(tree: &mut DocumentTree, target: NodeId, html: &str) -> Result<(), DomError> {

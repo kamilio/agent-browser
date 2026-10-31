@@ -1459,7 +1459,7 @@
         get previousElementSibling() { return wrapNode(host.navOne(this[ID], 'previousElementSibling')); }
         get nextElementSibling() { return wrapNode(host.navOne(this[ID], 'nextElementSibling')); }
         get childElementCount() { return this.children.length; }
-        get innerHTML() { return host.getContent(this[ID], 'getInnerHTML'); }
+        get innerHTML() { return host.serializeHTML(this[ID], false); }
         set innerHTML(v) {
             const removedNodes = this.childNodes;
             host.setContent(this[ID], 'setInnerHTML', String(v ?? ''), '');
@@ -1473,7 +1473,7 @@
                 });
             }
         }
-        get outerHTML() { return host.getContent(this[ID], 'getOuterHTML'); }
+        get outerHTML() { return host.serializeHTML(this[ID], true); }
         set outerHTML(v) { host.setContent(this[ID], 'setOuterHTML', String(v ?? ''), ''); }
         insertAdjacentHTML(pos, html) {
             host.setContent(this[ID], 'insertAdjacentHTML', String(pos), String(html ?? ''));

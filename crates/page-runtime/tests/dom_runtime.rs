@@ -582,6 +582,38 @@ fn reporting_a_classic_script_error_does_not_swallow_host_limits() {
 }
 
 #[test]
+fn html_getters_preserve_character_data_code_units_while_escaping() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<div></div>",
+        "https://example.test/",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const host = document.querySelector('div');
+        const data = '\ud800&<>\u00a0"\ufffd😀\udfff';
+        host.appendChild(document.createTextNode(data));
+        const raw = document.createElement('plaintext');
+        raw.textContent = data;
+        host.append(raw, document.createComment(data), document.createProcessingInstruction('x', data));
+        const expected = '\ud800&amp;&lt;&gt;&nbsp;"\ufffd😀\udfff<plaintext>' + data +
+          '</plaintext><!--' + data + '--><?x ' + data + '?>';
+        if (host.innerHTML !== expected || host.cloneNode(true).outerHTML !== '<div>' + expected + '</div>') {
+            throw Error('serialized HTML changed code units');
+        }
+        host.replaceChildren(document.createTextNode('\ud83d'), document.createTextNode('\ude00'));
+        if (host.innerHTML !== '😀') throw Error('adjacent text did not form a pair');
+        const foreign = document.createElementNS(null, 'plaintext');
+        foreign.textContent = '<&';
+        if (foreign.innerHTML !== '&lt;&amp;') throw Error('foreign raw text');
+        host.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'other:lang', 'en');
+        host.setAttributeNS('http://www.w3.org/1999/xlink', 'href', '/item');
+        if (host.outerHTML !== '<div xml:lang="en" xlink:href="/item">😀</div>') throw Error('attribute prefixes');
+    "#).unwrap();
+}
+
+#[test]
 fn character_data_preserves_utf16_and_updates_only_affected_range_boundaries() {
     let mut page = PageRuntime::from_html(
         default_limits(),

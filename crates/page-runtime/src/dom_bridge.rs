@@ -2,7 +2,7 @@
 
 use agent_browser_dom::{
     DocumentEvents, DocumentQueries, DocumentTree, DomError, EventPhase, EventTargetId,
-    ListenerOptions, NodeId, insert_adjacent_html, parse_html_document, serialize_html,
+    ListenerOptions, NodeId, insert_adjacent_html, parse_html_document,
     set_inner_html, set_outer_html,
 };
 use agent_browser_layout::{LayoutTree, extract_visible_text_from_node};
@@ -1893,6 +1893,23 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
 
     // 7. Content & HTML parsing/serialization
     {
+        use agent_browser_dom::html::{SerializedHtml, serialize_html_dom_string};
+        let st = state.clone();
+        host.set(
+            "serializeHTML",
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, include: bool| {
+                match serialize_html_dom_string(&st.borrow().tree, NodeId(id), include, None)
+                    .map_err(|e| throw_dom_err(&ctx, e))?
+                {
+                    SerializedHtml::Utf8(text) => {
+                        Ok(rquickjs::String::from_str(ctx, &text)?.into_value())
+                    }
+                    SerializedHtml::Utf16(units) => js_utf16(ctx, &units),
+                }
+            })?,
+        )?;
+    }
+    {
         let st = state.clone();
         host.set(
             "getContent",
@@ -1910,10 +1927,6 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                         "getChildText" => dom
                             .tree
                             .child_text_content(nid)
-                            .map_err(|e| throw_dom_err(&ctx, e)),
-                        "getInnerHTML" => serialize_html(&dom.tree, nid, false, None)
-                            .map_err(|e| throw_dom_err(&ctx, e)),
-                        "getOuterHTML" => serialize_html(&dom.tree, nid, true, None)
                             .map_err(|e| throw_dom_err(&ctx, e)),
                         _ => Err(Exception::throw_type(&ctx, "Unknown getContent op")),
                     }
