@@ -170,10 +170,20 @@
   consume one parser-supplied LF. Textarea/title fragments decode references;
   raw-text fragments preserve markup. Of 206 upstream fragment trees, 90 match
   (85 before); 408/455 assertions pass on 19 related pages (400 before).
-  Range.createContextualFragment is missing and HTML-context fragments still
-  omit implied head/body elements. Six parser timing medians held or improved
+  HTML-context fragments still omit implied head/body elements. Six parser
+  timing medians held or improved
   in 11 alternating release runs. Live Zoom captured both cameras and 4.00
   audible seconds each way with no gap; departure and both exits were verified.
+  Range.createContextualFragment passes 35/35 on the upstream HTML page (1
+  before). Inline classic scripts run on connection and respect element CSP;
+  external async scripts, Trusted Types and XML fragments remain open.
+  Across 17 related pages the working tree passes 434/473 (395 before).
+  The parser matches 132/206 upstream fragment trees (90 before) and 927/1,517
+  offline document trees without scripts (897 before), with no matches lost.
+  All seven timing medians fell in 11 alternating release runs; 55,000 appends
+  took 40 ms (85 before).
+  Live Zoom captured both cameras and 3.99/4.00 audible seconds with no gap;
+  the receiver verified departure and both browsers exited.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

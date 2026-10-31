@@ -294,7 +294,7 @@ impl PageRuntime {
         *page.module_slot.borrow_mut() = Some(dom_state.clone());
         let engine = page.engine.as_ref().ok_or(RuntimeError::Closed)?;
         engine.context.with(|ctx| {
-            install_dom_bindings(&ctx, dom_state.clone())
+            install_dom_bindings(&ctx, dom_state.clone(), limits.source_bytes)
                 .catch(&ctx)
                 .map_err(|err| RuntimeError::Engine(err.to_string()))
         })?;

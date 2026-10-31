@@ -752,6 +752,22 @@
         return !st.canceled;
     }
 
+    function insertNode(parent, child, op, ref) {
+        const observed = host.hasMutationObservers;
+        const fragment = observed && child instanceof DocumentFragment;
+        const added = observed ? (fragment ? child.childNodes : [child]) : null;
+        const scripts = host.mutateTree(op, parent[ID], child[ID], ref ? ref[ID] : 0);
+        if (observed) {
+            if (fragment && added.length) globalThis.__notifyMutation('childList', child, { removedNodes: added });
+            if (op === 'replaceChild') {
+                globalThis.__notifyMutation('childList', parent, { addedNodes: added, removedNodes: [ref] });
+            } else if (added.length) {
+                globalThis.__notifyMutation('childList', parent, { addedNodes: added });
+            }
+        }
+        if (scripts) host.runFragmentScripts(scripts);
+    }
+
     class Node extends EventTarget {
         get nodeType() { return host.nodeType(this[ID]); }
         get nodeName() { return host.getContent(this[ID], 'nodeName'); }
@@ -827,18 +843,14 @@
         }
         appendChild(child) {
             if (!child || !(ID in child)) throw new TypeError('Expected a DOM Node');
-            host.mutateTree('append', this[ID], child[ID], 0);
+            insertNode(this, child, 'append', null);
             if (typeof globalThis.__maybeExecuteDynamicScript === 'function') globalThis.__maybeExecuteDynamicScript(child);
             return child;
         }
         insertBefore(child, refNode = null) {
             if (!child || !(ID in child)) throw new TypeError('Expected a DOM Node');
-            const refId = refNode && (ID in refNode) ? refNode[ID] : 0;
-            host.mutateTree('insertBefore', this[ID], child[ID], refId);
+            insertNode(this, child, 'insertBefore', refNode);
             if (typeof globalThis.__maybeExecuteDynamicScript === 'function') globalThis.__maybeExecuteDynamicScript(child);
-            if (typeof globalThis.__notifyMutation === 'function') {
-                globalThis.__notifyMutation('childList', this, { addedNodes: [child] });
-            }
             return child;
         }
         removeChild(child) {
@@ -869,13 +881,7 @@
             if (!newChild || !(ID in newChild) || !oldChild || !(ID in oldChild)) {
                 throw new TypeError('Expected DOM Nodes');
             }
-            host.mutateTree('replaceChild', this[ID], newChild[ID], oldChild[ID]);
-            if (typeof globalThis.__notifyMutation === 'function') {
-                globalThis.__notifyMutation('childList', this, {
-                    addedNodes: [newChild],
-                    removedNodes: [oldChild],
-                });
-            }
+            insertNode(this, newChild, 'replaceChild', oldChild);
             return oldChild;
         }
         cloneNode(deep = false) {
@@ -3921,6 +3927,8 @@
         if (!selectionUnavailable(el)) el.setSelectionRange(start + text.length, start + text.length);
         return true;
     };
+    host.rangeNodeLength = node => host.selectableLength(node[ID]);
+    host.rangeFragment = (start, markup) => wrapNode(host.parseRangeFragment(start[ID], markup));
     globalThis.__ab_getNodeById = wrapNode;
 
     Object.setPrototypeOf(globalThis, EventTarget.prototype);

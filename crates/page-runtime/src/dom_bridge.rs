@@ -17,7 +17,7 @@ use rquickjs::{
 };
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     rc::Rc,
 };
 
@@ -191,6 +191,7 @@ pub struct DomState {
     scoped_imports: BTreeMap<String, HashMap<String, String>>,
     source_url: String,
     cross_origin_redirects: std::collections::HashSet<String>,
+    fragment_scripts: HashSet<NodeId>,
     pub(crate) inline_script_positions: Vec<(usize, (usize, usize))>,
     pub(crate) inline_module_bases: HashMap<String, String>,
     blob_urls: HashMap<String, Rc<BlobUrl>>,
@@ -328,6 +329,7 @@ impl DomState {
             scoped_imports: BTreeMap::new(),
             source_url: initial_url.clone(),
             cross_origin_redirects: Default::default(),
+            fragment_scripts: HashSet::new(),
             inline_script_positions: Vec::new(),
             inline_module_bases: HashMap::new(),
             blob_urls: HashMap::new(),
@@ -385,6 +387,7 @@ impl DomState {
         self.import_map.clear();
         self.scoped_imports.clear();
         self.inline_module_bases.clear();
+        self.fragment_scripts.clear();
         self.inline_script_positions.clear();
         self.blob_urls.clear();
         self.virtual_responses.clear();
@@ -1143,7 +1146,11 @@ fn text_decoder<'js>(
     Ok(obj)
 }
 
-pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -> JsResult<()> {
+pub fn install_dom_bindings<'js>(
+    ctx: &Ctx<'js>,
+    state: Rc<RefCell<DomState>>,
+    source_limit: usize,
+) -> JsResult<()> {
     // The engine checks keys during parsing for static imports and after reading
     // all option values for dynamic imports, before resolving either request.
     if unsafe {
@@ -1663,11 +1670,29 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                       parent: i64,
                       child: i64,
                       ref_node: i64|
-                      -> JsResult<i64> {
+                      -> JsResult<Option<Vec<u64>>> {
                     let mut dom = st.borrow_mut();
                     let pid = NodeId(parent as u64);
                     let cid = NodeId(child as u64);
-                    let res = match op.as_str() {
+                    // Fragment insertion moves its children and empties it. Snapshot the
+                    // eligible scripts in tree order before mutating, then check connection
+                    // again before each one: an earlier script may have removed a later one.
+                    let scripts = if !dom.fragment_scripts.is_empty()
+                        && matches!(op.as_str(), "append" | "insertBefore" | "replaceChild")
+                        && dom.tree.is_connected(pid)
+                    {
+                        let mut found =
+                            DocumentQueries::get_elements_by_tag_name(&dom.tree, cid, "script")
+                                .map_err(|e| throw_dom_err(&ctx, e))?;
+                        found.retain(|id| dom.fragment_scripts.contains(id));
+                        if dom.fragment_scripts.contains(&cid) {
+                            found.insert(0, cid);
+                        }
+                        found
+                    } else {
+                        Vec::new()
+                    };
+                    match op.as_str() {
                         "append" => dom.tree.append(pid, cid),
                         "insertBefore" => {
                             let before = if ref_node > 0 {
@@ -1701,7 +1726,67 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                         _ => Err(DomError::InvalidInput("Unknown mutateTree op".to_owned())),
                     }
                     .map_err(|e| throw_dom_err(&ctx, e))?;
-                    Ok(res.0 as i64)
+                    Ok((!scripts.is_empty()).then(|| scripts.into_iter().map(|id| id.0).collect()))
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "runFragmentScripts",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, scripts: Vec<u64>| -> JsResult<()> {
+                    for raw in scripts {
+                        let id = NodeId(raw);
+                        let mut dom = st.borrow_mut();
+                        if !dom.tree.is_connected(id) || !dom.fragment_scripts.contains(&id) {
+                            continue;
+                        }
+                        let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                        if node.namespace_uri.as_deref() != Some(agent_browser_dom::HTML_NAMESPACE)
+                            || node.has_attribute("src")
+                            || node.has_attribute("nomodule")
+                        {
+                            continue;
+                        }
+                        let kind = node.get_attribute("type").unwrap_or("").trim();
+                        if !kind.is_empty() && !crate::is_javascript_module_mime_type(kind) {
+                            continue;
+                        }
+                        let allowed = dom.csp.allows_inline_script(node.get_attribute("nonce"));
+                        let code = dom
+                            .tree
+                            .child_text_content(id)
+                            .map_err(|e| throw_dom_err(&ctx, e))?;
+                        if code.is_empty() {
+                            continue;
+                        }
+                        dom.fragment_scripts.remove(&id);
+                        if !allowed || code.len() > source_limit {
+                            continue;
+                        }
+                        let mut options = rquickjs::context::EvalOptions::default();
+                        options.strict = false;
+                        options.filename = Some(
+                            dom.tree
+                                .url()
+                                .map_err(|e| throw_dom_err(&ctx, e))?
+                                .to_owned(),
+                        );
+                        drop(dom);
+                        if let Err(error) = ctx.eval_with_options::<(), _>(code, options) {
+                            if !matches!(error, JsError::Exception) {
+                                return Err(error);
+                            }
+                            let thrown = ctx.catch();
+                            ctx.globals()
+                                .get::<_, Function>("__agentBrowserReportError")?
+                                .call::<_, ()>((thrown,))?;
+                        }
+                    }
+                    Ok(())
                 },
             )?,
         )?;
@@ -1892,6 +1977,65 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
     }
 
     // 7. Content & HTML parsing/serialization
+    {
+        use agent_browser_dom::NodeKind;
+        let st = state.clone();
+        host.set(
+            "selectableLength",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64| {
+                let dom = st.borrow();
+                let node = dom
+                    .tree
+                    .get(NodeId(id))
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                match node.kind {
+                    NodeKind::Doctype => Err(Exception::throw_dom(
+                        &ctx,
+                        "InvalidNodeTypeError",
+                        "Cannot select the contents of a doctype",
+                    )),
+                    NodeKind::Text | NodeKind::Comment | NodeKind::ProcessingInstruction => {
+                        Ok(agent_browser_dom::utf16_code_units(&node.data))
+                    }
+                    _ => Ok(node.children.len()),
+                }
+            })?,
+        )?;
+    }
+    {
+        use agent_browser_dom::{HTML_NAMESPACE, NodeKind, parse_html_fragment};
+        let st = state.clone();
+        host.set(
+            "parseRangeFragment",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64, markup: String| {
+                let mut dom = st.borrow_mut();
+                let mut parse = || -> Result<NodeId, DomError> {
+                    let start = dom.tree.get(NodeId(id))?;
+                    let element = match start.kind {
+                        NodeKind::Element => Some(start),
+                        NodeKind::Text | NodeKind::Comment => start
+                            .parent
+                            .map(|id| dom.tree.get(id))
+                            .transpose()?
+                            .filter(|p| p.kind == NodeKind::Element),
+                        _ => None,
+                    };
+                    let context = element
+                        .filter(|el| {
+                            !(el.tag_name == "html"
+                                && el.namespace_uri.as_deref() == Some(HTML_NAMESPACE))
+                        })
+                        .map_or(dom.tree.root(), |el| el.id);
+                    let fragment = parse_html_fragment(&mut dom.tree, &markup, context)?;
+                    let scripts =
+                        DocumentQueries::get_elements_by_tag_name(&dom.tree, fragment, "script")?;
+                    dom.fragment_scripts.extend(scripts);
+                    Ok(fragment)
+                };
+                parse().map(|id| id.0).map_err(|e| throw_dom_err(&ctx, e))
+            })?,
+        )?;
+    }
     {
         use agent_browser_dom::html::{SerializedHtml, serialize_html_dom_string};
         let st = state.clone();
@@ -6201,8 +6345,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         globalThis.__notifyMutation('attributes', this, { attributeName: attrName, oldValue: oldVal });
     };
     globalThis.__maybeExecuteDynamicScript = function(node) {
-        if (!node || typeof node.localName !== 'string') return;
-        if (node.localName === 'link') {
+        const name = node?.localName;
+        if (name === 'link') {
             if (node._linkLoaded) return;
             node._linkLoaded = true;
             Promise.resolve().then(() => {
@@ -6214,7 +6358,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             });
             return;
         }
-        if (node.localName !== 'script') return;
+        if (name !== 'script') return;
         if (node._scriptLoaded) return;
         Promise.resolve().then(() => {
             if (node._scriptLoaded) return;
@@ -6255,12 +6399,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 }
             } catch (_) {}
         });
-    };
-    const origAppendChild = globalThis.Node.prototype.appendChild;
-    globalThis.Node.prototype.appendChild = function(child) {
-        const res = origAppendChild.call(this, child);
-        globalThis.__notifyMutation('childList', this, { addedNodes: [child] });
-        return res;
     };
     const origRemoveChild = globalThis.Node.prototype.removeChild;
     globalThis.Node.prototype.removeChild = function(child) {
@@ -6364,9 +6502,16 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             moveBoundary(this.#end, parent || node, idx + 1);
         }
         selectNodeContents(node) {
-            const length = node ? (node instanceof CharacterData ? node.length : node.childNodes.length) : 0;
+            if (!(node instanceof Node)) throw new TypeError("Expected a Node");
+            const length = host.rangeNodeLength(node);
             moveBoundary(this.#start, node, 0);
             moveBoundary(this.#end, node, length);
+        }
+        detach() {}
+        createContextualFragment(markup) {
+            if (!arguments.length) throw new TypeError("Expected fragment markup");
+            const text = typeof markup === 'string' ? markup : `${markup}`;
+            return host.rangeFragment(this.#start.node, text);
         }
         collapse(toStart = false) {
             const {node, offset} = toStart ? this.#start : this.#end;

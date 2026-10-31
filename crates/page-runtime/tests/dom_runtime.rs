@@ -637,6 +637,76 @@ fn fragment_setters_convert_markup_before_observing_replaced_children() {
 }
 
 #[test]
+fn contextual_fragments_use_the_start_node_after_markup_conversion() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<div></div><textarea>old</textarea>",
+        "https://example.test/",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const range = document.createRange(), textarea = document.querySelector('textarea');
+        range.selectNodeContents(document.querySelector('div'));
+        const source = {toString() {range.setStart(textarea.firstChild, 0); return '<b>&amp;';}};
+        const fragment = range.createContextualFragment(source);
+        if (!(fragment instanceof DocumentFragment) || fragment.childNodes.length !== 1 ||
+            fragment.textContent !== '<b>&' || fragment.firstChild.nodeType !== 3 ||
+            textarea.value !== 'old') throw Error('wrong context or mutated live tree');
+        range.selectNodeContents(document.createDocumentFragment());
+        const svg = range.createContextualFragment('<svg><g></g><foreignObject><p>X</p></foreignObject></svg>').firstChild;
+        if (svg.firstChild.namespaceURI !== 'http://www.w3.org/2000/svg' ||
+            svg.lastChild.firstChild.namespaceURI !== 'http://www.w3.org/1999/xhtml') throw Error('integration point');
+        let failed = false;
+        try { range.createContextualFragment(Symbol()); } catch(e) { failed = e instanceof TypeError; }
+        if (!failed) throw Error('expected DOMString conversion');
+    "#).unwrap();
+}
+
+#[test]
+fn contextual_inline_scripts_run_once_on_connection_in_tree_order_under_csp() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<body></body>",
+        "https://example.test/",
+        None,
+    )
+    .unwrap();
+    page.set_csp_header("script-src 'unsafe-inline'; script-src-elem 'nonce-AbC'")
+        .unwrap();
+    eval(&mut page, r#"
+        globalThis.steps = [];
+        const range = document.createRange(), section = document.createElement('section');
+        const frag = range.createContextualFragment(
+            '<script nonce="abc">steps.push("bad nonce")</script><script>steps.push("no nonce")</script>' +
+            '<script nonce="AbC">steps.push(1);document.getElementById("later").remove();</script>' +
+            '<script id="later" nonce="AbC">steps.push(2)</script><script nonce="AbC">steps.push(3)</script>');
+        const later = frag.querySelector('#later');
+        section.appendChild(frag);
+        if (steps.length) throw Error('ran detached');
+        const observer = new MutationObserver(() => {});
+        observer.observe(document.body, { childList: true, subtree: true });
+        document.body.appendChild(section);
+        const records = observer.takeRecords();
+        if (records[0].addedNodes[0] !== section || records[1].removedNodes[0] !== later)
+            throw Error('insertion was not observed before script mutation');
+        if (steps.join() !== '1,3') throw Error('connection order ' + steps);
+        document.body.insertBefore(later, section);
+        section.remove(); document.body.appendChild(section);
+        if (steps.join() !== '1,3,2') throw Error('lost or repeated a script');
+        const inert = document.createElement('div');
+        inert.innerHTML = '<script nonce="AbC">steps.push(4)</script>';
+        document.body.appendChild(inert);
+        if (steps.length !== 3) throw Error('innerHTML ran');
+        let errors = 0;
+        window.addEventListener('error', e => { errors++; e.preventDefault(); });
+        document.body.appendChild(range.createContextualFragment(
+            '<script nonce="AbC">throw Error("test")</script><script nonce="AbC">steps.push(5)</script>'));
+        if (errors !== 1 || steps.join() !== '1,3,2,5') throw Error('exception interrupted insertion');
+    "#).unwrap();
+}
+
+#[test]
 fn character_data_preserves_utf16_and_updates_only_affected_range_boundaries() {
     let mut page = PageRuntime::from_html(
         default_limits(),
