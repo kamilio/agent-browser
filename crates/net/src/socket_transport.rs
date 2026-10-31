@@ -443,7 +443,8 @@ impl LiveSocketTransport {
                 Ok(0) => break,
                 Ok(n) => {
                     response_bytes.extend_from_slice(&buf[..n]);
-                    if http_response_is_complete(&response_bytes) {
+                    if http_response_is_complete(&response_bytes, request_bytes.starts_with(b"HEAD "))
+                    {
                         break;
                     }
                 }
@@ -528,6 +529,9 @@ impl LiveSocketTransport {
             method,
         ]);
 
+        if method == "HEAD" {
+            curl_cmd.arg("--head");
+        }
         let stealth_ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36";
         let mut has_accept = false;
         let mut has_accept_lang = false;
@@ -1627,7 +1631,7 @@ fn read_incoming_http_request<R: Read>(stream: &mut R) -> Option<IncomingHttpReq
     })
 }
 
-fn http_response_is_complete(raw: &[u8]) -> bool {
+fn http_response_is_complete(raw: &[u8], head_request: bool) -> bool {
     let Some((hdr_end, sep_len)) = raw
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
@@ -1645,7 +1649,10 @@ fn http_response_is_complete(raw: &[u8]) -> bool {
         .and_then(|s| s.parse::<u16>().ok())
         .unwrap_or(200);
     if (100..200).contains(&status) && status != 101 {
-        return http_response_is_complete(&raw[hdr_end + sep_len..]);
+        return http_response_is_complete(&raw[hdr_end + sep_len..], head_request);
+    }
+    if head_request || matches!(status, 101 | 204 | 304) {
+        return true;
     }
     let body = &raw[hdr_end + sep_len..];
     let mut content_len: Option<usize> = None;
@@ -1672,13 +1679,27 @@ fn http_response_is_complete(raw: &[u8]) -> bool {
             || body.ends_with(b"\r\n0\r\n\r\n")
             || tail.windows(7).any(|w| w == b"\r\n0\r\n\r\n");
     }
-    if matches!(status, 101 | 204 | 301 | 302 | 303 | 304 | 307 | 308) {
+    if matches!(status, 301 | 302 | 303 | 307 | 308) {
         return true;
     }
     false
 }
 
 
+
+#[test]
+fn head_and_not_modified_finish_after_the_final_headers() {
+    let hints = b"HTTP/1.1 103 Early Hints\r\n\r\n";
+    let headers = b"HTTP/1.1 200 OK\r\nContent-Length: 4000\r\n\r\n";
+    assert!(!http_response_is_complete(hints, true));
+    let raw = [hints.as_slice(), headers.as_slice()].concat();
+    assert!(http_response_is_complete(&raw, true));
+    assert!(!http_response_is_complete(&raw, false));
+    assert!(http_response_is_complete(
+        b"HTTP/1.1 304 Not Modified\r\nContent-Length: 4000\r\n\r\n",
+        false
+    ));
+}
 
 fn resolve_host_addr(host: &str, port: u16) -> Option<std::net::SocketAddr> {
     use std::collections::HashMap;

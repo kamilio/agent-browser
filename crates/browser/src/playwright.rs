@@ -1930,30 +1930,7 @@ impl PlaywrightPage {
             .replace('\n', "\\n")
             .replace('\r', "");
         let js = format!(
-            "(() => {{ \
-                window.__networkRoutes = window.__networkRoutes || []; \
-                window.__networkRoutes.push({{ pattern: '{pat}', status: {status}, contentType: '{ctype}', body: '{b_esc}' }}); \
-                if (!window.__origFetchForRoute) {{ \
-                    window.__origFetchForRoute = window.fetch; \
-                    window.fetch = function(url, opts) {{ \
-                        const u = String(url || ''); \
-                        const routes = window.__networkRoutes || []; \
-                        for (let i = routes.length - 1; i >= 0; i--) {{ \
-                            const r = routes[i]; \
-                            if (u === r.pattern || u.includes(r.pattern)) {{ \
-                                return Promise.resolve({{ \
-                                    ok: r.status >= 200 && r.status < 300, \
-                                    status: r.status, \
-                                    headers: {{ get: (k) => k.toLowerCase() === 'content-type' ? r.contentType : null }}, \
-                                    text: () => Promise.resolve(r.body), \
-                                    json: () => Promise.resolve(JSON.parse(r.body)) \
-                                }}); \
-                            }} \
-                        }} \
-                        return window.__origFetchForRoute ? window.__origFetchForRoute(url, opts) : Promise.reject(new Error('No fetch')); \
-                    }}; \
-                }} \
-            }})()"
+            "window.__networkRoutes.unshift({{ pattern: '{pat}', status: {status}, contentType: '{ctype}', body: '{b_esc}' }});"
         );
         self.init_scripts.borrow_mut().push(js.clone());
         self.session.borrow_mut().evaluate(&js)
@@ -2019,36 +1996,17 @@ impl PlaywrightPage {
             "(() => {{
                 const har = JSON.parse('{har_esc}');
                 const entries = (har && har.log && Array.isArray(har.log.entries)) ? har.log.entries : [];
-                window.__networkRoutes = window.__networkRoutes || [];
-                if (!window.__origFetchForRoute) {{
-                    window.__origFetchForRoute = window.fetch;
-                    window.fetch = function(url, opts) {{
-                        const u = String(url || '');
-                        const routes = window.__networkRoutes || [];
-                        for (let i = routes.length - 1; i >= 0; i--) {{
-                            const r = routes[i];
-                            if (u === r.pattern || u.includes(r.pattern)) {{
-                                return Promise.resolve({{
-                                    ok: r.status >= 200 && r.status < 300,
-                                    status: r.status,
-                                    headers: {{ get: (k) => k.toLowerCase() === 'content-type' ? r.contentType : null }},
-                                    text: () => Promise.resolve(r.body),
-                                    json: () => Promise.resolve(JSON.parse(r.body))
-                                }});
-                            }}
-                        }}
-                        return window.__origFetchForRoute ? window.__origFetchForRoute(url, opts) : Promise.reject(new Error('No fetch'));
-                    }};
-                }}
+                const routes = [];
                 for (const e of entries) {{
                     const url = e.request && e.request.url ? e.request.url : '';
                     const status = (e.response && e.response.status) || 200;
                     const mime = (e.response && e.response.content && e.response.content.mimeType) || 'application/json';
                     const body = (e.response && e.response.content && e.response.content.text) || '';
                     if (url) {{
-                        window.__networkRoutes.push({{ pattern: url, status, contentType: mime, body }});
+                        routes.push({{ pattern: url, status, contentType: mime, body }});
                     }}
                 }}
+                window.__networkRoutes = routes.reverse().concat(window.__networkRoutes);
                 return String(entries.length);
             }})()"
         );

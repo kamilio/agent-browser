@@ -50,13 +50,21 @@
   reference render remains unverified. XHR passes 126/126 selected
   lifecycle, event, method and header cases (previously 4/126). Fetch passes
   154/154 data URL and base64 cases (previously 2/154), with CSP enforced.
+  XHR data URLs and Fetch Response init, error and static JSON pass 45/45
+  offline (previously 15/45). Empty-body consumption passes 10/14; the four
+  remaining cases use FormData. The multipart fixture passes 0/14; it
+  requires boundary text for an empty FormData, while response-consume-empty
+  expects the same serialization to be empty. HEAD and 304 discard bodies in offline
+  fetch/XHR and route replay; live HTTP framing is unverified. In 11
+  alternating runs, 600 reads of 8 KiB data URLs took 45 vs 46 ms for GET
+  and 34 vs 46 ms for HEAD; mocked GET/HEAD fell from 8/8 to 4/2 ms.
   For 800 local async XHRs, send time fell from 8 to 5 ms but final completion
   rose from 8 to 12 ms; queued completion throughput remains a performance gate.
   The MIME change held at 6 ms to send and 11 ms to complete 800 local XHRs
   (before/after medians over 11 alternating runs, including reading the text).
-  Live Zoom on that build verified both camera tiles, 4.01/4.00 seconds of
-  audio with 0 ms maximum gap each way, receiver-confirmed departure and
-  both browsers exiting.
+  An initial HEAD candidate had a 50 ms outbound Zoom audio gap. The control
+  and two consecutive final-build runs passed; both final runs showed two
+  camera tiles, 0 ms max gap each way, confirmed departure and clean exits.
   WebGL orientation and RGBX texture readback pass 41/41, closed-frame uploads
   2/2, and source validation and row alignment 4/4. Four textured-quad shader
   cases still fail at attribute binding. PNG transparency and

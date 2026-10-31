@@ -2461,11 +2461,12 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                             let mime = data.mime_type().to_string();
                             return Ok(VirtualResponse {
                                 status: 200,
-                                headers: vec![
-                                    ("content-type".into(), mime),
-                                    ("content-length".into(), body.len().to_string()),
-                                ],
-                                body,
+                                headers: vec![("content-type".into(), mime)],
+                                body: if method_opt.as_deref() == Some("HEAD") {
+                                    Vec::new()
+                                } else {
+                                    body
+                                },
                             }
                             .fetch_result(url, String::new()));
                         }
@@ -4293,11 +4294,16 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     globalThis.Request = Request;
 
+    const nullBodyStatus = status => status===101 || status===103 || status===204 || status===205 || status===304;
     class Response {
+        #stream;
         constructor(body = null, init = {}) {
-            this.status = init.status !== undefined ? Number(init.status) : 200;
+            this.status = init.status !== undefined ? (+init.status & 0xffff) : 200;
+            if (this.status < 200 || this.status > 599) throw new RangeError('Invalid response status');
             this.ok = this.status >= 200 && this.status < 300;
-            this.statusText = init.statusText !== undefined ? String(init.statusText) : (this.status === 200 ? "OK" : String(this.status));
+            this.statusText = init.statusText !== undefined ? String(init.statusText) : "";
+            if (/[^\t\x20-\x7e\x80-\xff]/.test(this.statusText)) throw new TypeError('Invalid status text');
+            if (body != null && nullBodyStatus(this.status)) throw new TypeError('Status requires a null body');
             this.headers = new Headers(init.headers);
             this.url = String(init.url || "");
             this.redirected = Boolean(init.redirected);
@@ -4320,10 +4326,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 this._text = "";
                 this._bytes = new Uint8Array(0);
             }
-            this.body = body === null ? null : globalThis.__createReadableByteStream(this._bytes);
+            if (body === null) this.#stream = null;
+        }
+        get body() {
+            if (this.#stream === undefined) this.#stream = globalThis.__createReadableByteStream(this._bytes);
+            return this.#stream;
         }
         clone() {
-            return new Response(new Uint8Array(this._bytes), {
+            if (this.status === 0) return Response.error();
+            return new Response(this.#stream === null ? null : new Uint8Array(this._bytes), {
                 status: this.status,
                 statusText: this.statusText,
                 headers: this.headers,
@@ -4332,27 +4343,30 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 type: this.type,
             });
         }
-        text() { this.bodyUsed = true; return Promise.resolve(this._text); }
+        text() { this.bodyUsed = this.#stream !== null; return Promise.resolve(this._text); }
         json() {
-            this.bodyUsed = true;
+            this.bodyUsed = this.#stream !== null;
             try { return Promise.resolve(JSON.parse(this._text)); } catch (e) { return Promise.reject(e); }
         }
         arrayBuffer() {
-            this.bodyUsed = true;
+            this.bodyUsed = this.#stream !== null;
             return Promise.resolve(this._bytes.buffer.slice(this._bytes.byteOffset, this._bytes.byteOffset + this._bytes.byteLength));
         }
         blob() {
-            this.bodyUsed = true;
+            this.bodyUsed = this.#stream !== null;
             if (this._blob) return Promise.resolve(this._blob);
             return Promise.resolve(new globalThis.Blob([this._bytes], { type: this.headers.get("content-type") || "text/plain" }));
         }
         static json(data, init = {}) {
             const hdrs = new Headers(init.headers);
-            if (!hdrs.get("content-type")) hdrs.set("content-type", "application/json");
-            return new Response(JSON.stringify(data), { ...init, headers: hdrs });
+            if (!hdrs.has("content-type")) hdrs.set("content-type", "application/json");
+            const json = JSON.stringify(data);
+            if (json === undefined) throw new TypeError('Value cannot be serialized to JSON');
+            return new Response(json, { ...init, headers: hdrs });
         }
         static error() {
-            const r = new Response(null, { status: 0, statusText: "" });
+            const r = new Response();
+            r.status = 0;
             r.type = "error";
             r.ok = false;
             return r;
@@ -4474,10 +4488,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 }
                 const [href, statusStr, body, cookieHdr, bodyB64, respHeadersRaw] = resTuple;
                 const status = Number(statusStr) || 200;
-                const trimmedBody = String(body || '').trim();
-                const inferredContentType = (trimmedBody.startsWith('{') || trimmedBody.startsWith('['))
-                    ? 'application/json; charset=utf-8'
-                    : 'text/plain; charset=utf-8';
                 const respHeaders = new Headers();
                 if (respHeadersRaw) {
                     for (const line of String(respHeadersRaw).split('\n')) {
@@ -4487,8 +4497,17 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         }
                     }
                 }
+                if (reqMethod==='HEAD' || nullBodyStatus(status)) {
+                    const response = new Response(null, {status, statusText:status===200 ? 'OK' : String(status),
+                        url:href, redirected:href!==rawUrl, type:'basic', headers:respHeaders});
+                    response.sentCookies=cookieHdr;
+                    resolve(response);
+                    return;
+                }
                 if (!respHeaders.get('content-type')) {
-                    respHeaders.set('content-type', inferredContentType);
+                    const trimmed = String(body || '').trimStart();
+                    respHeaders.set('content-type', trimmed.startsWith('{') || trimmed.startsWith('[')
+                        ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8');
                 }
                 let bodyBytes;
                 if (bodyB64) {
@@ -6107,33 +6126,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return Promise.reject(init.signal.reason || new Error('AbortError'));
         }
         const urlStr = (typeof input === 'object' && input !== null && 'url' in input) ? input.url : String(input);
-        const method = String((init && init.method) || 'GET').toUpperCase();
+        const method = String(init?.method || input?.method || 'GET').toUpperCase();
         const route = matchNetworkRoute(urlStr);
         if (route) {
             const status = Number(route.status) || 200;
-            const body = String(route.body ?? '');
-            const bodyBytes = new globalThis.TextEncoder().encode(body);
+            const body = method==='HEAD' || nullBodyStatus(status) ? null : String(route.body ?? '');
             globalThis.__networkRequests.push({ method, url: urlStr, status, mocked: true });
-            const makeMockResp = () => ({
-                ok: status >= 200 && status < 300,
-                status,
-                url: urlStr,
-                headers: { get(k) { return String(k).toLowerCase() === 'content-type' ? (route.contentType || 'application/json') : null; } },
-                body: typeof globalThis.__createReadableByteStream === 'function'
-                    ? globalThis.__createReadableByteStream(bodyBytes)
-                    : null,
-                clone() { return makeMockResp(); },
-                text() { return Promise.resolve(body); },
-                arrayBuffer() {
-                    return Promise.resolve(bodyBytes.buffer.slice(bodyBytes.byteOffset, bodyBytes.byteOffset + bodyBytes.byteLength));
-                },
-                blob() { return Promise.resolve(new globalThis.Blob([bodyBytes], { type: route.contentType || 'application/json' })); },
-                json() {
-                    try { return Promise.resolve(JSON.parse(body)); }
-                    catch (e) { return Promise.reject(e); }
-                },
-            });
-            return Promise.resolve(makeMockResp());
+            return Promise.resolve(new Response(body, {status, url:urlStr, type:'basic',
+                headers:{'content-type':route.contentType || 'application/json'}}));
         }
         globalThis.__networkRequests.push({ method, url: urlStr, status: 200, mocked: false });
         return origFetch(input, init);
@@ -6283,7 +6283,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (this.#state===4) { this.#state=0; this.#resetResponse(); }
         }
         #receive(req,res) {
-            const [href,status,body,,b64,headers] = res;
+            let [href,status,body,,b64,headers] = res;
+            if (this._method==='HEAD' || nullBodyStatus(Number(status))) body=b64='';
             this.status=Number(status); this.statusText=this.status===200 ? 'OK' : String(status);
             this.responseURL=href.includes('#') ? href.slice(0,href.indexOf('#')) : href;
             this.#respHeaders=Object.create(null);

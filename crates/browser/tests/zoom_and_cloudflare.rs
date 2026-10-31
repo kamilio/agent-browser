@@ -511,6 +511,30 @@ fn zoom_webvtt_transcript_captions_and_file_upload_drag_drop_work() {
 }
 
 #[test]
+fn fetch_and_xhr_discard_bodies_for_head_and_null_body_statuses() {
+    let page = agent_browser::PlaywrightPage::new();
+    page.goto_html("https://route.test/", "<!doctype html>")
+        .unwrap();
+    page.route("/payload", 200, "text/plain", "original")
+        .unwrap();
+    page.route("/payload", 200, "text/plain", "latest").unwrap();
+    page.route_from_har_json(r#"{"log":{"entries":[{"request":{"url":"/cached"},"response":{"status":304,"content":{"text":"ignored","mimeType":"text/plain"}}}]}}"#).unwrap();
+    page.evaluate(r#"(async () => {
+        for (const [url, method, status] of [['data:,abc','HEAD',200], ['/payload','HEAD',200], ['/cached','GET',304]]) {
+            const r = await fetch(new Request(new URL(url, location.href), {method}));
+            if (r.status !== status || r.body !== null || r.clone().body !== null ||
+                await r.text() !== '' || (await r.arrayBuffer()).byteLength || r.bodyUsed)
+                throw Error('unexpected response for '+url);
+            const x = new XMLHttpRequest(); x.open(method,url,false); x.send();
+            if (x.status !== status || x.responseText !== '') throw Error('unexpected XHR for '+url);
+        }
+        if (await (await fetch('/payload')).text() !== 'latest') throw Error('route priority changed');
+        return 'pass';
+    })().then(v=>globalThis.result=v,e=>globalThis.result=String(e)); void 0"#).unwrap();
+    assert_eq!(page.evaluate("globalThis.result").unwrap(), "pass");
+}
+
+#[test]
 fn network_route_interception_mocks_fetch_and_xhr_and_logs_requests() {
     use agent_browser::{CommandRunner, MultiTabBrowser, parse_invocation};
 
