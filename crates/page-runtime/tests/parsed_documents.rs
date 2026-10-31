@@ -35,3 +35,33 @@ fn frame_parsing_uses_the_response_type_and_keeps_xml_inert() {
             throw Error('CDATA clone or parsed document identity');
     "#, "parsed-documents.js",timeout).unwrap();
 }
+
+#[test]
+fn parsed_and_active_documents_keep_their_noscript_parsing_modes() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<body><noscript><p>one</p></noscript></body>",
+        "https://example.test/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(r#"
+        const markup = '<p>two</p>';
+        const active = document.querySelector('noscript');
+        const inert = new DOMParser().parseFromString(document.body.outerHTML, 'text/html').body.firstChild;
+        if (!(inert.firstChild instanceof HTMLParagraphElement) || active.firstChild.nodeType !== Node.TEXT_NODE)
+            throw Error('document parser scripting mode');
+        active.innerHTML = inert.innerHTML = markup;
+        if (active.firstChild.data !== markup || inert.firstChild.textContent !== 'two')
+            throw Error('fragment parser scripting mode');
+        inert.textContent = '<p>';
+        if (inert.innerHTML !== '&lt;p&gt;') throw Error('detached noscript serialization');
+        const p = document.createElement('p');
+        p.align = 'right';
+        if (p.getAttribute('align') !== 'right') throw Error('align reflection');
+    "#, "noscript-mode.js", Duration::from_secs(2)).unwrap();
+}

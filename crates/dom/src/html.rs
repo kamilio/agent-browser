@@ -577,7 +577,7 @@ pub fn parse_html_document(
     url: &str,
     limits: Option<DocumentLimits>,
 ) -> Result<DocumentTree, DomError> {
-    parse_document(source, url, limits, None)
+    parse_document(source, url, limits, None, true)
 }
 
 impl DocumentTree {
@@ -586,7 +586,7 @@ impl DocumentTree {
         markup: &str,
         url: &str,
     ) -> Result<NodeId, DomError> {
-        let parsed = parse_html_document(markup, url, Some(self.limits()))?;
+        let parsed = parse_document(markup, url, Some(self.limits()), None, false)?;
         self.import_parsed_document(parsed, true)
     }
 }
@@ -598,7 +598,7 @@ pub fn parse_html_document_with_scripts(
     limits: Option<DocumentLimits>,
 ) -> Result<(DocumentTree, Vec<NodeId>), DomError> {
     let mut scripts = Vec::new();
-    let tree = parse_document(source, url, limits, Some(&mut scripts))?;
+    let tree = parse_document(source, url, limits, Some(&mut scripts), true)?;
     Ok((tree, scripts))
 }
 
@@ -607,6 +607,7 @@ fn parse_document(
     url: &str,
     limits: Option<DocumentLimits>,
     scripts: Option<&mut Vec<NodeId>>,
+    scripting: bool,
 ) -> Result<DocumentTree, DomError> {
     let mut tree = DocumentTree::new(url, limits)?;
     if utf16_code_units(source) > tree.limits().max_text_code_units {
@@ -615,7 +616,7 @@ fn parse_document(
         ));
     }
     let normalized = normalize_html_input(source, true);
-    build_tree(&mut tree, &normalized, None, scripts)?;
+    build_tree(&mut tree, &normalized, None, scripts, scripting)?;
     Ok(tree)
 }
 
@@ -652,7 +653,9 @@ fn parse_fragment(
     let ctx_node = tree.get(context_element)?;
     let normalized = normalize_html_input(source, false);
     let tag = ctx_node.tag_name.as_str();
+    let scripting = tree.node_document(context_element) == tree.root();
     if is_html_text_tag(tag)
+        && (tag != "noscript" || scripting)
         && ctx_node.namespace_uri.as_deref() == Some(HTML_NAMESPACE)
     {
         // A fragment has no preceding start-tag token, so even its context
@@ -675,6 +678,7 @@ fn parse_fragment(
         &normalized,
         Some((fragment, context_element)),
         scripts,
+        scripting,
     )?;
     Ok(fragment)
 }
@@ -684,6 +688,7 @@ fn build_tree(
     source: &str,
     fragment_ctx: Option<(NodeId, NodeId)>,
     mut scripts: Option<&mut Vec<NodeId>>,
+    scripting: bool,
 ) -> Result<(), DomError> {
     let is_fragment = fragment_ctx.is_some();
     let mut tag_names = Vec::with_capacity(8);
@@ -1253,7 +1258,10 @@ fn build_tree(
                         namespace: element_ns,
                     });
                 }
-                if element_ns == HTML_NAMESPACE && is_html_text_tag(&name) {
+                if element_ns == HTML_NAMESPACE
+                    && is_html_text_tag(&name)
+                    && (scripting || name != "noscript")
+                {
                     tokens.text_tag = Some(name);
                 }
             }
@@ -1623,6 +1631,7 @@ pub fn serialize_html_dom_string(
 ) -> Result<SerializedHtml, DomError> {
     let raw_parent = |node: &crate::DocumentNode| {
         (is_raw_text_tag(&node.tag_name) || node.tag_name == "plaintext")
+            && (node.tag_name != "noscript" || tree.node_document(node.id) == tree.root())
             && node.namespace_uri.as_deref() == Some(HTML_NAMESPACE)
     };
     let root = tree.get(root_id)?;

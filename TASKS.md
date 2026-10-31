@@ -27,15 +27,15 @@
   nodes, attributes and base URLs; adoption and import preserve the appropriate
   identities. All 743 element creation cases pass, including 488 previously
   failing XML/XHTML frame cases. DOMParser returns inert native documents.
-  Across 14 creation and parsing fixtures, 837/840 registered subtests pass
-  (271 before); XML serialization of documents and HTMLParagraphElement remain
-  open. The encoding fixture stops at its Windows-1252 setup assertion.
-  XML frames still lack independent script realms and byte-level encoding sniffing;
-  redundant namespace declarations and declaration order are not preserved.
-  In 25 paired runs, 1,100 HTML/XML parses took 35.93/36.93 ms versus
-  47.30/48.76 ms before; HTML DOM edits and HTML frames showed no slowdown.
-  Zoom captured both cameras and 3.99/4.00 audible seconds with zero measured
-  gaps; the receiver verified departure and both browsers exited.
+  The original 840 registered creation and parsing cases now pass. Across 21
+  fixtures, 883/888 registered cases pass (849 before). The five failures cover
+  two XML namespace declarations and three template-content assertions; the
+  Windows-1252 encoding fixture still stops at setup. XML frames lack independent
+  script realms and byte-level encoding sniffing; the parser loses redundant
+  namespace declarations and declaration order. In 25 paired runs, 1,100 XML
+  serializations took 36.82 vs 51.29 ms, with HTML parsing and outerHTML stable.
+  Both live Zoom runs captured both cameras, verified departure and closed both
+  browsers. Maximum inbound/outbound gaps were 0/10 ms and 0/0 ms.
   HTTP revalidation, worker, reference rendering, WebDriver and full-suite performance remain open.
   The Zoom candidate passed two-way tone continuity, both camera tiles and
   receiver-verified departure after guarding video decoder startup.

@@ -3789,6 +3789,10 @@
     class HTMLHeadElement extends HTMLElement {}
     class HTMLTitleElement extends HTMLElement {}
     class HTMLSpanElement extends HTMLElement {}
+    class HTMLParagraphElement extends HTMLElement {
+        get align() { return this.getAttribute('align') ?? ''; }
+        set align(value) { this.setAttribute('align', value); }
+    }
     class HTMLUnknownElement extends HTMLElement {}
     class HTMLDivElement extends HTMLElement {
         get align() { return this.getAttribute('align') ?? ''; }
@@ -4334,6 +4338,7 @@
                 case 'input': proto = HTMLInputElement.prototype; break;
                 case 'head': proto = HTMLHeadElement.prototype; break;
                 case 'title': proto = HTMLTitleElement.prototype; break;
+                case 'p': proto = HTMLParagraphElement.prototype; break;
                 case 'span': proto = HTMLSpanElement.prototype; break;
                 case 'html': proto = HTMLHtmlElement.prototype; break;
                 case 'script': proto = HTMLScriptElement.prototype; break;
@@ -4449,6 +4454,7 @@
     globalThis.HTMLScriptElement = HTMLScriptElement;
     globalThis.HTMLHeadElement = HTMLHeadElement;
     globalThis.HTMLTitleElement = HTMLTitleElement;
+    globalThis.HTMLParagraphElement = HTMLParagraphElement;
     globalThis.HTMLSpanElement = HTMLSpanElement;
     globalThis.HTMLUnknownElement = HTMLUnknownElement;
     globalThis.HTMLDivElement = HTMLDivElement;
