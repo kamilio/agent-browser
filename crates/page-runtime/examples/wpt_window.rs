@@ -17,6 +17,43 @@ const REPORT: &str = r#"setup({output:false});
             status:status.status, failures:tests.filter(t => t.status !== 0).map(t => [t.name,t.message])});
     });"#;
 
+// Match wptserve's guess_content_type for static resources (tools/wptserve/wptserve/constants.py).
+fn static_content_type(path: &str) -> &'static str {
+    match Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+    {
+        "json" => "application/json",
+        "wasm" => "application/wasm",
+        "xht" | "xhtm" | "xhtml" => "application/xhtml+xml",
+        "xml" => "application/xml",
+        "xpi" => "application/x-xpinstall",
+        "m4a" => "audio/mp4",
+        "mp3" => "audio/mpeg",
+        "oga" => "audio/ogg",
+        "weba" => "audio/webm",
+        "wav" => "audio/x-wav",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "gif" => "image/gif",
+        "jpg" | "jpeg" => "image/jpeg",
+        "jxl" => "image/jxl",
+        "png" => "image/png",
+        "svg" => "image/svg+xml",
+        "manifest" => "text/cache-manifest",
+        "css" => "text/css",
+        "event_stream" => "text/event-stream",
+        "htm" | "html" => "text/html",
+        "js" | "mjs" => "text/javascript",
+        "txt" | "md" => "text/plain",
+        "vtt" => "text/vtt",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        _ => "application/octet-stream",
+    }
+}
+
 fn static_file(root: &Path, path: &Path) -> Result<PathBuf, Box<dyn Error>> {
     let file = path.canonicalize()?;
     file.strip_prefix(root)?;
@@ -236,20 +273,18 @@ fn run_page(
             }
             for (src, body) in resources {
                 let path = src.split(['?', '#']).next().unwrap_or(src);
-                let js = path.ends_with(".mjs") || path.ends_with(".js");
-                if js && let Ok(code) = std::str::from_utf8(body) {
+                let mime = static_content_type(path);
+                if mime == "text/javascript"
+                    && let Ok(code) = std::str::from_utf8(body)
+                {
                     page.register_module(src, code)?;
                 }
-                if js {
-                    page.register_virtual_response_with_headers(
-                        src,
-                        200,
-                        vec![("Content-Type".into(), "text/javascript".into())],
-                        body,
-                    )?;
-                } else {
-                    page.register_virtual_response(src, 200, body)?;
-                }
+                page.register_virtual_response_with_headers(
+                    src,
+                    200,
+                    vec![("Content-Type".into(), mime.into())],
+                    body,
+                )?;
             }
             Ok(())
         },
