@@ -1086,6 +1086,8 @@ JS_EXTERN JSValue JS_NewArrayBuffer(JSContext *ctx, uint8_t *buf, size_t len,
                                     size_t max_len,
                                     JSReallocArrayBufferDataFunc *realloc_func,
                                     void *opaque, bool is_shared);
+JS_EXTERN JSValue JS_NewSharedWasmStorage(JSContext *ctx, uint32_t initial, uint32_t capacity);
+JS_EXTERN JSValue JS_NewSharedWasmView(JSContext *ctx, JSValueConst owner, uint32_t len);
 JS_EXTERN JSValue JS_NewArrayBufferCopy(JSContext *ctx, const uint8_t *buf, size_t len);
 JS_EXTERN void JS_DetachArrayBuffer(JSContext *ctx, JSValueConst obj);
 JS_EXTERN uint8_t *JS_GetArrayBuffer(JSContext *ctx, size_t *psize, JSValueConst obj);

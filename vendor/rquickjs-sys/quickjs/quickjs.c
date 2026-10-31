@@ -39,6 +39,11 @@
 #if defined(_WIN32)
 #include <intrin.h>
 #endif
+#if defined(_WIN32)
+#include <windows.h>
+#elif defined(__unix__) || defined(__APPLE__)
+#include <sys/mman.h>
+#endif
 #include <time.h>
 #include <math.h>
 
@@ -342,6 +347,10 @@ typedef struct {
 struct JSRuntime {
     JSMallocFunctions mf;
     JSMallocState malloc_state;
+#if defined(__linux__) && defined(MAP_ANONYMOUS)
+    void *wasm_reservation;
+    uint32_t wasm_capacity, wasm_cached_bytes;
+#endif
     JSArenaState arena_state;
     const char *rt_info;
 
@@ -2000,6 +2009,32 @@ static void js_arena_free_all(JSRuntime *rt)
     }
 }
 
+/* Release the single spare Wasm reservation before denying an allocation. */
+static void js_drop_wasm_reservation(JSRuntime *rt)
+{
+#if defined(__linux__) && defined(MAP_ANONYMOUS)
+    if (rt->wasm_reservation) {
+        munmap(rt->wasm_reservation, rt->wasm_capacity);
+        rt->malloc_state.malloc_size -= rt->wasm_cached_bytes;
+        rt->wasm_reservation = NULL;
+    }
+#endif
+}
+
+static inline bool js_over_heap_limit(JSRuntime *rt, size_t used)
+{
+    size_t limit = rt->malloc_state.malloc_limit - 1;
+    if (likely(used <= limit))
+        return false;
+#if defined(__linux__) && defined(MAP_ANONYMOUS)
+    if (rt->wasm_reservation) {
+        used -= rt->wasm_cached_bytes;
+        js_drop_wasm_reservation(rt);
+    }
+#endif
+    return used > limit;
+}
+
 void *js_calloc_rt(JSRuntime *rt, size_t count, size_t size)
 {
     void *ptr;
@@ -2014,7 +2049,7 @@ void *js_calloc_rt(JSRuntime *rt, size_t count, size_t size)
 
     s = &rt->malloc_state;
     /* When malloc_limit is 0 (unlimited), malloc_limit - 1 will be SIZE_MAX. */
-    if (unlikely(s->malloc_size + (count * size) > s->malloc_limit - 1))
+    if (js_over_heap_limit(rt, s->malloc_size + (count * size)))
         return NULL;
 
     ptr = js_arena_calloc(rt, count, size);
@@ -2037,7 +2072,7 @@ void *js_malloc_rt(JSRuntime *rt, size_t size)
 
     s = &rt->malloc_state;
     /* When malloc_limit is 0 (unlimited), malloc_limit - 1 will be SIZE_MAX. */
-    if (unlikely(s->malloc_size + size > s->malloc_limit - 1))
+    if (js_over_heap_limit(rt, s->malloc_size + size))
         return NULL;
 
     ptr = js_arena_malloc(rt, size);
@@ -2084,7 +2119,7 @@ void *js_realloc_rt(JSRuntime *rt, void *ptr, size_t size)
     old_size = js_arena_usable_size(rt, ptr);
     s = &rt->malloc_state;
     /* When malloc_limit is 0 (unlimited), malloc_limit - 1 will be SIZE_MAX. */
-    if (s->malloc_size + size - old_size > s->malloc_limit - 1)
+    if (js_over_heap_limit(rt, s->malloc_size + size - old_size))
         return NULL;
 
     ptr = js_arena_realloc(rt, ptr, size);
@@ -2670,6 +2705,7 @@ void JS_FreeRuntime(JSRuntime *rt)
     int i;
 
     rt->in_free = true;
+    js_drop_wasm_reservation(rt);
     if (rt->pending_site.func)
         JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_FUNCTION_BYTECODE, rt->pending_site.func));
     JS_FreeValueRT(rt, rt->current_exception);
@@ -59562,6 +59598,163 @@ JSValue JS_NewArrayBuffer(JSContext *ctx, uint8_t *buf, size_t len,
 
 bool JS_IsArrayBuffer(JSValueConst obj) {
     return JS_GetClassID(obj) == JS_CLASS_ARRAY_BUFFER;
+}
+
+/* Shared Wasm pointers cannot move: typed arrays on old fixed buffers must
+   keep aliasing the prefix. Reserve addresses, but charge the page heap only
+   for accessible bytes. Embedders using their own SAB allocator retain it. */
+#if defined(MAP_ANONYMOUS) || defined(_WIN32)
+typedef struct {
+    uint32_t capacity, committed;
+} JSWasmMapping;
+
+static void *js_free_wasm_mapping(JSRuntime *rt, void *opaque, void *ptr, size_t size)
+{
+    JSWasmMapping *map = opaque;
+    assert(!size);
+#ifdef _WIN32
+    VirtualFree(ptr, 0, MEM_RELEASE);
+#else
+#if defined(__linux__) && defined(MAP_ANONYMOUS)
+    /* A short-lived one-page memory can reuse its virtual addresses
+       without a syscall. Charge the zeroed page until reuse or eviction. */
+    if (!rt->in_free && map->committed <= 65536) {
+        js_drop_wasm_reservation(rt);
+        memset(ptr, 0, map->committed);
+        rt->wasm_reservation = ptr;
+        rt->wasm_capacity = map->capacity;
+        rt->wasm_cached_bytes = map->committed;
+        js_free_rt(rt, map);
+        return NULL;
+    }
+#endif
+    munmap(ptr, map->capacity);
+#endif
+    rt->malloc_state.malloc_size -= map->committed;
+    js_free_rt(rt, map);
+    return NULL;
+}
+
+static bool js_commit_wasm_mapping(JSContext *ctx, JSArrayBuffer *owner, uint32_t len)
+{
+    JSRuntime *rt = ctx->rt;
+    JSWasmMapping *map = owner->opaque;
+    if (len <= map->committed)
+        return true;
+    size_t delta = len - map->committed;
+    size_t used = rt->malloc_state.malloc_size;
+    if (used > SIZE_MAX - delta || js_over_heap_limit(rt, used + delta))
+        return false;
+#ifdef _WIN32
+    if (!VirtualAlloc(owner->data, len, MEM_COMMIT, PAGE_READWRITE))
+        return false;
+#endif
+    map->committed = len;
+    rt->malloc_state.malloc_size += delta;
+    return true;
+}
+#endif
+
+/* Identify a fixed heap-backed Wasm allocation and keep its capacity private. */
+static void *js_free_wasm_storage(JSRuntime *rt, void *opaque, void *ptr, size_t size)
+{
+    assert(!size);
+    js_free_rt(rt, ptr);
+    return NULL;
+}
+
+JSValue JS_NewSharedWasmStorage(JSContext *ctx, uint32_t initial, uint32_t capacity)
+{
+    if (capacity > INT32_MAX || initial > capacity || ((initial | capacity) & 65535))
+        return JS_ThrowRangeError(ctx, "invalid shared WebAssembly memory limits");
+#if defined(MAP_ANONYMOUS) || defined(_WIN32)
+    if (initial != capacity && !ctx->rt->sab_funcs.sab_alloc &&
+        !ctx->rt->sab_funcs.sab_dup && !ctx->rt->sab_funcs.sab_free) {
+        JSWasmMapping *map = js_mallocz(ctx, sizeof(*map));
+        if (!map)
+            return JS_EXCEPTION;
+        map->capacity = capacity;
+#ifdef _WIN32
+        void *ptr = VirtualAlloc(NULL, capacity, MEM_RESERVE, PAGE_NOACCESS);
+        if (!ptr) {
+#else
+        void *ptr;
+#if defined(__linux__) && defined(MAP_ANONYMOUS)
+        if (ctx->rt->wasm_reservation && ctx->rt->wasm_capacity == capacity &&
+            ctx->rt->wasm_cached_bytes <= initial) {
+            map->committed = ctx->rt->wasm_cached_bytes;
+            ptr = ctx->rt->wasm_reservation;
+            ctx->rt->wasm_reservation = NULL;
+        } else
+#endif
+            ptr = mmap(NULL, capacity, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (ptr == MAP_FAILED) {
+#endif
+            js_free(ctx, map);
+            return JS_ThrowOutOfMemory(ctx);
+        }
+        JSValue owner = JS_NewArrayBuffer(ctx, ptr, initial, 0, js_free_wasm_mapping, map, true);
+        if (JS_IsException(owner)) {
+            js_free_wasm_mapping(ctx->rt, map, ptr, 0);
+            return owner;
+        }
+        if (!js_commit_wasm_mapping(ctx, JS_VALUE_GET_OBJ(owner)->u.array_buffer, initial)) {
+            JS_FreeValue(ctx, owner);
+            return JS_ThrowOutOfMemory(ctx);
+        }
+        JS_PreventExtensions(ctx, owner);
+        return owner;
+    }
+#endif
+    JSValue owner = js_array_buffer_constructor2(ctx, JS_UNDEFINED, capacity, NULL, JS_CLASS_SHARED_ARRAY_BUFFER);
+    if (!JS_IsException(owner)) {
+        JSArrayBuffer *abuf = JS_VALUE_GET_OBJ(owner)->u.array_buffer;
+        abuf->byte_length = initial;
+        abuf->opaque = (void *)(uintptr_t)capacity;
+        abuf->realloc_func = js_free_wasm_storage;
+        JS_PreventExtensions(ctx, owner);
+    }
+    return owner;
+}
+
+/* A fixed Wasm buffer exposes only the current pages. Keep its full shared
+   allocation reachable even when just an old TypedArray survives. */
+JSValue JS_NewSharedWasmView(JSContext *ctx, JSValueConst owner, uint32_t len)
+{
+    JSArrayBuffer *storage = JS_GetOpaque2(ctx, owner, JS_CLASS_SHARED_ARRAY_BUFFER);
+    if (!storage)
+        return JS_EXCEPTION;
+    uint32_t capacity;
+#if defined(MAP_ANONYMOUS) || defined(_WIN32)
+    bool mapped = storage->realloc_func == js_free_wasm_mapping;
+    if (mapped)
+        capacity = ((JSWasmMapping *)storage->opaque)->capacity;
+    else
+#endif
+    if (storage->realloc_func == js_free_wasm_storage)
+        capacity = (uint32_t)(uintptr_t)storage->opaque;
+    else
+        return JS_ThrowTypeError(ctx, "invalid shared WebAssembly storage");
+    if ((len & 65535) || len > capacity)
+        return JS_ThrowRangeError(ctx, "WebAssembly memory exceeds its maximum");
+    JSValue view = JS_NewArrayBuffer(ctx, storage->data, len, 0, NULL, NULL, true);
+    if (JS_IsException(view))
+        return view;
+    JSValue key = JS_NewSymbolFromAtom(ctx, JS_ATOM_SharedArrayBuffer, JS_ATOM_TYPE_PRIVATE);
+    if (JS_IsException(key) || JS_DefinePrivateField(ctx, view, key, js_dup(owner)) < 0) {
+        JS_FreeValue(ctx, key);
+        JS_FreeValue(ctx, view);
+        return JS_EXCEPTION;
+    }
+    JS_FreeValue(ctx, key);
+#if defined(MAP_ANONYMOUS) || defined(_WIN32)
+    if (mapped && !js_commit_wasm_mapping(ctx, storage, len)) {
+        JS_FreeValue(ctx, view);
+        return JS_ThrowRangeError(ctx, "not enough memory to grow WebAssembly.Memory");
+    }
+#endif
+    JS_PreventExtensions(ctx, view);
+    return view;
 }
 
 /* create a new ArrayBuffer of length 'len' and copy 'buf' to it */

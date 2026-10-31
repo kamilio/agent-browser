@@ -1321,6 +1321,50 @@ fn text_decoder<'js>(
     Ok(obj)
 }
 
+fn shared_wasm_storage(ctx: Ctx<'_>, initial: u32, maximum: u32) -> JsResult<rquickjs::Value<'_>> {
+    if initial > maximum || maximum > DEFAULT_MAX_WASM_MEMORY_PAGES {
+        return Err(Exception::throw_range(
+            &ctx,
+            "WebAssembly memory exceeds page limit",
+        ));
+    }
+    unsafe {
+        let owner = rquickjs::qjs::JS_NewSharedWasmStorage(
+            ctx.as_raw().as_ptr(),
+            initial * 65536,
+            maximum * 65536,
+        );
+        if rquickjs::qjs::JS_IsException(owner) {
+            return Err(JsError::Exception);
+        }
+        Ok(rquickjs::Value::from_raw(ctx, owner))
+    }
+}
+
+fn shared_wasm_view<'js>(
+    ctx: Ctx<'js>,
+    storage: Object<'js>,
+    pages: u32,
+) -> JsResult<rquickjs::Value<'js>> {
+    if pages > DEFAULT_MAX_WASM_MEMORY_PAGES {
+        return Err(Exception::throw_range(
+            &ctx,
+            "WebAssembly memory exceeds page limit",
+        ));
+    }
+    unsafe {
+        let view = rquickjs::qjs::JS_NewSharedWasmView(
+            ctx.as_raw().as_ptr(),
+            storage.as_raw(),
+            pages * 65536,
+        );
+        if rquickjs::qjs::JS_IsException(view) {
+            return Err(JsError::Exception);
+        }
+        Ok(rquickjs::Value::from_raw(ctx, view))
+    }
+}
+
 pub fn install_dom_bindings<'js>(
     ctx: &Ctx<'js>,
     state: Rc<RefCell<DomState>>,
@@ -1389,6 +1433,8 @@ pub fn install_dom_bindings<'js>(
         )?,
     )?;
 
+    host.set("sharedWasmStorage", Function::new(ctx.clone(), shared_wasm_storage)?)?;
+    host.set("sharedWasmView", Function::new(ctx.clone(), shared_wasm_view)?)?;
     host.set(
         "canParseURL",
         Function::new(ctx.clone(), |input: String, base: Option<String>| {
@@ -6629,26 +6675,47 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         throw new TypeError('Expected BufferSource for WebAssembly');
     };
 
-    class WasmMemory {
-        constructor(descriptor = {}) {
-            const initial = Number(descriptor.initial ?? 1);
-            const maximum = descriptor.maximum !== undefined ? Number(descriptor.maximum) : 256;
-            if (initial > 256 || maximum > 256 || initial > maximum) {
+    function wasmPageCount(value) {
+        const count = Math.trunc(+value);
+        if (!(count >= 0 && count <= 0xffffffff)) throw new TypeError('Invalid WebAssembly page count');
+        return count;
+    }
+
+    const WasmMemory = class Memory {
+        #buffer;
+        #maximum;
+        #sharedStorage;
+        constructor(descriptor) {
+            const initial = wasmPageCount(descriptor.initial);
+            const max = descriptor.maximum;
+            this.#maximum = max === undefined ? 256 : wasmPageCount(max);
+            const shared = Boolean(descriptor.shared);
+            if (shared && max === undefined) throw new TypeError('Shared WebAssembly memory requires a maximum');
+            if (this.#maximum > 256 || initial > this.#maximum) {
                 throw new RangeError('WebAssembly.Memory exceeds page limit');
             }
-            this.buffer = new ArrayBuffer(initial * 65536);
-            this._maximum = maximum;
+            if (shared) {
+                this.#sharedStorage = host.sharedWasmStorage(initial, this.#maximum);
+                this.#buffer = this.#sharedStorage;
+            } else this.#buffer = new ArrayBuffer(initial * 65536);
         }
+        get buffer() { return this.#buffer; }
         grow(deltaPages) {
-            const currentPages = this.buffer.byteLength / 65536;
-            const nextPages = currentPages + Number(deltaPages || 0);
-            if (nextPages > this._maximum) throw new RangeError('WebAssembly.Memory.grow exceeds maximum');
-            const nextBuf = new ArrayBuffer(nextPages * 65536);
-            new Uint8Array(nextBuf).set(new Uint8Array(this.buffer));
-            this.buffer = nextBuf;
-            return currentPages;
+            const maximum = this.#maximum;
+            const delta = wasmPageCount(deltaPages);
+            const current = this.#buffer.byteLength / 65536;
+            const next = current + delta;
+            if (next > maximum) throw new RangeError('WebAssembly.Memory.grow exceeds maximum');
+            if (this.#sharedStorage) {
+                this.#buffer = host.sharedWasmView(this.#sharedStorage, next);
+            } else {
+                const buffer = new ArrayBuffer(next * 65536);
+                new Uint8Array(buffer).set(new Uint8Array(this.#buffer));
+                this.#buffer = buffer;
+            }
+            return current;
         }
-    }
+    };
 
     class WasmModule {
         constructor(bufferSource) {
