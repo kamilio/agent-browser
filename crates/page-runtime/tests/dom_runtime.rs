@@ -516,6 +516,41 @@ fn failed_module_cycles_keep_parse_errors_and_retry_missing_dependencies() {
 }
 
 #[test]
+fn error_events_use_parser_positions_and_the_actual_throwing_script() {
+    let html = r#"<base href="/other/"><script>
+        const seen = [];
+        addEventListener("error", event => {
+            seen.push([event.filename, event.lineno, event.colno]);
+            event.preventDefault();
+        });
+        const reason = Object.freeze(Object.defineProperty(new Error(), "stack", {
+            get() { throw Error("read page stack") }
+        }));
+        function later() { throw reason }
+        </script><!-- <script>missing</script> -->
+👀<script type="module">missing</script>
+<script
+ type="module">
+later()</script>
+<script type="module" src="/bad.js"></script>
+<script type="module">export const x = ;</script>"#;
+    let mut page = PageRuntime::load_html_with_setup(
+        default_limits(),
+        &html.replace('\n', "\r\n"),
+        "https://LOCATIONS.test/doc",
+        None,
+        Duration::from_secs(2),
+        |page| page.register_module("/bad.js", "\n\nmissing"),
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const doc = "https://locations.test/doc";
+        const expected = [[doc, 12, 25], [doc, 10, 34], ["https://locations.test/bad.js", 3, 1], [doc, 17, 40]];
+        if (JSON.stringify(seen) !== JSON.stringify(expected)) throw Error(JSON.stringify(seen));
+    "#).unwrap();
+}
+
+#[test]
 fn module_errors_preserve_thrown_values_and_import_attribute_order() {
     let mut page = PageRuntime::load_html(
         default_limits(),

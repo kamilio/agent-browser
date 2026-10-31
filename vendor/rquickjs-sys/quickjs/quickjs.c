@@ -1127,6 +1127,11 @@ struct JSShape {
     uint32_t hash_table[]; /* prop_hash_mask + 1 elements, then prop[prop_size] */
 };
 
+typedef struct {
+    JSAtom file;
+    int line, column;
+} JSWebErrorLocation;
+
 struct JSObject {
     /* ref_count/gc_obj_type/mark live in the allocator block header; the object
        body keeps only the GC list link plus the object's own flags. */
@@ -1207,6 +1212,10 @@ struct JSObject {
             uint32_t count; /* <= 2^31-1. 0 for a detached typed array */
         } array;    /* 12/20 bytes */
         JSRegExp regexp;    /* JS_CLASS_REGEXP: 8/16 bytes */
+        struct {
+            JSValue stack; /* aliases object_data */
+            JSWebErrorLocation *location;
+        } error;
         JSValue object_data;    /* for JS_SetObjectData(): 8/16/16 bytes */
     } u;
     /* byte sizes: 40/48/72 */
@@ -6227,6 +6236,8 @@ static JSValue JS_NewObjectFromShape(JSContext *ctx, JSShape *sh, JSClassID clas
         p->u.array.count = 0;
         break;
     case JS_CLASS_ERROR:
+        p->u.error.location = NULL;
+        /* fall through */
     case JS_CLASS_NUMBER:
     case JS_CLASS_STRING:
     case JS_CLASS_BOOLEAN:
@@ -6926,6 +6937,10 @@ static void js_array_mark(JSRuntime *rt, JSValueConst val,
 static void js_object_data_finalizer(JSRuntime *rt, JSValueConst val)
 {
     JSObject *p = JS_VALUE_GET_OBJ(val);
+    if (p->class_id == JS_CLASS_ERROR && p->u.error.location) {
+        JS_FreeAtomRT(rt, p->u.error.location->file);
+        js_free_rt(rt, p->u.error.location);
+    }
     JS_FreeValueRT(rt, p->u.object_data);
     p->u.object_data = JS_UNDEFINED;
 }
@@ -8130,6 +8145,36 @@ fail:
     return b->line_num;
 }
 
+/* Keep the throw site independent of the editable stack and its formatter.
+   A diagnostic allocation failure must not replace the page's exception. */
+static void js_save_error_location(JSContext *ctx, JSObject *p, JSAtom file, int line, int column)
+{
+    JSWebErrorLocation *loc = p->u.error.location;
+    if (!loc) {
+        loc = js_malloc_rt(ctx->rt, sizeof(*loc));
+        if (!loc)
+            return;
+        p->u.error.location = loc;
+    } else {
+        JS_FreeAtom(ctx, loc->file);
+    }
+    loc->file = JS_DupAtom(ctx, file);
+    loc->line = line;
+    loc->column = column;
+}
+
+JSValue JS_GetErrorLocation(JSContext *ctx, JSValueConst error, int *line, int *column)
+{
+    if (!JS_IsError(error))
+        return JS_UNDEFINED;
+    JSWebErrorLocation *loc = JS_VALUE_GET_OBJ(error)->u.error.location;
+    if (!loc)
+        return JS_UNDEFINED;
+    *line = loc->line;
+    *column = loc->column;
+    return JS_AtomToString(ctx, loc->file);
+}
+
 /* in order to avoid executing arbitrary code during the stack trace
    generation, we only look at simple 'name' properties containing a
    string. */
@@ -8301,7 +8346,8 @@ static void build_backtrace(JSContext *ctx, JSValueConst error_val,
                 str1 = "<anonymous>";
             else
                 str1 = func_name_str;
-            dbuf_printf(&dbuf, "    at %s", str1);
+            dbuf_putstr(&dbuf, "    at ");
+            dbuf_putstr(&dbuf, str1);
             JS_FreeCString(ctx, func_name_str);
 
             if (b && sf->cur_pc) {
@@ -8312,7 +8358,8 @@ static void build_backtrace(JSContext *ctx, JSValueConst error_val,
                 pc = sf->cur_pc - b->byte_code_buf - 1;
                 line_num1 = find_line_num(ctx, b, pc, &col_num1);
                 atom_str = b->filename ? JS_AtomToCString(ctx, b->filename) : NULL;
-                dbuf_printf(&dbuf, " (%s", atom_str ? atom_str : "<null>");
+                dbuf_putstr(&dbuf, " (");
+                dbuf_putstr(&dbuf, atom_str ? atom_str : "<null>");
                 JS_FreeCString(ctx, atom_str);
                 if (line_num1 != -1)
                     dbuf_printf(&dbuf, ":%d:%d", line_num1, col_num1);
@@ -8321,9 +8368,9 @@ static void build_backtrace(JSContext *ctx, JSValueConst error_val,
                 // FIXME(bnoordhuis) Missing `sf->cur_pc = pc` in bytecode
                 // handler in JS_CallInternal. Almost never user observable
                 // except with intercepting JS proxies that throw exceptions.
-                dbuf_printf(&dbuf, " (missing)");
+                dbuf_putstr(&dbuf, " (missing)");
             } else {
-                dbuf_printf(&dbuf, " (native)");
+                dbuf_putstr(&dbuf, " (native)");
             }
             dbuf_putc(&dbuf, '\n');
         }
@@ -18099,9 +18146,10 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
             pc = sf->cur_pc;
             sf->prev_frame = rt->current_stack_frame;
             rt->current_stack_frame = sf;
-            if (s->throw_flag)
+            if (s->throw_flag) {
+                opcode = -1; /* resuming a suspended frame with an exception */
                 goto exception;
-            else
+            } else
                 goto restart;
         } else {
             goto not_a_function;
@@ -20928,6 +20976,15 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
             }
         }
     }
+    /* A local catch resumes above; only an exception leaving this frame needs
+       a source location for its caller or the host. */
+    if (ctx->web_module_map && b->filename && JS_IsError(rt->current_exception)) {
+        JSObject *error = JS_VALUE_GET_OBJ(rt->current_exception);
+        if (!error->u.error.location || opcode == OP_throw) {
+            int column, line = find_line_num(ctx, b, pc - b->byte_code_buf - 1, &column);
+            js_save_error_location(ctx, error, b->filename, line, column);
+        }
+    }
     ret_val = JS_EXCEPTION;
     /* the local variables are freed by the caller in the generator
        case. Hence the label 'done' should never be reached in a
@@ -22565,6 +22622,9 @@ int JS_PRINTF_FORMAT_ATTR(2, 3) js_parse_error(JSParseState *s, JS_PRINTF_FORMAT
     int err_col_num = s->token.col_num;
     if (s->token.ptr && s->token.ptr >= s->token.line_start)
         err_col_num = (int)(s->token.ptr - s->token.line_start) + 1;
+    if (ctx->web_module_map && s->cur_func && JS_IsError(ctx->rt->current_exception))
+        js_save_error_location(ctx, JS_VALUE_GET_OBJ(ctx->rt->current_exception),
+                               s->cur_func->filename, s->token.line_num, err_col_num);
     build_backtrace(ctx, ctx->rt->current_exception, JS_UNDEFINED, s->filename,
                     s->token.line_num, err_col_num, backtrace_flags);
     return -1;

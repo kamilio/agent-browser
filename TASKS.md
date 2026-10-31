@@ -84,13 +84,21 @@
   Live Zoom passed with two cameras, 4 seconds each way without a gap, receiver-verified
   departure and both browsers closed.
   Module records now preserve errors across imports and script elements. The offline
-  runner passes 16/18 upstream module-error pages and all 18 adjacent cases. Inline
-  exceptions still report line 0 instead of 16, and dynamically appended inline
-  module scripts still time out. Across 11 alternating release runs, 30,000 cached
+  runner passed 16/18 upstream module-error pages and all 18 adjacent cases.
+  Across 11 alternating release runs, 30,000 cached
   HTTP/Blob imports fell from 44/35 to 36/27 ms; 150 fresh 256 KiB Blob imports
   fell from 33 to 31 ms. None of the seven measured medians increased. Live Zoom
   captured both cameras, with 3.97/4.00 audible seconds and zero gap each way. The
   receiver verified departure and both browser processes exited.
+  ErrorEvent now reports inline module errors against the original HTML source.
+  The module-error group passes 17/18; dynamically appended inline modules still
+  time out. All 11 cases across five adjacent window/document error-handler pages
+  pass. Classic entry exceptions still abort the load, and primitive throws lack
+  source coordinates. In 11 alternating release runs the three exception benchmarks
+  took 27/36/31 ms (28/36/32 before). Four CRLF-heavy page loads took 102 vs 101 ms;
+  timed separately, 32 parses of that input fell from 106.4 to 91.8 ms. Live Zoom
+  captured both cameras, with 3.99/4.00 audible seconds, zero gap each way, verified
+  departure and both browsers closed.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

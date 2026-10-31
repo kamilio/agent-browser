@@ -226,12 +226,15 @@ fn adjust_svg_attr_name(name: &str) -> &str {
     }
 }
 
-fn normalize_html_input(source: &str, strip_bom: bool) -> String {
+fn normalize_html_input(source: &str, strip_bom: bool) -> std::borrow::Cow<'_, str> {
     let input = if strip_bom {
         source.strip_prefix('\u{FEFF}').unwrap_or(source)
     } else {
         source
     };
+    if !input.as_bytes().contains(&b'\r') && !input.as_bytes().contains(&0) {
+        return std::borrow::Cow::Borrowed(input);
+    }
     let mut out = String::with_capacity(input.len());
     let mut chars = input.chars().peekable();
     while let Some(ch) = chars.next() {
@@ -246,10 +249,17 @@ fn normalize_html_input(source: &str, strip_bom: bool) -> String {
             out.push(ch);
         }
     }
-    out
+    std::borrow::Cow::Owned(out)
 }
 
 pub fn tokenize_html(input: &str) -> Vec<HtmlToken> {
+    tokenize_with_script_offsets(input, |_| {})
+}
+
+fn tokenize_with_script_offsets(
+    input: &str,
+    mut script_start: impl FnMut(usize),
+) -> Vec<HtmlToken> {
     let mut tokens = Vec::new();
     let bytes = input.as_bytes();
     let len = bytes.len();
@@ -463,6 +473,9 @@ pub fn tokenize_html(input: &str) -> Vec<HtmlToken> {
             }
         }
         pos = idx;
+        if tag_name == "script" {
+            script_start(pos);
+        }
         if !self_closing {
             if is_raw_text_tag(&tag_name) {
                 raw_end_tag = Some((tag_name.clone(), false));
@@ -498,8 +511,21 @@ pub fn parse_html_document(
         ));
     }
     let normalized = normalize_html_input(source, true);
-    let tokens = tokenize_html(&normalized);
-    build_tree(&mut tree, tokens, None)?;
+    let mut starts = Vec::new();
+    let (mut last, mut line, mut column) = (0, 1, 1);
+    let tokens = tokenize_with_script_offsets(&normalized, |end| {
+        let span = &normalized[last..end];
+        let mut breaks = span.match_indices('\n');
+        if let Some((at, _)) = breaks.next_back() {
+            line += 1 + breaks.count();
+            column = 1 + utf16_code_units(&span[at + 1..]);
+        } else {
+            column += utf16_code_units(span);
+        }
+        starts.push((line, column));
+        last = end;
+    });
+    build_tree(&mut tree, tokens, None, &starts)?;
     Ok(tree)
 }
 
@@ -523,7 +549,7 @@ pub fn parse_html_fragment(
     let normalized = normalize_html_input(source, false);
     let tokens = tokenize_html(&normalized);
     let fragment = tree.create_fragment()?;
-    build_tree(tree, tokens, Some((fragment, &ctx_tag, ctx_ns)))?;
+    build_tree(tree, tokens, Some((fragment, &ctx_tag, ctx_ns)), &[])?;
     Ok(fragment)
 }
 
@@ -531,6 +557,7 @@ fn build_tree(
     tree: &mut DocumentTree,
     tokens: Vec<HtmlToken>,
     fragment_ctx: Option<(NodeId, &str, &'static str)>,
+    script_starts: &[(usize, usize)],
 ) -> Result<(), DomError> {
     let is_fragment = fragment_ctx.is_some();
     let mut tag_names: Vec<String> = Vec::new();
@@ -627,6 +654,7 @@ fn build_tree(
     let body_tag_idx = intern_tag(&mut tag_names, "body");
     let tbody_tag_idx = intern_tag(&mut tag_names, "tbody");
 
+    let mut script_starts = script_starts.iter();
     for token in tokens {
         match token {
             HtmlToken::Doctype {
@@ -696,6 +724,11 @@ fn build_tree(
                 attributes,
                 self_closing,
             } => {
+                let start = if name == "script" {
+                    script_starts.next()
+                } else {
+                    None
+                };
                 if !seen_doctype {
                     seen_doctype = true;
                     tree.set_mode(DocumentMode::Quirks);
@@ -891,6 +924,9 @@ fn build_tree(
                     resolve_insertion_location(tree, &stack, &tag_names, is_foster_candidate)?;
 
                 let el_id = tree.create_element_ns(Some(element_ns), &adjusted_tag)?;
+                if let Some(&position) = start {
+                    tree.script_starts.push((el_id, position));
+                }
                 for (attr_k, attr_v) in attributes {
                     let final_k = if element_ns == SVG_NAMESPACE {
                         adjust_svg_attr_name(&attr_k)

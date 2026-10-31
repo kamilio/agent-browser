@@ -29,6 +29,7 @@ include!("inlines/common.rs");
 #[cfg(not(feature = "bindgen"))]
 extern "C" {
     pub fn JS_SetSupportedImportAttribute(ctx: *mut JSContext, name: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
+    pub fn JS_GetErrorLocation(ctx: *mut JSContext, error: JSValue, line: *mut ::core::ffi::c_int, column: *mut ::core::ffi::c_int) -> JSValue;
     pub fn JS_EnableWebModuleMap(ctx: *mut JSContext);
     pub fn JS_EvalCachedModule(ctx: *mut JSContext, name: *const ::core::ffi::c_char) -> JSValue;
     pub fn JS_GetModuleRequestDataSlot(ctx: *mut JSContext) -> *mut JSValue;

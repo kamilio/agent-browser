@@ -317,10 +317,15 @@ impl fmt::Display for DomError {
 impl std::error::Error for DomError {}
 
 pub fn utf16_code_units(text: &str) -> usize {
-    text.encode_utf16().count()
+    if text.is_ascii() {
+        text.len()
+    } else {
+        text.encode_utf16().count()
+    }
 }
 
 pub struct DocumentTree {
+    pub(crate) script_starts: Vec<(NodeId, (usize, usize))>,
     tree_id: u64,
     url: String,
     mode: DocumentMode,
@@ -383,6 +388,7 @@ impl DocumentTree {
             },
         );
         Ok(Self {
+            script_starts: Vec::new(),
             tree_id,
             url: normalized_url,
             mode: DocumentMode::NoQuirks,
@@ -398,6 +404,14 @@ impl DocumentTree {
             closed: false,
             close_callbacks: Vec::new(),
         })
+    }
+
+    /// One-based position immediately after a parser-inserted script's opening tag.
+    pub fn script_position(&self, id: NodeId) -> Option<(usize, usize)> {
+        self.script_starts
+            .binary_search_by_key(&id, |s| s.0)
+            .ok()
+            .map(|i| self.script_starts[i].1)
     }
 
     pub fn tree_id(&self) -> u64 {
@@ -487,6 +501,7 @@ impl DocumentTree {
         }
         self.closed = true;
         self.nodes.clear();
+        self.script_starts.clear();
         self.html_bases.clear();
         self.text_code_units = 0;
         self.active_element = None;

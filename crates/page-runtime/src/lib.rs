@@ -328,6 +328,7 @@ impl PageRuntime {
         setup: impl FnOnce(&mut Self) -> Result<(), RuntimeError>,
     ) -> Result<Self, RuntimeError> {
         let mut page = Self::from_html(limits, html, url, dom_limits)?;
+        let source_url = page.with_tree(|tree| tree.url().map(str::to_owned))??;
         setup(&mut page)?;
 
         // Extract <meta http-equiv="Content-Security-Policy" content="...">
@@ -414,6 +415,24 @@ impl PageRuntime {
             sync_list
         })?;
 
+        // Classic and deferred scripts run in different orders. Bind each debug
+        // filename to its parser position before running the scripts.
+        page.with_dom_mut(|dom| {
+            for (i, item) in scripts.iter().enumerate() {
+                let node_id = match item {
+                    ScriptItem::Classic {
+                        node_id, src: None, ..
+                    }
+                    | ScriptItem::Module {
+                        node_id, src: None, ..
+                    } => *node_id,
+                    _ => continue,
+                };
+                if let Some(position) = dom.tree.script_position(node_id) {
+                    dom.inline_script_positions.push((i + 1, position));
+                }
+            }
+        })?;
         let is_live_socket = page.with_dom(|dom| dom.live_socket_enabled)?;
         fn count_dom_controls(tree: &DocumentTree) -> usize {
             let mut count = 0usize;
@@ -518,7 +537,7 @@ impl PageRuntime {
                         if !allowed {
                             continue;
                         }
-                        let filename = format!("{url}#inline-script-{}", idx + 1);
+                        let filename = format!("{source_url}#inline-script-{}", idx + 1);
                         let eval_timeout = if is_live_socket {
                             timeout.min(Duration::from_millis(800))
                         } else {

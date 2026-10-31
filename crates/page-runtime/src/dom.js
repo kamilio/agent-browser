@@ -318,7 +318,7 @@
             this.filename = String((init && init.filename) ?? '');
             this.lineno = Number((init && init.lineno) || 0);
             this.colno = Number((init && init.colno) || 0);
-            this.error = init && 'error' in init ? init.error : null;
+            this.error = init?.error;
         }
     }
     class PopStateEvent extends Event {
@@ -470,8 +470,10 @@
             try {
                 let message = '';
                 try { message = String(error && error.message || error); } catch (_) {}
+                const location = host.errorLocation(error);
                 canceled = !dispatchOnTarget(0, new ErrorEvent('error', {
                     error, message, cancelable: true,
+                    filename: location?.[0], lineno: location?.[1], colno: location?.[2],
                 }));
             } finally {
                 reportingListenerError = false;
@@ -525,8 +527,11 @@
                     }
                     if (typeof inlineFn === 'function') {
                         try {
-                            const ret = inlineFn.call(currentTargetObj, event);
-                            if (ret === false) event.preventDefault();
+                            const windowError = stepTargetId === 0 && st.type === 'error' && event instanceof ErrorEvent;
+                            const ret = windowError
+                                ? inlineFn.call(currentTargetObj, event.message, event.filename, event.lineno, event.colno, event.error)
+                                : inlineFn.call(currentTargetObj, event);
+                            if (windowError ? ret === true : ret === false) event.preventDefault();
                         } catch (err) {
                             if (err && err.__cdpSuspendForDialog) {
                                 err.target = currentTargetObj;

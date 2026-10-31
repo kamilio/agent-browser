@@ -189,6 +189,7 @@ pub struct DomState {
     pub modules: HashMap<String, String>,
     pub import_map: HashMap<String, String>,
     scoped_imports: BTreeMap<String, HashMap<String, String>>,
+    pub(crate) inline_script_positions: Vec<(usize, (usize, usize))>,
     pub(crate) inline_module_bases: HashMap<String, String>,
     blob_urls: HashMap<String, Rc<BlobUrl>>,
     pub virtual_responses: HashMap<String, VirtualResponse>,
@@ -246,6 +247,7 @@ impl DomState {
             modules: HashMap::new(),
             import_map: HashMap::new(),
             scoped_imports: BTreeMap::new(),
+            inline_script_positions: Vec::new(),
             inline_module_bases: HashMap::new(),
             blob_urls: HashMap::new(),
             virtual_responses: HashMap::new(),
@@ -301,6 +303,7 @@ impl DomState {
         self.import_map.clear();
         self.scoped_imports.clear();
         self.inline_module_bases.clear();
+        self.inline_script_positions.clear();
         self.blob_urls.clear();
         self.virtual_responses.clear();
         self.local_storage.clear();
@@ -1022,6 +1025,60 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
     }
     let globals = ctx.globals();
     let host = Object::new(ctx.clone())?;
+    let document_url = state.borrow().tree.url().unwrap_or("").to_owned();
+    let error_state = state.clone();
+    host.set(
+        "errorLocation",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, error: rquickjs::Value<'js>| -> JsResult<_> {
+                let (mut line, mut column) = (0, 0);
+                // The engine returns an owned filename string, or undefined for an unknown location.
+                let filename = unsafe {
+                    rquickjs::Value::from_raw(
+                        ctx.clone(),
+                        rquickjs::qjs::JS_GetErrorLocation(
+                            ctx.as_raw().as_ptr(),
+                            error.as_raw(),
+                            &mut line,
+                            &mut column,
+                        ),
+                    )
+                };
+                if filename.is_exception() {
+                    return Err(JsError::Exception);
+                }
+                let Some(filename) = filename.as_string() else {
+                    return Ok(None);
+                };
+                let mut filename = filename.to_string()?;
+                let index = filename
+                    .strip_prefix("<inline-module-")
+                    .and_then(|s| s.strip_suffix('>'))
+                    .or_else(|| {
+                        filename
+                            .strip_prefix(document_url.as_str())?
+                            .strip_prefix("#inline-script-")
+                    })
+                    .and_then(|s| s.parse::<usize>().ok());
+                if let Some(index) = index {
+                    let state = error_state.borrow();
+                    if let Ok(i) = state
+                        .inline_script_positions
+                        .binary_search_by_key(&index, |s| s.0)
+                    {
+                        let (start_line, start_column) = state.inline_script_positions[i].1;
+                        if line == 1 {
+                            column += start_column as i32 - 1;
+                        }
+                        line += start_line as i32 - 1;
+                        filename.clone_from(&document_url);
+                    }
+                }
+                Ok(Some(rquickjs::convert::List((filename, line, column))))
+            },
+        )?,
+    )?;
 
     host.set(
         "parseXhrMime",
