@@ -27,15 +27,19 @@
   nodes, attributes and base URLs; adoption and import preserve the appropriate
   identities. All 743 element creation cases pass, including 488 previously
   failing XML/XHTML frame cases. DOMParser returns inert native documents.
-  The original 840 registered creation and parsing cases now pass. Across 21
-  fixtures, 883/888 registered cases pass (849 before). The five failures cover
-  two XML namespace declarations and three template-content assertions; the
-  Windows-1252 encoding fixture still stops at setup. XML frames lack independent
-  script realms and byte-level encoding sniffing; the parser loses redundant
-  namespace declarations and declaration order. In 25 paired runs, 1,100 XML
-  serializations took 36.82 vs 51.29 ms, with HTML parsing and outerHTML stable.
-  Both live Zoom runs captured both cameras, verified departure and closed both
-  browsers. Maximum inbound/outbound gaps were 0/10 ms and 0/0 ms.
+  The original 840 registered creation and parsing cases passed. The last run
+  across 21 fixtures passed 883/888; the three template failures from that run
+  now pass. Two XML namespace assertions and Windows-1252 setup remain open.
+  Template contents now stay inert and retain the correct document through
+  nesting, cloning and adoption. Ten template and fragment fixtures improved
+  from 20/38 to 29/38. Six iframe load tests time out; three XHTML outerHTML
+  assertions still omit the namespace. XML frames also lack independent script
+  realms and byte-level encoding sniffing. In 25 paired release runs, template
+  parsing changed by −0.08 ms (95% interval −0.34 to +0.05 ms per 1,000 writes);
+  HTML parsing, live edits and cloning had paired median changes of −0.29,
+  −1.98 and −1.49 ms. The optimized release captured both Zoom camera tiles
+  with 0 ms maximum audio gaps in both directions; the receiver verified
+  departure and both browsers exited.
   HTTP revalidation, worker, reference rendering, WebDriver and full-suite performance remain open.
   The Zoom candidate passed two-way tone continuity, both camera tiles and
   receiver-verified departure after guarding video decoder startup.

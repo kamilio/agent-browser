@@ -116,7 +116,7 @@ fn parse(markup: &str, url: &str, limits: DocumentLimits) -> Result<DocumentTree
                     )?;
                 }
                 tree.append(*parent, el)?;
-                stack.push((el, namespace, size));
+                stack.push((tree.template_content(el)?.unwrap_or(el), namespace, size));
                 continue;
             }
             XmlEvent::Doctype { .. } => {

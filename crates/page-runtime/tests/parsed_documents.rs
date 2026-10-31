@@ -65,3 +65,29 @@ fn parsed_and_active_documents_keep_their_noscript_parsing_modes() {
         if (p.getAttribute('align') !== 'right') throw Error('align reflection');
     "#, "noscript-mode.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn head_template_keeps_its_scripts_and_nested_markup_inert() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<!doctype html><head><template id=t><section><script>globalThis.escaped=true</script><template><p>nested</p></template></section></template><title>after</title></head><body><b>page</b></body>",
+        "https://example.test/", None, timeout,
+    ).unwrap();
+    page.evaluate(r#"
+        const t = document.querySelector('#t'), f = t.content, owner = f.ownerDocument;
+        if (!(t instanceof HTMLTemplateElement) || !(f instanceof DocumentFragment) ||
+            f !== t.content || t.firstChild || document.querySelector('section') ||
+            globalThis.escaped || document.head.lastElementChild.textContent !== 'after')
+            throw Error('template escaped head insertion scope');
+        const nested = f.querySelector('template');
+        if (owner === document || owner.defaultView || owner.documentElement ||
+            owner.createElement('DIV').localName !== 'div' ||
+            nested.content.ownerDocument !== owner || nested.content.firstChild.ownerDocument !== owner)
+            throw Error('wrong inert owner');
+        const parsed = new DOMParser().parseFromString('<template><div>stuff</div></template>', 'text/html');
+        const child = parsed.querySelector('template').content.firstChild;
+        if (!child || child.ownerDocument === owner || child.ownerDocument === parsed)
+            throw Error('parsed template shares wrong owner');
+    "#, "template-head.js",timeout).unwrap();
+}

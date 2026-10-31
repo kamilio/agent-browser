@@ -2420,10 +2420,6 @@
         }
         get type() { return (this.getAttribute('type') ?? (this.localName === 'button' ? 'submit' : 'text')).toLowerCase(); }
         set type(v) { this.setAttribute('type', String(v)); }
-        get content() {
-            const tplId = host.navOne(this[ID], 'templateContent');
-            return tplId ? wrapNode(tplId) : undefined;
-        }
         get required() { return this.hasAttribute('required'); }
         set required(v) {
             if (v) this.setAttribute('required', '');
@@ -3528,7 +3524,7 @@
         set domain(_v) { return false; }
         get compatMode() { return this === docObj ? host.docStr('compatMode') : host.parsedDocumentInfo(this[ID], true); }
         get characterSet() { return 'UTF-8'; }
-        get contentType() { return this === docObj ? 'text/html' : secondaryTypes.get(this); }
+        get contentType() { return this === docObj ? 'text/html' : secondaryTypes.get(this) ?? host.getContent(this[ID], 'documentType'); }
         get readyState() { return 'complete'; }
         get cookie() { return this === docObj ? host.docStr('cookie') : ''; }
         set cookie(v) { if (this === docObj) host.setDocCookie(String(v ?? '')); }
@@ -3615,7 +3611,7 @@
             if (!arguments.length) throw new TypeError('Missing local name');
             tag = typeof tag === 'string' ? tag : `${tag}`;
             if (this === docObj) return wrapNode(host.createElement(tag), tag);
-            const type = secondaryTypes.get(this);
+            const type = secondaryTypes.get(this) ?? host.getContent(this[ID], 'documentType');
             return owned(this, wrapNode(type === 'text/html' ? host.createElement(tag) :
                 host.createNode('xmlElement', type === 'application/xhtml+xml' ? htmlNS : '', tag)));
         }
@@ -3699,8 +3695,8 @@
                 if (node.ownerElement) removeAttrNode(node.ownerElement, node);
                 currentAttr(node).doc = this;
             } else {
-                if (node.parentNode) node.parentNode.removeChild(node);
                 host.setNodeDocument(node[ID], this[ID]);
+                if (node.parentNode) node.parentNode.removeChild(node);
             }
             return node;
         }
@@ -3788,6 +3784,18 @@
     Object.defineProperty(SVGScriptElement.prototype, 'async', Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, 'async'));
     class HTMLHeadElement extends HTMLElement {}
     class HTMLTitleElement extends HTMLElement {}
+    const templateContents = new WeakMap();
+    class HTMLTemplateElement extends HTMLElement {
+        get content() {
+            let fragment = templateContents.get(this);
+            if (!fragment) {
+                hasSecondaryDocuments = true;
+                fragment = wrapNode(host.navOne(this[ID], 'templateContent'));
+                templateContents.set(this, fragment);
+            }
+            return fragment;
+        }
+    }
     class HTMLSpanElement extends HTMLElement {}
     class HTMLParagraphElement extends HTMLElement {
         get align() { return this.getAttribute('align') ?? ''; }
@@ -4339,6 +4347,7 @@
                 case 'head': proto = HTMLHeadElement.prototype; break;
                 case 'title': proto = HTMLTitleElement.prototype; break;
                 case 'p': proto = HTMLParagraphElement.prototype; break;
+                case 'template': proto = HTMLTemplateElement.prototype; break;
                 case 'span': proto = HTMLSpanElement.prototype; break;
                 case 'html': proto = HTMLHtmlElement.prototype; break;
                 case 'script': proto = HTMLScriptElement.prototype; break;
@@ -4455,6 +4464,7 @@
     globalThis.HTMLHeadElement = HTMLHeadElement;
     globalThis.HTMLTitleElement = HTMLTitleElement;
     globalThis.HTMLParagraphElement = HTMLParagraphElement;
+    globalThis.HTMLTemplateElement = HTMLTemplateElement;
     globalThis.HTMLSpanElement = HTMLSpanElement;
     globalThis.HTMLUnknownElement = HTMLUnknownElement;
     globalThis.HTMLDivElement = HTMLDivElement;
@@ -4474,6 +4484,9 @@
     globalThis.SVGScriptElement = SVGScriptElement;
     globalThis.SVGAnimatedString = SVGAnimatedString;
     class XMLDocument extends Document { constructor() { throw new TypeError('Illegal constructor'); } }
+    for (const type of [Document, XMLDocument, DocumentFragment, HTMLTemplateElement]) {
+        Object.defineProperty(type.prototype, Symbol.toStringTag, {value: type.name, configurable: true});
+    }
     globalThis.XMLDocument = XMLDocument;
     globalThis.XMLSerializer = class XMLSerializer {
         serializeToString(node) {

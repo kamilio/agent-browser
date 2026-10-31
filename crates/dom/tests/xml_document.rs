@@ -120,3 +120,25 @@ fn xml_output_counts_escaped_units_and_preserves_lone_surrogates() {
         }
     }
 }
+
+#[test]
+fn xhtml_template_contents_keep_an_xml_owner_after_import() {
+    let mut tree = DocumentTree::new("https://parent.test/", None).unwrap();
+    let doc = tree.parse_xml_document(
+        "<template xmlns='http://www.w3.org/1999/xhtml'><template><Mixed/></template></template>",
+        "https://parent.test/doc.xhtml",
+    ).unwrap();
+    let outer = tree.get(doc).unwrap().children[0];
+    let content = tree.template_content(outer).unwrap().unwrap();
+    let owner = tree.node_document(content);
+    let inner = tree.get(content).unwrap().children[0];
+    let nested = tree.template_content(inner).unwrap().unwrap();
+    let child = tree.get(nested).unwrap().children[0];
+    assert!(tree.get(outer).unwrap().children.is_empty());
+    assert_ne!(doc, owner);
+    assert!(!tree.get(owner).unwrap().in_html_document);
+    assert_eq!(tree.node_document(owner), owner);
+    assert_eq!(tree.node_document(child), owner);
+    assert_eq!(tree.node_document(nested), owner);
+    assert_eq!(tree.get(child).unwrap().node_name(), "Mixed");
+}

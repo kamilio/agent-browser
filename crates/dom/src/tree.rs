@@ -378,6 +378,8 @@ pub struct DocumentTree {
     root: NodeId,
     secondary_owners: BTreeMap<NodeId, NodeId>,
     parsed_documents: BTreeMap<NodeId, (String, DocumentMode)>,
+    template_hosts: BTreeMap<NodeId, NodeId>,
+    template_documents: BTreeMap<NodeId, NodeId>,
     nodes: BTreeMap<NodeId, DocumentNode>,
     // Native rendering uses scalar text; the DOM also preserves unpaired UTF-16 units.
     unpaired_data: BTreeMap<NodeId, Vec<u16>>,
@@ -467,6 +469,8 @@ impl DocumentTree {
             root: root_id,
             secondary_owners: BTreeMap::new(),
             parsed_documents: BTreeMap::new(),
+            template_hosts: BTreeMap::new(),
+            template_documents: BTreeMap::new(),
             nodes,
             unpaired_data: BTreeMap::new(),
             unpaired_attributes: BTreeMap::new(),
@@ -587,6 +591,8 @@ impl DocumentTree {
         self.observed_attribute_lists.clear();
         self.secondary_owners.clear();
         self.parsed_documents.clear();
+        self.template_hosts.clear();
+        self.template_documents.clear();
         self.script_starts.clear();
         self.html_bases.clear();
         self.text_code_units = 0;
@@ -708,13 +714,17 @@ impl DocumentTree {
         let is_html_template = kind == NodeKind::Element
             && tag_name == "template"
             && namespace_uri.as_deref() == Some(HTML_NAMESPACE);
-        if is_html_template && self.nodes.len() + 2 > self.limits.max_nodes {
+        if is_html_template
+            && self.nodes.len() + 2 + usize::from(!self.template_documents.contains_key(&self.root))
+                > self.limits.max_nodes
+        {
             return Err(DomError::ResourceLimit(
                 "DOM node count limit exceeded".to_owned(),
             ));
         }
         let id = NodeId(NEXT_NODE_ID.fetch_add(1, Ordering::Relaxed));
         let template_content = if is_html_template {
+            let owner = self.template_document(self.root)?;
             let frag_id = NodeId(NEXT_NODE_ID.fetch_add(1, Ordering::Relaxed));
             self.nodes.insert(
                 frag_id,
@@ -736,6 +746,8 @@ impl DocumentTree {
                     force_async: false,
                 },
             );
+            self.template_hosts.insert(frag_id, id);
+            self.secondary_owners.insert(frag_id, owner);
             Some(frag_id)
         } else {
             None
@@ -806,6 +818,16 @@ impl DocumentTree {
         Ok(id)
     }
 
+    fn template_document(&mut self, doc: NodeId) -> Result<NodeId, DomError> {
+        if let Some(&owner) = self.template_documents.get(&doc) {
+            return Ok(owner);
+        }
+        let owner = self.create_document(self.get(doc)?.in_html_document)?;
+        self.template_documents.insert(doc, owner);
+        self.template_documents.insert(owner, owner);
+        Ok(owner)
+    }
+
     pub fn document_url(&self, doc: NodeId) -> Result<&str, DomError> {
         if doc == self.root {
             self.url()
@@ -859,8 +881,11 @@ impl DocumentTree {
         for (id, mut node) in parsed.nodes {
             node.in_html_document = html;
             self.nodes.insert(id, node);
-            self.secondary_owners.insert(id, doc);
+            self.secondary_owners
+                .insert(id, parsed.secondary_owners.get(&id).copied().unwrap_or(doc));
         }
+        self.template_hosts.extend(parsed.template_hosts);
+        self.template_documents.extend(parsed.template_documents);
         self.parsed_documents.insert(doc, (parsed.url, parsed.mode));
         self.html_bases.append(&mut parsed.html_bases);
         self.text_code_units += parsed.text_code_units;
@@ -870,6 +895,22 @@ impl DocumentTree {
 
     pub fn node_document(&self, id: NodeId) -> NodeId {
         self.secondary_owners.get(&id).copied().unwrap_or(self.root)
+    }
+
+    fn check_template_adoption(&self, id: NodeId, doc: NodeId) -> Result<(), DomError> {
+        // Adoption may need one additional inert document. Check before moving any nodes.
+        if self.nodes.len() == self.limits.max_nodes
+            && !self.template_documents.contains_key(&doc)
+            && self
+                .template_hosts
+                .values()
+                .any(|&host| self.contains(id, host))
+        {
+            return Err(DomError::ResourceLimit(
+                "DOM node count limit exceeded".into(),
+            ));
+        }
+        Ok(())
     }
 
     pub fn set_node_document(&mut self, id: NodeId, doc: NodeId) -> Result<(), DomError> {
@@ -885,12 +926,25 @@ impl DocumentTree {
         if self.node_document(id) == doc {
             return Ok(());
         }
-        let mut stack = vec![id];
-        while let Some(id) = stack.pop() {
+        if node.children.is_empty() && node.template_content.is_none() {
+            self.nodes.get_mut(&id).unwrap().in_html_document = html;
+            if doc == self.root {
+                self.secondary_owners.remove(&id);
+            } else {
+                self.secondary_owners.insert(id, doc);
+            }
+            self.revision += 1;
+            return Ok(());
+        }
+        self.check_template_adoption(id, doc)?;
+        let mut stack = vec![(id, doc)];
+        while let Some((id, doc)) = stack.pop() {
             let node = self.get_mut(id)?;
             node.in_html_document = html;
-            stack.extend_from_slice(&node.children);
-            stack.extend(node.template_content);
+            stack.extend(node.children.iter().map(|&c| (c, doc)));
+            if let Some(content) = node.template_content {
+                stack.push((content, self.template_document(doc)?));
+            }
             if doc == self.root {
                 self.secondary_owners.remove(&id);
             } else {
@@ -1641,15 +1695,16 @@ impl DocumentTree {
         depth
     }
 
-    fn max_subtree_height(&self, id: NodeId) -> usize {
-        let Some(node) = self.nodes.get(&id) else {
-            return 0;
-        };
-        node.children
+    fn max_subtree_height(&self, node: &DocumentNode) -> usize {
+        let height = node
+            .children
             .iter()
-            .map(|&child| 1 + self.max_subtree_height(child))
+            .map(|&child| 1 + self.max_subtree_height(&self.nodes[&child]))
             .max()
-            .unwrap_or(0)
+            .unwrap_or(0);
+        node.template_content.map_or(height, |fragment| {
+            height.max(1 + self.max_subtree_height(&self.nodes[&fragment]))
+        })
     }
 
     fn validate_insertion(
@@ -1680,26 +1735,34 @@ impl DocumentTree {
                 "Cannot insert a Document node as a child".to_owned(),
             ));
         }
-        if child_id == parent_id
-            || (!child.children.is_empty() && self.contains(child_id, parent_id))
-        {
-            return Err(DomError::HierarchyRequest(
-                "Cannot create DOM tree cycles".to_owned(),
-            ));
+        // Template fragments are disconnected in the DOM, but their host is
+        // an ancestor for cycle checks and the native tree depth limit.
+        let mut ancestor = parent;
+        let mut parent_depth = 0;
+        loop {
+            if ancestor.id == child_id {
+                return Err(DomError::HierarchyRequest(
+                    "Cannot create DOM tree cycles".to_owned(),
+                ));
+            }
+            let next = match ancestor.parent {
+                Some(id) => id,
+                None if ancestor.kind == NodeKind::Fragment => {
+                    let Some(&host) = self.template_hosts.get(&ancestor.id) else {
+                        break;
+                    };
+                    host
+                }
+                None => break,
+            };
+            ancestor = &self.nodes[&next];
+            parent_depth += 1;
         }
         let incoming = if child.kind == NodeKind::Fragment {
             child.children.as_slice()
         } else {
             std::slice::from_ref(&child_id)
         };
-        for &inc_id in incoming {
-            let inc = self.get(inc_id)?;
-            if inc.kind == NodeKind::Doctype && parent.kind != NodeKind::Document {
-                return Err(DomError::HierarchyRequest(
-                    "Doctype nodes may only be inserted under a Document".to_owned(),
-                ));
-            }
-        }
         if parent.kind == NodeKind::Document {
             let incoming_set: HashSet<NodeId> = incoming.iter().copied().collect();
             let remaining: Vec<NodeId> = parent
@@ -1747,10 +1810,18 @@ impl DocumentTree {
                 }
             }
         }
-        // Check depth limit for every incoming child.
-        let parent_depth = parent.parent.map_or(0, |id| 1 + self.depth_of(id));
         for &inc_id in incoming {
-            let new_max_depth = parent_depth + 1 + self.max_subtree_height(inc_id);
+            let inc = if inc_id == child_id {
+                child
+            } else {
+                self.get(inc_id)?
+            };
+            if inc.kind == NodeKind::Doctype && parent.kind != NodeKind::Document {
+                return Err(DomError::HierarchyRequest(
+                    "Doctype nodes may only be inserted under a Document".to_owned(),
+                ));
+            }
+            let new_max_depth = parent_depth + 1 + self.max_subtree_height(inc);
             if new_max_depth > self.limits.max_depth {
                 return Err(DomError::ResourceLimit(
                     "DOM depth limit exceeded".to_owned(),
@@ -1777,20 +1848,27 @@ impl DocumentTree {
         if before_id == Some(child_id) && incoming.len() == 1 {
             return Ok(child_id);
         }
+        let doc = (!self.secondary_owners.is_empty()).then(|| self.node_document(parent_id));
+        if let Some(doc) = doc
+            && fragment_children.is_some()
+        {
+            self.check_template_adoption(child_id, doc)?;
+        }
         for &inc_id in incoming {
-            if !self.secondary_owners.is_empty() {
-                let doc = self.node_document(parent_id);
-                if self.node_document(inc_id) != doc {
-                    self.set_node_document(inc_id, doc)?;
-                }
+            if let Some(doc) = doc
+                && self.node_document(inc_id) != doc
+            {
+                self.set_node_document(inc_id, doc)?;
             }
-            if let Some(old_parent) = self.nodes.get(&inc_id).and_then(|n| n.parent)
+            if let Some(old_parent) = self
+                .nodes
+                .get_mut(&inc_id)
+                .unwrap()
+                .parent
+                .replace(parent_id)
                 && let Some(old_parent_node) = self.nodes.get_mut(&old_parent)
             {
                 old_parent_node.children.retain(|&c| c != inc_id);
-            }
-            if let Some(inc_node) = self.nodes.get_mut(&inc_id) {
-                inc_node.parent = Some(parent_id);
             }
             let parent_node = self.nodes.get_mut(&parent_id).unwrap();
             if let Some(before) = before_id
@@ -1883,8 +1961,8 @@ impl DocumentTree {
                 let cloned_child = self.clone_node(child_id, true)?;
                 self.append(cloned_id, cloned_child)?;
             }
-            if let (Some(src_tpl), Some(dst_tpl)) =
-                (node.template_content, self.get(cloned_id)?.template_content)
+            if let Some(src_tpl) = node.template_content
+                && let Some(dst_tpl) = self.get(cloned_id)?.template_content
             {
                 let tpl_children = self.get(src_tpl)?.children.clone();
                 for child_id in tpl_children {

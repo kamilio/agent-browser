@@ -708,6 +708,8 @@ fn build_tree(
     let mut after_html = false;
     let mut stack: Vec<StackEntry> = Vec::new();
 
+    // An open HTML template starts a new scope for insertion and end tags.
+    let mut templates = Vec::new();
     let mut html_root_context = false;
     if let Some((frag_root, context)) = fragment_ctx {
         let node = tree.get(context)?;
@@ -727,6 +729,9 @@ fn build_tree(
             // No context element (Range on a document) uses the body insertion mode.
             _ => ("body", HTML_NAMESPACE),
         };
+        if ctx_ns == HTML_NAMESPACE && ctx_tag == "template" {
+            templates.push(0);
+        }
         let t_idx = intern_tag(&mut tag_names, ctx_tag);
         stack.push(StackEntry {
             id: frag_root,
@@ -807,6 +812,7 @@ fn build_tree(
     let (mut last, mut line, mut column) = (0, 1, 1);
     let mut ignore_next_lf = false;
     while let Some(token) = tokens.next() {
+        let scope = templates.last().copied().unwrap_or(0);
         let ignore_lf = std::mem::take(&mut ignore_next_lf);
         match token {
             HtmlToken::Doctype {
@@ -835,7 +841,7 @@ fn build_tree(
                 let target = if after_html {
                     tree.root()
                 } else if let Some(top) = stack.last() {
-                    insertion_target(tree, top.id)?
+                    insertion_target(tree, top, &tag_names[top.tag_index])?
                 } else if is_fragment {
                     fragment_ctx.unwrap().0
                 } else {
@@ -855,7 +861,7 @@ fn build_tree(
                 if after_html && !data.bytes().all(|b| b.is_ascii_whitespace()) {
                     after_html = false;
                 }
-                if !is_fragment && body_id.is_none() {
+                if !is_fragment && body_id.is_none() && templates.is_empty() {
                     let top_tag = stack.last().map(|s| tag_names[s.tag_index].as_str());
                     if matches!(top_tag, None | Some("html" | "head"))
                         && data.chars().all(|c| c.is_ascii_whitespace())
@@ -882,7 +888,7 @@ fn build_tree(
                     }
                 }
                 let (parent_id, before_id) =
-                    resolve_insertion_location(tree, &stack, &tag_names, true)?;
+                    resolve_insertion_location(tree, &stack[scope..], &tag_names, true)?;
                 append_or_merge_text(tree, parent_id, before_id, data)?;
             }
             HtmlToken::StartTag {
@@ -897,7 +903,7 @@ fn build_tree(
                     seen_doctype = true;
                     tree.set_mode(DocumentMode::Quirks);
                 }
-                if !is_fragment {
+                if !is_fragment && templates.is_empty() {
                     if name == "html" {
                         let html = ensure_html(tree, &mut html_id, &mut stack, html_tag_idx)?;
                         for (k, v) in attributes {
@@ -1073,6 +1079,11 @@ fn build_tree(
                     }
                 }
                 if current_ns == HTML_NAMESPACE {
+                    if !templates.is_empty()
+                        && matches!(name.as_str(), "html" | "head" | "body" | "frameset")
+                    {
+                        continue;
+                    }
                     // In a fragment there is no body on the stack to merge attributes into.
                     if is_fragment
                         && matches!(name.as_str(), "html" | "head" | "body")
@@ -1189,8 +1200,12 @@ fn build_tree(
                             | "style"
                             | "template"
                     );
-                let (parent_id, before_id) =
-                    resolve_insertion_location(tree, &stack, &tag_names, is_foster_candidate)?;
+                let (parent_id, before_id) = resolve_insertion_location(
+                    tree,
+                    &stack[scope..],
+                    &tag_names,
+                    is_foster_candidate,
+                )?;
 
                 let el_id = tree.create_element_from_parts(
                     Some(element_ns),
@@ -1251,6 +1266,9 @@ fn build_tree(
                 let effective_void = (element_ns == HTML_NAMESPACE && is_void_tag(adjusted_tag))
                     || (element_ns != HTML_NAMESPACE && self_closing);
                 if !effective_void {
+                    if element_ns == HTML_NAMESPACE && adjusted_tag == "template" {
+                        templates.push(stack.len());
+                    }
                     let tag_idx = intern_tag(&mut tag_names, adjusted_tag);
                     stack.push(StackEntry {
                         id: el_id,
@@ -1268,21 +1286,22 @@ fn build_tree(
             HtmlToken::EndTag { name } => {
                 if name == "br" {
                     let (parent_id, before_id) =
-                        resolve_insertion_location(tree, &stack, &tag_names, true)?;
+                        resolve_insertion_location(tree, &stack[scope..], &tag_names, true)?;
                     let br = tree.create_element("br")?;
                     tree.insert(parent_id, br, before_id)?;
                     continue;
                 }
-                if name == "p" && !stack.iter().any(|e| tag_names[e.tag_index] == "p") {
+                if name == "p" && !stack[scope..].iter().any(|e| tag_names[e.tag_index] == "p") {
                     let (parent_id, before_id) =
-                        resolve_insertion_location(tree, &stack, &tag_names, true)?;
+                        resolve_insertion_location(tree, &stack[scope..], &tag_names, true)?;
                     let p = tree.create_element("p")?;
                     tree.insert(parent_id, p, before_id)?;
                     continue;
                 }
-                if let Some(pos) = stack
+                if let Some(pos) = stack[scope..]
                     .iter()
                     .rposition(|e| tag_names[e.tag_index].eq_ignore_ascii_case(&name))
+                    .map(|i| scope + i)
                 {
                     if pos > 0 || !is_fragment {
                         if name == "script"
@@ -1291,6 +1310,9 @@ fn build_tree(
                             && let Some(ids) = scripts.as_deref_mut()
                         {
                             ids.push(stack[pos].id);
+                        }
+                        if templates.last() == Some(&pos) {
+                            templates.pop();
                         }
                         after_html = !is_fragment && pos == 0 && name == "html";
                         let min_keep = usize::from(!is_fragment && pos == 0);
@@ -1325,15 +1347,11 @@ fn build_tree(
     Ok(())
 }
 
-fn insertion_target(tree: &DocumentTree, id: NodeId) -> Result<NodeId, DomError> {
-    let node = tree.get(id)?;
-    if node.is_html_element()
-        && node.tag_name == "template"
-        && let Some(tpl) = node.template_content
-    {
-        return Ok(tpl);
+fn insertion_target(tree: &DocumentTree, top: &StackEntry, tag: &str) -> Result<NodeId, DomError> {
+    if tag == "template" && top.namespace == HTML_NAMESPACE {
+        return Ok(tree.template_content(top.id)?.unwrap_or(top.id));
     }
-    Ok(id)
+    Ok(top.id)
 }
 
 fn resolve_insertion_location(
@@ -1358,7 +1376,7 @@ fn resolve_insertion_location(
             return Ok((parent_id, Some(table_id)));
         }
     }
-    Ok((insertion_target(tree, top.id)?, None))
+    Ok((insertion_target(tree, top, top_tag)?, None))
 }
 
 fn append_or_merge_text(

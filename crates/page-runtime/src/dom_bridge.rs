@@ -2452,6 +2452,18 @@ pub fn install_dom_bindings<'js>(
                     let dom = st.borrow();
                     let nid = NodeId(id as u64);
                     match op.as_str() {
+                        "documentType" => dom
+                            .tree
+                            .get(nid)
+                            .map(|node| {
+                                if node.in_html_document {
+                                    "text/html"
+                                } else {
+                                    "application/xml"
+                                }
+                                .to_owned()
+                            })
+                            .map_err(|e| throw_dom_err(&ctx, e)),
                         "publicId" | "systemId" => {
                             let node = dom.tree.get(nid).map_err(|e| throw_dom_err(&ctx, e))?;
                             Ok(node
@@ -4496,6 +4508,14 @@ fn copy_node_between_trees(
     for &child in &node.children {
         let copied_child = copy_node_between_trees(src, child, dst)?;
         dst.append(new_id, copied_child)?;
+    }
+    if let Some(source) = node.template_content
+        && let Some(target) = dst.template_content(new_id)?
+    {
+        for &child in &src.get(source)?.children {
+            let copied = copy_node_between_trees(src, child, dst)?;
+            dst.append(target, copied)?;
+        }
     }
     Ok(new_id)
 }

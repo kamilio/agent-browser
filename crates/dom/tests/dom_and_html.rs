@@ -2841,3 +2841,78 @@ fn calendar_input_sanitization_and_input_event_type_validate() {
         "insertText"
     );
 }
+
+#[test]
+fn creating_or_adopting_templates_at_the_node_limit_is_atomic() {
+    let mut tree = DocumentTree::new(
+        "about:blank",
+        Some(DocumentLimits {
+            max_nodes: 8,
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    let target = tree.create_document(true).unwrap();
+    let container = tree.create_element("div").unwrap();
+    let template = tree.create_element("template").unwrap();
+    tree.append(container, template).unwrap();
+    let content = tree.template_content(template).unwrap().unwrap();
+    let owner = tree.node_document(content);
+    assert_ne!(owner, tree.root());
+    let frag = tree.create_fragment().unwrap();
+    let first = tree.create_comment("first").unwrap();
+    tree.append(frag, first).unwrap();
+    tree.append(frag, container).unwrap();
+    assert_eq!(tree.node_count(), 8);
+    let revision = tree.revision();
+    assert!(matches!(
+        tree.create_element("template"),
+        Err(DomError::ResourceLimit(_))
+    ));
+    assert!(matches!(
+        tree.append(target, container),
+        Err(DomError::ResourceLimit(_))
+    ));
+    assert!(matches!(
+        tree.append(target, frag),
+        Err(DomError::ResourceLimit(_))
+    ));
+    assert_eq!(tree.get(frag).unwrap().children, [first, container]);
+    assert!(tree.get(target).unwrap().children.is_empty());
+    assert_eq!(tree.node_document(container), tree.root());
+    assert_eq!(tree.node_document(template), tree.root());
+    assert_eq!(tree.node_document(content), owner);
+    assert_eq!(tree.revision(), revision);
+}
+
+#[test]
+fn template_contents_do_not_bypass_depth_limits() {
+    let mut tree = DocumentTree::new(
+        "about:blank",
+        Some(DocumentLimits {
+            max_depth: 5,
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    let outer = tree.create_element("template").unwrap();
+    let inner = tree.create_element("template").unwrap();
+    let content = tree.template_content(inner).unwrap().unwrap();
+    let div = tree.create_element("div").unwrap();
+    tree.append(content, div).unwrap();
+    tree.append(tree.template_content(outer).unwrap().unwrap(), inner)
+        .unwrap();
+    tree.append(tree.root(), outer).unwrap();
+    let child = tree.create_element("span").unwrap();
+    assert!(matches!(
+        tree.append(div, child),
+        Err(DomError::ResourceLimit(_))
+    ));
+    tree.remove(outer).unwrap();
+    let container = tree.create_element("div").unwrap();
+    tree.append(tree.root(), container).unwrap();
+    assert!(matches!(
+        tree.append(container, outer),
+        Err(DomError::ResourceLimit(_))
+    ));
+}
