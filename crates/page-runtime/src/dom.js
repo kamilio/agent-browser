@@ -461,16 +461,18 @@
     }
 
     let reportingListenerError = false;
-    function reportListenerError(error) {
+    function reportListenerError(error, location, muted = false) {
         // Listener exceptions are reported to the window, not to dispatchEvent's
         // caller. They neither cancel the event nor skip remaining listeners.
         let canceled = false;
         if (!reportingListenerError) {
             reportingListenerError = true;
             try {
-                let message = '';
-                try { message = String(error && error.message || error); } catch (_) {}
-                const location = host.errorLocation(error);
+                let message = 'Script error.';
+                if (!muted) {
+                    location ??= host.errorLocation(error);
+                    try { message = String(error && error.message || error); } catch (_) { message = ''; }
+                }
                 canceled = !dispatchOnTarget(0, new ErrorEvent('error', {
                     error, message, cancelable: true,
                     filename: location?.[0], lineno: location?.[1], colno: location?.[2],
@@ -479,8 +481,8 @@
                 reportingListenerError = false;
             }
         }
-        if (!canceled && globalThis.console && typeof console.error === 'function') {
-            try { console.error(error); } catch (_) {}
+        if (!canceled) {
+            try { globalThis.console?.error(muted ? 'Script error.' : error); } catch (_) {}
         }
     }
 
@@ -1808,7 +1810,8 @@
         get src() {
             const raw = this.getAttribute('src');
             if (raw === null) return '';
-            if (this.localName === 'img') return host.parseURL(raw, this.baseURI)?.href ?? raw;
+            const tag = this.localName;
+            if (tag === 'img' || tag === 'script') return host.parseURL(raw, this.baseURI)?.href ?? raw;
             return raw;
         }
         set src(v) {

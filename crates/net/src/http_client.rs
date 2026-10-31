@@ -113,6 +113,16 @@ fn decode_windows_1252_byte(b: u8) -> char {
 }
 
 impl HttpResponse {
+    pub fn redirected_across_origins(&self) -> bool {
+        if self.redirect_chain.is_empty() {
+            return false;
+        }
+        let origin = self.final_url.origin();
+        self.redirect_chain
+            .iter()
+            .any(|hop| !ParsedUrl::parse(hop).is_ok_and(|url| url.origin() == origin))
+    }
+
     pub fn body_text(&self) -> String {
         if self.body.starts_with(&[0x1f, 0x8b]) {
             use std::io::Write;

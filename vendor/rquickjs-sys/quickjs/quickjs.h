@@ -1230,6 +1230,7 @@ JS_EXTERN void JS_SetModuleNormalizeFunc2(JSRuntime *rt,
 JS_EXTERN JSValue *JS_GetModuleRequestDataSlot(JSContext *ctx);
 /* Restrict import attributes in this context to one host-supported key. */
 JS_EXTERN int JS_SetSupportedImportAttribute(JSContext *ctx, const char *name);
+/* Pass JS_EXCEPTION to read the current throw site before JS_GetException consumes it. */
 JS_EXTERN JSValue JS_GetErrorLocation(JSContext *ctx, JSValueConst error, int *line, int *column);
 JS_EXTERN void JS_EnableWebModuleMap(JSContext *ctx);
 JS_EXTERN JSValue JS_EvalCachedModule(JSContext *ctx, const char *name);

@@ -516,6 +516,72 @@ fn failed_module_cycles_keep_parse_errors_and_retry_missing_dependencies() {
 }
 
 #[test]
+fn classic_script_errors_continue_the_document_and_direct_evaluation_still_fails() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html_with_setup(
+        default_limits(),
+        r#"<script>
+        const seen = [], reason = Object.freeze({message:"from script"});
+        onerror = (_, file, line, column, error) => { seen.push([file,line,error]); return true };
+        function fail(value) { throw value }
+        </script>
+        <script src="/entry.js"></script>
+        <script>try { fail(7) } catch {} throw 7</script>
+        <script>Error.prepareStackTrace = () => undefined; fail(null)</script>
+        <script>alert("pause")</script>
+        <script>globalThis.pageFinished = true</script>"#,
+        "https://page.test/",
+        None,
+        timeout,
+        |page| {
+            eval(page, "__cdpDialogsEnabled = true")?;
+            page.register_module("/entry.js", "fail(reason)")
+        },
+    )
+    .unwrap();
+    eval(
+        &mut page,
+        r#"
+        if (!pageFinished || !__pendingDialog || seen.length !== 3 ||
+            seen.some(([url]) => url !== "https://page.test/") ||
+            seen[0][1] !== 4 || seen[0][2] !== reason ||
+            seen[1][1] !== 7 || seen[1][2] !== 7 ||
+            seen[2][1] !== 4 || seen[2][2] !== null) throw Error(JSON.stringify(seen))
+    "#,
+    )
+    .unwrap();
+    assert!(page.evaluate("throw 7", "direct.js", timeout).is_err());
+    eval(
+        &mut page,
+        "if (seen.length !== 3) throw Error('reported direct evaluation')",
+    )
+    .unwrap();
+}
+
+#[test]
+fn reporting_a_classic_script_error_does_not_swallow_host_limits() {
+    let url = "https://page.test/";
+    let error = PageRuntime::load_html(
+        default_limits(),
+        "<script>for (;;) {}</script>",
+        url,
+        None,
+        Duration::from_millis(40),
+    )
+    .err();
+    assert!(matches!(error, Some(RuntimeError::TimedOut)));
+    let limits = Limits {
+        source_bytes: 256,
+        ..default_limits()
+    };
+    let html = format!("<script>{}</script>", "/* noop */".repeat(32));
+    assert!(matches!(
+        PageRuntime::load_html(limits, &html, url, None, Duration::from_secs(2)),
+        Err(RuntimeError::SourceTooLarge)
+    ));
+}
+
+#[test]
 fn error_events_use_parser_positions_and_the_actual_throwing_script() {
     let html = r#"<base href="/other/"><script>
         const seen = [];

@@ -334,6 +334,11 @@ typedef struct JSClass {
     const JSClassExoticMethods *exotic;
 } JSClass;
 
+typedef struct {
+    struct JSFunctionBytecode *func; /* owned while a non-Error exception is pending */
+    uint32_t pc;
+} JSPendingThrowSite;
+
 struct JSRuntime {
     JSMallocFunctions mf;
     JSMallocState malloc_state;
@@ -370,6 +375,7 @@ struct JSRuntime {
     uintptr_t stack_limit; /* lower stack limit */
 
     JSValue current_exception;
+    JSPendingThrowSite pending_site;
     /* true if inside an out of memory error, to avoid recursing */
     bool in_out_of_memory;
     /* true if inside build_backtrace, to avoid recursing */
@@ -2662,6 +2668,8 @@ void JS_FreeRuntime(JSRuntime *rt)
     int i;
 
     rt->in_free = true;
+    if (rt->pending_site.func)
+        JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_FUNCTION_BYTECODE, rt->pending_site.func));
     JS_FreeValueRT(rt, rt->current_exception);
 
     list_for_each_safe(el, el1, &rt->job_list) {
@@ -8014,10 +8022,20 @@ JSValue JS_GetGlobalObject(JSContext *ctx)
     return js_dup(ctx->global_obj);
 }
 
+static inline void js_clear_pending_location(JSRuntime *rt)
+{
+    if (rt->pending_site.func) {
+        JSFunctionBytecode *b = rt->pending_site.func;
+        rt->pending_site.func = NULL;
+        JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_FUNCTION_BYTECODE, b));
+    }
+}
+
 /* WARNING: obj is freed */
 JSValue JS_Throw(JSContext *ctx, JSValue obj)
 {
     JSRuntime *rt = ctx->rt;
+    js_clear_pending_location(rt);
     JS_FreeValue(ctx, rt->current_exception);
     rt->current_exception = obj;
     return JS_EXCEPTION;
@@ -8029,6 +8047,7 @@ JSValue JS_GetException(JSContext *ctx)
     JSValue val;
     JSRuntime *rt = ctx->rt;
     val = rt->current_exception;
+    js_clear_pending_location(rt);
     rt->current_exception = JS_UNINITIALIZED;
     return val;
 }
@@ -8165,6 +8184,16 @@ static void js_save_error_location(JSContext *ctx, JSObject *p, JSAtom file, int
 
 JSValue JS_GetErrorLocation(JSContext *ctx, JSValueConst error, int *line, int *column)
 {
+    if (JS_IsException(error)) {
+        error = ctx->rt->current_exception;
+        if (!JS_IsError(error)) {
+            JSFunctionBytecode *b = ctx->rt->pending_site.func;
+            if (!b || JS_IsUninitialized(error))
+                return JS_UNDEFINED;
+            *line = find_line_num(ctx, b, ctx->rt->pending_site.pc, column);
+            return JS_AtomToString(ctx, b->filename);
+        }
+    }
     if (!JS_IsError(error))
         return JS_UNDEFINED;
     JSWebErrorLocation *loc = JS_VALUE_GET_OBJ(error)->u.error.location;
@@ -8232,6 +8261,16 @@ static bool can_store_error_stack(JSValueConst obj)
 #define JS_BACKTRACE_FLAG_SINGLE_LEVEL     (1 << 1)
 #define JS_BACKTRACE_FLAG_FILTER_FUNC      (1 << 2)
 
+static void dbuf_put_source_position(DynBuf *buf, int line, int column)
+{
+    char text[24]; /* two colons and two signed 32-bit decimal integers */
+    text[0] = ':';
+    size_t n = 1 + i32toa(text + 1, line);
+    text[n++] = ':';
+    n += i32toa(text + n, column);
+    dbuf_put(buf, (const uint8_t *)text, n);
+}
+
 /* if filename != NULL, an additional level is added with the filename
    and line number information (used for parse error). */
 static void build_backtrace(JSContext *ctx, JSValueConst error_val,
@@ -8256,6 +8295,8 @@ static void build_backtrace(JSContext *ctx, JSValueConst error_val,
     if (rt->in_build_stack_trace)
         return;
     rt->in_build_stack_trace = true;
+    JSPendingThrowSite saved_site = rt->pending_site;
+    rt->pending_site.func = NULL;
     error_obj = js_dup(error_val);
 
     // Save exception because conversion to double may fail.
@@ -8301,7 +8342,7 @@ static void build_backtrace(JSContext *ctx, JSValueConst error_val,
             i++;
             dbuf_printf(&dbuf, "    at %s", filename);
             if (line_num != -1)
-                dbuf_printf(&dbuf, ":%d:%d", line_num, col_num);
+                dbuf_put_source_position(&dbuf, line_num, col_num);
             dbuf_putc(&dbuf, '\n');
         }
     }
@@ -8362,7 +8403,7 @@ static void build_backtrace(JSContext *ctx, JSValueConst error_val,
                 dbuf_putstr(&dbuf, atom_str ? atom_str : "<null>");
                 JS_FreeCString(ctx, atom_str);
                 if (line_num1 != -1)
-                    dbuf_printf(&dbuf, ":%d:%d", line_num1, col_num1);
+                    dbuf_put_source_position(&dbuf, line_num1, col_num1);
                 dbuf_putc(&dbuf, ')');
             } else if (b) {
                 // FIXME(bnoordhuis) Missing `sf->cur_pc = pc` in bytecode
@@ -8442,6 +8483,10 @@ static void build_backtrace(JSContext *ctx, JSValueConst error_val,
     }
 
     JS_FreeValue(ctx, error_obj);
+    if (saved_site.func) {
+        js_clear_pending_location(rt);
+        rt->pending_site = saved_site;
+    }
     rt->in_build_stack_trace = false;
 }
 
@@ -17116,7 +17161,10 @@ static int JS_IteratorClose(JSContext *ctx, JSValueConst enum_obj,
     JSValue method, ret, ex_obj;
     int res;
 
+    JSPendingThrowSite saved_site;
     if (is_exception_pending) {
+        saved_site = ctx->rt->pending_site;
+        ctx->rt->pending_site.func = NULL;
         ex_obj = ctx->rt->current_exception;
         ctx->rt->current_exception = JS_UNINITIALIZED;
         res = -1;
@@ -17145,6 +17193,7 @@ static int JS_IteratorClose(JSContext *ctx, JSValueConst enum_obj,
  done:
     if (is_exception_pending) {
         JS_Throw(ctx, ex_obj);
+        ctx->rt->pending_site = saved_site;
     }
     return res;
 }
@@ -20966,6 +21015,7 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                     sp--;
                     JS_IteratorClose(ctx, sp[-1], true);
                 } else {
+                    js_clear_pending_location(rt);
                     *sp++ = rt->current_exception;
                     rt->current_exception = JS_UNINITIALIZED;
                     JS_FreeValueRT(rt, ctx->error_back_trace);
@@ -20978,11 +21028,18 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
     }
     /* A local catch resumes above; only an exception leaving this frame needs
        a source location for its caller or the host. */
-    if (ctx->web_module_map && b->filename && JS_IsError(rt->current_exception)) {
-        JSObject *error = JS_VALUE_GET_OBJ(rt->current_exception);
-        if (!error->u.error.location || opcode == OP_throw) {
-            int column, line = find_line_num(ctx, b, pc - b->byte_code_buf - 1, &column);
-            js_save_error_location(ctx, error, b->filename, line, column);
+    if (ctx->web_module_map && b->filename) {
+        if (JS_IsError(rt->current_exception)) {
+            JSObject *error = JS_VALUE_GET_OBJ(rt->current_exception);
+            if (!error->u.error.location || opcode == OP_throw) {
+                int column, line = find_line_num(ctx, b, pc - b->byte_code_buf - 1, &column);
+                js_save_error_location(ctx, error, b->filename, line, column);
+            }
+        } else if (!rt->pending_site.func) {
+            /* A caller may catch it. Decode the position only if the host reports it. */
+            JS_REF_COUNT(b)++;
+            rt->pending_site.func = b;
+            rt->pending_site.pc = pc - b->byte_code_buf - 1;
         }
     }
     ret_val = JS_EXCEPTION;

@@ -93,12 +93,21 @@
   ErrorEvent now reports inline module errors against the original HTML source.
   The module-error group passes 17/18; dynamically appended inline modules still
   time out. All 11 cases across five adjacent window/document error-handler pages
-  pass. Classic entry exceptions still abort the load, and primitive throws lack
-  source coordinates. In 11 alternating release runs the three exception benchmarks
+  pass. In 11 alternating release runs the three exception benchmarks
   took 27/36/31 ms (28/36/32 before). Four CRLF-heavy page loads took 102 vs 101 ms;
   timed separately, 32 parses of that input fell from 106.4 to 91.8 ms. Live Zoom
   captured both cameras, with 3.99/4.00 audible seconds, zero gap each way, verified
   departure and both browsers closed.
+  Classic script elements now report parse and runtime exceptions and continue the
+  document. Ten pinned WPT pages pass 22/22 assertions (nine pages previously
+  aborted), including the line of a thrown string. Opaque cross-origin entries
+  report only “Script error.”, including cached redirects back to the document.
+  Timer error locations, body onerror attributes, trusted error events and
+  asynchronous primitive throw locations remain open. Across 11 alternating
+  release runs, 200,000 nested primitive throws fell from 88 to 60 ms, and 2,000
+  external classic scripts stayed at 28 ms; none of seven measured medians rose.
+  Live Zoom captured both cameras, with 3.98/4.00 audible seconds and no gap. The
+  receiver verified departure and both browser processes exited.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

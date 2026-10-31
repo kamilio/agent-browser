@@ -210,6 +210,13 @@ fn is_non_essential_tracker_script(src: &str) -> bool {
     .any(|pat| s.contains(pat))
 }
 
+#[derive(Clone, Copy)]
+enum ScriptErrors<'a> {
+    Propagate,
+    Report,
+    ExternalClassic(&'a str),
+}
+
 pub struct NavigationHistory {
     pub revision: u64,
     pub entries: Vec<(String, String)>,
@@ -508,10 +515,14 @@ impl PageRuntime {
                                 if is_live_socket && eval_timeout.is_zero() {
                                     break;
                                 }
-                                if let Err(err) = page.evaluate(&ext_code, &resolved_href, eval_timeout) {
-                                    if !is_live_socket {
-                                        return Err(err);
-                                    }
+                                if let Err(err) = page.evaluate_with_reporting(
+                                    &ext_code,
+                                    &resolved_href,
+                                    eval_timeout,
+                                    ScriptErrors::ExternalClassic(&resolved_href),
+                                ) && !is_live_socket
+                                {
+                                    return Err(err);
                                 }
                                 let load_evt_timeout = if is_live_socket {
                                     Duration::from_millis(250)
@@ -545,15 +556,14 @@ impl PageRuntime {
                         };
                         let set_src_js = format!("globalThis.__currentInlineScriptSource = {:?};", code);
                         let _ = page.evaluate(&set_src_js, "set-inline-src.js", Duration::from_millis(100));
-                        let eval_res = page.evaluate(&code, &filename, eval_timeout);
+                        let eval_res = page.evaluate_with_reporting(
+                            &code, &filename, eval_timeout, ScriptErrors::Report,
+                        );
                         let _ = page.evaluate("globalThis.__currentInlineScriptSource = null;", "clear-inline-src.js", Duration::from_millis(100));
-                        if let Err(err) = eval_res {
-                            let has_dialog = page
-                                .evaluate_to_string("String(Boolean(globalThis.__pendingDialog))", "check-pd.js", Duration::from_millis(100))
-                                .unwrap_or_default() == "true";
-                            if !is_live_socket && !has_dialog {
-                                return Err(err);
-                            }
+                        if let Err(err) = eval_res
+                            && !is_live_socket
+                        {
+                            return Err(err);
                         }
                     }
                 }
@@ -805,7 +815,7 @@ impl PageRuntime {
         self.with_dom_mut(|dom| -> Result<(), NetError> {
             let doc_url = dom.document_parsed_url()?;
             let resolved = doc_url.resolve(url)?;
-            dom.modules.insert(resolved.href(), source.to_owned());
+            dom.remember_script(resolved.href(), source.to_owned(), false);
             Ok(())
         })?
         .map_err(RuntimeError::from)
@@ -925,9 +935,9 @@ impl PageRuntime {
             }
             if dom.live_socket_enabled {
                 if let Ok(cache) = live_script_cache().lock()
-                    && let Some(cached) = cache.get(&href).cloned()
+                    && let Some((cached, crossed_origin)) = cache.get(&href).cloned()
                 {
-                    dom.modules.insert(href.clone(), cached.clone());
+                    dom.remember_script(href.clone(), cached.clone(), crossed_origin);
                     return Ok(Some((href, cached)));
                 }
                 let client = agent_browser_net::HttpClient::new_local_dev();
@@ -948,11 +958,12 @@ impl PageRuntime {
                 ) && resp.status >= 200
                     && resp.status < 400
                 {
+                    let crossed_origin = resp.redirected_across_origins();
                     let body = resp.body_text();
                     if let Ok(mut cache) = live_script_cache().lock() {
-                        cache.insert(href.clone(), body.clone());
+                        cache.insert(href.clone(), body.clone(), crossed_origin);
                     }
-                    dom.modules.insert(href.clone(), body.clone());
+                    dom.remember_script(href.clone(), body.clone(), crossed_origin);
                     return Ok(Some((href, body)));
                 }
             }
@@ -1062,6 +1073,16 @@ impl PageRuntime {
         filename: &str,
         timeout: Duration,
     ) -> Result<(), RuntimeError> {
+        self.evaluate_with_reporting(source, filename, timeout, ScriptErrors::Propagate)
+    }
+
+    fn evaluate_with_reporting(
+        &mut self,
+        source: &str,
+        filename: &str,
+        timeout: Duration,
+        errors: ScriptErrors<'_>,
+    ) -> Result<(), RuntimeError> {
         if self.is_closed() {
             return Err(RuntimeError::Closed);
         }
@@ -1076,7 +1097,7 @@ impl PageRuntime {
             .checked_add(timeout)
             .ok_or(RuntimeError::InvalidLimits)?;
         self.deadline.set(Some(end));
-        let result = self.execute(source, filename);
+        let result = self.execute(source, filename, errors);
         let stopped = self.stop_reason();
         self.deadline.set(None);
         if let Some(error) = stopped {
@@ -1489,7 +1510,12 @@ impl PageRuntime {
         Ok(out)
     }
 
-    fn execute(&self, source: &str, filename: &str) -> Result<(), RuntimeError> {
+    fn execute(
+        &self,
+        source: &str,
+        filename: &str,
+        errors: ScriptErrors<'_>,
+    ) -> Result<(), RuntimeError> {
         if let Some(error) = self.stop_reason() {
             return Err(error);
         }
@@ -1500,12 +1526,10 @@ impl PageRuntime {
             let mut options = EvalOptions::default();
             options.strict = false;
             options.filename = Some(filename.to_owned());
-            ctx.eval_with_options::<(), _>(source, options)
-                .catch(&ctx)
-                .map_err(|error| {
-                    self.stop_reason()
-                        .unwrap_or_else(|| RuntimeError::JavaScript(error.to_string()))
-                })
+            match ctx.eval_with_options::<(), _>(source, options) {
+                Ok(()) => Ok(()),
+                Err(error) => self.script_exception(&ctx, error, errors),
+            }
         });
         let drain_res = self.drain_jobs(engine);
         self.metrics.borrow_mut().total_eval_micros += start_t.elapsed().as_micros() as u64;
@@ -1513,21 +1537,45 @@ impl PageRuntime {
         script_result
     }
 
-    fn module_exception<'js>(
+    fn script_exception<'js>(
         &self,
         ctx: &rquickjs::Ctx<'js>,
         error: rquickjs::Error,
-        report_to_window: bool,
+        errors: ScriptErrors<'_>,
     ) -> Result<(), RuntimeError> {
         if let Some(reason) = self.stop_reason() {
             return Err(reason);
         }
-        if report_to_window && matches!(error, rquickjs::Error::Exception) {
+        if !matches!(errors, ScriptErrors::Propagate) && matches!(error, rquickjs::Error::Exception)
+        {
+            let dom = self.dom.as_ref().ok_or(RuntimeError::Closed)?.borrow();
+            let muted = matches!(errors, ScriptErrors::ExternalClassic(src) if dom.muted_script_errors(src));
+            // Consume the exception even when decoding its location fails.
+            let location = if muted {
+                Ok(None)
+            } else {
+                dom.error_location(ctx, rquickjs::qjs::JS_EXCEPTION)
+            };
+            drop(dom);
             let thrown = ctx.catch();
+            if thrown.is_object()
+                && ctx
+                    .globals()
+                    .get::<_, Value>("__pendingDialog")
+                    .is_ok_and(|dialog| dialog == thrown)
+            {
+                return Ok(());
+            }
+            let location = location.map_err(|e| RuntimeError::Engine(e.to_string()))?;
+            let value = if muted {
+                Value::new_null(ctx.clone())
+            } else {
+                thrown
+            };
             return ctx
                 .globals()
                 .get::<_, Function>("__agentBrowserReportError")
-                .and_then(|report| report.call::<_, ()>((thrown,)))
+                .and_then(|report| report.call::<_, ()>((value, location, muted)))
                 .catch(ctx)
                 .map_err(|error| RuntimeError::JavaScript(error.to_string()));
         }
@@ -1638,7 +1686,15 @@ impl PageRuntime {
             match compiled {
                 Ok(promise) => Ok(promise),
                 Err(error) => {
-                    self.module_exception(&ctx, error, report_to_window)?;
+                    self.script_exception(
+                        &ctx,
+                        error,
+                        if report_to_window {
+                            ScriptErrors::Report
+                        } else {
+                            ScriptErrors::Propagate
+                        },
+                    )?;
                     Ok(None)
                 }
             }
@@ -1652,7 +1708,7 @@ impl PageRuntime {
                 .restore(&ctx)
                 .map_err(|e| RuntimeError::Engine(e.to_string()))?;
             if let Some(Err(error)) = promise.result::<Value<'_>>() {
-                self.module_exception(&ctx, error, false)?;
+                self.script_exception(&ctx, error, ScriptErrors::Propagate)?;
             }
             Ok(())
         })

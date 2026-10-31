@@ -189,6 +189,8 @@ pub struct DomState {
     pub modules: HashMap<String, String>,
     pub import_map: HashMap<String, String>,
     scoped_imports: BTreeMap<String, HashMap<String, String>>,
+    source_url: String,
+    cross_origin_redirects: std::collections::HashSet<String>,
     pub(crate) inline_script_positions: Vec<(usize, (usize, usize))>,
     pub(crate) inline_module_bases: HashMap<String, String>,
     blob_urls: HashMap<String, Rc<BlobUrl>>,
@@ -235,6 +237,83 @@ impl DomState {
         }
     }
 
+    pub(crate) fn remember_script(&mut self, url: String, source: String, crossed_origin: bool) {
+        if crossed_origin {
+            self.cross_origin_redirects.insert(url.clone());
+        } else {
+            self.cross_origin_redirects.remove(&url);
+        }
+        self.modules.insert(url, source);
+    }
+
+    pub(crate) fn muted_script_errors(&self, src: &str) -> bool {
+        if self.cross_origin_redirects.contains(src) {
+            return true;
+        }
+        // Blob sources come from this document's object URL store. Fetch also
+        // returns a basic response for data URLs.
+        if src.starts_with("blob:") || src.starts_with("data:") {
+            return false;
+        }
+        let Ok(doc) = ada_url::Url::parse(&self.source_url, None) else {
+            return true;
+        };
+        let Ok(script) = ada_url::Url::parse(src, None) else {
+            return true;
+        };
+        let origin = doc.origin();
+        origin.as_str() == "null" || origin != script.origin()
+    }
+
+    pub(crate) fn error_location(
+        &self,
+        ctx: &Ctx<'_>,
+        error: rquickjs::qjs::JSValue,
+    ) -> JsResult<Option<rquickjs::convert::List<(String, i32, i32)>>> {
+        let (mut line, mut column) = (0, 0);
+        // The engine returns an owned filename string, or undefined for an unknown location.
+        let filename = unsafe {
+            rquickjs::Value::from_raw(
+                ctx.clone(),
+                rquickjs::qjs::JS_GetErrorLocation(
+                    ctx.as_raw().as_ptr(),
+                    error,
+                    &mut line,
+                    &mut column,
+                ),
+            )
+        };
+        if filename.is_exception() {
+            return Err(JsError::Exception);
+        }
+        let Some(filename) = filename.as_string() else {
+            return Ok(None);
+        };
+        let mut filename = filename.to_string()?;
+        let index = filename
+            .strip_prefix("<inline-module-")
+            .and_then(|s| s.strip_suffix('>'))
+            .or_else(|| {
+                filename
+                    .strip_prefix(self.source_url.as_str())?
+                    .strip_prefix("#inline-script-")
+            })
+            .and_then(|s| s.parse::<usize>().ok());
+        if let Some(index) = index
+            && let Ok(i) = self
+                .inline_script_positions
+                .binary_search_by_key(&index, |s| s.0)
+        {
+            let (start_line, start_column) = self.inline_script_positions[i].1;
+            if line == 1 {
+                column += start_column as i32 - 1;
+            }
+            line += start_line as i32 - 1;
+            filename.clone_from(&self.source_url);
+        }
+        Ok(Some(rquickjs::convert::List((filename, line, column))))
+    }
+
     pub fn new(tree: DocumentTree) -> Self {
         let initial_url = tree.url().unwrap_or("about:blank").to_owned();
         Self {
@@ -247,6 +326,8 @@ impl DomState {
             modules: HashMap::new(),
             import_map: HashMap::new(),
             scoped_imports: BTreeMap::new(),
+            source_url: initial_url.clone(),
+            cross_origin_redirects: Default::default(),
             inline_script_positions: Vec::new(),
             inline_module_bases: HashMap::new(),
             blob_urls: HashMap::new(),
@@ -299,6 +380,7 @@ impl DomState {
         self.tree.close();
         self.cookies.clear();
         self.modules.clear();
+        self.cross_origin_redirects.clear();
         self.evaluated_modules.clear();
         self.import_map.clear();
         self.scoped_imports.clear();
@@ -662,9 +744,9 @@ impl Loader for PageModuleLoader {
                 if dom.modules.len() >= 6 {
                     "export default {};".to_owned()
                 } else if let Ok(cache) = crate::live_script_cache().lock()
-                    && let Some(cached) = cache.get(name).cloned()
+                    && let Some((cached, crossed_origin)) = cache.get(name).cloned()
                 {
-                    dom.modules.insert(name.to_owned(), cached.clone());
+                    dom.remember_script(name.to_owned(), cached.clone(), crossed_origin);
                     cached
                 } else {
                     let doc_href = dom
@@ -690,11 +772,12 @@ impl Loader for PageModuleLoader {
                     ) && resp.status >= 200
                         && resp.status < 400
                     {
+                        let crossed_origin = resp.redirected_across_origins();
                         let body = resp.body_text();
                         if let Ok(mut cache) = crate::live_script_cache().lock() {
-                            cache.insert(name.to_owned(), body.clone());
+                            cache.insert(name.to_owned(), body.clone(), crossed_origin);
                         }
-                        dom.modules.insert(name.to_owned(), body.clone());
+                        dom.remember_script(name.to_owned(), body.clone(), crossed_origin);
                         body
                     } else {
                         return Err(Exception::throw_message(
@@ -1025,57 +1108,13 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
     }
     let globals = ctx.globals();
     let host = Object::new(ctx.clone())?;
-    let document_url = state.borrow().tree.url().unwrap_or("").to_owned();
     let error_state = state.clone();
     host.set(
         "errorLocation",
         Function::new(
             ctx.clone(),
-            move |ctx: Ctx<'js>, error: rquickjs::Value<'js>| -> JsResult<_> {
-                let (mut line, mut column) = (0, 0);
-                // The engine returns an owned filename string, or undefined for an unknown location.
-                let filename = unsafe {
-                    rquickjs::Value::from_raw(
-                        ctx.clone(),
-                        rquickjs::qjs::JS_GetErrorLocation(
-                            ctx.as_raw().as_ptr(),
-                            error.as_raw(),
-                            &mut line,
-                            &mut column,
-                        ),
-                    )
-                };
-                if filename.is_exception() {
-                    return Err(JsError::Exception);
-                }
-                let Some(filename) = filename.as_string() else {
-                    return Ok(None);
-                };
-                let mut filename = filename.to_string()?;
-                let index = filename
-                    .strip_prefix("<inline-module-")
-                    .and_then(|s| s.strip_suffix('>'))
-                    .or_else(|| {
-                        filename
-                            .strip_prefix(document_url.as_str())?
-                            .strip_prefix("#inline-script-")
-                    })
-                    .and_then(|s| s.parse::<usize>().ok());
-                if let Some(index) = index {
-                    let state = error_state.borrow();
-                    if let Ok(i) = state
-                        .inline_script_positions
-                        .binary_search_by_key(&index, |s| s.0)
-                    {
-                        let (start_line, start_column) = state.inline_script_positions[i].1;
-                        if line == 1 {
-                            column += start_column as i32 - 1;
-                        }
-                        line += start_line as i32 - 1;
-                        filename.clone_from(&document_url);
-                    }
-                }
-                Ok(Some(rquickjs::convert::List((filename, line, column))))
+            move |ctx: Ctx<'js>, error: rquickjs::Value<'js>| {
+                error_state.borrow().error_location(&ctx, error.as_raw())
             },
         )?,
     )?;
@@ -2903,9 +2942,9 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                                 || href.contains(".js?"));
                         if is_cacheable_script
                             && let Ok(cache) = crate::live_script_cache().lock()
-                            && let Some(cached) = cache.get(&href).cloned()
+                            && let Some((cached, false)) = cache.get(&href)
                         {
-                            return Ok(vec![href, "200".to_owned(), cached, cookie_hdr]);
+                            return Ok(vec![href, "200".to_owned(), cached.clone(), cookie_hdr]);
                         }
                         let mut headers = Vec::new();
                         if !cookie_hdr.is_empty() {
@@ -2979,6 +3018,7 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                         };
                         let mut transport =
                             LiveSocketTransport::new(std::time::Duration::from_millis(2000));
+                        let mut crossed_origin = false;
                         let mut cur_url = resolved.clone();
                         let mut cur_method = method.clone();
                         let mut cur_headers = headers.clone();
@@ -3020,6 +3060,7 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                                     if !next_cookie.is_empty() {
                                         cur_headers.push(("Cookie".to_owned(), next_cookie));
                                     }
+                                    crossed_origin |= cur_url.origin() != next_url.origin();
                                     cur_url = next_url;
                                     exchange = transport
                                         .send(&cur_method, &cur_url, &cur_headers, cur_body.as_deref())
@@ -3043,7 +3084,7 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
                             && exchange.status < 400
                             && let Ok(mut cache) = crate::live_script_cache().lock()
                         {
-                            cache.insert(final_href.clone(), resp_body.clone());
+                            cache.insert(final_href.clone(), resp_body.clone(), crossed_origin);
                         }
                         Ok(vec![
                             final_href,
@@ -6982,7 +7023,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     globalThis.__nextDialogResponse = { accept: true, promptText: '' };
     globalThis.__cdpDialogsEnabled = false;
     globalThis.__inCdpInteractiveDispatch = false;
-    globalThis.__pendingDialog = null;
+    // The host compares a suspension by identity without running page accessors.
+    Object.defineProperty(globalThis, '__pendingDialog', { value: null, writable: true });
     globalThis.__resolvedDialogQueue = [];
     globalThis.__tracingActive = false;
     const __runModalDialog = (type, message, defaultValue = '') => {
@@ -7000,9 +7042,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 defaultPrompt: String(defaultValue),
                 url: String(location.href || ''),
                 resumeScript: globalThis.__currentInlineScriptSource || null,
-                __emitted: false
+                __emitted: false,
+                __cdpSuspendForDialog: true
             };
-            throw { __cdpSuspendForDialog: true };
+            throw globalThis.__pendingDialog;
         }
         const accepted = type === 'alert' ? true : Boolean(globalThis.__nextDialogResponse.accept);
         const val = accepted ? (globalThis.__nextDialogResponse.promptText || String(defaultValue)) : null;
