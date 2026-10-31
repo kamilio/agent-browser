@@ -1782,13 +1782,10 @@ pub fn install_dom_bindings<'js>(
                         {
                             continue;
                         }
-                        let kind = attr("type").unwrap_or("").trim();
+                        let kind = crate::script_kind(node);
                         // Empty src fails before the module and classic fetch paths diverge.
-                        let empty_module = kind.eq_ignore_ascii_case("module")
-                            && attr("src") == Some("");
-                        if !empty_module
-                            && !kind.is_empty()
-                            && !crate::is_javascript_module_mime_type(kind)
+                        if kind != Some(crate::ScriptKind::Classic)
+                            && !(kind == Some(crate::ScriptKind::Module) && attr("src") == Some(""))
                         {
                             continue;
                         }

@@ -202,6 +202,11 @@
   script creations rose from 48 to 49 ms, then measured 48 ms on both builds
   over 41 isolated runs. Zoom captured both cameras and 4.00 audible seconds
   each way with no measured gap; departure and both exits passed.
+  Script type and legacy language selection passes 468/468 assertions on four
+  upstream HTML pages (290 before). Unsupported languages no longer execute or
+  fetch. In the broader script sweep 71 pages pass offline (69 before); 45
+  typed-script timing runs measured 42.44 ms vs 42.80 ms before. Zoom captured
+  both cameras and 4.00 audible seconds each way with no measured gap.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

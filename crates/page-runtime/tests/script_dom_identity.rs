@@ -92,3 +92,33 @@ fn script_async_tracks_preparation_and_the_null_namespace_attribute() {
     )
     .unwrap();
 }
+
+#[test]
+fn unsupported_script_languages_do_not_request_external_sources() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        r#"<script language="javascript " src="/parser.js"></script>
+           <script type="" language="unsupported">
+             const script = document.createElement("script");
+             script.setAttribute("language", "not-javascript");
+             script.src = "/inserted.js";
+             document.head.appendChild(script);
+             globalThis.inserted = script.isConnected;
+           </script>"#,
+        "https://example.test/",
+        None,
+        timeout,
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("String(inserted)", "result.js", timeout)
+            .unwrap(),
+        "true"
+    );
+    assert!(page.first_missing_offline_resource().unwrap().is_none());
+}

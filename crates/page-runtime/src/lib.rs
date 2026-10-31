@@ -399,28 +399,19 @@ impl PageRuntime {
                     let code = tree.text_content(id).unwrap_or_default();
                     let is_deferred = src.is_some()
                         && (node.has_attribute("defer") || node.has_attribute("async"));
-                    let type_attr = node
-                        .get_attribute("type")
-                        .unwrap_or("")
-                        .trim()
-                        .to_ascii_lowercase();
+                    let kind = script_kind(node);
                     if code.is_empty() && src.is_none() {
                         dom.unstarted_scripts.insert(id);
                     }
-                    let classic =
-                        type_attr.is_empty() || is_javascript_module_mime_type(&type_attr);
-                    if (src.is_some() || !code.is_empty())
-                        && (classic
-                            || matches!(type_attr.as_str(), "module" | "importmap" | "speculationrules"))
-                    {
+                    if (src.is_some() || !code.is_empty()) && kind.is_some() {
                         tree.set_force_async(id, false)
                             .expect("script is in the document tree");
                     }
-                    if type_attr == "importmap" {
+                    if kind == Some(ScriptKind::ImportMap) {
                         sync_list.push(ScriptItem::ImportMap(code));
-                    } else if type_attr == "module" {
+                    } else if kind == Some(ScriptKind::Module) {
                         defer_list.push(ScriptItem::Module { node_id: id, src, nonce, code });
-                    } else if classic {
+                    } else if kind == Some(ScriptKind::Classic) {
                         let item = ScriptItem::Classic {
                             node_id: id,
                             src,
@@ -2246,10 +2237,51 @@ fn data_script_source(
     Ok(source.into_owned())
 }
 
+#[derive(PartialEq, Eq)]
+enum ScriptKind {
+    Classic,
+    Module,
+    ImportMap,
+    SpeculationRules,
+}
+
+fn script_kind(node: &agent_browser_dom::DocumentNode) -> Option<ScriptKind> {
+    let attr = |name| {
+        node.attribute_index_ns(None, name)
+            .map(|i| node.attributes[i].1.as_str())
+    };
+    let ty = match attr("type") {
+        Some("") => return Some(ScriptKind::Classic),
+        Some(ty) => ty
+            .trim_matches([' ', '\t', '\n', '\x0c', '\r'])
+            .to_ascii_lowercase(),
+        None => {
+            if node.namespace_uri.as_deref() == Some(agent_browser_dom::HTML_NAMESPACE)
+                && let Some(lang) = attr("language").filter(|s| !s.is_empty())
+            {
+                format!("text/{}", lang.to_ascii_lowercase())
+            } else {
+                return Some(ScriptKind::Classic);
+            }
+        }
+    };
+    match ty.as_str() {
+        "module" => Some(ScriptKind::Module),
+        "importmap" => Some(ScriptKind::ImportMap),
+        "speculationrules" => Some(ScriptKind::SpeculationRules),
+        mime if javascript_mime_essence(mime) => Some(ScriptKind::Classic),
+        _ => None,
+    }
+}
+
 #[must_use]
 pub fn is_javascript_module_mime_type(mime: &str) -> bool {
+    javascript_mime_essence(&mime.trim().to_ascii_lowercase())
+}
+
+fn javascript_mime_essence(mime: &str) -> bool {
     matches!(
-        mime.trim().to_ascii_lowercase().as_str(),
+        mime,
         "application/ecmascript"
             | "application/javascript"
             | "application/x-ecmascript"
