@@ -91,6 +91,7 @@ This graph does not establish working Zoom microphone audio.
 ## Development
 
 Native builds need a C compiler for QuickJS and a C++20 compiler for the bundled Ada URL parser.
+Cargo precompiles the DOM and [Web Streams 4.3.0](https://www.npmjs.com/package/web-streams-polyfill/v/4.3.0) for native builds. Cross builds use the same JavaScript source.
 
 ```bash
 cargo build --release --locked -p agent-browser --bin agent-browser
