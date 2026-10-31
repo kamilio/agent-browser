@@ -44,6 +44,14 @@ fn frame_copy_and_canvas_readback_match_reference_colors() {
             ctx.drawImage(rgb,0,0);
             check(ctx.getImageData(0,0,1,1).data,[234,51,35,63],1);
             check(ctx.getImageData(0,0,1,1,{colorSpace:'srgb'}).data,[255,0,0,63],2);
+            // Source rectangles use display coordinates even when one display pixel
+            // spans two coded pixels. The right half is solid red at intensity 40.
+            const scaled = new VideoFrame(Uint8Array.of(10,0,0,255,10,0,0,255,40,0,0,255,40,0,0,255),{
+                format:'RGBA',codedWidth:4,codedHeight:1,displayWidth:2,displayHeight:1,timestamp:0
+            });
+            const crop = new OffscreenCanvas(1,1).getContext('2d');
+            crop.drawImage(scaled,1,0,1,1,0,0,1,1);
+            check(crop.getImageData(0,0,1,1).data,[40,0,0,255]);
             // This P3 green is outside sRGB: routing a bitmap through sRGB loses it.
             const canvas = new OffscreenCanvas(1,1), wide=canvas.getContext('2d',{colorSpace:'display-p3'});
             const green = wide.createImageData(1,1); green.data.set([0,255,0,255]);

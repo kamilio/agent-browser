@@ -130,7 +130,7 @@
         #renderPixels;
         #packedLayout;
         static {
-            isVideoFrame = value => #resource in value;
+            host.isVideoFrame = isVideoFrame = value => typeof value === 'object' && value !== null && #resource in value;
             host.imagePixels = (source, target = 'srgb') => {
                 if (typeof source !== 'object' || source === null || !(#resource in source)) {
                     const pixels=source?._pixels;

@@ -2590,6 +2590,8 @@
                 createPattern() { return {}; },
                 drawImage(imgSource, ...args) {
                     if (!imgSource) return;
+                    const frame = host.isVideoFrame(imgSource);
+                    if (frame && !imgSource.format) throw new DOMException('Closed VideoFrame','InvalidStateError');
                     let srcPixels = null;
                     let srcW = 0;
                     let srcH = 0;
@@ -2619,13 +2621,18 @@
                     }
                     if (!srcPixels || srcW <= 0 || srcH <= 0) return;
                     let sx = 0, sy = 0, sw = srcW, sh = srcH;
-                    let dx = 0, dy = 0, dw = srcW, dh = srcH;
+                    let dx = 0, dy = 0, dw = frame ? imgSource.displayWidth : srcW, dh = frame ? imgSource.displayHeight : srcH;
                     if (args.length === 2) {
                         [dx, dy] = args.map(Number);
                     } else if (args.length === 4) {
                         [dx, dy, dw, dh] = args.map(Number);
                     } else if (args.length >= 8) {
                         [sx, sy, sw, sh, dx, dy, dw, dh] = args.map(Number);
+                        if (frame) {
+                            const scaleX = srcW / imgSource.displayWidth, scaleY = srcH / imgSource.displayHeight;
+                            sx *= scaleX; sw *= scaleX;
+                            sy *= scaleY; sh *= scaleY;
+                        }
                     }
                     const buf = ensurePixels();
                     const u32 = new Uint32Array(buf.buffer);
@@ -2638,7 +2645,7 @@
                     const y1 = Math.min(ch, Math.ceil(dy + dh));
                     const midIdx = Math.floor(srcH / 2) * srcW + Math.floor(srcW / 2);
                     const p20Idx = Math.min(srcU32.length - 1, Math.min(srcH - 1, 20) * srcW + Math.min(srcW - 1, 20));
-                    if (x0 === 0 && y0 === 0 && x1 === cw && y1 === ch && srcW === cw && srcH === ch && sx === 0 && sy === 0 && sw === srcW && sh === srcH) {
+                    if (dx === 0 && dy === 0 && dw === cw && dh === ch && srcW === cw && srcH === ch && sx === 0 && sy === 0 && sw === srcW && sh === srcH) {
                         u32.set(srcU32);
                     } else if (sx === 0 && sy === 0 && sw === srcW && sh === srcH && srcU32.length > 0 && srcU32[0] === srcU32[midIdx] && srcU32[0] === srcU32[p20Idx] && srcU32[0] === srcU32[srcU32.length - 1]) {
                         const packed = srcU32[midIdx];
