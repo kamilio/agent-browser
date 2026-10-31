@@ -59496,7 +59496,6 @@ static JSValue js_array_buffer_constructor3(JSContext *ctx,
     JSRuntime *rt = ctx->rt;
     JSValue obj;
     JSArrayBuffer *abuf = NULL;
-    uint64_t sab_alloc_len;
 
     // SABs commit their maximum size upfront and are therefore never
     // reallocated; everything else needs a way to resize the backing memory.
@@ -59525,29 +59524,27 @@ static JSValue js_array_buffer_constructor3(JSContext *ctx,
         JS_ThrowRangeError(ctx, "invalid max array buffer length");
         goto fail;
     }
-    if (alloc_flag && class_id == JS_CLASS_SHARED_ARRAY_BUFFER && max_len &&
-        *max_len > len && !rt->sab_funcs.sab_alloc) {
-        JS_ThrowTypeError(ctx,
-                          "growable SharedArrayBuffer requires "
-                          "SAB allocator hooks");
-        goto fail;
-    }
     abuf = js_malloc(ctx, sizeof(*abuf));
     if (!abuf)
         goto fail;
     abuf->byte_length = len;
     abuf->max_byte_length = max_len ? (int64_t)*max_len : -1;
     if (alloc_flag) {
-        if (class_id == JS_CLASS_SHARED_ARRAY_BUFFER &&
-            rt->sab_funcs.sab_alloc) {
-            // TOOD(bnoordhuis) resizing backing memory for SABs atomically
-            // is hard so we cheat and allocate |maxByteLength| bytes upfront
-            sab_alloc_len = max_len ? *max_len : len;
-            abuf->data = rt->sab_funcs.sab_alloc(rt->sab_funcs.sab_opaque,
-                                                 max_int(sab_alloc_len, 1));
-            if (!abuf->data)
+        if (class_id == JS_CLASS_SHARED_ARRAY_BUFFER) {
+            /* Grow without moving the bytes underneath live views. */
+            size_t capacity = max_len ? *max_len : len;
+            if (rt->sab_funcs.sab_alloc) {
+                abuf->data = rt->sab_funcs.sab_alloc(rt->sab_funcs.sab_opaque,
+                                                     max_int(capacity, 1));
+                if (abuf->data)
+                    memset(abuf->data, 0, capacity);
+            } else {
+                abuf->data = js_mallocz_rt(rt, max_int(capacity, 1));
+            }
+            if (!abuf->data) {
+                JS_ThrowRangeError(ctx, "not enough memory for SharedArrayBuffer");
                 goto fail;
-            memset(abuf->data, 0, sab_alloc_len);
+            }
         } else {
             /* the allocation must be done after the object creation */
             abuf->data = js_mallocz(ctx, max_int(len, 1));

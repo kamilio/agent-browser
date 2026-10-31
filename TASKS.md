@@ -22,18 +22,21 @@
   Cloning a Wasm buffer now preserves its implicit 4 GiB maximum without
   reserving 4 GiB. Cloned fixed views keep their length; cloned tracking
   views follow resizes. The structured-clone fixture passes 150/152 checks
-  (148 before); growable SharedArrayBuffer and a transferable stream subclass
-  remain open. All 224 ArrayBuffer and 32 DataView/BigInt index-conversion
-  Test262 executions pass across strict and sloppy modes. Across 23 paired
+  (148 before). SharedArrayBuffer construction and growth now pass all 206
+  single-realm Test262 executions (196 before); the structured-clone fixture
+  still fails on the missing default crossOriginIsolated value and a transferable
+  stream subclass. Across 23 paired clean release runs, 140,000 fixed shared
+  allocations took 37.18 vs 37.19 ms CPU. All 224 ArrayBuffer and 32
+  DataView/BigInt index-conversion Test262 executions pass. In 23 paired
   clean release runs, 40,000 fixed-view clones took 213 vs 224 ms CPU;
   tracking-view clones took 217 vs 227 ms.
   Six Web Audio fixtures remain at 133/138; source-node acquisition and
   offline rendering remain open.
   In 23 paired Linux release runs, 750 ordinary grows took 23.32 vs
-  54.14 ms CPU on clean sources. One final-build Zoom run had a 290 ms
-  inbound gap; the baseline and candidate rerun both passed. The rerun
-  captured both cameras and 4.00/3.99 s of audio with no measured gap.
-  Both participants left and both browsers exited in all three runs.
+  54.14 ms CPU on clean sources. The shared-buffer Zoom run and the
+  pre-change baseline both missed the audio threshold. The candidate rerun
+  passed: 4.00 s inbound (no gap), 3.89 s outbound (10 ms maximum gap).
+  All three runs captured both cameras, confirmed departure and exited.
 - WPT goal: pass the full upstream suite while preserving Zoom behavior and
   performance. At WPT `b05966edb580`, the browser passed all 2,024 constructor,
   setter, origin, query, static method, JSON and setter-whitespace subtests

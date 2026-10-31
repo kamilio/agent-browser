@@ -108,3 +108,43 @@ fn native_buffer_serialization_distinguishes_wide_limits_from_fixed_buffers() {
         );
     });
 }
+
+#[test]
+fn shared_buffer_growth_preserves_atomic_views_and_obeys_the_page_heap_limit() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 1 << 20,
+            source_bytes: 1 << 20,
+        },
+        "<!doctype html>",
+        "https://memory.test/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
+        const b = new SharedArrayBuffer(4, {maxByteLength: 16});
+        const tracking = new Int32Array(b), fixed = new Int32Array(b, 0, 1);
+        const data = new DataView(b, 4);
+        Atomics.store(fixed, 0, 42);
+        b.grow(16);
+        if (tracking.length !== 4 || fixed.length !== 1 || data.byteLength !== 12 ||
+            Atomics.load(tracking, 0) !== 42 || Atomics.load(tracking, 3) !== 0)
+            throw Error('incorrect view after growth');
+        Atomics.store(tracking, 3, 7);
+        for (const operation of [
+            () => b.grow(17), () => b.grow(4),
+            () => new SharedArrayBuffer(0, {maxByteLength: 64 * 1024**2}),
+        ]) {
+            let rejected = false;
+            try { operation(); } catch (e) { rejected = e instanceof RangeError; }
+            if (!rejected || b.byteLength !== 16 || Atomics.load(tracking, 3) !== 7)
+                throw Error('shared buffer limit');
+        }
+        "#,
+        "shared-growth.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+}
