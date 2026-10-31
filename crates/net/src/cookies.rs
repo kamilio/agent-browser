@@ -266,8 +266,12 @@ impl CookieJar {
         for_script: bool,
         now_unix_ms: u64,
     ) -> String {
+        if self.cookies.is_empty() {
+            return String::new();
+        }
         let is_same_site = site_url.is_none_or(|site| {
-            registrable_domain(&site.host) == registrable_domain(&target_url.host)
+            site.host == target_url.host
+                || registrable_domain(&site.host) == registrable_domain(&target_url.host)
         });
         let mut matched: Vec<&Cookie> = self
             .cookies

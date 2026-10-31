@@ -693,6 +693,7 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
         Function::new(ctx.clone(), clone_flat_record)?,
     )?;
     host.set("cloneClass", Function::new(ctx.clone(), clone_class)?)?;
+    host.set("forbiddenXhrHeaders", crate::FORBIDDEN_XHR_HEADERS.to_vec())?;
     host.set("encodeUTF8", Function::new(ctx.clone(), text_encoder)?)?;
     host.set("textDecoder", Function::new(ctx.clone(), text_decoder)?)?;
     host.set("parseURL", Function::new(ctx.clone(), parse_page_url)?)?;
@@ -1936,6 +1937,17 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                     return Err(throw_dom_err(&ctx, DomError::Closed));
                 }
                 Ok(dom.now_ms as f64)
+            })?,
+        )?;
+    }
+
+    {
+        let st = state.clone();
+        let origin = std::time::Instant::now();
+        host.set(
+            "eventTime",
+            Function::new(ctx.clone(), move || {
+                (st.borrow().now_ms as f64).max(origin.elapsed().as_secs_f64() * 1000.)
             })?,
         )?;
     }
@@ -6083,104 +6095,224 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return origFetch(input, init);
     };
 
-    class XMLHttpRequest extends globalThis.EventTarget {
+    const xhrListeners = host.jsListenerKey;
+    const forbiddenXhrHeaders = new Set(host.forbiddenXhrHeaders);
+    const httpToken = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+    class ProgressEvent extends Event {
+        #loaded; #total; #computable;
+        constructor(type, init={}) {
+            super(String(type),init ?? {});
+            if (!arguments.length) throw new TypeError('Missing event type');
+            this.#loaded=+(init?.loaded ?? 0); this.#total=+(init?.total ?? 0);
+            if (!Number.isFinite(this.#loaded) || !Number.isFinite(this.#total)) throw new TypeError('Invalid progress');
+            this.#computable=Boolean(init?.lengthComputable);
+        }
+        get loaded() { return this.#loaded; }
+        get total() { return this.#total; }
+        get lengthComputable() { return this.#computable; }
+    }
+    for (const key of ['loaded','total','lengthComputable'])
+        Object.defineProperty(ProgressEvent.prototype,key,{enumerable:true});
+    Object.defineProperty(globalThis,'ProgressEvent',{value:ProgressEvent,configurable:true,writable:true});
+    class XMLHttpRequestEventTarget extends EventTarget {}
+    class XMLHttpRequestUpload extends XMLHttpRequestEventTarget {}
+    globalThis.XMLHttpRequestEventTarget=XMLHttpRequestEventTarget;
+    globalThis.XMLHttpRequestUpload=XMLHttpRequestUpload;
+    class XMLHttpRequest extends XMLHttpRequestEventTarget {
+        #state=0;
+        #pending=null;
+        #headers; #respHeaders;
+        #text=''; #base64=''; #value;
+        #credentials=false;
         constructor() {
             super();
-            this.UNSENT = 0;
-            this.OPENED = 1;
-            this.HEADERS_RECEIVED = 2;
-            this.LOADING = 3;
-            this.DONE = 4;
-            this.readyState = 0;
-            this.status = 0;
-            this.statusText = '';
-            this.responseText = '';
-            this.response = '';
-            this.responseType = '';
-            this.responseURL = '';
-            this._headers = {};
-            this._respHeaders = {};
-            this.upload = new globalThis.EventTarget();
-            this.onreadystatechange = null;
-            this.onload = null;
-            this.onloadend = null;
-            this.onerror = null;
+            this.upload=new XMLHttpRequestUpload();
+            this.status=0; this.statusText=''; this.responseURL=''; this.responseType='';
         }
-        open(method, url, async = true) {
-            this._method = String(method || 'GET').toUpperCase();
-            this._url = String(url || '');
-            this._async = Boolean(async);
-            this.readyState = 1;
-            if (typeof this.onreadystatechange === 'function') this.onreadystatechange();
+        get readyState() { return this.#state; }
+        get withCredentials() { return this.#credentials; }
+        set withCredentials(value) {
+            if (this.#state>1 || this.#pending) throw new DOMException('Request in progress','InvalidStateError');
+            this.#credentials=Boolean(value);
         }
-        setRequestHeader(name, value) {
-            this._headers[String(name).toLowerCase()] = String(value);
+        get responseText() {
+            if (this.responseType && this.responseType!=='text') throw new DOMException('Non-text response','InvalidStateError');
+            return this.#text;
         }
-        getResponseHeader(name) {
-            const k = String(name).toLowerCase();
-            if (this._respHeaders && this._respHeaders[k]) return this._respHeaders[k];
-            if (k === 'content-type') return 'text/plain;charset=UTF-8';
+        get response() {
+            if (!this.responseType || this.responseType==='text') return this.#text;
+            if (this.#state!==4 || !this.status) return null;
+            if (this.#value!==undefined) return this.#value;
+            if (this.responseType==='json') {
+                try { return this.#value=JSON.parse(this.#text); } catch { return this.#value=null; }
+            }
+            if (this.responseType==='arraybuffer' || this.responseType==='blob') {
+                const bytes=this.#base64 ? Uint8Array.fromBase64(this.#base64) : new TextEncoder().encode(this.#text);
+                return this.#value=this.responseType==='arraybuffer' ? bytes.buffer : new Blob([bytes],{type:this.getResponseHeader('content-type') || ''});
+            }
             return null;
         }
-        getAllResponseHeaders() {
-            if (this._respHeaders && Object.keys(this._respHeaders).length > 0) {
-                return Object.entries(this._respHeaders).map(([k, v]) => `${k}: ${v}\r\n`).join('');
+        get responseXML() { return null; }
+        #resetResponse() {
+            this.status=0; this.statusText=''; this.responseURL='';
+            this.#text=this.#base64=''; this.#value=undefined; this.#respHeaders=null;
+        }
+        #stateChange(state) {
+            this.#state=state;
+            if (this[xhrListeners]?.get('readystatechange')?.length) this.dispatchEvent(new Event('readystatechange'));
+        }
+        #cancel() {
+            const req=this.#pending;
+            this.#pending=null;
+            if (req?.timer) clearTimeout(req.timer);
+            if (req?.ticket) host.cancelAsyncFetch(req.ticket);
+        }
+        open(method, url, async = true) {
+            if (arguments.length<2) throw new TypeError('Expected method and URL');
+            if (method!=='GET' && method!=='POST') {
+                method=String(method);
+                if (/[^\x00-\xff]/.test(method)) throw new TypeError('Expected method bytes');
+                if (!httpToken.test(method)) throw new DOMException('Invalid HTTP method','SyntaxError');
+                const upper=method.toUpperCase();
+                if (upper==='CONNECT' || upper==='TRACE' || upper==='TRACK') throw new DOMException('Forbidden HTTP method','SecurityError');
+                if (['GET','POST','DELETE','HEAD','OPTIONS','PUT'].includes(upper)) method=upper;
             }
-            return 'content-type: text/plain;charset=UTF-8\r\n';
+            url=String(url);
+            this.#cancel();
+            this._method=method; this._url=url; this._async=Boolean(async);
+            this.#headers=null; this.#resetResponse();
+            if (this.#state!==1) this.#stateChange(1);
+        }
+        setRequestHeader(name,value) {
+            if (arguments.length<2) throw new TypeError('Expected header name and value');
+            name=String(name); value=String(value);
+            if (/[^\x00-\xff]/.test(name) || /[^\x00-\xff]/.test(value)) throw new TypeError('Expected header bytes');
+            if (this.#state!==1 || this.#pending) throw new DOMException('Request is not open','InvalidStateError');
+            value=value.replace(/^[\t\r\n ]+|[\t\r\n ]+$/g,'');
+            if (!httpToken.test(name) || /[\0\r\n]/.test(value)) throw new DOMException('Invalid HTTP header','SyntaxError');
+            const key=name.toLowerCase();
+            if (forbiddenXhrHeaders.has(key) || key.startsWith('proxy-') || key.startsWith('sec-') ||
+                (/^x-(?:http-method(?:-override)?|method-override)$/.test(key) &&
+                 value.split(',').some(v=>/^(TRACE|TRACK|CONNECT)$/i.test(v.trim())))) return;
+            this.#headers??=Object.create(null);
+            this.#headers[key]=Object.hasOwn(this.#headers,key) ? this.#headers[key]+', '+value : String(value);
+        }
+        getResponseHeader(name) {
+            return this.#respHeaders?.[String(name).toLowerCase()] ?? null;
+        }
+        getAllResponseHeaders() {
+            if (!this.#respHeaders) return '';
+            return Object.keys(this.#respHeaders).sort().map(k=>k+': '+this.#respHeaders[k]+'\r\n').join('');
+        }
+        #progress(type,loaded=0,total=0) {
+            if (this[xhrListeners]?.get(type)?.length) this.dispatchEvent(new ProgressEvent(type,{loaded,total,lengthComputable:total>0}));
+        }
+        #fail(type) {
+            this.#cancel(); this.#resetResponse(); this.#stateChange(4);
+            this.#progress(type); this.#progress('loadend');
         }
         abort() {
-            this.readyState = 0;
-            this.status = 0;
+            if (this.#pending) this.#fail('abort');
+            if (this.#state===4) { this.#state=0; this.#resetResponse(); }
         }
-        send(_body = null) {
-            try {
-                const route = matchNetworkRoute(this._url);
-                globalThis.__networkRequests.push({ method: this._method, url: this._url, status: route ? (Number(route.status) || 200) : 200, mocked: Boolean(route) });
-                const xhrHeaders = serializeJsHeaders(this._headers);
-                const xhrBody = _body != null ? String(_body) : "";
-                const res = route
-                    ? [this._url, String(route.status || 200), String(route.body ?? ''), '', '', `content-type: ${route.contentType || 'application/json'}`]
-                    : host.resolveAndCheckConnect(this._url, this._method || 'GET', xhrBody, xhrHeaders);
-                const [href, statusStr, body, , , respHeadersRaw] = res;
-                this._respHeaders = {};
-                if (respHeadersRaw) {
-                    for (const line of String(respHeadersRaw).split('\n')) {
-                        const idx = line.indexOf(':');
-                        if (idx > 0) {
-                            this._respHeaders[line.slice(0, idx).trim().toLowerCase()] = line.slice(idx + 1).trim();
-                        }
-                    }
-                }
-                const trimmedBody = String(body || '').trim();
-                if (!this._respHeaders['content-type']) {
-                    this._respHeaders['content-type'] = (trimmedBody.startsWith('{') || trimmedBody.startsWith('['))
-                        ? 'application/json; charset=utf-8'
-                        : 'text/plain; charset=utf-8';
-                }
-                this.responseURL = href;
-                this.status = Number(statusStr) || 200;
-                this.statusText = this.status === 200 ? 'OK' : String(this.status);
-                this.responseText = body;
-                this.response = this.responseType === 'json' ? (body ? JSON.parse(body) : null) : body;
-                this.readyState = 4;
-                if (typeof this.onreadystatechange === 'function') this.onreadystatechange();
-                const loadEv = new globalThis.Event('load');
-                this.dispatchEvent(loadEv);
-                if (typeof this.onload === 'function') this.onload.call(this, loadEv);
-                const loadEndEv = new globalThis.Event('loadend');
-                this.dispatchEvent(loadEndEv);
-                if (typeof this.onloadend === 'function') this.onloadend.call(this, loadEndEv);
-            } catch (err) {
-                this.status = 0;
-                this.readyState = 4;
-                const errEv = new globalThis.Event('error');
-                this.dispatchEvent(errEv);
-                if (typeof this.onerror === 'function') this.onerror.call(this, errEv);
-                const loadEndEv = new globalThis.Event('loadend');
-                this.dispatchEvent(loadEndEv);
-                if (typeof this.onloadend === 'function') this.onloadend.call(this, loadEndEv);
+        #receive(req,res) {
+            const [href,status,body,,b64,headers] = res;
+            this.status=Number(status); this.statusText=this.status===200 ? 'OK' : String(status);
+            this.responseURL=href.includes('#') ? href.slice(0,href.indexOf('#')) : href;
+            this.#respHeaders=Object.create(null);
+            if (headers) for (const line of headers.split('\n')) {
+                const i=line.indexOf(':');
+                if (i<=0) continue;
+                const name=line.slice(0,i).trim().toLowerCase();
+                if (name!=='set-cookie' && name!=='set-cookie2') this.#respHeaders[name]=line.slice(i+1).trim();
             }
+            if (!this.#respHeaders['content-type'])
+                this.#respHeaders['content-type']=/^\s*[\[{]/.test(body) ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8';
+            const observed=this[xhrListeners];
+            if (this._async && observed?.get('readystatechange')?.length) {
+                this.#stateChange(2);
+                if (this.#pending!==req) return;
+            }
+            this.#text=body; this.#base64=b64 || '';
+            if (!observed?.size) {
+                this.#pending=null; this.#state=4; return;
+            }
+            const loaded=b64 ? (b64.length/4)*3-(b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0) :
+                /[^\x00-\x7f]/.test(body) ? new TextEncoder().encode(body).length : body.length;
+            const total=Number(this.#respHeaders['content-length']) || 0;
+            if (this._async) {
+                if (loaded && observed.get('readystatechange')?.length) this.#stateChange(3);
+                else if (loaded) this.#state=3;
+                else this.#state=2;
+                if (this.#pending!==req) return;
+                if (observed.get('progress')?.length) this.#progress('progress',loaded,total);
+                if (this.#pending!==req) return;
+            }
+            this.#pending=null;
+            if (observed.get('readystatechange')?.length) this.#stateChange(4); else this.#state=4;
+            if (observed.get('load')?.length) this.#progress('load',loaded,total);
+            if (observed.get('loadend')?.length) this.#progress('loadend',loaded,total);
         }
+        send(body=null) {
+            if (this.#state!==1 || this.#pending) throw new DOMException('Request is not open','InvalidStateError');
+            const req=this.#pending={ticket:0,timer:0};
+            if (this._async) {
+                this.#progress('loadstart');
+                if (this.#pending!==req) return;
+            }
+            const route=matchNetworkRoute(this._url);
+            globalThis.__networkRequests.push({ method:this._method, url:this._url, status:route ? Number(route.status)||200 : 200, mocked:Boolean(route) });
+            const headers=serializeJsHeaders(this.#headers);
+            const data=body==null || this._method==='GET' || this._method==='HEAD' ? '' : String(body);
+            const receive=() => {
+                if (this.#pending!==req) return;
+                let res;
+                try {
+                    if (req.ticket) {
+                        res=host.pollAsyncFetch(req.ticket);
+                        if (!res?.length) { req.timer=setTimeout(receive,10); return; }
+                        req.ticket=0;
+                        if (res[0]==='__ERR__') throw new Error(res[1]);
+                    } else res=route ? [this._url,String(route.status||200),String(route.body??''),'','',
+                        'content-type: '+(route.contentType||'application/json')] :
+                        host.resolveAndCheckConnect(this._url,this._method,data,headers);
+                } catch {
+                    if (!this._async) { this.#cancel(); this.#resetResponse(); this.#state=4; throw new DOMException('Request failed','NetworkError'); }
+                    this.#fail('error'); return;
+                }
+                this.#receive(req,res);
+            };
+            if (this._async) {
+                try { if (!route) req.ticket=host.startAsyncFetch(this._url,this._method,data,headers); }
+                catch { req.timer=setTimeout(()=>{ if (this.#pending===req) this.#fail('error'); },0); return; }
+                req.timer=setTimeout(receive,0);
+            } else receive();
+        }
+    }
+    for (const [i,key] of ['UNSENT','OPENED','HEADERS_RECEIVED','LOADING','DONE'].entries()) {
+        Object.defineProperty(XMLHttpRequest,key,{value:i,enumerable:true});
+        Object.defineProperty(XMLHttpRequest.prototype,key,{value:i,enumerable:true});
+    }
+    for (const type of ['readystatechange','loadstart','progress','abort','error','timeout','load','loadend']) {
+        const slot=Symbol(type);
+        Object.defineProperty(type==='readystatechange' ? XMLHttpRequest.prototype : XMLHttpRequestEventTarget.prototype,'on'+type,{
+            configurable:true,enumerable:true,
+            get() { return this[slot]?.listener ?? null; },
+            set(fn) {
+                const entry=this[slot];
+                if (typeof fn==='function') {
+                    if (entry) { entry.listener=fn; return; }
+                    const listeners=(this[xhrListeners] ??= new Map());
+                    const list=listeners.get(type);
+                    const added=this[slot]={listener:fn};
+                    if (list) list.push(added); else listeners.set(type,[added]);
+                } else if (entry) {
+                    const list=this[xhrListeners].get(type);
+                    list.splice(list.indexOf(entry),1);
+                    entry.listener=null; this[slot]=null;
+                }
+            },
+        });
     }
     globalThis.XMLHttpRequest = XMLHttpRequest;
 

@@ -75,7 +75,7 @@
                 immediate: false,
                 passive: false,
                 isTrusted: Boolean(init && init.__trusted),
-                timeStamp: host.nowMs(),
+                timeStamp: host.eventTime(),
             };
         }
         get type() { return this[EV_STATE].type; }
@@ -353,6 +353,7 @@
     }
 
     const JS_LISTENERS = Symbol('jsListeners');
+    host.jsListenerKey = JS_LISTENERS;
     class EventTarget {
         addEventListener(type, listener, options) {
             if (!listener) return;

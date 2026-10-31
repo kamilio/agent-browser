@@ -898,9 +898,8 @@ fn supports_xhr_abort_controller_blob_worker_urls_performance_marks_and_idle_cal
         xhr.responseType = 'json';
         xhr.open('GET', '/api/v1/meeting/config');
         xhr.send();
-        if (xhr.status !== 200 || !xhr.response || xhr.response.codec !== 'opus') {
-            throw Error('Unexpected XHR response: ' + JSON.stringify(xhr.response));
-        }
+        if (xhr.readyState!==1 || xhr.status!==0 || xhr.response!==null) throw Error('XHR finished inline');
+        xhr.onload=()=>{ window.xhrCodec=xhr.response.codec; };
 
         // 2. AbortController & AbortSignal with fetch
         const ctrl = new AbortController();
@@ -942,10 +941,59 @@ fn supports_xhr_abort_controller_blob_worker_urls_performance_marks_and_idle_cal
     eval(
         &mut page,
         r#"
+        if (window.xhrCodec!=='opus') throw Error('Missing async JSON response');
         if (!window.workerAck || !window.idleFired) {
             throw Error('Expected blob Worker message ack and requestIdleCallback to fire');
         }
         "#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn xhr_binary_responses_and_reopened_requests_keep_their_own_state() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "https://xhr.test/", None).unwrap();
+    eval(
+        &mut page,
+        r#"
+        const xhr=new XMLHttpRequest(), received=[];
+        xhr.open('GET','data:,stale'); xhr.send();
+        xhr.open('GET','data:application/octet-stream;base64,AP+A'); xhr.responseType='blob';
+        xhr.send();
+        xhr.onload=async () => {
+            const blob=xhr.response;
+            if (blob!==xhr.response || blob.type!=='application/octet-stream') return;
+            received.push(...new Uint8Array(await blob.arrayBuffer()));
+        };
+        const sync=new XMLHttpRequest();
+        sync.open('GET','data:,ok',false); sync.send();
+        if (sync.readyState!==4 || sync.responseText!=='ok') throw Error('Sync response missing');
+    "#,
+    )
+    .unwrap();
+    page.advance_timers(Duration::from_millis(10), Duration::from_secs(2))
+        .unwrap();
+    eval(
+        &mut page,
+        "if (received.join()!=='0,255,128') throw Error('Incorrect response: '+received)",
+    )
+    .unwrap();
+
+    let mut restricted = PageRuntime::load_html(
+        default_limits(),
+        r#"<meta http-equiv="Content-Security-Policy" content="connect-src 'self'">"#,
+        "https://xhr.test/",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    eval(
+        &mut restricted,
+        r#"
+        const x=new XMLHttpRequest(); x.open('GET','data:,blocked',false);
+        let denied=false; try { x.send(); } catch(e) { denied=e.name==='NetworkError'; }
+        if (!denied || x.status!==0) throw Error('Expected connect-src to block data URL');
+    "#,
     )
     .unwrap();
 }

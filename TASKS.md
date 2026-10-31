@@ -38,8 +38,14 @@
   including display-sized frames, out-of-bounds crops and closed bitmap draws.
   In alternating release runs, 1,000 snapshots of a 320×180 RGBA frame fell
   from 1,417 to 28 ms; copying bitmaps and drawing opaque frames stayed near
-  27 ms. The resize page still stalls at its first XHR: async load fires inside
-  send(), and a blob response is returned as text. Unsized SVG resizing is open.
+  27 ms. The upstream bitmap resize page now completes, passing 5/6; only
+  the SVG without intrinsic dimensions fails. XHR passes 126/126 selected
+  lifecycle, event, method and header cases (previously 4/126). Fetch passes
+  154/154 data URL and base64 cases (previously 2/154), with CSP enforced.
+  For 800 local async XHRs, send time fell from 8 to 5 ms but final completion
+  rose from 8 to 12 ms; queued completion throughput remains a performance gate.
+  Live Zoom on the XHR build verified both camera tiles, 0 ms maximum tone gap
+  each way, receiver-confirmed departure and both browsers exiting.
   WebGL orientation and RGBX texture readback pass 41/41, closed-frame uploads
   2/2, and source validation and row alignment 4/4. Four textured-quad shader
   cases still fail at attribute binding. PNG transparency and

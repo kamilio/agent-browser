@@ -49,8 +49,10 @@ fn run(
     let path = path.canonicalize()?;
     let name = path.strip_prefix(root)?.to_str().ok_or("non-UTF8 path")?;
     let source = fs::read_to_string(static_file(root, &path)?)?;
-    if name.ends_with(".html") {
-        if name.contains(".https.") || name.ends_with("-manual.html") {
+    if name.ends_with(".html") || name.ends_with(".htm") {
+        if name.contains(".https.")
+            || (name.ends_with("-manual.html") || name.ends_with("-manual.htm"))
+        {
             return Err("expected an automated HTTP window test".into());
         }
         let url = format!("http://web-platform.test/{name}");
