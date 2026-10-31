@@ -1127,6 +1127,26 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
         )?;
     }
 
+    {
+        let st = state.clone();
+        host.set(
+            "canvasSize",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: i64| {
+                let dom = st.borrow();
+                let node = dom
+                    .tree
+                    .get(NodeId(id as u64))
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                Ok::<_, rquickjs::Error>(rquickjs::convert::List(
+                    agent_browser_dom::resolve_canvas_intrinsic_size(
+                        node.get_attribute("width"),
+                        node.get_attribute("height"),
+                    ),
+                ))
+            })?,
+        )?;
+    }
+
     // 6. Attributes
     {
         let st = state.clone();
@@ -7933,7 +7953,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return source !== null && typeof source === 'object' && (
                 host.isVideoFrame(source) || source instanceof OffscreenCanvas || source instanceof ImageBitmap ||
                 (source instanceof Element && ['CANVAS','IMG','VIDEO'].includes(source.tagName)) ||
-                (typeof ImageData === 'function' && source instanceof ImageData));
+                host.imageDataView(source) !== undefined);
         }
         function uploadColor(gl,target,level,format,type,source,width,height,x,y,sub,dom) {
             if (target !== gl.TEXTURE_2D || type !== gl.UNSIGNED_BYTE ||
@@ -7947,7 +7967,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const image = source.tagName === 'VIDEO' ? source.srcObject?.getVideoTracks?.()[0]?._sourceCanvas : source;
                 rowWidth = decoded?.width ?? image?.width;
                 const sourceHeight = decoded?.height ?? image?.height;
-                pixels = decoded?.pixels ?? host.imagePixels(image) ?? image?.data;
+                pixels = decoded?.pixels ?? host.imagePixels(image) ?? host.imageDataBytes(image,'srgb');
                 if (!rowWidth || !sourceHeight || (!pixels && source.tagName !== 'CANVAS' && !(source instanceof OffscreenCanvas)))
                     return fail(gl.INVALID_OPERATION);
                 width ??= rowWidth;
@@ -8852,7 +8872,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (source.width <= 0 || source.height <= 0) throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
             const space = source._pixelColorSpace ?? source.colorSpace;
             const target = space === 'display-p3' || space?.primaries === 'smpte432' ? 'display-p3' : 'srgb';
-            return new PageImageBitmap(source.width, source.height, host.imagePixels(source,target) || source.data, target);
+            return new PageImageBitmap(source.width, source.height, host.imagePixels(source,target) || host.imageDataBytes(source) || source.data, target);
         }
         throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
     };

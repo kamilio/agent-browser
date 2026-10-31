@@ -169,3 +169,47 @@ fn framebuffer_reads_the_attached_texture_after_the_source_frame_closes() {
     })()"#, "framebuffer.js", timeout).unwrap();
     assert_eq!(result, "10,20,30,255,100,40,20,128;0,0,0,0,0,255,0,128");
 }
+
+#[test]
+fn image_data_preserves_buffer_identity_through_clone_and_uploads_half_float_samples() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "",
+        "https://color.test/",
+        None,
+    )
+    .unwrap();
+    let result = page
+        .evaluate_to_string(
+            r#"(() => {
+        const canvas = document.createElement('canvas');
+        canvas.setAttribute('width','12px'); canvas.setAttribute('height','  +2.9');
+        const ctx=canvas.getContext('2d');ctx.fillStyle='red';ctx.fillRect(11,1,1,1);
+        const edge=ctx.getImageData(11,1,2,1);
+        if (canvas.width!==12 || canvas.height!==2 || String(edge.data)!=='255,0,0,255,0,0,0,0')
+            throw Error('canvas attribute dimensions disagree with readback');
+        const a = new ImageData(new Float16Array([0.5,0.25,1,1]),1,1,{pixelFormat:'rgba-float16'});
+        const [image,data] = structuredClone([a,a.data],{transfer:[a.data.buffer]});
+        if (!(image instanceof ImageData) || image.data !== data || a.data.byteLength !== 0)
+            throw Error('ImageData clone lost its typed array');
+        const gl = new OffscreenCanvas(1,1).getContext('webgl');
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D,texture);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,gl.createFramebuffer());
+        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
+        const bytes=new Uint8Array(4);
+        gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+        if (gl.getError()!==gl.NO_ERROR) throw Error('ImageData upload failed');
+        return String(bytes);
+    })()"#,
+            "image-data.js",
+            Duration::from_secs(2),
+        )
+        .unwrap();
+    assert_eq!(result, "128,64,255,255");
+}

@@ -44,7 +44,7 @@
         return function cloneForMessage(input, transfer, ports = [], sender = null) {
             if (transfer === undefined && (input === null || typeof input !== 'object' && typeof input !== 'function' && typeof input !== 'symbol')) return input;
             if (transfer === undefined && typeof input === 'object' && input !== globalThis &&
-                !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
+                !host.imageDataView(input) && !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
                 const flat = host.cloneFlatRecord(input, plainPrototype);
                 if (flat) return flat;
             }
@@ -80,6 +80,12 @@
                     const copy = [];
                     r.value = host.makeFileList(copy);
                     for (let i = 0; i < files.length; i++) append(copy, read(visit(files[i])));
+                    return r;
+                }
+                const imageData = host.imageDataView(v);
+                if (imageData) {
+                    const pixels = visit(imageData);
+                    append(views, () => { r.value = host.cloneImageData(v,read(pixels)); });
                     return r;
                 }
                 if (portHas(v) || isOffscreen(v)) bad();

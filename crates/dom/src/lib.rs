@@ -9241,7 +9241,7 @@ pub fn parse_canvas_dimension(raw: Option<&str>, fallback: u32) -> u32 {
     };
     let trimmed = s.trim_start_matches(['\t', '\n', '\x0c', '\r', ' ']);
     let digits = trimmed.strip_prefix('+').unwrap_or(trimmed);
-    let prefix: String = digits.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let prefix = &digits[..digits.bytes().take_while(u8::is_ascii_digit).count()];
     if prefix.is_empty() {
         return fallback;
     }

@@ -38,7 +38,10 @@
   2/2, and source validation and row alignment 4/4. Four textured-quad shader
   cases still fail at attribute binding. PNG transparency and
   bad-IDAT-CRC recovery pass. Sixteen of twenty adjacent HTML/OffscreenCanvas
-  image draw cases pass; global alpha and clipping still fail.
+  image draw cases pass; global alpha and clipping still fail. Canvas pixel manipulation
+  passes 116/130 across HTML and OffscreenCanvas. ImageData preserves its typed
+  array through cloning and upload; CSS fill colors, alpha and extended-range
+  float canvas storage still account for the other 14 cases.
   On the MP4 build, 12,000 camera size reads fell from 275 to 206 ms. Live Zoom
   received both tones with 0 ms maximum gap, both camera tiles and a clean departure.
   The offline HTML runner passed 76/76 file-input, File API and drag-data

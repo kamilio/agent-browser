@@ -1040,6 +1040,70 @@
         });
     }
 
+    const ClampedPixels = Uint8ClampedArray, HalfPixels = globalThis.Float16Array;
+    function pixelCoordinate(value) {
+        if (typeof value === 'number' && (value|0) === value) return value;
+        const integer = Math.trunc(+value);
+        if (!(integer >= -2147483648 && integer <= 2147483647)) throw new TypeError('Invalid pixel coordinate');
+        return integer;
+    }
+    const PageImageData = globalThis.ImageData = class ImageData {
+        #width; #height; #data; #space; #format;
+        constructor(first,second,third,fourth) {
+            if (arguments.length < 2) throw new TypeError('Expected pixel dimensions');
+            const array = typeof first === 'object' && (first instanceof ClampedPixels || (HalfPixels && first instanceof HalfPixels));
+            const settings = array ? fourth : third;
+            if (settings != null && typeof settings !== 'object' && typeof settings !== 'function')
+                throw new TypeError('Expected ImageDataSettings');
+            this.#space = settings?.colorSpace ?? 'srgb';
+            this.#format = settings?.pixelFormat ?? 'rgba-unorm8';
+            if (this.#space !== 'srgb' && this.#space !== 'display-p3') throw new TypeError('Invalid color space');
+            if (this.#format !== 'rgba-unorm8' && this.#format !== 'rgba-float16') throw new TypeError('Invalid pixel format');
+            const C = this.#format === 'rgba-float16' ? HalfPixels : ClampedPixels;
+            const width = (array ? second : first) >>> 0;
+            if (array && (!first.length || first.length % 4 || !(first instanceof C)))
+                throw new DOMException('Pixel data does not match the format','InvalidStateError');
+            if (array && typeof SharedArrayBuffer === 'function' && first.buffer instanceof SharedArrayBuffer)
+                throw new TypeError('Shared pixel data');
+            const height = array && third === undefined ? first.length/(4*width) : (array ? third : second) >>> 0;
+            if (!width || !height || !Number.isInteger(height) || width*height > 0x7fffffff ||
+                (array && first.length !== width*height*4)) throw new DOMException('Invalid image dimensions','IndexSizeError');
+            this.#width = width; this.#height = height;
+            this.#data = array ? first : new C(width*height*4);
+        }
+        get width() { return this.#width; }
+        get height() { return this.#height; }
+        get data() { return this.#data; }
+        get [Symbol.toStringTag]() { return 'ImageData'; }
+        get colorSpace() { return this.#space; }
+        get pixelFormat() { return this.#format; }
+        static {
+            host.imageDataView = v => v !== null && typeof v === 'object' && #data in v ? v.#data : undefined;
+            host.cloneImageData = (v,pixels) => new ImageData(pixels,v.#width,v.#height,{colorSpace:v.#space,pixelFormat:v.#format});
+            host.imageDataBytes = (v,target) => {
+                const pixels = host.imageDataView(v);
+                if (!pixels) return undefined;
+                if (!pixels.byteLength) throw new DOMException('Detached pixel data','InvalidStateError');
+                const bytes = v.#format === 'rgba-unorm8' ? pixels : ClampedPixels.from(pixels,x=>x*255);
+                return target && target !== v.#space ? host.canvasPixelsIn(bytes,v.#width,v.#height,v.#space,target) : bytes;
+            };
+        }
+    };
+    const PageContext2D = globalThis.CanvasRenderingContext2D = class CanvasRenderingContext2D {
+        #space;
+        constructor(token,space) {
+            if (token !== host) throw new TypeError('Illegal constructor');
+            this.#space = space;
+        }
+        createImageData(w,h,settings) {
+            const space = this.#space;
+            if (arguments.length === 1 && host.imageDataView(w)) {
+                return new PageImageData(w.width,w.height,{colorSpace:w.colorSpace,pixelFormat:w.pixelFormat});
+            }
+            return new PageImageData(Math.abs(pixelCoordinate(w)),Math.abs(pixelCoordinate(h)),
+                {colorSpace:settings?.colorSpace ?? space,pixelFormat:settings?.pixelFormat});
+        }
+    };
     class Element extends Node {
         get tagName() { return this.nodeName; }
         get localName() { return host.nodeInfo(this[ID])[1]; }
@@ -2500,7 +2564,7 @@
                 const prev = canvas.getAttribute('data-canvas-ops');
                 canvas.setAttribute('data-canvas-ops', prev ? prev + ';' + opStr : opStr);
             };
-            this._ctx2d = {
+            this._ctx2d = Object.assign(new PageContext2D(host,space),{
                 canvas,
                 fillStyle: '#000000',
                 strokeStyle: '#000000',
@@ -2655,46 +2719,56 @@
                         recordOp(`drawImage|${dx}|${dy}|${dw}|${dh}|${srcUrl}`);
                     }
                 },
-                createImageData(w, h, settings) {
-                    return { width: w, height: h, colorSpace:settings?.colorSpace ?? space, data: new Uint8ClampedArray(w * h * 4) };
-                },
-                getImageData(sx, sy, sw, sh, settings) {
-                    const target = settings?.colorSpace ?? space;
-                    const buf = ensurePixels();
-                    const cw = canvas.width;
-                    if (sx === 0 && sy === 0 && sw === cw && sh === canvas.height) {
-                        return { width: sw, height: sh, colorSpace:target, data: new Uint8ClampedArray(host.canvasPixelsIn(buf,sw,sh,space,target)) };
-                    }
-                    const out = new Uint8ClampedArray(sw * sh * 4);
-                    for (let row = 0; row < sh; row++) {
-                        for (let col = 0; col < sw; col++) {
-                            const srcIdx = ((sy + row) * cw + (sx + col)) * 4;
-                            const dstIdx = (row * sw + col) * 4;
-                            out[dstIdx] = buf[srcIdx] || 0;
-                            out[dstIdx + 1] = buf[srcIdx + 1] || 0;
-                            out[dstIdx + 2] = buf[srcIdx + 2] || 0;
-                            out[dstIdx + 3] = buf[srcIdx + 3] || 0;
+                getImageData(sx,sy,sw,sh,settings) {
+                    sx=pixelCoordinate(sx); sy=pixelCoordinate(sy); sw=pixelCoordinate(sw); sh=pixelCoordinate(sh);
+                    if (sw<0) { sx+=sw; sw=-sw; }
+                    if (sh<0) { sy+=sh; sh=-sh; }
+                    const target=settings?.colorSpace ?? space;
+                    const result=new PageImageData(sw,sh,space==='srgb' || settings?.colorSpace !== undefined ? settings : {colorSpace:space,pixelFormat:settings?.pixelFormat});
+                    const out=result.data, direct=target===space && result.pixelFormat==='rgba-unorm8';
+                    const size=host.canvasSize(canvas[ID]), cw=size[0], ch=size[1], buf=ensurePixels(cw,ch);
+                    const bytes=direct ? out : new ClampedPixels(sw*sh*4);
+                    if (sw===1 && sh===1) {
+                        if (sx>=0 && sy>=0 && sx<cw && sy<ch) {
+                            const i=(sy*cw+sx)*4;
+                            bytes[0]=buf[i]; bytes[1]=buf[i+1]; bytes[2]=buf[i+2]; bytes[3]=buf[i+3];
+                        }
+                    } else if (sx===0 && sy===0 && sw===cw && sh===ch) bytes.set(buf);
+                    else {
+                        const left=Math.max(0,sx), right=Math.min(cw,sx+sw);
+                        if (right>left) for (let y=Math.max(0,sy); y<Math.min(ch,sy+sh); y++) {
+                            bytes.set(buf.subarray((y*cw+left)*4,(y*cw+right)*4),((y-sy)*sw+left-sx)*4);
                         }
                     }
-                    const data = space === target ? out : new Uint8ClampedArray(host.canvasPixelsIn(out,sw,sh,space,target));
-                    return { width: sw, height: sh, colorSpace:target, data };
-                },
-                putImageData(imgData, dx, dy) {
-                    const data = host.canvasPixelsIn(imgData.data,imgData.width,imgData.height,imgData.colorSpace ?? 'srgb',space);
-                    const buf = ensurePixels();
-                    const cw = canvas.width;
-                    for (let row = 0; row < imgData.height; row++) {
-                        for (let col = 0; col < imgData.width; col++) {
-                            const srcIdx = (row * imgData.width + col) * 4;
-                            const dstIdx = ((dy + row) * cw + (dx + col)) * 4;
-                            buf[dstIdx] = data[srcIdx];
-                            buf[dstIdx + 1] = data[srcIdx + 1];
-                            buf[dstIdx + 2] = data[srcIdx + 2];
-                            buf[dstIdx + 3] = data[srcIdx + 3];
-                        }
+                    if (!direct) {
+                        const converted=host.canvasPixelsIn(bytes,sw,sh,space,target);
+                        if (result.pixelFormat==='rgba-unorm8') out.set(converted);
+                        else for (let i=0;i<out.length;i++) out[i]=converted[i]/255;
                     }
+                    return result;
                 },
-            };
+                putImageData(image,dx,dy,x,y,width,height) {
+                    if (!host.imageDataView(image)) throw new TypeError('Expected ImageData');
+                    dx=pixelCoordinate(dx); dy=pixelCoordinate(dy);
+                    const iw=image.width, ih=image.height;
+                    if (arguments.length===3) { x=0; y=0; width=iw; height=ih; }
+                    else {
+                        x=pixelCoordinate(x); y=pixelCoordinate(y); width=pixelCoordinate(width); height=pixelCoordinate(height);
+                        if (width<0) { x+=width; width=-width; }
+                        if (height<0) { y+=height; height=-height; }
+                    }
+                    const size=host.canvasSize(canvas[ID]),cw=size[0],ch=size[1];
+                    const left=Math.max(x,0,-dx), right=Math.min(x+width,iw,cw-dx);
+                    const top=Math.max(y,0,-dy), bottom=Math.min(y+height,ih,ch-dy);
+                    const data=host.imageDataBytes(image,space);
+                    if (right<=left || bottom<=top) return;
+                    const buf=ensurePixels(cw,ch);
+                    if (!dx && !dy && iw===cw && left===0 && right===cw && top===0 && bottom===ih)
+                        buf.set(data);
+                    else for (let row=top;row<bottom;row++)
+                        buf.set(data.subarray((row*iw+left)*4,(row*iw+right)*4),((dy+row)*cw+dx+left)*4);
+                },
+            });
             return this._ctx2d;
         }
         toBlob(callback, type = 'image/png') {
@@ -3244,7 +3318,12 @@
         }
     }
     class HTMLFormElement extends HTMLElement {}
-    class HTMLCanvasElement extends HTMLElement {}
+    class HTMLCanvasElement extends HTMLElement {
+        get width() { return host.canvasSize(this[ID])[0]; }
+        set width(value) { super.width = value; }
+        get height() { return host.canvasSize(this[ID])[1]; }
+        set height(value) { super.height = value; }
+    }
     class HTMLIFrameElement extends HTMLElement {}
 
     Object.defineProperties(HTMLElement.prototype, {
