@@ -2478,6 +2478,7 @@
                 }
                 const m = s.match(/rgba?\((\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
                 if (m) return [Number(m[1]), Number(m[2]), Number(m[3]), 255];
+                if (s === 'white') return [255, 255, 255, 255];
                 if (s === 'red') return [255, 0, 0, 255];
                 if (s === 'green' || s === 'lime') return [0, 255, 0, 255];
                 if (s === 'blue') return [0, 0, 255, 255];
@@ -2485,9 +2486,8 @@
             };
             const stylePixel = space === 'srgb' ? parseHexOrRgb : style =>
                 host.canvasPixelsIn(new Uint8Array(parseHexOrRgb(style)),1,1,'srgb',space);
-            const ensurePixels = () => {
-                const w = canvas.width;
-                const h = canvas.height;
+            const opaqueFrames = new WeakSet();
+            const ensurePixels = (w = canvas.width, h = canvas.height) => {
                 if (!canvas._pixels || canvas._pixels.length !== w * h * 4) {
                     canvas._pixels = new Uint8ClampedArray(w * h * 4);
                 }
@@ -2634,40 +2634,19 @@
                             sy *= scaleY; sh *= scaleY;
                         }
                     }
-                    const buf = ensurePixels();
-                    const u32 = new Uint32Array(buf.buffer);
-                    const srcU32 = new Uint32Array(srcPixels.buffer, srcPixels.byteOffset || 0, Math.floor(srcPixels.byteLength / 4));
-                    const cw = canvas.width;
-                    const ch = canvas.height;
-                    const x0 = Math.max(0, Math.floor(dx));
-                    const y0 = Math.max(0, Math.floor(dy));
-                    const x1 = Math.min(cw, Math.ceil(dx + dw));
-                    const y1 = Math.min(ch, Math.ceil(dy + dh));
-                    const midIdx = Math.floor(srcH / 2) * srcW + Math.floor(srcW / 2);
-                    const p20Idx = Math.min(srcU32.length - 1, Math.min(srcH - 1, 20) * srcW + Math.min(srcW - 1, 20));
-                    if (dx === 0 && dy === 0 && dw === cw && dh === ch && srcW === cw && srcH === ch && sx === 0 && sy === 0 && sw === srcW && sh === srcH) {
-                        u32.set(srcU32);
-                    } else if (sx === 0 && sy === 0 && sw === srcW && sh === srcH && srcU32.length > 0 && srcU32[0] === srcU32[midIdx] && srcU32[0] === srcU32[p20Idx] && srcU32[0] === srcU32[srcU32.length - 1]) {
-                        const packed = srcU32[midIdx];
-                        if (x0 === 0 && x1 === cw && y1 > y0) {
-                            u32.fill(packed, y0 * cw, y1 * cw);
-                        } else {
-                            for (let py = y0; py < y1; py++) {
-                                u32.fill(packed, py * cw + x0, py * cw + x1);
-                            }
-                        }
+                    const bufW = srcW, bufH = srcH;
+                    const cw = canvas.width, ch = canvas.height;
+                    const buf = ensurePixels(cw,ch);
+                    let bytes = new Uint8Array(srcPixels.buffer,srcPixels.byteOffset,srcPixels.byteLength);
+                    const dest = new Uint8Array(buf.buffer,buf.byteOffset,buf.byteLength);
+                    if (frame && opaqueFrames.has(imgSource) && dx === 0 && dy === 0 && dw === cw && dh === ch &&
+                        bufW === cw && bufH === ch && sx === 0 && sy === 0 && sw === srcW && sh === srcH) {
+                        dest.set(bytes);
                     } else {
-                        for (let py = y0; py < y1; py++) {
-                            const relY = (py + 0.5 - dy) / dh;
-                            const srcRow = Math.min(srcH - 1, Math.max(0, Math.floor(sy + relY * sh)));
-                            const rowBase = srcRow * srcW;
-                            const dstBase = py * cw;
-                            for (let px = x0; px < x1; px++) {
-                                const relX = (px + 0.5 - dx) / dw;
-                                const srcCol = Math.min(srcW - 1, Math.max(0, Math.floor(sx + relX * sw)));
-                                u32[dstBase + px] = srcU32[rowBase + srcCol];
-                            }
-                        }
+                        if (bytes.buffer === dest.buffer) bytes = bytes.slice();
+                        const opaque = host.canvasDrawPixels(bytes,dest,[bufW,bufH,cw,ch],
+                            [sx*bufW/srcW,sy*bufH/srcH,sw*bufW/srcW,sh*bufH/srcH],[dx,dy,dw,dh]);
+                        if (frame && opaque) opaqueFrames.add(imgSource);
                     }
                     if (srcUrl) {
                         recordOp(`drawImage|${dx}|${dy}|${dw}|${dh}|${srcUrl}`);

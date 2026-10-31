@@ -1967,6 +1967,7 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
             Some(out)
         })?,
     )?;
+    host.set("canvasDrawPixels", Function::new(ctx.clone(), crate::canvas_pixels::draw)?)?;
     host.set("frameRgba", Function::new(ctx.clone(), crate::video_color::rgba)?)?;
     host.set(
         "mp4VideoSize",

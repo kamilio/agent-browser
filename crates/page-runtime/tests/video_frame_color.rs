@@ -60,6 +60,18 @@ fn frame_copy_and_canvas_readback_match_reference_colors() {
             const original = new Uint8Array(upright.allocationSize());
             await upright.copyTo(original);
             check(original,[10,0,0,255,10,0,0,255,40,0,0,255,40,0,0,255]);
+            // Half-transparent red over half-transparent blue. An overlapping
+            // self-draw must read the original pixels before changing them.
+            const layers = new OffscreenCanvas(3,1), layer = layers.getContext('2d');
+            const base = layer.createImageData(3,1);
+            base.data.set([0,0,255,128,34,34,34,255,0,0,0,0]);layer.putImageData(base,0,0);
+            const overlay = new VideoFrame(Uint8Array.of(255,0,0,128,10,20,30,0),{
+                format:'RGBA',codedWidth:2,codedHeight:1,timestamp:0
+            });
+            layer.drawImage(overlay,0,0);
+            check(layer.getImageData(0,0,2,1).data,[170,0,85,192,34,34,34,255]);
+            layer.drawImage(layers,0,0,2,1,1,0,2,1);
+            check(layer.getImageData(2,0,1,1).data,[34,34,34,255]);
             // This P3 green is outside sRGB: routing a bitmap through sRGB loses it.
             const canvas = new OffscreenCanvas(1,1), wide=canvas.getContext('2d',{colorSpace:'display-p3'});
             const green = wide.createImageData(1,1); green.data.set([0,255,0,255]);

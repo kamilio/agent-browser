@@ -32,10 +32,9 @@
   82/82 offline with the VP9 MP4 supplied. Video elements now use the track's
   display dimensions. These tests do not verify decoded MP4 pixels. The separate
   RGB copy fixture passes 354/354 for sRGB and Display P3. The 10-bit
-  canvas midtone matches Chromium in sRGB and Display P3; fourteen VideoFrame fixtures
-  pass all 605 cases offline, including display sizing, rotation and flip in canvas
-  and bitmap draws, and copies that preserve coded pixel order. Across the other
-  four fixtures tested, alpha handling passes 16/22 and WebGL texture uploads 0/16.
+  canvas midtone matches Chromium in sRGB and Display P3; sixteen VideoFrame fixtures
+  pass all 627 cases offline, including rotation, image sources and alpha compositing.
+  The two WebGL texture upload fixtures remain at 0/16.
   On the MP4 build, 12,000 camera size reads fell from 275 to 206 ms. Live Zoom
   received both tones with 0 ms maximum gap, both camera tiles and a clean departure.
   The offline HTML runner passed 76/76 file-input, File API and drag-data

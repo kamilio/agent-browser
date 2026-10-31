@@ -208,8 +208,10 @@
                 (isOffscreen(data) || isBitmap(data) || video || data.tagName === 'CANVAS' || data.tagName === 'IMG')))
                 throw new TypeError('Expected a frame source');
             if (init.timestamp === undefined && !video) throw new TypeError('Missing frame timestamp');
-            let width = Number(raw ? init.codedWidth : video ? data.videoWidth : data.width);
-            let height = Number(raw ? init.codedHeight : video ? data.videoHeight : data.height);
+            const image = !raw && data.tagName === 'IMG' ? data._ensureDecodedImage(true) : null;
+            if (!raw && data.tagName === 'IMG' && !image) throw new DOMException('Undecoded image source','InvalidStateError');
+            let width = Number(raw ? init.codedWidth : video ? data.videoWidth : image?.width ?? data.width);
+            let height = Number(raw ? init.codedHeight : video ? data.videoHeight : image?.height ?? data.height);
             if (!raw && (!width || !height)) throw new DOMException('Empty image source','InvalidStateError');
             if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0)
                 throw new TypeError('Invalid frame dimensions');
@@ -229,7 +231,14 @@
                 visible = null;
             }
             const source = video ? data.srcObject?.getVideoTracks?.()[0]?._sourceCanvas : data;
-            const pixels = owned === frameResource ? init._pixels : !raw ? source?._pixels : null;
+            let pixels = owned === frameResource ? init._pixels : !raw ? image?.pixels ?? source?._pixels : null;
+            if (!raw && ((image?.pixelWidth ?? source?._pixelWidth ?? width) !== width ||
+                         (image?.pixelHeight ?? source?._pixelHeight ?? height) !== height)) {
+                const canvas = new OffscreenCanvas(width,height);
+                const ctx = canvas.getContext('2d',{colorSpace:source._pixelColorSpace ?? 'srgb'});
+                ctx.drawImage(source,0,0,width,height);
+                pixels = ctx.getImageData(0,0,width,height).data;
+            }
             if (!raw && format === 'RGBA') bytes = pixels ? new FrameBytes(pixels) : new FrameBytes(width*height*4);
             if (format.endsWith('X') && bytes) for (let i=3; i<bytes.length; i+=4) bytes[i]=255;
             const rgb = /^(RGB|BGR)/.test(format);
