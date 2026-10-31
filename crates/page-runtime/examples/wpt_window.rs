@@ -27,7 +27,7 @@ fn static_file(root: &Path, path: &Path) -> Result<PathBuf, Box<dyn Error>> {
         || file
             .file_name()
             .and_then(|n| n.to_str())
-            .is_some_and(|n| n.contains(".sub.") || n.ends_with(".py"))
+            .is_some_and(|n| n.contains(".sub.") || n.ends_with(".py") || n.ends_with(".asis"))
         || file
             .with_file_name(format!(
                 "{}.headers",
@@ -48,11 +48,12 @@ fn run(
 ) -> Result<bool, Box<dyn Error>> {
     let path = path.canonicalize()?;
     let name = path.strip_prefix(root)?.to_str().ok_or("non-UTF8 path")?;
+    if name.contains(".https.") {
+        return Err("HTTPS tests require a secure WPT server".into());
+    }
     let source = fs::read_to_string(static_file(root, &path)?)?;
     if name.ends_with(".html") || name.ends_with(".htm") {
-        if name.contains(".https.")
-            || (name.ends_with("-manual.html") || name.ends_with("-manual.htm"))
-        {
+        if name.ends_with("-manual.html") || name.ends_with("-manual.htm") {
             return Err("expected an automated HTTP window test".into());
         }
         let url = format!("http://web-platform.test/{name}");
@@ -223,6 +224,12 @@ fn run_page(
     )?;
     let mut elapsed = Duration::ZERO;
     loop {
+        if let Some(missing) = page.first_missing_offline_resource()? {
+            eprintln!(
+                "{url}: no offline response for {missing}; supply a static --resource or use the WPT HTTP server"
+            );
+            return Ok(false);
+        }
         if page.evaluate_to_string("typeof __wptResults", "report.js", timeout)? == "string" {
             println!(
                 "{url}: {}",
@@ -277,4 +284,28 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("WPT failures".into());
     }
     Ok(())
+}
+
+#[test]
+fn a_missing_fixture_cannot_pass_as_an_empty_response() {
+    let html = r#"<script>
+        const xhr = new XMLHttpRequest();
+        xhr.open("GET", "/empty.txt", false);
+        xhr.send();
+        globalThis.__wptOK = xhr.status === 200 && xhr.responseText === "";
+        globalThis.__wptResults = String(__wptOK);
+    </script>"#;
+    let run = |resources: &[(String, Vec<u8>)]| {
+        run_page(
+            "fixture.html",
+            html,
+            "",
+            resources,
+            &[],
+            Duration::from_secs(2),
+        )
+        .unwrap()
+    };
+    assert!(!run(&[]));
+    assert!(run(&[("/empty.txt".into(), Vec::new())]));
 }

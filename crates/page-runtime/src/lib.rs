@@ -789,6 +789,11 @@ impl PageRuntime {
         .map_err(RuntimeError::from)
     }
 
+    /// First URL served by the empty offline fallback instead of a registered resource.
+    pub fn first_missing_offline_resource(&self) -> Result<Option<String>, RuntimeError> {
+        self.with_dom(|dom| dom.first_missing_offline_resource.clone())
+    }
+
     pub fn register_virtual_response(
         &mut self,
         url: &str,

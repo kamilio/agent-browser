@@ -47,8 +47,14 @@
   SVG. Wrong-MIME PNG Blobs, closed bitmap draws and size overflow pass 9/9.
   In 12 alternating release runs, 12,000 cached PNG size reads took 19 ms
   versus 20 ms before; 600 draws stayed at 30 ms (medians). The SVG resize
-  reference render remains unverified. XHR passes 126/126 selected
-  lifecycle, event, method and header cases (previously 4/126). Fetch passes
+  reference render remains unverified. With three static fixtures, 35 of 318
+  top-level XHR pages pass offline (150 subtests); 158 requested missing fixtures,
+  27 reported assertion failures and 98 need other harness support or did not finish.
+  The offline runner now reports missing fixtures instead of counting empty fallback
+  responses as passes. The single-byte TextDecoder variant still passes 168/168;
+  its XHR variant needs the WPT server. Median times for 800 registered async XHRs
+  were 5 ms to send and 15 ms to finish (6/16 ms before, 11 alternating runs).
+  Fetch passes
   154/154 data URL and base64 cases (previously 2/154), with CSP enforced.
   XHR data URLs and Fetch Response init, error and static JSON pass 45/45
   offline (previously 15/45). Empty-body consumption passes 10/14; the four

@@ -91,6 +91,7 @@ pub struct DomState {
     pub modules: HashMap<String, String>,
     pub import_map: HashMap<String, String>,
     pub virtual_responses: HashMap<String, VirtualResponse>,
+    pub(crate) first_missing_offline_resource: Option<String>,
     pub local_storage: BTreeMap<String, String>,
     pub session_storage: BTreeMap<String, String>,
     pub storage_quota_code_units: usize,
@@ -125,6 +126,7 @@ impl DomState {
             modules: HashMap::new(),
             import_map: HashMap::new(),
             virtual_responses: HashMap::new(),
+            first_missing_offline_resource: None,
             local_storage: BTreeMap::new(),
             session_storage: BTreeMap::new(),
             storage_quota_code_units: 65_536,
@@ -2654,6 +2656,11 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                             resp_headers_raw,
                         ])
                     } else {
+                        if method_opt.is_some() {
+                            st.borrow_mut()
+                                .first_missing_offline_resource
+                                .get_or_insert_with(|| href.clone());
+                        }
                         Ok(vec![href, "200".to_owned(), String::new(), cookie_hdr])
                     }
                 },
