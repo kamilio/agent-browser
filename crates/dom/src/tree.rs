@@ -85,6 +85,7 @@ pub struct ControlState {
     pub indeterminate: bool,
     pub selected: Option<bool>,
     pub dirty_value: bool,
+    pub user_edited_value: bool,
     pub dirty_checked: bool,
     pub dirty_selected: bool,
     pub custom_validity: Option<String>,
@@ -184,6 +185,7 @@ impl DocumentNode {
         if let Some(default) = ty.and_then(reflected_input_default) {
             self.control.value = Some(self.input_attribute("value").unwrap_or(default).to_owned());
             self.control.dirty_value = false;
+            self.control.user_edited_value = false;
             return;
         }
         let raw = if use_current {
@@ -909,6 +911,7 @@ impl DocumentTree {
         if file_mode_changed {
             node_mut.control.value = value.eq_ignore_ascii_case("file").then(String::new);
             node_mut.control.dirty_value = false;
+            node_mut.control.user_edited_value = false;
         }
         if let Some(index) = index {
             node_mut.attributes[index].1 = value.to_owned();
@@ -1031,6 +1034,7 @@ impl DocumentTree {
             if node.tag_name == "input" {
                 if name == "type" && value.eq_ignore_ascii_case("file") {
                     node.control.dirty_value = false;
+                    node.control.user_edited_value = false;
                 }
                 let ty = node.input_attribute("type").unwrap_or("text");
                 if name == "type"
@@ -1369,13 +1373,6 @@ impl DocumentTree {
                 if let Some(text_id) = new_text_node {
                     self.append(id, text_id)?;
                 }
-                if let Some(node_mut) = self.nodes.get_mut(&id)
-                    && node_mut.is_html_element()
-                    && node_mut.tag_name == "textarea"
-                    && !node_mut.control.dirty_value
-                {
-                    node_mut.control.value = Some(text.to_owned());
-                }
                 self.revision += 1;
                 Ok(())
             }
@@ -1649,6 +1646,17 @@ impl DocumentTree {
         Ok(by_name)
     }
 
+    pub fn child_text_content(&self, id: NodeId) -> Result<String, DomError> {
+        Ok(self
+            .get(id)?
+            .children
+            .iter()
+            .map(|id| &self.nodes[id])
+            .filter(|node| node.kind == NodeKind::Text)
+            .map(|node| node.data.as_str())
+            .collect())
+    }
+
     pub fn control_value(&self, id: NodeId) -> Result<String, DomError> {
         let node = self.get(id)?;
         if let Some(ref val) = node.control.value {
@@ -1659,7 +1667,14 @@ impl DocumentTree {
                 "input" | "button" | "data" | "meter" | "param" => {
                     return Ok(node.get_attribute("value").unwrap_or("").to_owned());
                 }
-                "textarea" => return self.text_content(id),
+                "textarea" => {
+                    let text = self.child_text_content(id)?;
+                    return Ok(if text.contains('\r') {
+                        text.replace("\r\n", "\n").replace('\r', "\n")
+                    } else {
+                        text
+                    });
+                }
                 "option" => {
                     if let Some(attr) = node.get_attribute("value") {
                         return Ok(attr.to_owned());
@@ -1704,6 +1719,12 @@ impl DocumentTree {
     pub fn reset_input_value(&mut self, id: NodeId) -> Result<(), DomError> {
         let node = self.get_mut(id)?;
         node.control.dirty_value = false;
+        node.control.user_edited_value = false;
+        if node.tag_name == "textarea" {
+            node.control.value = None;
+            self.revision += 1;
+            return Ok(());
+        }
         let ty = node.input_attribute("type").unwrap_or("");
         if ty.eq_ignore_ascii_case("file") {
             node.control.value = Some(String::new());
@@ -1715,6 +1736,15 @@ impl DocumentTree {
     }
 
     pub fn set_control_value(&mut self, id: NodeId, value: &str) -> Result<(), DomError> {
+        self.change_control_value(id, value, false)
+    }
+
+    pub fn change_control_value(
+        &mut self,
+        id: NodeId,
+        value: &str,
+        user_edit: bool,
+    ) -> Result<(), DomError> {
         let node_mut = self.get_mut(id)?;
         node_mut.control.value = Some(
             if node_mut.tag_name == "input" && node_mut.is_html_element() {
@@ -1725,10 +1755,13 @@ impl DocumentTree {
                     return self.set_attribute_ns(id, None, "value", value);
                 }
                 node_mut.sanitize_input_value(ty, value)
+            } else if node_mut.tag_name == "textarea" && value.contains('\r') {
+                value.replace("\r\n", "\n").replace('\r', "\n")
             } else {
                 value.to_owned()
             },
         );
+        node_mut.control.user_edited_value = user_edit;
         node_mut.control.dirty_value = true;
         self.revision += 1;
         Ok(())

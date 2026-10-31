@@ -1230,6 +1230,10 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
                             .map_err(|e| throw_dom_err(&ctx, e))?
                             .data
                             .clone()),
+                        "getChildText" => dom
+                            .tree
+                            .child_text_content(nid)
+                            .map_err(|e| throw_dom_err(&ctx, e)),
                         "getText" => dom
                             .tree
                             .text_content(nid)
@@ -1424,22 +1428,61 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
         )?;
     }
 
-    {
+    for (name, user_edit) in [("setControlValue", false), ("editControlValue", true)] {
         let st = state.clone();
         host.set(
-            "setControlValue",
+            name,
             Function::new(
                 ctx.clone(),
                 move |ctx: Ctx<'_>, id: i64, val: String| -> JsResult<()> {
                     st.borrow_mut()
                         .tree
-                        .set_control_value(NodeId(id as u64), &val)
+                        .change_control_value(NodeId(id as u64), &val, user_edit)
                         .map_err(|e| throw_dom_err(&ctx, e))
                 },
             )?,
         )?;
     }
 
+    {
+        let st = state.clone();
+        host.set(
+            "controlLengthLimit",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, id: i64, attr: String| -> JsResult<i32> {
+                    let dom = st.borrow();
+                    let node = dom
+                        .tree
+                        .get(NodeId(id as u64))
+                        .map_err(|e| throw_dom_err(&ctx, e))?;
+                    Ok(node.control_length_limit(&attr).map_or(-1, |n| n as i32))
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "controlLengthValidity",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: i64| -> JsResult<u8> {
+                let dom = st.borrow();
+                let id = NodeId(id as u64);
+                let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                if !node.control.user_edited_value {
+                    return Ok(0);
+                }
+                let value = dom
+                    .tree
+                    .control_value(id)
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                let flags = agent_browser_dom::evaluate_control_length_validity(
+                    &dom.tree, id, &value, true,
+                );
+                Ok(u8::from(flags.too_short) | (u8::from(flags.too_long) << 1))
+            })?,
+        )?;
+    }
     {
         let st = state.clone();
         host.set(

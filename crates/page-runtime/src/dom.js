@@ -1921,10 +1921,9 @@
                 (t === 'email' && !host.validEmail(val, this.multiple)) ||
                 (t === 'url' && !host.parseURL(val, null))
             );
-            const minLenAttr = this.getAttribute('minlength');
-            const maxLenAttr = this.getAttribute('maxlength');
-            const tooShort = !disabled && minLenAttr !== null && val.length > 0 && val.length < Number(minLenAttr);
-            const tooLong = !disabled && maxLenAttr !== null && val.length > Number(maxLenAttr);
+            const lengths = host.controlLengthValidity(this[ID]);
+            const tooShort = Boolean(lengths & 1);
+            const tooLong = Boolean(lengths & 2);
             const patternAttr = this.getAttribute('pattern');
             let patternMismatch = false;
             if (patternAttr !== null && val.length > 0 && /^(?:text|search|tel|url|email|password)$/.test(t)) {
@@ -2051,7 +2050,8 @@
                         ctrl._selectionStart = ctrl._selectionEnd = ctrl.value.length;
                     }
                 } else if (ctrl.localName === 'textarea') {
-                    ctrl.value = ctrl.textContent || '';
+                    host.resetInputValue(ctrl[ID]);
+                    ctrl._selectionStart = ctrl._selectionEnd = ctrl.value.length;
                 } else if (ctrl.localName === 'select') {
                     const opts = ctrl.options;
                     let found = false;
@@ -3174,31 +3174,25 @@
     class HTMLTextAreaElement extends HTMLElement {
         get value() { return host.getControlValue(this[ID]); }
         set value(v) {
-            const str = String(v ?? '');
-            host.setControlValue(this[ID], str);
-            this._selectionStart = str.length;
-            this._selectionEnd = str.length;
+            host.setControlValue(this[ID], String(v ?? ''));
+            this._selectionStart = this._selectionEnd = undefined;
         }
-        get defaultValue() { return this.textContent ?? ''; }
+        get defaultValue() { return host.getContent(this[ID], 'getChildText'); }
         set defaultValue(v) { this.textContent = String(v ?? ''); }
-        get maxLength() {
-            const v = this.getAttribute("maxlength");
-            const n = v !== null ? Number(v) : -1;
-            return Number.isFinite(n) && n >= 0 ? n : -1;
-        }
-        set maxLength(v) {
-            this.setAttribute("maxlength", String(v));
-        }
-        get minLength() {
-            const v = this.getAttribute("minlength");
-            const n = v !== null ? Number(v) : -1;
-            return Number.isFinite(n) && n >= 0 ? n : -1;
-        }
-        set minLength(v) {
-            this.setAttribute("minlength", String(v));
-        }
     }
     for (const proto of [HTMLInputElement.prototype, HTMLTextAreaElement.prototype]) {
+        for (const prop of ['maxLength', 'minLength']) {
+            const attr = prop.toLowerCase();
+            Object.defineProperty(proto, prop, {
+                configurable: true, enumerable: true,
+                get() { return host.controlLengthLimit(this[ID], attr); },
+                set(v) {
+                    const n = v | 0;
+                    if (n < 0) throw new DOMException('Length must be nonnegative', 'IndexSizeError');
+                    this.setAttribute(attr, String(n));
+                },
+            });
+        }
         Object.defineProperty(proto, 'readOnly', {
             configurable: true, enumerable: true,
             get() { return this.hasAttribute('readonly'); },
@@ -3492,6 +3486,19 @@
         nodeCache.set(id, obj);
         return obj;
     }
+    globalThis.__agentBrowserEditText = function(el, text, start, end) {
+        if (el.disabled || el.readOnly || (el.localName !== 'textarea' &&
+            !(el.localName === 'input' && /^(text|search|url|email|tel|password|number)$/.test(el.type)))) return false;
+        const value = el.value;
+        const limit = el.type === 'number' ? -1 : el.maxLength;
+        if (limit >= 0 && text.length > Math.max(0, limit - value.length + end - start)) {
+            text = text.slice(0, Math.max(0, limit - value.length + end - start)).replace(/[\uD800-\uDBFF]$/, '');
+            if (!text) return false;
+        }
+        host.editControlValue(el[ID], value.slice(0, start) + text + value.slice(end));
+        if (!selectionUnavailable(el)) el.setSelectionRange(start + text.length, start + text.length);
+        return true;
+    };
     globalThis.__ab_getNodeById = wrapNode;
 
     Object.setPrototypeOf(globalThis, EventTarget.prototype);

@@ -946,12 +946,6 @@ fn build_tree(
                     .rposition(|e| tag_names[e.tag_index].eq_ignore_ascii_case(&name))
                 {
                     if pos > 0 || !is_fragment {
-                        let popped_id = stack[pos].id;
-                        if name == "textarea"
-                            && let Ok(text) = tree.text_content(popped_id)
-                        {
-                            let _ = tree.set_control_value(popped_id, &text);
-                        }
                         let min_keep = usize::from(!is_fragment && pos == 0);
                         stack.truncate(pos.max(min_keep));
                     }

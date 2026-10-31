@@ -34,9 +34,10 @@
   selection applicability passed 48/48. Number, range, date, week, local datetime,
   URL and password fixtures passed. Numeric/date conversion and stepping now pass all
   334 cases in 24 offline input fixtures. All 680 cases in 20 validation and selector
-  fixtures pass, including the 163 numeric constraint cases. Five textarea length
-  cases still fail; trusted user edits need separate tracking and WebDriver checks. Length-tracking views,
-  growable shared memory, stream transfer, error stack slots, cross-realm,
+  fixtures pass, including the 163 numeric constraint cases. All 934 cases in 27
+  offline form fixtures pass. Native keyboard edits enforce text length limits;
+  the textarea WebDriver test remains unverified. The separate emoji paste test
+  fails because document.execCommand is missing. Length-tracking views, growable shared memory, stream transfer, error stack slots, cross-realm,
   IDL and HTTP checks remain open.
 
 - Zoom guest host-end (7939/reason 8) drains the publisher and recorder before

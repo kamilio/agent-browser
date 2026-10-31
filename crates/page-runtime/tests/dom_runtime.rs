@@ -656,8 +656,8 @@ fn validates_html5_form_constraints_validity_state_and_invalid_events() {
         }
 
         nameInput.value = 'Al';
-        if (!nameInput.validity.tooShort) {
-            throw Error('Expected tooShort when length < 3');
+        if (nameInput.validity.tooShort) {
+            throw Error('Script assignment must not trigger minlength');
         }
 
         nameInput.value = 'Alice';

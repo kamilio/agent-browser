@@ -1206,6 +1206,21 @@ impl PageRuntime {
             let tag = tree.get(element)?.tag_name.clone();
             if is_editable && !matches!(tag.as_str(), "input" | "textarea" | "select") {
                 tree.set_text_content(element, value)?;
+            } else if matches!(tag.as_str(), "input" | "textarea") {
+                let node = tree.get(element)?;
+                let mut end = value.len();
+                if node.has_text_length_limits()
+                    && let Some(mut remaining) = node.control_length_limit("maxlength")
+                {
+                    for (index, c) in value.char_indices() {
+                        if c.len_utf16() > remaining {
+                            end = index;
+                            break;
+                        }
+                        remaining -= c.len_utf16();
+                    }
+                }
+                tree.change_control_value(element, &value[..end], true)?;
             } else {
                 tree.set_control_value(element, value)?;
                 let _ = tree.set_attribute(element, "value", value);

@@ -1339,6 +1339,70 @@ fn sync_zoom_rwg_video_state(state: &mut CdpEngineState) {
 }
 
 #[cfg(test)]
+mod length_edit_tests {
+    use super::*;
+
+    #[test]
+    fn length_validity_follows_keyboard_edits_and_listener_assignments() {
+        let mut state = CdpEngineState::default();
+        let session = &mut state.targets.get_mut("page-1").unwrap().session;
+        session
+            .navigate_html(
+                "https://example.test/",
+                "<form><textarea minlength=5></textarea><input value=seed minlength=4></form>",
+            )
+            .unwrap();
+        session.evaluate("globalThis.t=document.querySelector('textarea'); t.focus(); globalThis.log=[]; t.oninput=()=>{t.defaultValue=t.value; log.push(t.validity.tooShort && t.matches(':invalid'));}").unwrap();
+        let key = |state: &mut CdpEngineState, request: &str| {
+            handle_cdp_ws_rpc("/devtools/page/page-1", request, "localhost", state);
+        };
+        key(
+            &mut state,
+            r#"{"id":1,"method":"Input.insertText","params":{"text":"ab"}}"#,
+        );
+        key(
+            &mut state,
+            r#"{"id":2,"method":"Input.dispatchKeyEvent","params":{"type":"keyDown","key":"Enter"}}"#,
+        );
+        key(
+            &mut state,
+            r#"{"id":3,"method":"Input.dispatchKeyEvent","params":{"type":"keyDown","key":"x","text":"x"}}"#,
+        );
+        let session = &mut state.targets.get_mut("page-1").unwrap().session;
+        session.evaluate(r#"if (t.value !== 'ab\nx' || log.join() !== 'true,true,true') throw Error('keyboard: '+t.value+' '+log);
+            t.maxLength=2; if (!t.validity.tooLong) throw Error('lowered maximum');
+            t.oninput=()=>{t.value='x'};"#).unwrap();
+        key(
+            &mut state,
+            r#"{"id":4,"method":"Input.dispatchKeyEvent","params":{"type":"keyDown","key":"Backspace"}}"#,
+        );
+        let session = &mut state.targets.get_mut("page-1").unwrap().session;
+        session
+            .evaluate(
+                r#"if (t.value !== 'x' || !t.matches(':valid')) throw Error('listener assignment');
+            t.setRangeText('y',0,1); t.dispatchEvent(new InputEvent('input'));
+            if (t.validity.tooShort) throw Error('synthetic edit');
+            t.form.reset(); t.replaceChildren('q');
+            if(t.value !== 'q' || !t.validity.valid) throw Error('reset');
+            globalThis.i=document.querySelector('input'); i.maxLength=3; i.value=''; i.focus();"#,
+            )
+            .unwrap();
+        key(
+            &mut state,
+            r#"{"id":5,"method":"Input.insertText","params":{"text":"😀😀"}}"#,
+        );
+        let session = &mut state.targets.get_mut("page-1").unwrap().session;
+        session
+            .evaluate(
+                "if (i.value !== '😀' || !i.validity.tooShort) throw Error('truncation '+i.value)",
+            )
+            .unwrap();
+        session.fill("input", "abcde").unwrap();
+        session.evaluate("if (i.value !== 'abc' || !i.matches(':invalid') || i.defaultValue !== 'seed') throw Error('fill')").unwrap();
+    }
+}
+
+#[cfg(test)]
 mod roster_sync_tests {
     use super::*;
 
@@ -3884,9 +3948,11 @@ fn handle_cdp_ws_rpc(
                                 if (el.isContentEditable) {{
                                     el.textContent = {text:?};
                                 }} else if (typeof el.setRangeText === "function" && typeof el.selectionStart === "number") {{
-                                    el.setRangeText({text:?}, el.selectionStart, el.selectionEnd, "end");
+                                    if (!__agentBrowserEditText(el, {text:?}, el.selectionStart, el.selectionEnd)) return false;
                                 }} else {{
-                                    el.value = {text:?};
+                                    if (el.tagName === "INPUT") {{
+                                        if (!__agentBrowserEditText(el, {text:?}, 0, el.value.length)) return false;
+                                    }} else el.value = {text:?};
                                 }}
                                 el.dispatchEvent(new InputEvent("input", {{ data: {text:?}, inputType: "insertText", bubbles: true, __trusted: true }}));
                                 el.dispatchEvent(new Event("change", {{ bubbles: true, __trusted: true }}));
@@ -4096,10 +4162,10 @@ fn handle_cdp_ws_rpc(
                                         const s = el.selectionStart;
                                         const e = el.selectionEnd;
                                         if (s < e) {{
-                                            el.setRangeText("", s, e, "end");
+                                            if (!__agentBrowserEditText(el, "", s, e)) return false;
                                             el.dispatchEvent(new InputEvent("input", {{ inputType: "deleteContentBackward", bubbles: true, __trusted: true }}));
                                         }} else if (s > 0) {{
-                                            el.setRangeText("", s - 1, s, "end");
+                                            if (!__agentBrowserEditText(el, "", s - (/[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(el.value.slice(0, s)) ? 2 : 1), s)) return false;
                                             el.dispatchEvent(new InputEvent("input", {{ inputType: "deleteContentBackward", bubbles: true, __trusted: true }}));
                                         }}
                                     }} else if (isPrintableText && !(mods & 7) && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) {{
@@ -4107,8 +4173,7 @@ fn handle_cdp_ws_rpc(
                                         el.dispatchEvent(bEv);
                                         if (!bEv.defaultPrevented) {{
                                             if (el.isContentEditable) el.textContent = (el.textContent || "") + {text_val:?};
-                                            else if (typeof el.setRangeText === "function") el.setRangeText({text_val:?}, el.selectionStart, el.selectionEnd, "end");
-                                            else el.value = (el.value || "") + {text_val:?};
+                                            else if (!__agentBrowserEditText(el, {text_val:?}, el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length)) return false;
                                             el.dispatchEvent(new InputEvent("input", {{ data: {text_val:?}, inputType: "insertText", bubbles: true, __trusted: true }}));
                                         }}
                                     }} else if ({key_name:?} === "Enter") {{
@@ -4122,12 +4187,12 @@ fn handle_cdp_ws_rpc(
                                                 el.value = "";
                                                 el.dispatchEvent(new Event("input", {{ bubbles: true, __trusted: true }}));
                                             }}
-                                        }} else if (!kd.defaultPrevented && (el.tagName === "TEXTAREA" || el.isContentEditable)) {{
+                                        }} else if (el.tagName === "TEXTAREA" || el.isContentEditable) {{
                                             const bEv = new InputEvent("beforeinput", {{ data: "\n", inputType: "insertLineBreak", bubbles: true, cancelable: true, __trusted: true }});
                                             el.dispatchEvent(bEv);
                                             if (!bEv.defaultPrevented) {{
                                                 if (el.isContentEditable) el.textContent = (el.textContent || "") + "\n";
-                                                else el.value = (el.value || "") + "\n";
+                                                else if (!__agentBrowserEditText(el, "\n", el.selectionStart, el.selectionEnd)) return false;
                                                 el.dispatchEvent(new InputEvent("input", {{ data: "\n", inputType: "insertLineBreak", bubbles: true, __trusted: true }}));
                                             }}
                                         }}

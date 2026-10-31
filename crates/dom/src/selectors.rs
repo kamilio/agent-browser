@@ -1244,8 +1244,12 @@ fn matches_simple(
             "defined" => !node.tag_name.contains('-'),
             "valid" | "invalid" => {
                 tree.will_validate(element)
-                    && crate::evaluate_full_control_validity(tree, element, false)
-                        .is_ok_and(|v| v.valid == (name == "valid"))
+                    && crate::evaluate_full_control_validity(
+                        tree,
+                        element,
+                        node.control.user_edited_value,
+                    )
+                    .is_ok_and(|v| v.valid == (name == "valid"))
             }
             "in-range" | "out-of-range" => {
                 if node.tag_name != "input" || !tree.will_validate(element) {

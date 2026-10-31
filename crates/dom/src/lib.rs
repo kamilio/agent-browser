@@ -320,19 +320,44 @@ pub struct ControlLengthValidity {
     pub too_short: bool,
 }
 
-fn parse_non_negative_length_attr(raw: Option<&str>) -> Option<usize> {
-    let s = raw?.trim_start();
-    let prefix: String = s
-        .chars()
-        .enumerate()
-        .take_while(|&(i, c)| c.is_ascii_digit() || (i == 0 && (c == '+' || c == '-')))
-        .map(|(_, c)| c)
-        .collect();
-    if prefix.is_empty() || prefix == "+" || prefix == "-" {
-        return None;
+impl DocumentNode {
+    pub fn control_length_limit(&self, attr: &str) -> Option<usize> {
+        let s = self
+            .input_attribute(attr)?
+            .trim_start_matches([' ', '\t', '\r', '\n', '\x0c']);
+        let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
+        let count = digits.bytes().take_while(u8::is_ascii_digit).count();
+        let n: i32 = digits[..count].parse().ok()?;
+        (!s.starts_with('-') || n == 0).then_some(n as usize)
     }
-    let val = prefix.parse::<i64>().ok()?;
-    if val < 0 { None } else { Some(val as usize) }
+
+    pub fn has_text_length_limits(&self) -> bool {
+        self.is_html_element()
+            && (self.tag_name == "textarea"
+                || (self.tag_name == "input"
+                    && !matches!(
+                        self.input_attribute("type")
+                            .unwrap_or("")
+                            .to_ascii_lowercase()
+                            .as_str(),
+                        "hidden"
+                            | "date"
+                            | "month"
+                            | "week"
+                            | "time"
+                            | "datetime-local"
+                            | "number"
+                            | "range"
+                            | "color"
+                            | "checkbox"
+                            | "radio"
+                            | "file"
+                            | "submit"
+                            | "image"
+                            | "reset"
+                            | "button"
+                    )))
+    }
 }
 
 /// Evaluates HTML5 `tooLong` (`maxlength`) and `tooShort` (`minlength`) in UTF-16 code units
@@ -357,30 +382,15 @@ pub fn evaluate_control_length_validity(
             too_short: false,
         };
     };
-    let applies = if node.tag_name.eq_ignore_ascii_case("textarea") {
-        true
-    } else if node.tag_name.eq_ignore_ascii_case("input") {
-        let itype = node
-            .get_attribute("type")
-            .unwrap_or("text")
-            .trim()
-            .to_ascii_lowercase();
-        matches!(
-            itype.as_str(),
-            "text" | "search" | "tel" | "url" | "email" | "password"
-        )
-    } else {
-        false
-    };
-    if !applies {
+    if !node.has_text_length_limits() {
         return ControlLengthValidity {
             too_long: false,
             too_short: false,
         };
     }
     let len_utf16 = value.encode_utf16().count();
-    let max_len = parse_non_negative_length_attr(node.get_attribute("maxlength"));
-    let min_len = parse_non_negative_length_attr(node.get_attribute("minlength"));
+    let max_len = node.control_length_limit("maxlength");
+    let min_len = node.control_length_limit("minlength");
     ControlLengthValidity {
         too_long: max_len.is_some_and(|mx| len_utf16 > mx),
         too_short: min_len.is_some_and(|mn| len_utf16 > 0 && len_utf16 < mn),
