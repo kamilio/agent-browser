@@ -17,9 +17,16 @@
   performance. At WPT `b05966edb580`, the browser passed all 2,024 constructor,
   setter, origin, query, static method, JSON and setter-whitespace subtests
   exercised on the local HTTP server. IDNA passed 2,669/2,676. With local
-  fixtures, anchor/area setters passed 557/557 and ASCII hosts passed 784/784;
-  anchor parsing and origin still reject two unpaired-surrogate cases. HTTP
-  revalidation, worker, reference rendering, WebDriver and full-suite performance remain open.
+  fixtures, anchor parsing, origin and anchor/area setters now pass all 1,883
+  assertions across ten test variants (1,881 before). Content attributes retain
+  lone UTF-16 surrogates; URL parsing replaces them. ASCII hosts passed 784/784.
+  In 27 paired runs, attribute reads/writes took 81.26 vs 81.77 ms and cloning
+  with serialization took 46.88 vs 47.36 ms. Hyperlink updates took 56.45 vs
+  56.35 ms (paired 95% interval −0.01 to +0.20 ms). On eight adjacent DOM
+  attribute pages the same 32/85 cases pass; live Attr/NamedNodeMap behavior
+  and attribute-name validation remain incomplete. Zoom captured both cameras and
+  3.98/4.00 audible seconds with zero measured gaps, verified departure and exits.
+  HTTP revalidation, worker, reference rendering, WebDriver and full-suite performance remain open.
   The Zoom candidate passed two-way tone continuity, both camera tiles and
   receiver-verified departure after guarding video decoder startup.
   Offline window encoding tests passed 11,289/11,290 TextEncoder/TextDecoder

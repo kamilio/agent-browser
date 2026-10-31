@@ -53,3 +53,43 @@ fn namespaced_svg_attributes_survive_replacement_cloning_and_parsing() {
         if (parsed.getAttributeNS(ns, 'href') !== '#copied') throw Error('Cross-tree parsing lost namespace');
     "##, "attribute-namespaces.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn content_attributes_preserve_utf16_while_hyperlinks_parse_scalar_values() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<body></body>",
+        "https://attributes.example/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(r#"
+        for (const tag of ['a', 'area']) {
+            const el = document.createElement(tag), value = '/\ud800"&\udfff';
+            el.setAttribute('earlier', '1');
+            el.setAttribute('HREF', value);
+            el.setAttributeNS('urn:test', 'p:title', '\udfff');
+            if (el.getAttribute('HrEf') !== value || el.getAttributeNS(null, 'href') !== value ||
+                el.attributes.getNamedItem('href').nodeValue !== value) throw Error('lost DOMString');
+            if (el.href !== 'https://attributes.example/%EF%BF%BD%22&%EF%BF%BD') throw Error('URL: '+el.href);
+            el.removeAttribute('earlier');
+            const clone = el.cloneNode(true);
+            if (!clone.isEqualNode(el) || !clone.outerHTML.includes('href="/\ud800&quot;&amp;\udfff"'))
+                throw Error('clone/serialization');
+            if (clone.getAttributeNS('urn:test','title') !== '\udfff') throw Error('namespace');
+            clone.setAttributeNS('urn:test', 'x:title', '\ud800');
+            if (clone.isEqualNode(el)) throw Error('compared replacement characters');
+            clone.setAttribute('href', value.toWellFormed());
+            if (clone.getAttribute('href') !== value.toWellFormed()) throw Error('stale original units');
+            el.href = value;
+            if (el.getAttribute('href') !== value.toWellFormed()) throw Error('IDL setter');
+            clone.removeAttributeNS('urn:test', 'title');
+            clone.setAttributeNS('urn:test', 'x:new', 'ok');
+            if (clone.getAttributeNS('urn:test', 'new') !== 'ok') throw Error('stale namespace value');
+        }
+    "#, "attribute-utf16.js", Duration::from_secs(2)).unwrap();
+}

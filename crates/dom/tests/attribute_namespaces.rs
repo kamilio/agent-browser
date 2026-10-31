@@ -44,3 +44,37 @@ fn namespace_attribute_updates_respect_quota_and_keep_duplicate_names_distinct()
     assert_eq!(tree.text_code_units(), 0);
     assert!(tree.get(element).unwrap().attribute_namespaces.is_empty());
 }
+
+#[test]
+fn utf16_attributes_preserve_quota_and_namespace_indices_across_copy() {
+    let url = "https://attributes.example/";
+    let mut src = DocumentTree::new(url, None).unwrap();
+    let node = src.create_element("div").unwrap();
+    let lone = [0xd800];
+    src.set_attribute_ns_utf16(node, Some("u"), "p:a", &lone)
+        .unwrap();
+
+    let mut dst = DocumentTree::new(
+        url,
+        Some(DocumentLimits {
+            max_text_code_units: 7,
+            ..DocumentLimits::default()
+        }),
+    )
+    .unwrap();
+    let dest = dst.create_element("div").unwrap();
+    dst.set_attribute(dest, "x", "1").unwrap();
+    dst.copy_attributes_from(dest, &src, node).unwrap();
+    assert_eq!(dst.text_code_units(), 7);
+    assert_eq!(dst.attribute_unpaired_units(dest, 1), Some(lone.as_slice()));
+    assert!(
+        dst.set_attribute_ns(dest, Some("u"), "q:a", "too long")
+            .is_err()
+    );
+    assert_eq!(dst.attribute_unpaired_units(dest, 1), Some(lone.as_slice()));
+    dst.remove_attribute(dest, "x").unwrap();
+    assert_eq!(dst.attribute_unpaired_units(dest, 0), Some(lone.as_slice()));
+    dst.set_attribute_ns(dest, Some("u"), "q:a", "�").unwrap();
+    assert_eq!(dst.attribute_unpaired_units(dest, 0), None);
+    assert_eq!(dst.text_code_units(), 5);
+}

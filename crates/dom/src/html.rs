@@ -1514,6 +1514,10 @@ impl HtmlOutput {
                 self.escaped(data, false)
             };
         };
+        self.wide_data(units, raw, false)
+    }
+
+    fn wide_data(&mut self, units: &[u16], raw: bool, attribute: bool) -> Result<(), DomError> {
         self.remaining = self
             .remaining
             .checked_sub(units.len())
@@ -1525,7 +1529,7 @@ impl HtmlOutput {
             wide.extend_from_slice(units);
         } else {
             for &unit in units {
-                let Some(entity) = html_entity(unit.into(), false) else {
+                let Some(entity) = html_entity(unit.into(), attribute) else {
                     wide.push(unit);
                     continue;
                 };
@@ -1650,7 +1654,11 @@ pub fn serialize_html_dom_string(
                                     out.append(name)?;
                                 }
                                 out.append("=\"")?;
-                                out.escaped(val, true)?;
+                                if let Some(units) = tree.attribute_unpaired_units(id, index) {
+                                    out.wide_data(units, false, true)?;
+                                } else {
+                                    out.escaped(val, true)?;
+                                }
                                 out.append("\"")?;
                             }
                             out.append(">")?;

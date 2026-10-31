@@ -3471,6 +3471,7 @@
     class HTMLFrameSetElement extends HTMLElement {}
     class HTMLAnchorElement extends HTMLElement {}
     class HTMLAreaElement extends HTMLElement {}
+    const scalarHref = Function.prototype.call.bind(String.prototype.toWellFormed);
     const hyperlinkCache = new WeakMap();
     function hyperlink(element) {
         const raw = element.getAttributeNS(null, 'href');
@@ -3487,11 +3488,11 @@
             configurable: true, enumerable: true,
             get() {
                 const link = hyperlink(this);
-                return link.url ? link.url[field] : field === 'href' ? (link.raw ?? '') : field === 'protocol' ? ':' : '';
+                return link.url ? link.url[field] : field === 'href' ? scalarHref(link.raw ?? '') : field === 'protocol' ? ':' : '';
             }
         };
         if (field !== 'origin') descriptor.set = function(value) {
-            const v = `${value}`.toWellFormed();
+            const v = scalarHref(`${value}`);
             if (field === 'href') { this.setAttribute('href', v); return; }
             const link = hyperlink(this);
             if (link.url) this.setAttribute('href', host.parseURL(link.url.href, null, field, v).href);

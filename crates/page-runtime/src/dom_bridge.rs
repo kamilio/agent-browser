@@ -976,6 +976,42 @@ fn js_utf16<'js>(ctx: Ctx<'js>, units: &[u16]) -> JsResult<rquickjs::Value<'js>>
     }
 }
 
+fn js_attribute<'js>(
+    ctx: &Ctx<'js>,
+    tree: &DocumentTree,
+    node: &agent_browser_dom::DocumentNode,
+    index: usize,
+) -> JsResult<rquickjs::Value<'js>> {
+    if let Some(units) = tree.attribute_unpaired_units(node.id, index) {
+        js_utf16(ctx.clone(), units)
+    } else {
+        Ok(rquickjs::String::from_str(ctx.clone(), &node.attributes[index].1)?.into_value())
+    }
+}
+
+fn set_js_attribute<'js>(
+    ctx: &Ctx<'js>,
+    tree: &mut DocumentTree,
+    id: NodeId,
+    ns: Option<&str>,
+    name: &str,
+    value: rquickjs::String<'js>,
+    namespaced: bool,
+) -> JsResult<()> {
+    let buffer = value.clone().to_cstring()?;
+    // Keep the QuickJS buffer alive for the native write. It can contain WTF-8.
+    let bytes = unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), buffer.len()) };
+    match std::str::from_utf8(bytes) {
+        Ok(value) if namespaced => tree.set_attribute_ns(id, ns, name, value),
+        Ok(value) => tree.set_attribute(id, name, value),
+        Err(_) if namespaced => {
+            tree.set_attribute_ns_utf16(id, ns, name, &unpaired_units(ctx, &value)?)
+        }
+        Err(_) => tree.set_attribute_utf16(id, name, &unpaired_units(ctx, &value)?),
+    }
+    .map_err(|e| throw_dom_err(ctx, e))
+}
+
 fn js_node_data<'js>(
     ctx: Ctx<'js>,
     tree: &DocumentTree,
@@ -1069,11 +1105,16 @@ fn encode_target_id(target: EventTargetId) -> i64 {
 // Store the resulting strings in QuickJS so retained URLs count against the page heap.
 fn parse_page_url<'js>(
     ctx: Ctx<'js>,
-    input: String,
+    input: rquickjs::String<'js>,
     base: Option<String>,
     field: rquickjs::function::Opt<String>,
     value: rquickjs::function::Opt<String>,
 ) -> JsResult<Option<Object<'js>>> {
+    let input = match input.to_string() {
+        Ok(text) => text,
+        Err(JsError::Utf8(_)) => String::from_utf16_lossy(&unpaired_units(&ctx, &input)?),
+        Err(error) => return Err(error),
+    };
     let Ok(mut url) = ada_url::Url::parse(input, base.as_deref()) else {
         return Ok(None);
     };
@@ -1414,7 +1455,11 @@ pub fn install_dom_bindings<'js>(
                                     a.attribute_namespace(index),
                                     a.attribute_local_name(index),
                                 );
-                                other.is_none_or(|other| b.attributes[other].1 != *value)
+                                other.is_none_or(|other| {
+                                    b.attributes[other].1 != *value
+                                        || dom.tree.attribute_unpaired_units(left, index)
+                                            != dom.tree.attribute_unpaired_units(right, other)
+                                })
                             })
                             || a.children.len() != b.children.len()
                         {
@@ -1985,11 +2030,10 @@ pub fn install_dom_bindings<'js>(
             "getAttr",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, id: i64, name: String| -> JsResult<Option<String>> {
-                    st.borrow()
-                        .tree
-                        .get_attribute(NodeId(id as u64), &name)
-                        .map_err(|e| throw_dom_err(&ctx, e))
+                move |ctx: Ctx<'js>, id: i64, name: String| {
+                    let dom = st.borrow();
+                    let node = dom.tree.get(NodeId(id as u64)).map_err(|e| throw_dom_err(&ctx, e))?;
+                    node.attribute_index(&name).map(|i| js_attribute(&ctx, &dom.tree, node, i)).transpose()
                 },
             )?,
         )?;
@@ -2025,11 +2069,16 @@ pub fn install_dom_bindings<'js>(
             "setAttr",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, id: i64, name: String, val: String| -> JsResult<()> {
-                    st.borrow_mut()
-                        .tree
-                        .set_attribute(NodeId(id as u64), &name, &val)
-                        .map_err(|e| throw_dom_err(&ctx, e))
+                move |ctx: Ctx<'js>, id: i64, name: String, value: rquickjs::String<'js>| {
+                    set_js_attribute(
+                        &ctx,
+                        &mut st.borrow_mut().tree,
+                        NodeId(id as u64),
+                        None,
+                        &name,
+                        value,
+                        false,
+                    )
                 },
             )?,
         )?;
@@ -2076,31 +2125,34 @@ pub fn install_dom_bindings<'js>(
             "attrNS",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>,
+                move |ctx: Ctx<'js>,
                       op: String,
                       id: u64,
                       namespace: Option<String>,
                       name: String,
-                      value: String|
-                      -> JsResult<Option<String>> {
+                      value: rquickjs::String<'js>| {
                     let mut dom = st.borrow_mut();
+                    let id = NodeId(id);
+                    let ns = namespace.as_deref();
                     match op.as_str() {
-                        "get" => dom
-                            .tree
-                            .get_attribute_ns(NodeId(id), namespace.as_deref(), &name),
-                        "set" => dom
-                            .tree
-                            .set_attribute_ns(NodeId(id), namespace.as_deref(), &name, &value)
-                            .map(|_| None),
+                        "get" => {
+                            let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                            node.attribute_index_ns(ns, &name)
+                                .map(|i| js_attribute(&ctx, &dom.tree, node, i))
+                                .transpose()
+                        }
+                        "set" => set_js_attribute(&ctx, &mut dom.tree, id, ns, &name, value, true)
+                            .map(|()| None),
                         "remove" => dom
                             .tree
-                            .remove_attribute_ns(NodeId(id), namespace.as_deref(), &name)
-                            .map(|_| None),
-                        _ => Err(DomError::InvalidInput(
-                            "Unknown namespace attribute operation".to_owned(),
+                            .remove_attribute_ns(id, ns, &name)
+                            .map(|_| None)
+                            .map_err(|e| throw_dom_err(&ctx, e)),
+                        _ => Err(Exception::throw_type(
+                            &ctx,
+                            "Unknown namespace attribute operation",
                         )),
                     }
-                    .map_err(|error| throw_dom_err(&ctx, error))
                 },
             )?,
         )?;
@@ -2111,32 +2163,32 @@ pub fn install_dom_bindings<'js>(
             "attrInfo",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, id: u64| -> JsResult<Vec<Vec<String>>> {
+                move |ctx: Ctx<'js>, id: u64| {
                     let dom = st.borrow();
                     let node = dom
                         .tree
                         .get(NodeId(id))
                         .map_err(|error| throw_dom_err(&ctx, error))?;
-                    Ok(node
+                    node
                         .attributes
                         .iter()
                         .enumerate()
-                        .map(|(index, (name, value))| {
+                        .map(|(index, (name, _))| {
                             let namespace = node.attribute_namespace(index).unwrap_or("");
                             let prefix = if namespace.is_empty() {
                                 ""
                             } else {
                                 name.split_once(':').map_or("", |(prefix, _)| prefix)
                             };
-                            vec![
+                            Ok(rquickjs::prelude::List((
                                 name.clone(),
-                                value.clone(),
+                                js_attribute(&ctx, &dom.tree, node, index)?,
                                 namespace.to_owned(),
                                 node.attribute_local_name(index).to_owned(),
                                 prefix.to_owned(),
-                            ]
+                            )))
                         })
-                        .collect())
+                        .collect::<JsResult<Vec<_>>>()
                 },
             )?,
         )?;
@@ -4236,7 +4288,7 @@ fn copy_node_between_trees(
     let new_id = match node.kind {
         agent_browser_dom::NodeKind::Element => {
             let el = dst.create_element_ns(node.namespace_uri.as_deref(), &node.tag_name)?;
-            dst.copy_attributes(el, node)?;
+            dst.copy_attributes_from(el, src, src_id)?;
             el
         }
         agent_browser_dom::NodeKind::Text => dst.create_text(&node.data)?,
