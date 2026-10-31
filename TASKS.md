@@ -102,12 +102,18 @@
   document. Ten pinned WPT pages pass 22/22 assertions (nine pages previously
   aborted), including the line of a thrown string. Opaque cross-origin entries
   report only “Script error.”, including cached redirects back to the document.
-  Timer error locations, body onerror attributes, trusted error events and
+  Timer error locations, trusted error events and
   asynchronous primitive throw locations remain open. Across 11 alternating
   release runs, 200,000 nested primitive throws fell from 88 to 60 ms, and 2,000
   external classic scripts stayed at 28 ms; none of seven measured medians rose.
   Live Zoom captured both cameras, with 3.98/4.00 audible seconds and no gap. The
   receiver verified departure and both browser processes exited.
+  Body and frameset handlers now reflect the window: 769/769 assertions on 15
+  pinned WPT pages, up from 72/769. Windowless documents and inert template
+  handlers still fail. Seven comparable release benchmarks stayed level or fell
+  over nine alternating runs; 8,000 body attribute edits with dispatch took
+  41 ms vs 17 ms when the browser skipped all 8,000 callbacks. Live Zoom captured
+  both cameras, with 4.00 audible seconds and zero gap each way; both browsers exited.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

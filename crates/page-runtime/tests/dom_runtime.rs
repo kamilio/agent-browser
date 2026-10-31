@@ -582,6 +582,75 @@ fn reporting_a_classic_script_error_does_not_swallow_host_limits() {
 }
 
 #[test]
+fn body_handlers_follow_parser_order_attribute_edits_and_csp() {
+    let html = r#"<head><script>
+        var calls = [];
+        window.onerror = () => calls.push('head');
+        dispatchEvent(new ErrorEvent('error'));
+    </script></head><body onerror="calls.push(event)">
+    <script>dispatchEvent(new ErrorEvent('error', {message:'body'}))</script>"#;
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        html,
+        "https://test.example/",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    eval(
+        &mut page,
+        r#"
+        const b = document.createElement('frameset');
+        const fire = () => document.body.dispatchEvent(new ErrorEvent('error', {bubbles:true}));
+        b.setAttributeNS(null, 'onerror', "calls.push('edited')");
+        fire();
+        b.onerror = null;
+        fire();
+        b.setAttribute('ONERROR', "calls.push('again')");
+        fire();
+        b.removeAttributeNS(null, 'onerror');
+        fire();
+        window.onerror = () => calls.push('assigned');
+        b.removeAttribute('onerror');
+        fire();
+        const div = document.createElement('div');
+        div.setAttribute('onclick', "calls.push('div')");
+        const get = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'onclick').get;
+        if (div.onclick !== get.call(div)) throw Error('unstable handler');
+        div.onclick = null;
+        div.dispatchEvent(new Event('click'));
+        if (calls.join() !== 'head,body,edited,again,assigned') throw Error(calls.join());
+    "#,
+    )
+    .unwrap();
+
+    for policy in [
+        "script-src-attr 'none'; script-src 'unsafe-inline'",
+        "script-src 'nonce-a'",
+        "default-src 'none'",
+    ] {
+        let mut page = PageRuntime::load_html_with_setup(
+            default_limits(),
+            "<body onload='globalThis.ran = true'>",
+            "https://test.example/",
+            None,
+            Duration::from_secs(2),
+            |page| page.set_csp_header(policy),
+        )
+        .unwrap();
+        eval(
+            &mut page,
+            r#"
+            document.body.setAttribute('onerror', 'globalThis.ran = true');
+            dispatchEvent(new Event('error'));
+            if (window.ran || window.onerror || window.onload) throw Error('blocked handler ran');
+        "#,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
 fn error_events_use_parser_positions_and_the_actual_throwing_script() {
     let html = r#"<base href="/other/"><script>
         const seen = [];

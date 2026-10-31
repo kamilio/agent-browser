@@ -35,6 +35,17 @@ impl ContentSecurityPolicy {
             .all(|p| p.allows_inline("script-src", nonce))
     }
 
+    pub fn allows_inline_handler(&self) -> bool {
+        self.policies.iter().all(|p| {
+            let directive = if p.directives.contains_key("script-src-attr") {
+                "script-src-attr"
+            } else {
+                "script-src"
+            };
+            p.allows_inline(directive, None)
+        })
+    }
+
     pub fn allows_eval(&self) -> bool {
         self.policies
             .iter()

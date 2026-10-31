@@ -19,7 +19,7 @@
     const nodeCache = new Map();
     const callbackIds = new WeakMap();
     const callbacksByKey = new Map();
-    const inlineHandlers = new Map();
+    const compiledHandlers = new WeakMap();
     let nextCallbackKey = 1;
 
     function getCallbackKey(fnOrObj) {
@@ -457,7 +457,8 @@
 
     function resolveTargetObject(targetId) {
         if (targetId === 0) return globalThis;
-        return wrapNode(targetId);
+        // eventPath has already validated these nodes.
+        return nodeCache.get(targetId) ?? wrapNode(targetId);
     }
 
     let reportingListenerError = false;
@@ -486,6 +487,35 @@
         }
     }
 
+    function compileHandler(prop, source, windowError) {
+        try {
+            return windowError && prop === 'onerror'
+                ? new HandlerFunction('event', 'source', 'lineno', 'colno', 'error', source)
+                : new HandlerFunction('event', source);
+        } catch (_) { return null; }
+    }
+
+    function attributeHandler(target, prop) {
+        const source = target instanceof Element ? host.getAttr(target[ID], prop) : target.getAttribute(prop);
+        if (source == null || !host.allowsInlineHandler()) return null;
+        let cache = compiledHandlers.get(target);
+        const cached = cache?.get(prop);
+        if (cached?.source === source) return cached.fn;
+        const fn = compileHandler(prop, source, false);
+        if (!cache) compiledHandlers.set(target, cache = new Map());
+        cache.set(prop, {source, fn});
+        return fn;
+    }
+
+    function dispatchHandler(target, type) {
+        const prop = 'on' + type;
+        if (bodyHandlers.has(target) && reflectedHandlers.has(prop)) return null;
+        const fn = target[prop];
+        if (fn !== undefined || typeof target.getAttribute !== 'function') return fn;
+        return attributeHandler(target, prop);
+    }
+    globalThis.__agentBrowserDispatchHandler = dispatchHandler;
+
     function dispatchOnTarget(targetId, event) {
         const st = event[EV_STATE];
         if (st.dispatching) throw new Error('Event is already being dispatched');
@@ -513,20 +543,7 @@
                 st.eventPhase = phase;
 
                 if (phase === 2 || phase === 3) {
-                    const mapKey = `${stepTargetId}:${st.type}`;
-                    let inlineFn = inlineHandlers.get(mapKey);
-                    if (typeof inlineFn !== 'function' && currentTargetObj && typeof currentTargetObj['on' + st.type] === 'function') {
-                        inlineFn = currentTargetObj['on' + st.type];
-                    }
-                    if (typeof inlineFn !== 'function' && currentTargetObj && typeof currentTargetObj.getAttribute === 'function') {
-                        const attrCode = currentTargetObj.getAttribute('on' + st.type);
-                        if (attrCode) {
-                            try {
-                                inlineFn = new Function('event', attrCode);
-                                inlineHandlers.set(mapKey, inlineFn);
-                            } catch (_) {}
-                        }
-                    }
+                    const inlineFn = dispatchHandler(currentTargetObj, st.type);
                     if (typeof inlineFn === 'function') {
                         try {
                             const windowError = stepTargetId === 0 && st.type === 'error' && event instanceof ErrorEvent;
@@ -1301,11 +1318,13 @@
         setAttribute(name, value) {
             const k = String(name);
             const v = String(value);
-            const typeChange = k.toLowerCase() === 'type' && this instanceof HTMLInputElement;
+            const lower = k.toLowerCase();
+            const typeChange = lower === 'type' && this instanceof HTMLInputElement;
             const oldType = typeChange && this.getAttribute(k);
             host.setAttr(this[ID], k, v);
+            if (lower.startsWith('on')) updateHandler(this, lower, v);
             if (typeChange) inputTypeChanged(this, oldType, v);
-            if (this.localName === 'iframe' && k.toLowerCase() === 'src') {
+            if (lower === 'src' && this.localName === 'iframe') {
                 const hadState = Boolean(this._frameState);
                 delete this._frameState;
                 if (globalThis.__iframeFocusedOwner === this) {
@@ -1329,7 +1348,10 @@
             const key = String(name);
             const typeChange = key.toLowerCase() === 'type' && this instanceof HTMLInputElement;
             const oldType = typeChange && this.getAttribute(key);
+            const handler = key.toLowerCase();
+            const removedHandler = handlerValues.has(handler) && this.hasAttribute(key);
             host.removeAttr(this[ID], key);
+            if (removedHandler) updateHandler(this, handler, null);
             if (typeChange) inputTypeChanged(this, oldType, '');
         }
         hasAttribute(name) { return host.hasAttr(this[ID], String(name)); }
@@ -1352,6 +1374,7 @@
             }
             const localName = parts.at(-1), oldValue = this.getAttributeNS(ns, localName);
             host.attrNS('set', this[ID], ns, name, v);
+            if (!ns && name.startsWith('on')) updateHandler(this, name, v);
             if (!ns && name === 'type' && this instanceof HTMLInputElement) inputTypeChanged(this, oldValue, v);
             if (typeof globalThis.__notifyMutation === 'function') globalThis.__notifyMutation('attributes', this, {attributeName: localName, attributeNamespace: ns, oldValue});
         }
@@ -1359,6 +1382,7 @@
             const ns = namespace == null || namespace === '' ? null : String(namespace);
             const name = String(localName), oldValue = this.getAttributeNS(ns, name);
             host.attrNS('remove', this[ID], ns, name, '');
+            if (!ns && oldValue !== null && name.startsWith('on')) updateHandler(this, name, null);
             if (!ns && name === 'type' && this instanceof HTMLInputElement) inputTypeChanged(this, oldValue, '');
             if (oldValue !== null && typeof globalThis.__notifyMutation === 'function') globalThis.__notifyMutation('attributes', this, {attributeName: name, attributeNamespace: ns, oldValue});
         }
@@ -3106,6 +3130,8 @@
         }
     }
 
+    class HTMLBodyElement extends HTMLElement {}
+    class HTMLFrameSetElement extends HTMLElement {}
     class HTMLAnchorElement extends HTMLElement {}
     class HTMLAreaElement extends HTMLElement {}
     const hyperlinkCache = new WeakMap();
@@ -3522,19 +3548,89 @@
         }
     };
 
-    for (const proto of [EventTarget.prototype, Node.prototype, HTMLElement.prototype, Document.prototype]) {
-        for (const evName of ['click', 'input', 'change', 'submit', 'load', 'error', 'focus', 'blur', 'keydown', 'keyup']) {
-            Object.defineProperty(proto, 'on' + evName, {
-                configurable: true,
-                get() {
-                    const tid = this === globalThis ? 0 : this[ID];
-                    return inlineHandlers.get(`${tid}:${evName}`) ?? null;
-                },
+    const HandlerFunction = Function;
+    const bodyHandlers = new WeakSet();
+    const reflectedHandlers = new Set([
+        'onblur', 'onerror', 'onfocus', 'onload', 'onresize', 'onscroll',
+        'onafterprint', 'onbeforeprint', 'onbeforeunload', 'onhashchange', 'onlanguagechange',
+        'onmessage', 'onmessageerror', 'onoffline', 'ononline', 'onpagehide', 'onpagereveal',
+        'onpageshow', 'onpageswap', 'onpopstate', 'onrejectionhandled', 'onstorage',
+        'onunhandledrejection', 'onunload',
+    ]);
+    function handlerWindow(body) {
+        // Frame elements have their own ownerDocument; other wrappers belong to this page.
+        return Object.hasOwn(body, 'ownerDocument') ? body.ownerDocument?.defaultView : globalThis;
+    }
+    const handlerValues = new Map();
+    function updateHandler(element, name, source) {
+        const values = handlerValues.get(name);
+        if (!values) return;
+        if (bodyHandlers.has(element) && reflectedHandlers.has(name)) {
+            const view = handlerWindow(element);
+            if (source !== null && !host.allowsInlineHandler()) return;
+            if (view === globalThis) {
+                values.set(view, source);
+            } else if (view) {
+                view[name] = source !== null ? compileHandler(name, source, true) : null;
+            }
+        } else {
+            values.delete(element);
+            compiledHandlers.get(element)?.delete(name);
+        }
+    }
+    globalThis.__agentBrowserInstallBodyHandlers = id => {
+        const body = wrapNode(id);
+        for (const attr of body.attributes) {
+            if (!attr.namespaceURI) updateHandler(body, attr.name, attr.value);
+        }
+    };
+
+    function defineHandler(prop, prototypes) {
+        const values = new WeakMap();
+        handlerValues.set(prop, values);
+        const descriptor = {
+            configurable: true, enumerable: true,
+            get() {
+                const current = values.get(this);
+                if (current === undefined) return this instanceof Element ? attributeHandler(this, prop) : null;
+                if (typeof current !== 'string') return current;
+                const fn = compileHandler(prop, current, true);
+                values.set(this, fn);
+                return fn;
+            },
+            set(fn) { values.set(this, typeof fn === 'function' ? fn : null); },
+        };
+        for (const proto of prototypes) Object.defineProperty(proto, prop, descriptor);
+    }
+    for (const prop of ['onclick', 'oninput', 'onchange', 'onsubmit', 'onload', 'onerror',
+                        'onfocus', 'onblur', 'onkeydown', 'onkeyup']) {
+        defineHandler(prop, [EventTarget.prototype, Node.prototype, HTMLElement.prototype, Document.prototype]);
+    }
+    const globalHandlers = [
+        'onabort', 'onauxclick', 'onbeforeinput', 'onbeforematch', 'onbeforetoggle', 'oncancel',
+        'oncanplay', 'oncanplaythrough', 'onclose', 'oncommand', 'oncontextlost', 'oncontextmenu',
+        'oncontextrestored', 'oncopy', 'oncuechange', 'oncut', 'ondblclick', 'ondrag', 'ondragend',
+        'ondragenter', 'ondragleave', 'ondragover', 'ondragstart', 'ondrop', 'ondurationchange',
+        'onemptied', 'onended', 'onformdata', 'oninvalid', 'onkeypress', 'onloadeddata',
+        'onloadedmetadata', 'onloadstart', 'onmousedown', 'onmouseenter', 'onmouseleave',
+        'onmousemove', 'onmouseout', 'onmouseover', 'onmouseup', 'onpaste', 'onpause', 'onplay',
+        'onplaying', 'onprogress', 'onratechange', 'onreset', 'onresize', 'onscroll', 'onscrollend',
+        'onsecuritypolicyviolation', 'onseeked', 'onseeking', 'onselect', 'onslotchange', 'onstalled',
+        'onsuspend', 'ontimeupdate', 'ontoggle', 'onvolumechange', 'onwaiting', 'onwebkitanimationend',
+        'onwebkitanimationiteration', 'onwebkitanimationstart', 'onwebkittransitionend', 'onwheel',
+    ];
+    for (const prop of globalHandlers) {
+        defineHandler(prop, [HTMLElement.prototype, Document.prototype, globalThis]);
+    }
+    for (const prop of reflectedHandlers) {
+        if (!handlerValues.has(prop)) defineHandler(prop, [globalThis]);
+        for (const proto of [HTMLBodyElement.prototype, HTMLFrameSetElement.prototype]) {
+            Object.defineProperty(proto, prop, {
+                configurable: true, enumerable: true,
+                get() { return handlerWindow(this)?.[prop] ?? null; },
                 set(fn) {
-                    const tid = this === globalThis ? 0 : this[ID];
-                    const key = `${tid}:${evName}`;
-                    if (typeof fn === 'function') inlineHandlers.set(key, fn);
-                    else inlineHandlers.delete(key);
+                    const view = handlerWindow(this);
+                    if (view) view[prop] = typeof fn === 'function' ? fn : null;
                 },
             });
         }
@@ -3562,6 +3658,8 @@
             } else {
                 const tagUpper = String(info[1] || '').toUpperCase();
                 if (tagUpper === 'INPUT') proto = HTMLInputElement.prototype;
+                else if (ns === 'http://www.w3.org/1999/xhtml' && tagUpper === 'BODY') proto = HTMLBodyElement.prototype;
+                else if (ns === 'http://www.w3.org/1999/xhtml' && tagUpper === 'FRAMESET') proto = HTMLFrameSetElement.prototype;
                 else if (ns === 'http://www.w3.org/1999/xhtml' && tagUpper === 'A') proto = HTMLAnchorElement.prototype;
                 else if (ns === 'http://www.w3.org/1999/xhtml' && tagUpper === 'AREA') proto = HTMLAreaElement.prototype;
                 else if (tagUpper === 'TEXTAREA') proto = HTMLTextAreaElement.prototype;
@@ -3575,6 +3673,7 @@
             }
         }
         const obj = Object.create(proto);
+        if (proto === HTMLBodyElement.prototype || proto === HTMLFrameSetElement.prototype) bodyHandlers.add(obj);
         Object.defineProperty(obj, ID, { value: id, enumerable: false, writable: false, configurable: false });
         nodeCache.set(id, obj);
         return obj;
@@ -3659,6 +3758,8 @@
     globalThis.DocumentFragment = DocumentFragment;
     globalThis.Element = Element;
     globalThis.HTMLElement = HTMLElement;
+    globalThis.HTMLBodyElement = HTMLBodyElement;
+    globalThis.HTMLFrameSetElement = HTMLFrameSetElement;
     globalThis.HTMLAnchorElement = HTMLAnchorElement;
     globalThis.HTMLAreaElement = HTMLAreaElement;
     globalThis.ValidityState = ValidityState;

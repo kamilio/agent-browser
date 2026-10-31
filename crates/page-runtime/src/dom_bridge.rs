@@ -1653,6 +1653,14 @@ pub fn install_dom_bindings<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -
     {
         let st = state.clone();
         host.set(
+            "allowsInlineHandler",
+            Function::new(ctx.clone(), move || st.borrow().csp.allows_inline_handler())?,
+        )?;
+    }
+
+    {
+        let st = state.clone();
+        host.set(
             "hasAttr",
             Function::new(
                 ctx.clone(),

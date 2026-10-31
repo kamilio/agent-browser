@@ -377,12 +377,20 @@ impl PageRuntime {
             },
         }
 
-        let scripts: Vec<ScriptItem> = page.with_tree(|tree| {
+        let (scripts, mut pending_body) = page.with_tree(|tree| {
             let ids = DocumentQueries::get_elements_by_tag_name(tree, tree.root(), "script")
                 .unwrap_or_default();
             let mut sync_list = Vec::new();
             let mut defer_list = Vec::new();
+            let body = tree.body().ok().flatten().filter(|&id| {
+                tree.get(id)
+                    .is_ok_and(|node| node.attributes.iter().any(|(name, _)| name.starts_with("on")))
+            });
+            let mut body_at = None;
             for id in ids {
+                if body_at.is_none() && body.is_some_and(|body| tree.contains(body, id)) {
+                    body_at = Some(sync_list.len());
+                }
                 if let Ok(node) = tree.get(id) {
                     let src = node.get_attribute("src").map(str::to_owned);
                     let nonce = node.get_attribute("nonce").map(str::to_owned);
@@ -418,8 +426,9 @@ impl PageRuntime {
                     }
                 }
             }
+            let pending_body = body.map(|id| (body_at.unwrap_or(sync_list.len()), id));
             sync_list.extend(defer_list);
-            sync_list
+            (sync_list, pending_body)
         })?;
 
         // Classic and deferred scripts run in different orders. Bind each debug
@@ -466,7 +475,17 @@ impl PageRuntime {
         } else {
             Duration::from_millis(3200)
         };
+        let install_body_handlers = |page: &mut Self, body: NodeId| {
+            page.evaluate(
+                &format!("__agentBrowserInstallBodyHandlers({})", body.0),
+                "body-handlers.js",
+                timeout,
+            )
+        };
         for (idx, item) in scripts.into_iter().enumerate() {
+            if let Some((_, body)) = pending_body.take_if(|(at, _)| *at == idx) {
+                install_body_handlers(&mut page, body)?;
+            }
             if is_live_socket {
                 if script_budget_start.elapsed() >= total_live_budget {
                     break;
@@ -632,6 +651,10 @@ impl PageRuntime {
                     }
                 }
             }
+        }
+
+        if let Some((_, body)) = pending_body {
+            install_body_handlers(&mut page, body)?;
         }
 
         let _ = page.evaluate(
