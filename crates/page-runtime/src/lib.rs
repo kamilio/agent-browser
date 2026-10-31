@@ -561,8 +561,17 @@ impl PageRuntime {
                                 );
                             }
                             Ok(None) => unreachable!("classic scripts are never skipped"),
-                            Err(RuntimeError::Net(NetError::CspViolation(_))) => continue,
-                            Err(_) if is_live_socket => continue,
+                            Err(RuntimeError::Net(err))
+                                if !matches!(err, NetError::ResourceLimit(_)) =>
+                            {
+                                page.dispatch_event(
+                                    EventTargetId::Node(node_id),
+                                    "error",
+                                    false,
+                                    false,
+                                    timeout,
+                                )?;
+                            }
                             Err(err) => return Err(err),
                         }
                     } else if !code.trim().is_empty() {
@@ -630,8 +639,17 @@ impl PageRuntime {
                                     load_evt_timeout,
                                 );
                             }
-                            Err(RuntimeError::Net(NetError::CspViolation(_))) => continue,
-                            Err(_) if is_live_socket => continue,
+                            Err(RuntimeError::Net(err))
+                                if !matches!(err, NetError::ResourceLimit(_)) =>
+                            {
+                                page.dispatch_event(
+                                    EventTargetId::Node(node_id),
+                                    "error",
+                                    false,
+                                    false,
+                                    timeout,
+                                )?;
+                            }
                             Err(err) => return Err(err),
                         }
                     } else if !code.trim().is_empty() {
@@ -643,7 +661,7 @@ impl PageRuntime {
                         let mod_url = format!("<inline-module-{}>", idx + 1);
                         page.with_dom_mut(|dom| -> Result<(), DomError> {
                             dom.inline_module_bases
-                                .insert(mod_url.clone(), dom.document_base()?);
+                                .insert(mod_url.clone(), dom.document_base()?.into_owned());
                             Ok(())
                         })??;
                         if let Err(err) =
@@ -854,7 +872,7 @@ impl PageRuntime {
         target_url: &str,
     ) -> Result<(), RuntimeError> {
         self.with_dom_mut(|dom| -> Result<(), DomError> {
-            dom.add_import_entry(&dom.document_base()?, None, specifier, Some(target_url));
+            dom.add_import_entry(&dom.document_base()?.into_owned(), None, specifier, Some(target_url));
             Ok(())
         })??;
         Ok(())
@@ -920,7 +938,7 @@ impl PageRuntime {
                 .map_err(|e| RuntimeError::JavaScript(e.to_string()))
         })?;
         self.with_dom_mut(|dom| -> Result<(), DomError> {
-            let base = dom.document_base()?;
+            let base = dom.document_base()?.into_owned();
             for rquickjs::prelude::List((scope, key, target)) in entries {
                 dom.add_import_entry(&base, scope.as_deref(), &key, target.as_deref());
             }
@@ -938,14 +956,23 @@ impl PageRuntime {
         let limit = self.limits.source_bytes;
         self.with_dom_mut(|dom| -> Result<Option<(String, String)>, NetError> {
             let doc_url = dom.document_parsed_url()?;
-            let resolved = doc_url.resolve(specifier)?;
-            if resolved.scheme != "blob" {
+            let base = dom
+                .document_base()
+                .map_err(|e| NetError::InvalidUrl(e.to_string()))?;
+            let url = ada_url::Url::parse(specifier, Some(&base))
+                .map_err(|e| NetError::InvalidUrl(e.to_string()))?;
+            let resolved = ParsedUrl::parse(url.href())?;
+            if !matches!(resolved.scheme.as_str(), "blob" | "data") {
                 dom.network_policy.check_subresource(&doc_url, &resolved)?;
             }
             dom.csp.allows_script_url(&doc_url, &resolved, nonce)?;
-            let href = resolved.href();
+            let href = url.href().to_owned();
             if module && dom.evaluated_modules.contains(&href) {
                 return Ok(None);
+            }
+            if resolved.scheme == "data" {
+                let source = data_script_source(&href, module, limit)?;
+                return Ok(Some((href, source)));
             }
             if resolved.scheme == "blob" {
                 let code = if module {
@@ -993,6 +1020,10 @@ impl PageRuntime {
                     dom.remember_script(href.clone(), body.clone(), crossed_origin);
                     return Ok(Some((href, body)));
                 }
+            }
+            if !dom.live_socket_enabled {
+                dom.first_missing_offline_resource
+                    .get_or_insert_with(|| href.clone());
             }
             Err(NetError::InvalidUrl(format!(
                 "External script not found: {href}"
@@ -2102,6 +2133,49 @@ pub const PAGE_WINDOW_GLOBAL_ALIASES: [&str; 4] = ["window", "self", "top", "par
 pub const PAGE_NETWORK_MODULE_MAX_FETCHES: usize = 128;
 pub const PAGE_NETWORK_MODULE_MAX_ACTIVE_FETCHES: usize = 4;
 pub const PAGE_NETWORK_MODULE_MAX_RESPONSE_BYTES: usize = 1_048_576;
+
+fn data_script_source(url: &str, module: bool, limit: usize) -> Result<String, NetError> {
+    use data_url::forgiving_base64::DecodeError;
+
+    let data = data_url::DataUrl::process(url)
+        .map_err(|_| NetError::InvalidUrl("Invalid script data URL".into()))?;
+    let mime = data.mime_type();
+    if matches!(mime.type_.as_str(), "audio" | "image" | "video")
+        || mime.matches("text", "csv")
+        || (module && !is_javascript_module_mime_type(&format!("{}/{}", mime.type_, mime.subtype)))
+    {
+        return Err(NetError::InvalidUrl("Blocked script MIME type".into()));
+    }
+    let mut bytes = Vec::new();
+    data.decode(|chunk| {
+        if chunk.len() > limit - bytes.len() {
+            return Err(NetError::ResourceLimit(
+                "Script exceeds the source byte limit".into(),
+            ));
+        }
+        bytes.extend_from_slice(chunk);
+        Ok(())
+    })
+    .map_err(|err| match err {
+        DecodeError::WriteError(err) => err,
+        DecodeError::InvalidBase64(_) => NetError::InvalidUrl("Invalid base64 script".into()),
+    })?;
+    let source = if module {
+        encoding_rs::UTF_8.decode_with_bom_removal(&bytes).0
+    } else {
+        let encoding = mime
+            .get_parameter("charset")
+            .and_then(|label| encoding_rs::Encoding::for_label(label.as_bytes()))
+            .unwrap_or(encoding_rs::UTF_8);
+        encoding.decode(&bytes).0
+    };
+    if source.len() > limit {
+        return Err(NetError::ResourceLimit(
+            "Script exceeds the source byte limit".into(),
+        ));
+    }
+    Ok(source.into_owned())
+}
 
 #[must_use]
 pub fn is_javascript_module_mime_type(mime: &str) -> bool {

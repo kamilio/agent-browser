@@ -2497,3 +2497,121 @@ fn video_frame_copy_to_crops_each_plane_and_reserves_trailing_padding() {
         "10,11,99,14,15,99,19,99,23,99"
     );
 }
+
+#[test]
+fn data_scripts_decode_and_report_load_errors_without_stopping_the_parser() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r#"<script>globalThis.events = [];
+           document.addEventListener('error', e => events.push(e.target.id), true);</script>
+           <script src="data:text/javascript;charset=windows-1252,events.push('%80')#ignored"></script>
+           <script id="bad-base64" src="data:;base64,!"></script>
+           <script id="image" src="data:image/png,events.push('bad')"></script>
+           <script type="module" id="plain" src="data:text/plain,events.push('bad')"></script>
+           <script src="data:;base64,ZXZlbnRzLnB1c2goMSk="></script>
+           <script type="module" src="data:text/javascript;charset=windows-1252,events.push('%E2%82%AC')"></script>"#,
+        "https://page.test/",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    eval(
+        &mut page,
+        r#"if (events.join() !== '€,bad-base64,image,1,plain,€') throw Error(events.join())"#,
+    )
+    .unwrap();
+    assert!(page.first_missing_offline_resource().unwrap().is_none());
+}
+
+#[test]
+fn script_csp_applies_to_data_urls_and_their_module_imports() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r#"<meta http-equiv="Content-Security-Policy" content="script-src data:; script-src-elem 'nonce-ok'; connect-src data:">
+           <script nonce="ok">globalThis.events = [];</script>
+           <script src="data:,events.push('blocked')"></script>
+           <script nonce="ok" src="data:,events.push('allowed')"></script>"#,
+        "https://page.test/",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    eval(&mut page, "import('data:text/javascript,export default 1').then(() => events.push('bad'), e => events.push(e.name));").unwrap();
+    eval(
+        &mut page,
+        "if (events.join() !== 'allowed,TypeError') throw Error(events.join())",
+    )
+    .unwrap();
+
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r#"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src-elem data: 'unsafe-inline'">
+           <script>globalThis.values = [];</script>
+           <script type="module">
+             import value from 'data:text/javascript,export default 41';
+             values.push(value);
+             import('data:text/javascript,export default 42').then(m => values.push(m.default));
+           </script>"#,
+        "https://page.test/",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    eval(
+        &mut page,
+        "if (values.join() !== '41,42') throw Error(values.join())",
+    )
+    .unwrap();
+}
+
+#[test]
+fn data_scripts_cannot_exceed_the_source_limit_after_decoding() {
+    let html = format!(
+        "<script src='data:text/javascript,{}'></script>",
+        "%20".repeat(257)
+    );
+    let err = PageRuntime::load_html(
+        Limits {
+            source_bytes: 256,
+            ..default_limits()
+        },
+        &html,
+        "https://page.test/",
+        None,
+        Duration::from_secs(2),
+    )
+    .err();
+    assert!(matches!(
+        err,
+        Some(RuntimeError::Net(
+            agent_browser_net::NetError::ResourceLimit(_)
+        ))
+    ));
+}
+
+#[test]
+fn external_scripts_resolve_against_the_base_allowed_by_csp() {
+    for (policy, expected) in [("", "subdir"), ("base-uri 'none'", "document")] {
+        let html = format!(
+            "<meta http-equiv=Content-Security-Policy content=\"{policy}\">\
+            <base href='/scripts/'><script src='entry.js'></script>"
+        );
+        let mut page = PageRuntime::load_html_with_setup(
+            default_limits(),
+            &html,
+            "https://page.test/index.html",
+            None,
+            Duration::from_secs(2),
+            |page| {
+                page.register_module("/entry.js", "window.loaded = 'document'")?;
+                page.register_module("/scripts/entry.js", "window.loaded = 'subdir'")
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            page.evaluate_to_string("loaded", "read.js", Duration::from_secs(2))
+                .unwrap(),
+            expected
+        );
+    }
+}

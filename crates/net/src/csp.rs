@@ -30,25 +30,15 @@ impl ContentSecurityPolicy {
     }
 
     pub fn allows_inline_script(&self, nonce: Option<&str>) -> bool {
-        self.policies.iter().all(|p| {
-            let directive = if p.directives.contains_key("script-src-elem") {
-                "script-src-elem"
-            } else {
-                "script-src"
-            };
-            p.allows_inline(directive, nonce)
-        })
+        self.policies
+            .iter()
+            .all(|p| p.allows_inline("script-src-elem", nonce))
     }
 
     pub fn allows_inline_handler(&self) -> bool {
-        self.policies.iter().all(|p| {
-            let directive = if p.directives.contains_key("script-src-attr") {
-                "script-src-attr"
-            } else {
-                "script-src"
-            };
-            p.allows_inline(directive, None)
-        })
+        self.policies
+            .iter()
+            .all(|p| p.allows_inline("script-src-attr", None))
     }
 
     pub fn allows_eval(&self) -> bool {
@@ -84,9 +74,9 @@ impl ContentSecurityPolicy {
         nonce: Option<&str>,
     ) -> Result<(), NetError> {
         for p in &self.policies {
-            if !p.allows_url("script-src", document_url, target_url, nonce) {
+            if !p.allows_url("script-src-elem", document_url, target_url, nonce) {
                 return Err(NetError::CspViolation(format!(
-                    "CSP script-src blocked script {}",
+                    "CSP blocked script {}",
                     target_url.href()
                 )));
             }
@@ -157,6 +147,10 @@ impl SinglePolicy {
     fn effective_sources(&self, directive: &str) -> Option<&[String]> {
         self.directives
             .get(directive)
+            .or_else(|| match directive {
+                "script-src-elem" | "script-src-attr" => self.directives.get("script-src"),
+                _ => None,
+            })
             .or_else(|| self.directives.get("default-src"))
             .map(Vec::as_slice)
     }
@@ -246,16 +240,13 @@ fn matches_source_list(
 }
 
 fn matches_single_source(expr: &str, document_url: &ParsedUrl, target_url: &ParsedUrl) -> bool {
-    let lower = expr.to_ascii_lowercase();
-    if lower.starts_with('\'') {
-        if lower == "'self'" {
-            return matches_self(document_url, target_url);
-        }
-        return false;
+    if expr.starts_with('\'') {
+        return expr.eq_ignore_ascii_case("'self'") && matches_self(document_url, target_url);
     }
-    if lower == "*" {
+    if expr == "*" {
         return matches!(target_url.scheme.as_str(), "http" | "https" | "ws" | "wss");
     }
+    let lower = expr.to_ascii_lowercase();
     if let Some(scheme_only) = lower.strip_suffix(':') {
         return scheme_matches(scheme_only, &target_url.scheme);
     }
@@ -311,7 +302,7 @@ fn matches_single_source(expr: &str, document_url: &ParsedUrl, target_url: &Pars
 }
 
 fn matches_self(document_url: &ParsedUrl, target_url: &ParsedUrl) -> bool {
-    if document_url.host != target_url.host {
+    if document_url.host.is_empty() || document_url.host != target_url.host {
         return false;
     }
     if !scheme_matches(&document_url.scheme, &target_url.scheme) {

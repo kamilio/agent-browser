@@ -190,6 +190,12 @@
   release runs, creating 12,000 scripts took 33 ms (37 before); the other
   four benchmark medians held or improved. Live Zoom captured both cameras
   and 3.99/4.01 audible seconds with no gap; departure and both exits passed.
+  Parser-loaded data scripts and script base URLs pass 8/8 on five previously
+  unrunnable WPT pages. The other 27 pages that returned results kept the same
+  31/47; six cross-origin pages still lack offline responses. Dynamic Range
+  script scheduling remains open. All five release timing medians held or
+  improved over 11 alternating runs. Zoom captured both cameras and 3.99/4.00
+  audible seconds with zero gap; departure and both exits passed.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

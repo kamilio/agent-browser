@@ -409,13 +409,17 @@ impl DomState {
         ParsedUrl::parse(raw)
     }
 
-    pub(crate) fn document_base(&self) -> Result<String, DomError> {
+    pub(crate) fn document_base(&self) -> Result<std::borrow::Cow<'_, str>, DomError> {
         let url = self.tree.url()?;
         Ok(self
             .tree
             .first_base_href()
             .and_then(|href| ada_url::Url::parse(href, Some(url)).ok())
-            .map_or_else(|| url.to_owned(), |base| base.href().to_owned()))
+            .filter(|base| {
+                !matches!(base.protocol(), "data:" | "javascript:")
+                    && self.csp.allows_base_url(url, base.href())
+            })
+            .map_or_else(|| url.into(), |base| base.href().to_owned().into()))
     }
 
     pub(crate) fn add_import_entry(
@@ -662,11 +666,12 @@ impl Resolver for PageModuleResolver {
             ));
         }
         let blob = href.starts_with("blob:");
-        if !blob || !dom.csp.is_empty() {
+        let local = blob || href.starts_with("data:");
+        if !local || !dom.csp.is_empty() {
             (|| -> Result<(), NetError> {
                 let doc_url = dom.document_parsed_url()?;
                 let resolved = ParsedUrl::parse(&href)?;
-                if !blob {
+                if !local {
                     dom.network_policy.check_subresource(&doc_url, &resolved)?;
                 }
                 dom.csp.allows_script_url(&doc_url, &resolved, None)
@@ -741,6 +746,9 @@ impl Loader for PageModuleLoader {
                         .module_source(self.source_bytes_limit)
                         .map_err(|e| Exception::throw_type(ctx, &e.to_string()))?
                 }
+            } else if name.starts_with("data:") {
+                crate::data_script_source(name, true, self.source_bytes_limit)
+                    .map_err(|e| Exception::throw_type(ctx, &e.to_string()))?
             } else if let Some(code) = dom.script_source(name) {
                 code
             } else if dom.live_socket_enabled {
@@ -1342,11 +1350,8 @@ pub fn install_dom_bindings<'js>(
                     let dom = st.borrow();
                     let url = dom.tree.url().map_err(|e| throw_dom_err(&ctx, e))?;
                     match field.as_str() {
-                        "baseURI" => Ok(dom.tree.first_base_href()
-                            .and_then(|raw| ada_url::Url::parse(raw, Some(url)).ok())
-                            .filter(|base| !matches!(base.protocol(), "data:" | "javascript:")
-                                && dom.csp.allows_base_url(url, base.href()))
-                            .map_or_else(|| url.to_owned(), |base| base.href().to_owned())),
+                        "baseURI" => dom.document_base().map(|base| base.into_owned())
+                            .map_err(|e| throw_dom_err(&ctx, e)),
                         "url" => Ok(url.to_owned()),
                         "origin" => Ok(dom.tree.document_origin()),
                         "domain" => Ok(dom.tree.document_domain()),

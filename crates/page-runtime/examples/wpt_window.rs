@@ -94,6 +94,9 @@ fn run(
                 continue;
             };
             let script = ada_url::Url::parse(src, Some(base.href())).map_err(|e| e.to_string())?;
+            if script.protocol() == "data:" {
+                continue;
+            }
             if script.origin().as_str() != "http://web-platform.test" || !script.search().is_empty()
             {
                 return Err(format!("script needs the WPT HTTP server: {src}").into());

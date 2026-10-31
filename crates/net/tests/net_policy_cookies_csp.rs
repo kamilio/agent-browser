@@ -152,6 +152,12 @@ fn evaluates_csp_script_connect_worker_nonces_and_wasm_eval() {
         Err(NetError::CspViolation(_))
     ));
 
+    let mut self_only = ContentSecurityPolicy::new();
+    self_only.add_policy_header("default-src 'self'");
+    let opaque = ParsedUrl::parse("data:text/html,hello").unwrap();
+    let data = ParsedUrl::parse("data:text/javascript,void(0)").unwrap();
+    assert!(self_only.allows_script_url(&opaque, &data, None).is_err());
+
     let allowed_ws = ParsedUrl::parse("wss://rwg.zoom.us/wc/socket").unwrap();
     let blocked_ws = ParsedUrl::parse("wss://tracker.other.test/socket").unwrap();
     assert!(csp.allows_connect_url(&doc, &allowed_ws).is_ok());
