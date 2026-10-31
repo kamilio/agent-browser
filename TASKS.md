@@ -39,16 +39,22 @@
   In 15 serialization and body fixtures, 546/553 passed (418 before), including
   112/112 XML element cases and 26/26 Document.body cases. Two XMLSerializer
   namespace assertions and five scripting-dependent noscript cases still fail.
+  The offline html5lib URL parser fixture passes 1,335/1,945 across all 61
+  variants, unchanged by charset detection (including 26/26 script-data cases).
+  The CDATA variant fails 23/23: SVG and MathML CDATA currently become comments.
   HTML response bytes now honor BOMs, HTTP charset, meta declarations and
   inherited frame encoding; XML uses its declaration when there is no BOM or
   transport charset. Ten offline DOMParser, BOM and meta fixtures pass 15/15
-  (2/11 registered before). Two frame charset fixtures each pass 15/22 (0/22
-  and a setup failure before). XHR now returns inert HTML/XML documents,
-  preserves their identity and rejects malformed XML. Eight offline XHR
-  fixtures pass 41/48 (2/48 before); seven more pass 71/71 with the upstream
-  status handler's headers and bytes replayed in memory. The same seven
-  charset cases fail in XHR and both frame fixtures: parser context, the
-  1,024-byte boundary, and a character reference in a meta label.
+  (2/11 registered before). Both frame charset fixtures and the XHR fixture now pass
+  66/66 (45/66 before). The scanner skips raw text, decodes character references
+  in meta attributes, and uses original byte offsets after the head ends.
+  HTML's XML declaration fallback passes 40/40 (0/40 before); a further 47/47
+  pass with six upstream Content-Type headers replayed in memory. Slow network
+  delivery remains unverified. Across 21 paired release runs per workload, early
+  declarations, long unlabeled heads and 180 frame loads showed no measurable slowdown.
+  XHR returns inert HTML/XML documents, preserves their identity and rejects
+  malformed XML. Eight offline XHR fixtures pass 48/48; seven more pass 71/71
+  with the upstream status handler's headers and bytes replayed in memory.
   In 21 paired release runs, 1,000 text requests and 120,000 cached reads
   showed no measurable slowdown; opening 15,000 JSON requests was 0.13 ms faster.
   An in-memory navigation verifies the header before scripts and after history

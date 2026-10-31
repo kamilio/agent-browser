@@ -71,7 +71,7 @@ fn is_html_text_tag(tag: &str) -> bool {
     is_raw_text_tag(tag) || is_rcdata_tag(tag) || tag == "plaintext"
 }
 
-fn is_head_tag(tag: &str) -> bool {
+pub(super) fn is_head_tag(tag: &str) -> bool {
     matches!(
         tag,
         "base"
@@ -293,7 +293,7 @@ impl<'a> HtmlTokenizer<'a> {
             let end = if tag == "plaintext" {
                 source.len()
             } else {
-                text_end(source, &tag)
+                text_end(source.as_bytes(), tag.as_bytes())
             };
             if end > 0 {
                 self.pos += end;
@@ -517,15 +517,14 @@ impl<'a> HtmlTokenizer<'a> {
 
 // In script data, <!-- enters escaped text and <script inside it enters
 // double-escaped text. There the first </script only leaves double escaping.
-fn text_end(source: &str, tag: &str) -> usize {
-    let bytes = source.as_bytes();
+pub(super) fn text_end(bytes: &[u8], tag: &[u8]) -> usize {
     let mut pos = 0;
     let mut escaped = false;
     let mut double = false;
     while let Some(off) = if escaped {
-        source[pos..].find(['<', '>'])
+        memchr::memchr2(b'<', b'>', &bytes[pos..])
     } else {
-        source[pos..].find('<')
+        memchr::memchr(b'<', &bytes[pos..])
     } {
         let at = pos + off;
         pos = at + 1;
@@ -541,7 +540,7 @@ fn text_end(source: &str, tag: &str) -> usize {
         if (closing || (escaped && !double))
             && bytes
                 .get(start..start + tag.len())
-                .is_some_and(|word| word.eq_ignore_ascii_case(tag.as_bytes()))
+                .is_some_and(|word| word.eq_ignore_ascii_case(tag))
             && matches!(
                 bytes.get(start + tag.len()),
                 Some(b' ' | b'\t' | b'\n' | b'\x0c' | b'\r' | b'/' | b'>')
@@ -552,12 +551,12 @@ fn text_end(source: &str, tag: &str) -> usize {
             }
             double = !closing;
             pos = start + tag.len() + 1;
-        } else if !escaped && tag == "script" && bytes[pos..].starts_with(b"!--") {
+        } else if !escaped && tag == b"script" && bytes[pos..].starts_with(b"!--") {
             escaped = true;
             pos += 3;
         }
     }
-    source.len()
+    bytes.len()
 }
 
 #[derive(Clone, Copy)]

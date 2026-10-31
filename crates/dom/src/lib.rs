@@ -5251,7 +5251,7 @@ pub fn collect_heading_targets(
     out
 }
 
-/// Sniffs the HTML document character encoding from the first 1024 bytes (`src/html-encoding.ts`).
+/// Sniffs the HTML document character encoding from its head and first 1024 bytes (`src/html-encoding.ts`).
 pub fn html_encoding(bytes: &[u8], fallback: &str) -> String {
     encoding::prescan_html_encoding(bytes)
         .map_or_else(|| fallback.to_owned(), |e| e.name().to_ascii_lowercase())
