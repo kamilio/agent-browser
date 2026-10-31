@@ -67,3 +67,62 @@ fn structured_messages_preserve_graphs_and_validate_ownership() {
         Promise.resolve().then(() => { if (received !== 'moved' || queued !== 'queued') throw Error('lost entanglement'); })
     "#, "structured-clone.js", timeout).unwrap();
 }
+
+#[test]
+fn populated_file_list_is_live_on_input_and_independent_after_clone() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 1 << 20,
+            source_bytes: 1 << 20,
+        },
+        "<form><input id=upload name=docs type=file value=ignored></form>",
+        "https://files.test/",
+        None,
+        timeout,
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
+        (async () => {
+            const dt = new DataTransfer(), input = document.querySelector('#upload');
+            const form = document.querySelector('form');
+            const a = new File(['one'], 'a.txt'), b = new File(['two'], 'b.txt');
+            dt.items.add('note', 'text/plain');
+            dt.items.add(a);
+            dt.items.add(b);
+            input.files = dt.files;
+            const copy = structuredClone({files:input.files, b});
+            if (copy.files.item(1) !== copy.b || copy.b === b || await copy.b.text() !== 'two')
+                throw Error('cloned file identity or contents');
+            dt.items.remove(1);
+            if (input.files !== dt.files || input.files[0] !== b || input.files.length !== 1 ||
+                input.value !== 'C:\\fakepath\\b.txt' || new FormData(form).get('docs') !== b)
+                throw Error('input did not follow the live list');
+            if (copy.files.length !== 2 || copy.files.item(0).name !== 'a.txt' ||
+                Reflect.set(copy.files, '0', b) || Reflect.deleteProperty(copy.files, '0'))
+                throw Error('cloned indices changed');
+            form.reset();
+            if (input.files.length || dt.files.length !== 1 || input.value !== '')
+                throw Error('reset changed the shared selection');
+            const empty = new FormData(form).get('docs');
+            if (!(empty instanceof File) || empty.name !== '' || empty.size !== 0)
+                throw Error('empty file form entry');
+            input.files = dt.files;
+            input.type = 'text';
+            input.type = 'file';
+            if (input.files.length || input.value) throw Error('obsolete selection restored');
+            globalThis.fileResult = 'ok';
+        })().catch(e => { globalThis.fileResult = String(e); })
+        "#,
+        "files.js",
+        timeout,
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("String(globalThis.fileResult)", "files-result.js", timeout)
+            .unwrap(),
+        "ok"
+    );
+}

@@ -74,7 +74,15 @@
                 const r = {value:undefined};
                 mapSet(memory, v, r);
                 const type = kind(v);
-                if (type === 'Proxy' || portHas(v) || isOffscreen(v)) bad();
+                if (type === 'Proxy') {
+                    const files = host.fileListEntries(v);
+                    if (!files) bad();
+                    const copy = [];
+                    r.value = host.makeFileList(copy);
+                    for (let i = 0; i < files.length; i++) append(copy, read(visit(files[i])));
+                    return r;
+                }
+                if (portHas(v) || isOffscreen(v)) bad();
                 if (type === 'Array' || type === 'Object' && !isFile(v) && !isBlob(v) && !isBitmap(v)) {
                     if (type !== 'Array') {
                         if (v === globalThis) bad();

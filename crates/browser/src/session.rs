@@ -2647,11 +2647,10 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             r#"(() => {{
                 const el = __agentBrowserWrapNode({nid});
                 if (!el) throw new Error('Upload target not found');
-                const files = [{}];
-                Object.defineProperty(el, 'files', {{ value: files, configurable: true }});
-                if (files.length > 0) {{
-                    el.value = 'C:\\fakepath\\' + files[0].name;
-                }}
+                if (el.type !== 'file' || el.localName !== 'input') throw new Error('Expected a file input');
+                const dt = new DataTransfer();
+                for (const file of [{}]) dt.items.add(file);
+                el.files = dt.files;
                 el.dispatchEvent(new Event('input', {{ bubbles: true }}));
                 el.dispatchEvent(new Event('change', {{ bubbles: true }}));
             }})()"#,

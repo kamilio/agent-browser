@@ -4,6 +4,8 @@ use std::{env, fs, path::PathBuf};
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(native_bootstrap)");
     println!("cargo:rerun-if-changed=src/dom.js");
+    println!("cargo:rerun-if-changed=src/file_list.js");
+    println!("cargo:rerun-if-changed=src/host_events.js");
     println!("cargo:rerun-if-changed=../../vendor/web-streams-polyfill/polyfill.js");
     if env::var_os("HOST") != env::var_os("TARGET") {
         return;
@@ -17,7 +19,11 @@ fn main() {
             concat!(
                 include_str!("src/dom.js"),
                 "\n;",
-                include_str!("../../vendor/web-streams-polyfill/polyfill.js")
+                include_str!("src/file_list.js"),
+                "\n;",
+                include_str!("../../vendor/web-streams-polyfill/polyfill.js"),
+                "\n;",
+                include_str!("src/host_events.js")
             ),
         )
         .unwrap()

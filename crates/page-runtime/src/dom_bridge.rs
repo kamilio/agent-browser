@@ -2864,9 +2864,10 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
     #[cfg(not(native_bootstrap))]
     {
         ctx.eval::<(), _>(include_str!("dom.js"))?;
+        ctx.eval::<(), _>(include_str!("file_list.js"))?;
         ctx.eval::<(), _>(include_str!("../../../vendor/web-streams-polyfill/polyfill.js"))?;
+        ctx.eval::<(), _>(HOST_EVENT_HELPERS_SCRIPT)?;
     }
-    ctx.eval::<(), _>(HOST_EVENT_HELPERS_SCRIPT)?;
     // The bootstrap has no imports or exports. Share its compiled instructions, never its page objects.
     static WEB_API_CODE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     static FIRST_PAGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -2914,77 +2915,7 @@ fn copy_node_between_trees(
     Ok(new_id)
 }
 
-pub const HOST_EVENT_HELPERS_SCRIPT: &str = r#"
-(() => {
-    const EV_STATE = Object.getOwnPropertySymbols(new globalThis.Event('x'))[0];
-
-    globalThis.__agentBrowserBeginHostDispatch = function(targetId, type, bubbles, cancelable, rawPath) {
-        const ev = new globalThis.Event(type, { bubbles, cancelable });
-        const st = ev[EV_STATE];
-        const objPath = rawPath.map(id => id === 0 ? globalThis : globalThis.__agentBrowserWrapNode(id));
-        st.target = targetId === 0 ? globalThis : globalThis.__agentBrowserWrapNode(targetId);
-        st.path = objPath;
-        st.dispatching = true;
-        st.stopped = false;
-        st.immediate = false;
-        st.isTrusted = true;
-        return ev;
-    };
-
-    globalThis.__agentBrowserStepState = function(ev) {
-        const st = ev[EV_STATE];
-        return [st.stopped, st.immediate, st.canceled];
-    };
-
-    globalThis.__agentBrowserInvokeHostInline = function(ev, stepTargetId, phase) {
-        const st = ev[EV_STATE];
-        const currentTargetObj = stepTargetId === 0 ? globalThis : globalThis.__agentBrowserWrapNode(stepTargetId);
-        st.currentTarget = currentTargetObj;
-        st.eventPhase = phase;
-        const prop = 'on' + st.type;
-        let fn = currentTargetObj[prop];
-        if (typeof fn !== 'function' && currentTargetObj && typeof currentTargetObj.getAttribute === 'function') {
-            const attrCode = currentTargetObj.getAttribute(prop);
-            if (attrCode) {
-                try {
-                    fn = new Function('event', attrCode);
-                } catch (_) {}
-            }
-        }
-        if (typeof fn === 'function') {
-            const ret = fn.call(currentTargetObj, ev);
-            if (ret === false) ev.preventDefault();
-        }
-    };
-
-    globalThis.__agentBrowserInvokeHostListener = function(ev, stepTargetId, phase, cbKey, passive) {
-        const st = ev[EV_STATE];
-        const currentTargetObj = stepTargetId === 0 ? globalThis : globalThis.__agentBrowserWrapNode(stepTargetId);
-        st.currentTarget = currentTargetObj;
-        st.eventPhase = phase;
-        st.passive = Boolean(passive);
-        try {
-            const cb = globalThis.__agentBrowserGetCallback(cbKey);
-            if (typeof cb === 'function') {
-                cb.call(currentTargetObj, ev);
-            } else if (cb && typeof cb.handleEvent === 'function') {
-                cb.handleEvent(ev);
-            }
-        } finally {
-            st.passive = false;
-        }
-    };
-
-    globalThis.__agentBrowserEndHostDispatch = function(ev) {
-        const st = ev[EV_STATE];
-        st.dispatching = false;
-        st.eventPhase = 0;
-        st.currentTarget = null;
-        st.path = [];
-        return !st.canceled;
-    };
-})();
-"#;
+pub const HOST_EVENT_HELPERS_SCRIPT: &str = include_str!("host_events.js");
 
 pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 (() => {
@@ -3505,56 +3436,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         takeRecords() {
             return this._records.splice(0, this._records.length);
-        }
-    };
-
-    globalThis.DataTransfer = class DataTransfer {
-        constructor() {
-            this._data = new Map();
-            const files = [];
-            files.item = function(i) { return this[i] || null; };
-            this.files = files;
-            const self = this;
-            const items = [];
-            items.add = function(data, type) {
-                if (data && typeof data === "object" && ("name" in data || data instanceof globalThis.Blob)) {
-                    self.files.push(data);
-                    const item = { kind: "file", type: String(data.type || ""), getAsFile() { return data; } };
-                    this.push(item);
-                    return item;
-                }
-                const fmt = String(type || "text/plain").toLowerCase();
-                self.setData(fmt, String(data ?? ""));
-                const item = { kind: "string", type: fmt, getAsString(cb) { if (typeof cb === "function") cb(String(data ?? "")); } };
-                this.push(item);
-                return item;
-            };
-            items.clear = function() {
-                this.length = 0;
-                self.files.length = 0;
-                self._data.clear();
-            };
-            items.remove = function(idx) {
-                this.splice(Number(idx) || 0, 1);
-            };
-            this.items = items;
-            this.dropEffect = 'none';
-            this.effectAllowed = 'all';
-        }
-        get types() {
-            const out = Array.from(this._data.keys());
-            if (this.files.length > 0 && !out.includes("Files")) out.push("Files");
-            return out;
-        }
-        setData(format, data) {
-            this._data.set(String(format).toLowerCase(), String(data));
-        }
-        getData(format) {
-            return this._data.get(String(format).toLowerCase()) || '';
-        }
-        clearData(format) {
-            if (format === undefined) this._data.clear();
-            else this._data.delete(String(format).toLowerCase());
         }
     };
 
@@ -5734,7 +5615,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     class File extends Blob {
         #fileBrand;
-        static { isFile = v => #fileBrand in v; }
+        static { host.isFile = isFile = v => #fileBrand in v; }
         constructor(parts, name, options = {}) {
             super(parts, options);
             this.name = String(name ?? '');
@@ -5763,6 +5644,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     if (tag === 'INPUT' && (type === 'checkbox' || type === 'radio')) {
                         if (!el.checked) continue;
                         this._entries.push([String(name), String(el.getAttribute('value') ?? 'on')]);
+                    } else if (tag === 'INPUT' && type === 'file') {
+                        const files = host.fileListEntries(el.files);
+                        if (!files.length) this._entries.push([String(name), new File([], '', {type:'application/octet-stream'})]);
+                        else for (let i = 0; i < files.length; i++) this._entries.push([String(name), files[i]]);
                     } else if (tag === 'INPUT' && (type === 'submit' || type === 'button' || type === 'reset')) {
                         continue;
                     } else {

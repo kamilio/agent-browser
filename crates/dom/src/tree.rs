@@ -757,6 +757,11 @@ impl DocumentTree {
             .map(str::to_owned);
         let tag_name = node.tag_name.clone();
         let is_html = node.is_html_element() && stored_namespace.is_none();
+        let sync_default_value = is_html
+            && tag_name == "input"
+            && stored_name == "value"
+            && !node.control.dirty_value
+            && !node.get_attribute("type").is_some_and(|ty| ty.eq_ignore_ascii_case("file"));
         let old_units = index.map_or(0, |index| {
             let (key, value) = &node.attributes[index];
             utf16_code_units(key)
@@ -771,8 +776,17 @@ impl DocumentTree {
                 "DOM text code unit limit exceeded".to_owned(),
             ));
         }
+        let file_mode_changed = is_html
+            && tag_name == "input"
+            && stored_name == "type"
+            && index.is_some_and(|i| node.attributes[i].1.eq_ignore_ascii_case("file"))
+                != value.eq_ignore_ascii_case("file");
         self.text_code_units = self.text_code_units + new_units - old_units;
         let node_mut = self.nodes.get_mut(&element).unwrap();
+        if file_mode_changed {
+            node_mut.control.value = value.eq_ignore_ascii_case("file").then(String::new);
+            node_mut.control.dirty_value = false;
+        }
         if let Some(index) = index {
             node_mut.attributes[index].1 = value.to_owned();
         } else {
@@ -784,7 +798,7 @@ impl DocumentTree {
         let normalized_name = stored_name;
         // Synchronize default control state when non-dirty.
         if is_html {
-            if tag_name == "input" && normalized_name == "value" && !node_mut.control.dirty_value {
+            if sync_default_value {
                 node_mut.control.value = Some(value.to_owned());
             } else if tag_name == "input"
                 && normalized_name == "checked"
@@ -865,7 +879,10 @@ impl DocumentTree {
             + namespace.as_deref().map_or(0, utf16_code_units);
         self.text_code_units = self.text_code_units.saturating_sub(units);
         if is_html {
-            if node.tag_name == "input" && name == "checked" && !node.control.dirty_checked {
+            if node.tag_name == "input" && name == "type" && value.eq_ignore_ascii_case("file") {
+                node.control.value = None;
+                node.control.dirty_value = false;
+            } else if node.tag_name == "input" && name == "checked" && !node.control.dirty_checked {
                 node.control.checked = Some(false);
             } else if node.tag_name == "option"
                 && name == "selected"

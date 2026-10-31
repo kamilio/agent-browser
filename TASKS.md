@@ -27,9 +27,11 @@
   Header-dependent pages and 168 XHR decoding cases need HTTP verification.
   Streams passed 1,174/1,193 general window cases and 102/102 standalone
   encoding-stream cases. Structured clone and window messaging each passed
-  145/152 offline; transfer errors passed 17/17 and error stacks 8/10.
-  FileList, length-tracking views, growable shared memory, stream transfer,
-  error stack slots, cross-realm, IDL and HTTP checks remain open.
+  148/152 offline; transfer errors passed 17/17 and error stacks 8/10.
+  The offline HTML runner passed 76/76 file-input, File API and drag-data
+  cases; two adjacent color-input cases still fail. Length-tracking views,
+  growable shared memory, stream transfer, error stack slots, cross-realm,
+  IDL and HTTP checks remain open.
 
 - Zoom guest host-end (7939/reason 8) drains the publisher and recorder before
   showing the ended state. Unexpected transport loss remains a capture failure.

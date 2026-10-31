@@ -1227,6 +1227,7 @@
             const k = String(name);
             const v = String(value);
             host.setAttr(this[ID], k, v);
+            if (k.toLowerCase() === 'type') discardChangedFileSelection(this, v);
             if (this.localName === 'iframe' && k.toLowerCase() === 'src') {
                 const hadState = Boolean(this._frameState);
                 delete this._frameState;
@@ -1247,7 +1248,11 @@
                 }
             }
         }
-        removeAttribute(name) { host.removeAttr(this[ID], String(name)); }
+        removeAttribute(name) {
+            const key = String(name);
+            host.removeAttr(this[ID], key);
+            if (key.toLowerCase() === 'type') discardChangedFileSelection(this, '');
+        }
         hasAttribute(name) { return host.hasAttr(this[ID], String(name)); }
         getAttributeNS(namespace, localName) {
             const ns = namespace == null || namespace === '' ? null : String(namespace);
@@ -1268,12 +1273,14 @@
             }
             const localName = parts.at(-1), oldValue = this.getAttributeNS(ns, localName);
             host.attrNS('set', this[ID], ns, name, v);
+            if (!ns && name === 'type') discardChangedFileSelection(this, v);
             if (typeof globalThis.__notifyMutation === 'function') globalThis.__notifyMutation('attributes', this, {attributeName: localName, attributeNamespace: ns, oldValue});
         }
         removeAttributeNS(namespace, localName) {
             const ns = namespace == null || namespace === '' ? null : String(namespace);
             const name = String(localName), oldValue = this.getAttributeNS(ns, name);
             host.attrNS('remove', this[ID], ns, name, '');
+            if (!ns && name === 'type') discardChangedFileSelection(this, '');
             if (oldValue !== null && typeof globalThis.__notifyMutation === 'function') globalThis.__notifyMutation('attributes', this, {attributeName: name, attributeNamespace: ns, oldValue});
         }
         toggleAttribute(name, force) {
@@ -1588,24 +1595,6 @@
                 }
             } else {
                 this.removeAttribute('disabled');
-            }
-        }
-        get files() {
-            if (!this._files) {
-                const empty = [];
-                empty.item = function(i) { return this[i] || null; };
-                this._files = empty;
-            }
-            return this._files;
-        }
-        set files(v) {
-            const list = Array.from(v || []);
-            list.item = function(i) { return this[i] || null; };
-            this._files = list;
-            if (list.length > 0 && list[0] && list[0].name) {
-                host.setControlValue(this[ID], "C:\\fakepath\\" + list[0].name);
-            } else {
-                host.setControlValue(this[ID], "");
             }
         }
         get checked() { return host.getControlFlag(this[ID], 'checked'); }
@@ -2049,7 +2038,7 @@
                     if (t === 'checkbox' || t === 'radio') {
                         ctrl.checked = ctrl.hasAttribute('checked');
                     } else {
-                        ctrl.value = ctrl.getAttribute('value') || '';
+                        ctrl.value = t === 'file' ? '' : ctrl.getAttribute('value') || '';
                     }
                 } else if (ctrl.localName === 'textarea') {
                     ctrl.value = ctrl.textContent || '';
@@ -3054,14 +3043,45 @@
             configurable: true, enumerable: true, writable: true, value() { return this.href; }
         });
     }
+    // Node wrappers already live in nodeCache until the page closes. Keep the native
+    // value in sync when several inputs share a drag store's live list.
+    const selectedFiles = new Map();
+    const selectedList = selectedFiles.get.bind(selectedFiles);
+    const setSelection = selectedFiles.set.bind(selectedFiles);
+    const clearSelection = selectedFiles.delete.bind(selectedFiles);
+    const forEachSelection = selectedFiles.forEach.bind(selectedFiles);
+    function discardChangedFileSelection(el, type) {
+        if (type.toLowerCase() !== 'file') clearSelection(el);
+    }
+    function syncFilename(el, files) {
+        host.setControlValue(el[ID], files.length ? 'C:\\fakepath\\' + files[0].name : '');
+    }
+    host.fileListChanged = entries => {
+        forEachSelection((list, input) => {
+            if (host.fileListEntries(list) === entries) syncFilename(input, entries);
+        });
+    };
     class HTMLInputElement extends HTMLElement {
+        get files() {
+            if (this.type !== 'file') return null;
+            let list = selectedList(this);
+            if (!list) setSelection(this, list = host.makeFileList());
+            return list;
+        }
+        set files(list) {
+            if (list == null) return;
+            const entries = host.fileListEntries(list);
+            if (!entries) throw new TypeError('Expected a FileList');
+            if (this.type !== 'file') return;
+            setSelection(this, list);
+            syncFilename(this, entries);
+        }
         get value() { return host.getControlValue(this[ID]); }
         set value(v) {
             const str = String(v ?? '');
-            if (this.type === 'file' && str === '') {
-                const empty = [];
-                empty.item = function(i) { return this[i] || null; };
-                this._files = empty;
+            if (this.type === 'file') {
+                if (str !== '') throw new DOMException('Cannot assign a filename', 'InvalidStateError');
+                clearSelection(this);
             }
             host.setControlValue(this[ID], str);
             this._selectionStart = str.length;
