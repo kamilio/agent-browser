@@ -34,7 +34,9 @@
   RGB copy fixture passes 354/354 for sRGB and Display P3. The 10-bit
   canvas midtone matches Chromium in sRGB and Display P3; sixteen VideoFrame fixtures
   pass all 627 cases offline, including rotation, image sources and alpha compositing.
-  The two WebGL texture upload fixtures remain at 0/16.
+  The two WebGL texture upload fixtures remain at 0/16. PNG transparency and
+  bad-IDAT-CRC recovery pass. Ten of twenty adjacent HTML/OffscreenCanvas image
+  draw cases pass; remaining failures involve short hex fills, global alpha and clipping.
   On the MP4 build, 12,000 camera size reads fell from 275 to 206 ms. Live Zoom
   received both tones with 0 ms maximum gap, both camera tiles and a clean departure.
   The offline HTML runner passed 76/76 file-input, File API and drag-data

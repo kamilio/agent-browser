@@ -406,6 +406,42 @@ fn parse_target_id(ctx: &Ctx<'_>, raw: i64) -> JsResult<EventTargetId> {
     }
 }
 
+fn decode_png_pixels(
+    bytes: rquickjs::TypedArray<'_, u8>,
+    output: rquickjs::TypedArray<'_, u8>,
+) -> bool {
+    let (Some(src), Some(dst)) = (bytes.as_raw(), output.as_raw()) else {
+        return false;
+    };
+    // The JS caller allocates the full output under its page memory limit.
+    // Validate the IHDR against that allocation before invoking the decoder.
+    let image = {
+        let src = unsafe { src.as_ref() };
+        if src.len() < 24 || &src[8..16] != b"\0\0\0\rIHDR" {
+            return false;
+        }
+        let w = u32::from_be_bytes(src[16..20].try_into().unwrap());
+        let h = u32::from_be_bytes(src[20..24].try_into().unwrap());
+        if (w as usize)
+            .checked_mul(h as usize)
+            .and_then(|n| n.checked_mul(4))
+            != Some(dst.len())
+        {
+            return false;
+        }
+        agent_browser_layout::decode_png(src)
+    };
+    let Ok(image) = image else { return false };
+    // The source borrow has ended and neither typed array can detach during
+    // the copy: no JavaScript is called while borrowing either view.
+    let rgba = image.framebuffer.pixels.as_flattened();
+    if dst.len() != rgba.len() {
+        return false;
+    }
+    unsafe { &mut *dst.as_ptr() }.copy_from_slice(rgba);
+    true
+}
+
 fn encode_target_id(target: EventTargetId) -> i64 {
     match target {
         EventTargetId::Window => 0,
@@ -1967,6 +2003,7 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
             Some(out)
         })?,
     )?;
+    host.set("decodePngPixels", Function::new(ctx.clone(), decode_png_pixels)?)?;
     host.set("canvasDrawPixels", Function::new(ctx.clone(), crate::canvas_pixels::draw)?)?;
     host.set("frameRgba", Function::new(ctx.clone(), crate::video_color::rgba)?)?;
     host.set(
@@ -8618,13 +8655,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return { width: w, height: h, pixels };
         }
         if (bytes.length >= 24 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71 && bytes[4] === 13 && bytes[5] === 10 && bytes[6] === 26 && bytes[7] === 10) {
-            const w = ((bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19]) >>> 0;
-            const h = ((bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23]) >>> 0;
-            if (w > 0 && h > 0 && w <= 16384 && h <= 16384) {
-                const pixels = new Uint8ClampedArray(w * h * 4);
-                new Uint32Array(pixels.buffer).fill(((255 << 24) | (170 << 16) | (90 << 8) | 20) >>> 0);
-                return { width: w, height: h, pixels };
-            }
+            const header = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+            const width = header.getUint32(16), height = header.getUint32(20);
+            if (!width || !height || width > 16384 || height > 16384) return null;
+            const pixels = new Uint8Array(width*height*4);
+            return host.decodePngPixels(bytes,pixels) ? {width,height,pixels} : null;
         }
         return null;
     };

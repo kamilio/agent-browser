@@ -80,6 +80,25 @@ fn frame_copy_and_canvas_readback_match_reference_colors() {
             const wideFrame = new VideoFrame(await createImageBitmap(bitmap),{timestamp:0});
             await wideFrame.copyTo(out,{format:'RGBA',colorSpace:'display-p3'});
             check(out.slice(0,4),[0,255,0,255]);
+            // A two-pixel grayscale/alpha PNG; the image element's presentation
+            // dimensions must not change the size of the video frame.
+            const grayBytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAQAAABeK7cBAAAADUlEQVR4nGMIaFj6HwAFDgJ1bdu6XAAAAABJRU5ErkJggg=='),c=>c.charCodeAt(0));
+            const grayBlob = new Blob([grayBytes],{type:'image/png'});
+            const grayImage = new Image();
+            grayImage.src = URL.createObjectURL(grayBlob);
+            grayImage.width = 9;
+            await grayImage.decode();
+            const expectedGray = [80,80,80,128,165,165,165,255];
+            for (const source of [grayImage, await createImageBitmap(grayBlob)]) {
+                const grayFrame = new VideoFrame(source,{timestamp:0});
+                check([grayFrame.codedWidth,grayFrame.codedHeight],[2,1]);
+                await grayFrame.copyTo(out,{format:'RGBA'});
+                check(out.slice(0,8),expectedGray);
+            }
+            let rejected = false;
+            try { await createImageBitmap(new Blob([grayBytes.slice(0,33)],{type:'image/png'})); }
+            catch(e) { rejected = e.name === 'InvalidStateError'; }
+            if (!rejected) throw Error('Accepted PNG with no image data');
             // The offline Chromium reference draws the same SDR midtones for
             // BT.709 and sRGB transfer labels, but lightens linear-light input.
             for (const [transfer,expected] of [['bt709',[50,100,147,255]],['linear',[122,168,200,255]]]) {

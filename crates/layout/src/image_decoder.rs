@@ -255,146 +255,31 @@ pub fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
 }
 
 pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, String> {
-    const SIG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
-    if bytes.len() < 33 || &bytes[0..8] != SIG {
-        return Err("Invalid PNG signature".to_string());
+    // Browsers recover from a mismatched PNG chunk CRC when the image data decodes.
+    let mut options = png::DecodeOptions::default();
+    options.set_ignore_crc(true);
+    let mut decoder = png::Decoder::new_with_options(std::io::Cursor::new(bytes), options);
+    decoder.set_transformations(png::Transformations::ALPHA | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+    let (width, height) = reader.info().size();
+    let len = u64::from(width) * u64::from(height);
+    if width > 16384 || height > 16384 {
+        return Err("PNG exceeds the decoded image limit".into());
     }
-    let mut pos = 8usize;
-    let mut width = 0u32;
-    let mut height = 0u32;
-    let mut bit_depth = 0u8;
-    let mut color_type = 0u8;
-    let mut saw_ihdr = false;
-    let mut palette: Vec<[u8; 3]> = Vec::new();
-    let mut trns: Vec<u8> = Vec::new();
-    let mut idat = Vec::new();
-
-    while pos + 12 <= bytes.len() {
-        let len = u32::from_be_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]])
-            as usize;
-        let chunk_type = &bytes[pos + 4..pos + 8];
-        if pos + 12 + len > bytes.len() {
-            return Err("Truncated PNG chunk".to_string());
-        }
-        let data = &bytes[pos + 8..pos + 8 + len];
-        let expected_crc = u32::from_be_bytes([
-            bytes[pos + 8 + len],
-            bytes[pos + 9 + len],
-            bytes[pos + 10 + len],
-            bytes[pos + 11 + len],
-        ]);
-        let actual_crc = crc32(&bytes[pos + 4..pos + 8 + len]);
-        if expected_crc != actual_crc {
-            return Err("PNG chunk CRC mismatch".to_string());
-        }
-        match chunk_type {
-            b"IHDR" => {
-                if len != 13 {
-                    return Err("Invalid IHDR length".to_string());
-                }
-                width = u32::from_be_bytes([data[0], data[1], data[2], data[3]]);
-                height = u32::from_be_bytes([data[4], data[5], data[6], data[7]]);
-                bit_depth = data[8];
-                color_type = data[9];
-                if width == 0 || height == 0 || width > 16384 || height > 16384 {
-                    return Err("Invalid PNG dimensions".to_string());
-                }
-                saw_ihdr = true;
-            }
-            b"PLTE" => {
-                for rgb in data.chunks_exact(3) {
-                    palette.push([rgb[0], rgb[1], rgb[2]]);
-                }
-            }
-            b"tRNS" => {
-                trns.extend_from_slice(data);
-            }
-            b"IDAT" => {
-                idat.extend_from_slice(data);
-            }
-            b"IEND" => break,
-            _ => {}
-        }
-        pos += 12 + len;
+    let mut fb = Framebuffer::new(width, height, [0; 4]);
+    let rgba = fb.pixels.as_flattened_mut();
+    let frame = reader.next_frame(rgba).map_err(|e| e.to_string())?;
+    if frame.width != width || frame.height != height {
+        return Err("Incomplete PNG default image".into());
     }
-
-    if !saw_ihdr {
-        return Err("Missing PNG IHDR chunk".to_string());
-    }
-
-    let mut fb = Framebuffer::new(width, height, [0, 0, 0, 0]);
-    if !idat.is_empty() {
-        if let Ok(raw) = inflate_zlib(&idat) {
-            let channels: usize = match color_type {
-                0 | 3 => 1,
-                2 => 3,
-                4 => 2,
-                6 => 4,
-                _ => 4,
-            };
-            let bpp = ((usize::from(bit_depth) * channels).max(8)) / 8;
-            let stride = ((width as usize) * usize::from(bit_depth) * channels).div_ceil(8);
-            let mut prev_row = vec![0u8; stride];
-            let mut curr_row = vec![0u8; stride];
-
-            for y in 0..(height as usize) {
-                let row_start = y * (1 + stride);
-                if row_start + 1 + stride > raw.len() {
-                    break;
-                }
-                let filter = raw[row_start];
-                let src = &raw[row_start + 1..row_start + 1 + stride];
-                for i in 0..stride {
-                    let left = if i >= bpp { curr_row[i - bpp] } else { 0 };
-                    let up = prev_row[i];
-                    let up_left = if i >= bpp { prev_row[i - bpp] } else { 0 };
-                    curr_row[i] = match filter {
-                        0 => src[i],
-                        1 => src[i].wrapping_add(left),
-                        2 => src[i].wrapping_add(up),
-                        3 => src[i].wrapping_add(((u16::from(left) + u16::from(up)) / 2) as u8),
-                        4 => src[i].wrapping_add(paeth_predictor(left, up, up_left)),
-                        _ => src[i],
-                    };
-                }
-                for x in 0..(width as usize) {
-                    let rgba = match color_type {
-                        6 if x * 4 + 3 < curr_row.len() => [
-                            curr_row[x * 4],
-                            curr_row[x * 4 + 1],
-                            curr_row[x * 4 + 2],
-                            curr_row[x * 4 + 3],
-                        ],
-                        2 if x * 3 + 2 < curr_row.len() => [
-                            curr_row[x * 3],
-                            curr_row[x * 3 + 1],
-                            curr_row[x * 3 + 2],
-                            255,
-                        ],
-                        0 if x < curr_row.len() => {
-                            let v = curr_row[x];
-                            [v, v, v, 255]
-                        }
-                        4 if x * 2 + 1 < curr_row.len() => {
-                            let v = curr_row[x * 2];
-                            let a = curr_row[x * 2 + 1];
-                            [v, v, v, a]
-                        }
-                        3 if x < curr_row.len() => {
-                            let idx = curr_row[x] as usize;
-                            let rgb = palette.get(idx).copied().unwrap_or([0, 0, 0]);
-                            let alpha = trns.get(idx).copied().unwrap_or(255);
-                            [rgb[0], rgb[1], rgb[2], alpha]
-                        }
-                        _ => [0, 0, 0, 255],
-                    };
-                    fb.pixels[y * (width as usize) + x] = rgba;
-                }
-                prev_row.copy_from_slice(&curr_row);
-            }
+    if frame.color_type == png::ColorType::GrayscaleAlpha {
+        // Expand backward so unread gray/alpha pairs stay intact.
+        for i in (0..len as usize).rev() {
+            let (gray, alpha) = (rgba[i * 2], rgba[i * 2 + 1]);
+            rgba[i * 4..i * 4 + 4].copy_from_slice(&[gray, gray, gray, alpha]);
         }
     }
-
+    reader.finish().map_err(|e| e.to_string())?;
     Ok(DecodedImage {
         format: ImageFormat::Png,
         width,
@@ -403,23 +288,6 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, String> {
         animated: false,
         frame_count: 1,
     })
-}
-
-fn paeth_predictor(a: u8, b: u8, c: u8) -> u8 {
-    let a_i = i32::from(a);
-    let b_i = i32::from(b);
-    let c_i = i32::from(c);
-    let p = a_i + b_i - c_i;
-    let pa = (p - a_i).abs();
-    let pb = (p - b_i).abs();
-    let pc = (p - c_i).abs();
-    if pa <= pb && pa <= pc {
-        a
-    } else if pb <= pc {
-        b
-    } else {
-        c
-    }
 }
 
 pub fn inflate_zlib(data: &[u8]) -> Result<Vec<u8>, String> {
