@@ -689,6 +689,28 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
     let host = Object::new(ctx.clone())?;
 
     host.set(
+        "parseXhrMime",
+        Function::new(ctx.clone(), |raw: String| -> Option<Vec<String>> {
+            let mime = raw.parse::<data_url::mime::Mime>().ok()?;
+            let mut parts = vec![mime.to_string()];
+            parts.extend(mime.get_parameter("charset").map(str::to_owned));
+            Some(parts)
+        })?,
+    )?;
+    host.set(
+        "decodeXhrText",
+        Function::new(
+            ctx.clone(),
+            |view: rquickjs::TypedArray<'_, u8>, label: String| {
+                let encoding = encoding_rs::Encoding::for_label(label.as_bytes())
+                    .unwrap_or(encoding_rs::UTF_8);
+                // No calls into JS while borrowing the response bytes.
+                let bytes = unsafe { view.as_bytes() }.unwrap_or_default();
+                encoding.decode(bytes).0.into_owned()
+            },
+        )?,
+    )?;
+    host.set(
         "matchMedia",
         Function::new(
             ctx.clone(),
@@ -6144,7 +6166,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         #state=0;
         #pending=null;
         #headers; #respHeaders;
-        #text=''; #base64=''; #value;
+        #text=''; #base64=''; #value; #decoded; #override;
         #credentials=false;
         constructor() {
             super();
@@ -6157,27 +6179,50 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (this.#state>1 || this.#pending) throw new DOMException('Request in progress','InvalidStateError');
             this.#credentials=Boolean(value);
         }
+        overrideMimeType(mime) {
+            if (!arguments.length) throw new TypeError('Expected a MIME type');
+            mime=String(mime);
+            if (this.#state>=3) throw new DOMException('Response body already loading','InvalidStateError');
+            this.#override=host.parseXhrMime(mime) ?? ['application/octet-stream'];
+        }
+        #bytes() {
+            return this.#base64 ? Uint8Array.fromBase64(this.#base64) : new TextEncoder().encode(this.#text);
+        }
+        #responseText() {
+            if (this.#state<3 || !this.#text && !this.#base64) return '';
+            if (this.#decoded!==undefined) return this.#decoded;
+            const type=this.#respHeaders?.['content-type'] ?? '';
+            const label=this.#override?.[1] ?? (type.includes(';') && type!=='text/plain; charset=utf-8' &&
+                type!=='application/json; charset=utf-8' ? host.parseXhrMime(type)?.[1] : undefined);
+            // The host already supplies UTF-8 text. A UTF-16 BOM starts with an invalid UTF-8 byte.
+            if ((!label || /^utf-8$/i.test(label)) && !(this.#base64 && this.#text.charCodeAt(0)===0xfffd)) {
+                return this.#decoded=this.#text.charCodeAt(0)===0xfeff ? this.#text.slice(1) : this.#text;
+            }
+            return this.#decoded=host.decodeXhrText(this.#bytes(),label || 'utf-8');
+        }
         get responseText() {
             if (this.responseType && this.responseType!=='text') throw new DOMException('Non-text response','InvalidStateError');
-            return this.#text;
+            return this.#responseText();
         }
         get response() {
-            if (!this.responseType || this.responseType==='text') return this.#text;
+            if (!this.responseType || this.responseType==='text') return this.#responseText();
             if (this.#state!==4 || !this.status) return null;
             if (this.#value!==undefined) return this.#value;
             if (this.responseType==='json') {
                 try { return this.#value=JSON.parse(this.#text); } catch { return this.#value=null; }
             }
             if (this.responseType==='arraybuffer' || this.responseType==='blob') {
-                const bytes=this.#base64 ? Uint8Array.fromBase64(this.#base64) : new TextEncoder().encode(this.#text);
-                return this.#value=this.responseType==='arraybuffer' ? bytes.buffer : new Blob([bytes],{type:this.getResponseHeader('content-type') || ''});
+                const bytes=this.#bytes();
+                return this.#value=this.responseType==='arraybuffer' ? bytes.buffer : new Blob([bytes],{
+                    type:this.#override?.[0] ?? host.parseXhrMime(this.getResponseHeader('content-type') || '')?.[0] ?? 'text/xml'
+                });
             }
             return null;
         }
         get responseXML() { return null; }
         #resetResponse() {
             this.status=0; this.statusText=''; this.responseURL='';
-            this.#text=this.#base64=''; this.#value=undefined; this.#respHeaders=null;
+            this.#text=this.#base64=''; this.#decoded=this.#value=undefined; this.#respHeaders=null;
         }
         #stateChange(state) {
             this.#state=state;
@@ -6248,8 +6293,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const name=line.slice(0,i).trim().toLowerCase();
                 if (name!=='set-cookie' && name!=='set-cookie2') this.#respHeaders[name]=line.slice(i+1).trim();
             }
-            if (!this.#respHeaders['content-type'])
-                this.#respHeaders['content-type']=/^\s*[\[{]/.test(body) ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8';
             const observed=this[xhrListeners];
             if (this._async && observed?.get('readystatechange')?.length) {
                 this.#stateChange(2);

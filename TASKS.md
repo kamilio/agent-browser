@@ -24,7 +24,12 @@
   receiver-verified departure after guarding video decoder startup.
   Offline window encoding tests passed 11,289/11,290 TextEncoder/TextDecoder
   cases; EUC-JP recovery after a fatal streaming error still loses a byte.
-  Header-dependent pages and 168 XHR decoding cases need HTTP verification.
+  Retaining the entire unread suffix fixed EUC-JP but broke the UTF-8 fatal
+  stream fixture; that decoder change was discarded. XHR now honors MIME
+  overrides and BOMs: the replacement and unsupported encoding fixtures pass
+  26/26 (previously 0/26). Data URL checks matched all 168 single-byte labels
+  on bytes 0–254 and all 74 Blob MIME corpus values. HTTP response decoding,
+  including XML declaration sniffing, and header-dependent pages remain open.
   Streams passed 1,174/1,193 general window cases and 102/102 standalone
   encoding-stream cases. Structured clone and window messaging each passed
   148/152 offline; transfer errors passed 17/17 and error stacks 8/10.
@@ -47,7 +52,9 @@
   154/154 data URL and base64 cases (previously 2/154), with CSP enforced.
   For 800 local async XHRs, send time fell from 8 to 5 ms but final completion
   rose from 8 to 12 ms; queued completion throughput remains a performance gate.
-  Live Zoom on the SVG build verified both camera tiles, 3.99/4.00 seconds of
+  The MIME change held at 6 ms to send and 11 ms to complete 800 local XHRs
+  (before/after medians over 11 alternating runs, including reading the text).
+  Live Zoom on that build verified both camera tiles, 4.01/4.00 seconds of
   audio with 0 ms maximum gap each way, receiver-confirmed departure and
   both browsers exiting.
   WebGL orientation and RGBX texture readback pass 41/41, closed-frame uploads

@@ -968,6 +968,22 @@ fn xhr_binary_responses_and_reopened_requests_keep_their_own_state() {
         const sync=new XMLHttpRequest();
         sync.open('GET','data:,ok',false); sync.send();
         if (sync.readyState!==4 || sync.responseText!=='ok') throw Error('Sync response missing');
+        sync.open('GET','data:text/plain;charset=windows-1252,%80',false);
+        sync.overrideMimeType('text/html'); sync.send();
+        if (sync.response!=='€') throw Error('ignored original charset');
+        sync.open('GET','data:text/plain;charset=utf-8,%C3%A9',false);
+        sync.overrideMimeType('text/plain; charset="windows-1252"'); sync.send();
+        if (sync.responseText!=='Ã©' || sync.getResponseHeader('Content-Type')!=='text/plain;charset=utf-8')
+            throw Error('override changed header or lost original bytes');
+        sync.open('GET','data:,%FF%FE%41%00',false); sync.send();
+        if (sync.response!=='A') throw Error('BOM did not override charset');
+        sync.open('GET','data:,%80',false); sync.send();
+        if (sync.response!=='€') throw Error('open reset MIME override');
+        sync.open('GET','data:,%80',false); sync.responseType='blob'; sync.send();
+        if (sync.response.type!=='text/plain;charset=windows-1252') throw Error('incorrect Blob MIME');
+        let rejected=false;
+        try { sync.overrideMimeType('text/html'); } catch(e) { rejected=e.name==='InvalidStateError'; }
+        if (!rejected) throw Error('accepted override at DONE');
     "#,
     )
     .unwrap();
