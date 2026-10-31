@@ -18119,6 +18119,7 @@ typedef enum {
     OP_SPECIAL_OBJECT_VAR_OBJECT,
     OP_SPECIAL_OBJECT_IMPORT_META,
     OP_SPECIAL_OBJECT_NULL_PROTO,
+    OP_SPECIAL_OBJECT_ARGUMENT_COUNT,
 } OPSpecialObjectEnum;
 
 #define FUNC_RET_AWAIT      0
@@ -18413,6 +18414,9 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
             {
                 int arg = *pc++;
                 switch(arg) {
+                case OP_SPECIAL_OBJECT_ARGUMENT_COUNT:
+                    *sp++ = js_int32(argc);
+                    break;
                 case OP_SPECIAL_OBJECT_ARGUMENTS:
                     *sp++ = js_build_arguments(ctx, argc, argv);
                     if (unlikely(JS_IsException(sp[-1])))
@@ -36013,6 +36017,30 @@ static void put_short_code(DynBuf *bc_out, int op, int idx)
     dbuf_put_u16(bc_out, idx);
 }
 
+/* A strict, uncaptured arguments binding used only for a single length read
+   needs the original argc, not an allocated object and a copy of argv. */
+static int sole_arguments_length_read(JSFunctionDef *s)
+{
+    int idx = s->arguments_var_idx, read = -1;
+    const uint8_t *bc = s->byte_code.buf;
+    if (idx < 0 || !s->is_strict_mode || s->func_kind != JS_FUNC_NORMAL || s->has_eval_call ||
+        s->arguments_arg_idx >= 0 || s->vars[idx].is_captured)
+        return -1;
+    for (int pos = 0; pos < s->byte_code.size; pos += opcode_info[bc[pos]].size) {
+        int op = bc[pos];
+        if (op == OP_make_loc_ref && get_u16(bc + pos + 5) == idx)
+            return -1;
+        if (opcode_info[op].fmt != OP_FMT_loc || get_u16(bc + pos + 1) != idx)
+            continue;
+        int next = pos + opcode_info[op].size;
+        if (op != OP_get_loc || read >= 0 || next >= s->byte_code.size ||
+            bc[next] != OP_get_field || get_u32(bc + next + 1) != JS_ATOM_length)
+            return -1;
+        read = next;
+    }
+    return read;
+}
+
 /* peephole optimizations and resolve goto/labels */
 static __exception int resolve_labels(JSContext *ctx, JSFunctionDef *s)
 {
@@ -36078,8 +36106,18 @@ static __exception int resolve_labels(JSContext *ctx, JSFunctionDef *s)
             put_short_code(&bc_out, OP_put_loc, s->this_var_idx);
         }
     }
+    int arguments_length_read = sole_arguments_length_read(s);
+    if (arguments_length_read >= 0) {
+        /* Preserve all phase-two label positions while replacing
+           get_loc arguments; get_field length with a direct frame read. */
+        uint8_t *read = s->byte_code.buf + arguments_length_read - opcode_info[OP_get_loc].size;
+        read[0] = OP_special_object;
+        read[1] = OP_SPECIAL_OBJECT_ARGUMENT_COUNT;
+        memset(read + 2, OP_nop, opcode_info[OP_get_loc].size + opcode_info[OP_get_field].size - 2);
+        JS_FreeAtom(ctx, JS_ATOM_length);
+    }
     /* initialize the 'arguments' variable if needed */
-    if (s->arguments_var_idx >= 0) {
+    if (s->arguments_var_idx >= 0 && arguments_length_read < 0) {
         if (s->is_strict_mode || !s->has_simple_parameter_list) {
             dbuf_putc(&bc_out, OP_special_object);
             dbuf_putc(&bc_out, OP_SPECIAL_OBJECT_ARGUMENTS);
@@ -36119,6 +36157,8 @@ static __exception int resolve_labels(JSContext *ctx, JSFunctionDef *s)
         len = opcode_info[op].size;
         pos_next = pos + len;
         switch(op) {
+        case OP_nop:
+            break;
         case OP_source_loc:
             /* line number info (for debug). We put it in a separate
                compressed table to reduce memory usage and get better

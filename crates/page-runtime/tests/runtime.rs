@@ -36,6 +36,34 @@ fn classic_globals_persist_and_pages_are_isolated() {
 }
 
 #[test]
+fn argument_counts_preserve_missing_values_and_observable_arguments_objects() {
+    run(
+        &mut page(),
+        r#"
+        'use strict';
+        function count(a, b) { return arguments.length; }
+        if (count() !== 0 || count(undefined) !== 1 || count(1,2,3) !== 3)
+            throw Error('call arity');
+        function escaped() {
+            const args = arguments;
+            Object.defineProperty(args, 'length', {get() { return 73; }});
+            return arguments.length;
+        }
+        function captured() {
+            const change = () => { arguments.length = 29; };
+            change(); return arguments.length;
+        }
+        function evaluated() { eval('arguments.length = 17'); return arguments.length; }
+        function* suspended() { yield; return arguments.length; }
+        const g = suspended(1, 2, 3); g.next();
+        if (escaped() !== 73 || captured() !== 29 || evaluated() !== 17 || g.next().value !== 3)
+            throw Error('arguments object visibility');
+    "#,
+    )
+    .unwrap();
+}
+
+#[test]
 fn runs_javascript_cases_previously_reported_to_safejs() {
     run(
         &mut page(),
