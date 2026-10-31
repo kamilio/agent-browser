@@ -394,36 +394,44 @@ impl PageRuntime {
                     body_at = Some(sync_list.len());
                 }
                 if let Ok(node) = tree.get(id) {
-                    let src = node.get_attribute("src").map(str::to_owned);
-                    let nonce = node.get_attribute("nonce").map(str::to_owned);
-                    let code = tree.text_content(id).unwrap_or_default();
-                    let is_deferred = src.is_some()
-                        && (node.has_attribute("defer") || node.has_attribute("async"));
-                    let kind = script_kind(node);
-                    if code.is_empty() && src.is_none() {
+                    let attr = |name| {
+                        node.attribute_index_ns(None, name).map(|i| node.attributes[i].1.as_str())
+                    };
+                    let src = attr("src");
+                    if src.is_none() && !has_script_text(tree, node) {
                         dom.unstarted_scripts.insert(id);
+                        continue;
                     }
-                    if (src.is_some() || !code.is_empty()) && kind.is_some() {
-                        tree.set_force_async(id, false)
-                            .expect("script is in the document tree");
-                    }
-                    if kind == Some(ScriptKind::ImportMap) {
-                        sync_list.push(ScriptItem::ImportMap(code));
-                    } else if kind == Some(ScriptKind::Module) {
-                        defer_list.push(ScriptItem::Module { node_id: id, src, nonce, code });
-                    } else if kind == Some(ScriptKind::Classic) {
-                        let item = ScriptItem::Classic {
-                            node_id: id,
-                            src,
-                            nonce,
-                            code,
-                        };
-                        if is_deferred {
-                            defer_list.push(item);
+                    let Some(kind) = script_kind(node) else { continue };
+                    let skip = kind == ScriptKind::Classic
+                        && attr("nomodule").is_some()
+                        && node.namespace_uri.as_deref() == Some(agent_browser_dom::HTML_NAMESPACE);
+                    if !skip && kind != ScriptKind::SpeculationRules {
+                        let nonce = attr("nonce").map(str::to_owned);
+                        let is_deferred = src.is_some()
+                            && (attr("defer").is_some() || attr("async").is_some());
+                        let code = tree.child_text_content(id).unwrap_or_default();
+                        let src = src.map(str::to_owned);
+                        if kind == ScriptKind::ImportMap {
+                            sync_list.push(ScriptItem::ImportMap(code));
+                        } else if kind == ScriptKind::Module {
+                            defer_list.push(ScriptItem::Module { node_id: id, src, nonce, code });
                         } else {
-                            sync_list.push(item);
+                            let item = ScriptItem::Classic {
+                                node_id: id,
+                                src,
+                                nonce,
+                                code,
+                            };
+                            if is_deferred {
+                                defer_list.push(item);
+                            } else {
+                                sync_list.push(item);
+                            }
                         }
                     }
+                    tree.set_force_async(id, false)
+                        .expect("script is in the document tree");
                 }
             }
             let pending_body = body.map(|id| (body_at.unwrap_or(sync_list.len()), id));
@@ -2243,6 +2251,12 @@ enum ScriptKind {
     Module,
     ImportMap,
     SpeculationRules,
+}
+
+fn has_script_text(tree: &DocumentTree, node: &agent_browser_dom::DocumentNode) -> bool {
+    node.children.iter().any(|&id| {
+        tree.get(id).is_ok_and(|child| child.kind == NodeKind::Text && !child.data.is_empty())
+    })
 }
 
 fn script_kind(node: &agent_browser_dom::DocumentNode) -> Option<ScriptKind> {

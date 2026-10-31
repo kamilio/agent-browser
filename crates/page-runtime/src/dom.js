@@ -3373,6 +3373,11 @@
         Promise.resolve().then(() => link.dispatchEvent(new Event('load')));
     }
     class HTMLScriptElement extends HTMLElement {
+        get noModule() { return this.hasAttributeNS(null, 'nomodule'); }
+        set noModule(value) {
+            if (value) this.setAttributeNS(null, 'nomodule', '');
+            else this.removeAttributeNS(null, 'nomodule');
+        }
         get type() { return this.getAttribute('type') ?? ''; }
         set type(value) { this.setAttribute('type', value); }
         get text() {

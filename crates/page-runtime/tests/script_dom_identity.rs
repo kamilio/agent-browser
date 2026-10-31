@@ -122,3 +122,45 @@ fn unsupported_script_languages_do_not_request_external_sources() {
     );
     assert!(page.first_missing_offline_resource().unwrap().is_none());
 }
+
+#[test]
+fn skipped_classic_scripts_cannot_be_restarted() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        r#"<body><script nomodule src="/parser.js"></script><script>
+            globalThis.runs = 0;
+            for (const external of [true, false]) {
+                const s = document.createElement('script');
+                s.noModule = true;
+                if (external) s.src = '/inserted.js'; else s.text = 'runs++';
+                document.body.append(s);
+                s.remove();
+                s.noModule = false;
+                document.body.append(s);
+            }
+            const empty = document.createElement('script');
+            empty.noModule = true;
+            document.body.append(empty);
+            empty.noModule = false;
+            empty.setAttributeNS('urn:example', 'nomodule', '');
+            if (empty.noModule) throw Error('foreign nomodule reflected');
+            empty.text = 'runs++';
+        </script>"#,
+        "https://example.test/",
+        None,
+        timeout,
+    )
+    .unwrap();
+    page.advance_timers(Duration::ZERO, timeout).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("runs", "result.js", timeout)
+            .unwrap(),
+        "1"
+    );
+    assert!(page.first_missing_offline_resource().unwrap().is_none());
+}

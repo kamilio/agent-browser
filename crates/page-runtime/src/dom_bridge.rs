@@ -1778,7 +1778,6 @@ pub fn install_dom_bindings<'js>(
                         let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
                         let attr = |name| classic_scripts::script_attribute(node, name);
                         if node.namespace_uri.as_deref() != Some(agent_browser_dom::HTML_NAMESPACE)
-                            || attr("nomodule").is_some()
                         {
                             continue;
                         }
@@ -1787,6 +1786,12 @@ pub fn install_dom_bindings<'js>(
                         if kind != Some(crate::ScriptKind::Classic)
                             && !(kind == Some(crate::ScriptKind::Module) && attr("src") == Some(""))
                         {
+                            continue;
+                        }
+                        if kind == Some(crate::ScriptKind::Classic) && attr("nomodule").is_some() {
+                            if attr("src").is_some() || crate::has_script_text(&dom.tree, node) {
+                                dom.unstarted_scripts.remove(&id);
+                            }
                             continue;
                         }
                         if attr("src").is_some() {

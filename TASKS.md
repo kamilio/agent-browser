@@ -207,6 +207,8 @@
   fetch. In the broader script sweep 71 pages pass offline (69 before); 45
   typed-script timing runs measured 42.44 ms vs 42.80 ms before. Zoom captured
   both cameras and 4.00 audible seconds each way with no measured gap.
+  All seven upstream nomodule pages pass (21/21 assertions, 8 before). Skipped
+  classic scripts neither fetch nor restart after reinsertion. Modules still run.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).
