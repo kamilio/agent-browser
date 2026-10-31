@@ -215,6 +215,7 @@ enum ScriptErrors<'a> {
     Propagate,
     Report,
     ExternalClassic(&'a str),
+    Muted,
 }
 
 pub struct NavigationHistory {
@@ -377,7 +378,8 @@ impl PageRuntime {
             },
         }
 
-        let (scripts, mut pending_body) = page.with_tree_mut(|tree| {
+        let (scripts, mut pending_body) = page.with_dom_mut(|dom| {
+            let tree = &mut dom.tree;
             let ids = DocumentQueries::get_elements_by_tag_name(tree, tree.root(), "script")
                 .unwrap_or_default();
             let mut sync_list = Vec::new();
@@ -402,6 +404,9 @@ impl PageRuntime {
                         .unwrap_or("")
                         .trim()
                         .to_ascii_lowercase();
+                    if code.is_empty() && src.is_none() {
+                        dom.unstarted_scripts.insert(id);
+                    }
                     let classic =
                         type_attr.is_empty() || is_javascript_module_mime_type(&type_attr);
                     if (src.is_some() || !code.is_empty())
@@ -543,6 +548,7 @@ impl PageRuntime {
                                     &resolved_href,
                                     eval_timeout,
                                     ScriptErrors::ExternalClassic(&resolved_href),
+                                    Some(node_id),
                                 ) && !is_live_socket
                                 {
                                     return Err(err);
@@ -589,7 +595,11 @@ impl PageRuntime {
                         let set_src_js = format!("globalThis.__currentInlineScriptSource = {:?};", code);
                         let _ = page.evaluate(&set_src_js, "set-inline-src.js", Duration::from_millis(100));
                         let eval_res = page.evaluate_with_reporting(
-                            &code, &filename, eval_timeout, ScriptErrors::Report,
+                            &code,
+                            &filename,
+                            eval_timeout,
+                            ScriptErrors::Report,
+                            Some(node_id),
                         );
                         let _ = page.evaluate("globalThis.__currentInlineScriptSource = null;", "clear-inline-src.js", Duration::from_millis(100));
                         if let Err(err) = eval_res
@@ -700,8 +710,10 @@ impl PageRuntime {
         {
             return Err(err);
         }
-        if let Err(err) =
-            page.dispatch_event(EventTargetId::Window, "load", false, false, lifecycle_timeout)
+        if page.with_dom_mut(|dom| {
+            dom.load_waiting_for_scripts = !dom.classic_scripts.is_empty();
+            !dom.load_waiting_for_scripts
+        })? && let Err(err) = page.dispatch_event(EventTargetId::Window, "load", false, false, lifecycle_timeout)
             && !is_live_socket
         {
             return Err(err);
@@ -971,7 +983,7 @@ impl PageRuntime {
                 return Ok(None);
             }
             if resolved.scheme == "data" {
-                let source = data_script_source(&href, module, limit)?;
+                let source = data_script_source(&href, module, limit, None, encoding_rs::UTF_8)?;
                 return Ok(Some((href, source)));
             }
             if resolved.scheme == "blob" {
@@ -1131,7 +1143,7 @@ impl PageRuntime {
         filename: &str,
         timeout: Duration,
     ) -> Result<(), RuntimeError> {
-        self.evaluate_with_reporting(source, filename, timeout, ScriptErrors::Propagate)
+        self.evaluate_with_reporting(source, filename, timeout, ScriptErrors::Propagate, None)
     }
 
     fn evaluate_with_reporting(
@@ -1140,6 +1152,7 @@ impl PageRuntime {
         filename: &str,
         timeout: Duration,
         errors: ScriptErrors<'_>,
+        script: Option<NodeId>,
     ) -> Result<(), RuntimeError> {
         if self.is_closed() {
             return Err(RuntimeError::Closed);
@@ -1155,7 +1168,7 @@ impl PageRuntime {
             .checked_add(timeout)
             .ok_or(RuntimeError::InvalidLimits)?;
         self.deadline.set(Some(end));
-        let result = self.execute(source, filename, errors);
+        let result = self.execute(source, filename, errors, script);
         let stopped = self.stop_reason();
         self.deadline.set(None);
         if let Some(error) = stopped {
@@ -1573,6 +1586,7 @@ impl PageRuntime {
         source: &str,
         filename: &str,
         errors: ScriptErrors<'_>,
+        script: Option<NodeId>,
     ) -> Result<(), RuntimeError> {
         if let Some(error) = self.stop_reason() {
             return Err(error);
@@ -1580,6 +1594,11 @@ impl PageRuntime {
         let start_t = Instant::now();
         self.record_script_fingerprint(source);
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
+        let script_state = script.and_then(|id| {
+            self.dom
+                .as_ref()
+                .map(|dom| (dom, dom.borrow_mut().current_script.replace(id)))
+        });
         let script_result = engine.context.with(|ctx| {
             let mut options = EvalOptions::default();
             options.strict = false;
@@ -1590,6 +1609,9 @@ impl PageRuntime {
             }
         });
         let drain_res = self.drain_jobs(engine);
+        if let Some((dom, outer)) = script_state {
+            dom.borrow_mut().current_script = outer;
+        }
         self.metrics.borrow_mut().total_eval_micros += start_t.elapsed().as_micros() as u64;
         drain_res?;
         script_result
@@ -1607,7 +1629,8 @@ impl PageRuntime {
         if !matches!(errors, ScriptErrors::Propagate) && matches!(error, rquickjs::Error::Exception)
         {
             let dom = self.dom.as_ref().ok_or(RuntimeError::Closed)?.borrow();
-            let muted = matches!(errors, ScriptErrors::ExternalClassic(src) if dom.muted_script_errors(src));
+            let muted = matches!(errors, ScriptErrors::Muted)
+                || matches!(errors, ScriptErrors::ExternalClassic(src) if dom.muted_script_errors(src));
             // Consume the exception even when decoding its location fails.
             let location = if muted {
                 Ok(None)
@@ -1793,6 +1816,41 @@ impl PageRuntime {
                     borrow.now_ms = target_ms;
                 }
                 return Err(error);
+            }
+            let script = {
+                let mut state = dom.borrow_mut();
+                if state.classic_scripts.is_empty() {
+                    None
+                } else {
+                    state.next_classic(self.limits.source_bytes)
+                }
+            };
+            if let Some((id, loaded)) = script {
+                fired += 1;
+                let event = if let Some(script) = loaded {
+                    let errors = if script.muted {
+                        ScriptErrors::Muted
+                    } else {
+                        ScriptErrors::Report
+                    };
+                    self.execute(&script.code, &script.url, errors, Some(id))?;
+                    "load"
+                } else {
+                    "error"
+                };
+                self.execute_host_dispatch(EventTargetId::Node(id), event, false, false)?;
+                self.drain_jobs(engine)?;
+                continue;
+            }
+            let load = {
+                let mut state = dom.borrow_mut();
+                state.classic_scripts.is_empty()
+                    && std::mem::take(&mut state.load_waiting_for_scripts)
+            };
+            if load {
+                self.execute_host_dispatch(EventTargetId::Window, "load", false, false)?;
+                self.drain_jobs(engine)?;
+                continue;
             }
             let next_timer = {
                 let mut borrow = dom.borrow_mut();
@@ -2134,7 +2192,13 @@ pub const PAGE_NETWORK_MODULE_MAX_FETCHES: usize = 128;
 pub const PAGE_NETWORK_MODULE_MAX_ACTIVE_FETCHES: usize = 4;
 pub const PAGE_NETWORK_MODULE_MAX_RESPONSE_BYTES: usize = 1_048_576;
 
-fn data_script_source(url: &str, module: bool, limit: usize) -> Result<String, NetError> {
+fn data_script_source(
+    url: &str,
+    module: bool,
+    limit: usize,
+    integrity: Option<&agent_browser_net::IntegrityMetadata>,
+    fallback: &'static encoding_rs::Encoding,
+) -> Result<String, NetError> {
     use data_url::forgiving_base64::DecodeError;
 
     let data = data_url::DataUrl::process(url)
@@ -2160,13 +2224,18 @@ fn data_script_source(url: &str, module: bool, limit: usize) -> Result<String, N
         DecodeError::WriteError(err) => err,
         DecodeError::InvalidBase64(_) => NetError::InvalidUrl("Invalid base64 script".into()),
     })?;
+    if let Some(hash) = integrity
+        && !agent_browser_net::verify_sha256_integrity(&bytes, hash, limit).unwrap_or(false)
+    {
+        return Err(NetError::InvalidUrl("Script integrity mismatch".into()));
+    }
     let source = if module {
         encoding_rs::UTF_8.decode_with_bom_removal(&bytes).0
     } else {
         let encoding = mime
             .get_parameter("charset")
             .and_then(|label| encoding_rs::Encoding::for_label(label.as_bytes()))
-            .unwrap_or(encoding_rs::UTF_8);
+            .unwrap_or(fallback);
         encoding.decode(&bytes).0
     };
     if source.len() > limit {

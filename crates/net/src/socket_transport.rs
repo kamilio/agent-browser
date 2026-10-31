@@ -387,10 +387,34 @@ impl LiveSocketTransport {
         })
     }
 
+    /// Fetch one GET response without following redirects. Bound the wire bytes
+    /// as well as the decoded body so a worker cannot retain an unbounded response.
+    pub fn get_limited(
+        &self,
+        url: &ParsedUrl,
+        headers: &[(String, String)],
+        limit: usize,
+    ) -> Result<RawHttpExchange, NetError> {
+        let request = Self::build_http11_request_bytes("GET", url, headers, None);
+        let wire_limit = Some(limit.saturating_add(64 * 1024));
+        let response = match url.scheme.as_str() {
+            "http" => self.send_over_tcp(url, &request, wire_limit)?,
+            "https" => self.send_over_tls_tunnel(url, &request, wire_limit)?,
+            _ => return Err(NetError::InvalidUrl("Expected HTTP(S) script".into())),
+        };
+        if response.body.len() > limit {
+            return Err(NetError::ResourceLimit(
+                "Script response exceeds byte limit".into(),
+            ));
+        }
+        Ok(response)
+    }
+
     fn send_over_tcp(
         &self,
         url: &ParsedUrl,
         request_bytes: &[u8],
+        wire_limit: Option<usize>,
     ) -> Result<RawHttpExchange, NetError> {
         let port = url.port.unwrap_or(80);
         if matches!(url.host.as_str(), "127.0.0.1" | "localhost") {
@@ -407,6 +431,9 @@ impl LiveSocketTransport {
                     *guard += 1;
                 }
                 let raw_exchange = (entry.http_handler)(&req);
+                if wire_limit.is_some_and(|limit| raw_exchange.body.len() > limit) {
+                    return Err(NetError::ResourceLimit("HTTP response exceeds byte limit".into()));
+                }
                 let wire_response = Self::format_raw_http_response(&raw_exchange);
                 return Self::parse_raw_http_response(&wire_response);
             }
@@ -436,12 +463,23 @@ impl LiveSocketTransport {
         })?;
         let _ = stream.flush();
 
+        let deadline = std::time::Instant::now() + self.timeout;
         let mut response_bytes = Vec::with_capacity(8192);
         let mut buf = [0u8; 16384];
         loop {
+            if wire_limit.is_some() && std::time::Instant::now() >= deadline {
+                return Err(NetError::InvalidUrl("HTTP response timed out".into()));
+            }
             match stream.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
+                    if wire_limit
+                        .is_some_and(|limit| n > limit.saturating_sub(response_bytes.len()))
+                    {
+                        return Err(NetError::ResourceLimit(
+                            "HTTP response exceeds byte limit".into(),
+                        ));
+                    }
                     response_bytes.extend_from_slice(&buf[..n]);
                     if http_response_is_complete(&response_bytes, request_bytes.starts_with(b"HEAD "))
                     {
@@ -449,7 +487,7 @@ impl LiveSocketTransport {
                     }
                 }
                 Err(err) => {
-                    if !response_bytes.is_empty() {
+                    if wire_limit.is_none() && !response_bytes.is_empty() {
                         break;
                     }
                     if is_long_poll_frame {
@@ -466,13 +504,28 @@ impl LiveSocketTransport {
             }
         }
 
-        Self::parse_raw_http_response(&response_bytes)
+        let response = Self::parse_raw_http_response(&response_bytes)?;
+        if wire_limit.is_some()
+            && response.headers.iter().any(|(name, value)| {
+                (name.eq_ignore_ascii_case("content-length")
+                    && value.trim().parse::<usize>() != Ok(response.body.len()))
+                    || (name.eq_ignore_ascii_case("transfer-encoding")
+                        && value.eq_ignore_ascii_case("chunked")
+                        && !http_response_is_complete(&response_bytes, false))
+            })
+        {
+            return Err(NetError::InvalidUrl(
+                "Incomplete HTTP script response".into(),
+            ));
+        }
+        Ok(response)
     }
 
     fn send_over_tls_tunnel(
         &self,
         url: &ParsedUrl,
         request_bytes: &[u8],
+        wire_limit: Option<usize>,
     ) -> Result<RawHttpExchange, NetError> {
         let port = url.port.unwrap_or(443);
         if matches!(url.host.as_str(), "127.0.0.1" | "localhost")
@@ -494,6 +547,9 @@ impl LiveSocketTransport {
                     *guard += 1;
                 }
                 let raw_exchange = (entry.http_handler)(&req);
+                if wire_limit.is_some_and(|limit| raw_exchange.body.len() > limit) {
+                    return Err(NetError::ResourceLimit("HTTP response exceeds byte limit".into()));
+                }
                 let wire_response = Self::format_raw_http_response(&raw_exchange);
                 return Self::parse_raw_http_response(&wire_response);
             }
@@ -652,6 +708,26 @@ impl LiveSocketTransport {
                 let _ = child_stdin.write_all(req_body);
                 let _ = child_stdin.flush();
             }
+            if let Some(limit) = wire_limit {
+                let mut bytes = Vec::new();
+                let read = child
+                    .stdout
+                    .take()
+                    .expect("piped curl stdout")
+                    .take(limit.saturating_add(1) as u64)
+                    .read_to_end(&mut bytes);
+                if bytes.len() > limit || read.is_err() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(NetError::ResourceLimit(
+                        "HTTPS response exceeds byte limit or could not be read".into(),
+                    ));
+                }
+                if !child.wait().is_ok_and(|s| s.success()) {
+                    return Err(NetError::InvalidUrl("HTTPS script fetch failed".into()));
+                }
+                return Self::parse_raw_http_response_with_mode(&bytes, true);
+            }
             if let Ok(curl_out) = child.wait_with_output()
                 && !curl_out.stdout.is_empty()
                 && let Ok(parsed) =
@@ -665,6 +741,11 @@ impl LiveSocketTransport {
             )));
         }
 
+        if wire_limit.is_some() {
+            return Err(NetError::InvalidUrl(
+                "Bounded HTTPS transport unavailable".into(),
+            ));
+        }
         let connect_target = resolve_host_addr(&url.host, port)
             .map(|sa| format!("{}:{}", sa.ip(), port))
             .unwrap_or_else(|| format!("{}:{port}", url.host));
@@ -718,8 +799,8 @@ impl HttpTransport for LiveSocketTransport {
             .push((method.to_owned(), href, headers.to_vec()));
         let request_bytes = Self::build_http11_request_bytes(method, url, headers, body);
         match url.scheme.as_str() {
-            "http" => self.send_over_tcp(url, &request_bytes),
-            "https" => self.send_over_tls_tunnel(url, &request_bytes),
+            "http" => self.send_over_tcp(url, &request_bytes, None),
+            "https" => self.send_over_tls_tunnel(url, &request_bytes, None),
             other => Err(NetError::InvalidUrl(format!(
                 "Unsupported socket scheme: {other}"
             ))),
@@ -743,7 +824,7 @@ fn decode_chunked_body(raw: &[u8]) -> Vec<u8> {
             break;
         };
         cursor += rel_end + 2;
-        if chunk_size == 0 || cursor + chunk_size > raw.len() {
+        if chunk_size == 0 || chunk_size > raw.len().saturating_sub(cursor) {
             break;
         }
         out.extend_from_slice(&raw[cursor..cursor + chunk_size]);

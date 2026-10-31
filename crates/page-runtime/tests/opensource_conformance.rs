@@ -744,6 +744,8 @@ fn react_18_reconciliation_controlled_forms_and_webpack_chunk_loading_conformanc
         Duration::from_secs(5),
     )
     .expect("reconcile and load chunk");
+    page.advance_timers(Duration::ZERO, Duration::from_secs(5))
+        .expect("run the external script task");
     let out = page
         .evaluate_to_string("window.__reactChunkOut", "read-react-chunk.js", Duration::from_secs(5))
         .expect("read react chunk");

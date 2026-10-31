@@ -1,5 +1,8 @@
 //! QuickJS <-> Rust DOM, Network/CSP/Cookies, ES6 Module Loader, and Event Loop bridge.
 
+#[path = "classic_scripts.rs"]
+mod classic_scripts;
+
 use agent_browser_dom::{
     DocumentEvents, DocumentQueries, DocumentTree, DomError, EventPhase, EventTargetId,
     ListenerOptions, NodeId, insert_adjacent_html, parse_html_document,
@@ -191,7 +194,10 @@ pub struct DomState {
     scoped_imports: BTreeMap<String, HashMap<String, String>>,
     source_url: String,
     cross_origin_redirects: std::collections::HashSet<String>,
-    fragment_scripts: HashSet<NodeId>,
+    pub(crate) unstarted_scripts: HashSet<NodeId>,
+    pub(crate) classic_scripts: Vec<classic_scripts::ClassicScript>,
+    pub(crate) load_waiting_for_scripts: bool,
+    pub(crate) current_script: Option<NodeId>,
     pub(crate) inline_script_positions: Vec<(usize, (usize, usize))>,
     pub(crate) inline_module_bases: HashMap<String, String>,
     blob_urls: HashMap<String, Rc<BlobUrl>>,
@@ -329,7 +335,10 @@ impl DomState {
             scoped_imports: BTreeMap::new(),
             source_url: initial_url.clone(),
             cross_origin_redirects: Default::default(),
-            fragment_scripts: HashSet::new(),
+            unstarted_scripts: HashSet::new(),
+            classic_scripts: Vec::new(),
+            load_waiting_for_scripts: false,
+            current_script: None,
             inline_script_positions: Vec::new(),
             inline_module_bases: HashMap::new(),
             blob_urls: HashMap::new(),
@@ -387,7 +396,9 @@ impl DomState {
         self.import_map.clear();
         self.scoped_imports.clear();
         self.inline_module_bases.clear();
-        self.fragment_scripts.clear();
+        self.unstarted_scripts.clear();
+        self.classic_scripts.clear();
+        self.load_waiting_for_scripts = false;
         self.inline_script_positions.clear();
         self.blob_urls.clear();
         self.virtual_responses.clear();
@@ -747,7 +758,7 @@ impl Loader for PageModuleLoader {
                         .map_err(|e| Exception::throw_type(ctx, &e.to_string()))?
                 }
             } else if name.starts_with("data:") {
-                crate::data_script_source(name, true, self.source_bytes_limit)
+                crate::data_script_source(name, true, self.source_bytes_limit, None, encoding_rs::UTF_8)
                     .map_err(|e| Exception::throw_type(ctx, &e.to_string()))?
             } else if let Some(code) = dom.script_source(name) {
                 code
@@ -1441,6 +1452,7 @@ pub fn install_dom_bindings<'js>(
                     let dom = st.borrow();
                     dom.tree.url().map_err(|e| throw_dom_err(&ctx, e))?;
                     let opt = match field.as_str() {
+                        "currentScript" => dom.current_script,
                         "root" => Some(dom.tree.root()),
                         "documentElement" => dom
                             .tree
@@ -1543,6 +1555,13 @@ pub fn install_dom_bindings<'js>(
                         _ => Err(DomError::InvalidInput("Invalid createNode kind".to_owned())),
                     }
                     .map_err(|e| throw_dom_err(&ctx, e))?;
+                    if (kind == "element" && arg1.eq_ignore_ascii_case("script"))
+                        || (kind == "elementNS"
+                            && arg2 == "script"
+                            && arg1 == agent_browser_dom::HTML_NAMESPACE)
+                    {
+                        dom.unstarted_scripts.insert(id);
+                    }
                     Ok(id.0 as i64)
                 },
             )?,
@@ -1682,16 +1701,23 @@ pub fn install_dom_bindings<'js>(
                     // Fragment insertion moves its children and empties it. Snapshot the
                     // eligible scripts in tree order before mutating, then check connection
                     // again before each one: an earlier script may have removed a later one.
-                    let scripts = if !dom.fragment_scripts.is_empty()
+                    let scripts = if !dom.unstarted_scripts.is_empty()
                         && matches!(op.as_str(), "append" | "insertBefore" | "replaceChild")
                         && dom.tree.is_connected(pid)
                     {
-                        let mut found =
-                            DocumentQueries::get_elements_by_tag_name(&dom.tree, cid, "script")
+                        let mut found = if dom.tree.get(cid).is_ok_and(|node| !node.children.is_empty()) {
+                            let mut scripts = DocumentQueries::get_elements_by_tag_name(&dom.tree, cid, "script")
                                 .map_err(|e| throw_dom_err(&ctx, e))?;
-                        found.retain(|id| dom.fragment_scripts.contains(id));
-                        if dom.fragment_scripts.contains(&cid) {
+                            scripts.retain(|id| dom.unstarted_scripts.contains(id));
+                            scripts
+                        } else {
+                            Vec::new()
+                        };
+                        if dom.unstarted_scripts.contains(&cid) {
                             found.insert(0, cid);
+                        }
+                        if dom.unstarted_scripts.contains(&pid) {
+                            found.push(pid);
                         }
                         found
                     } else {
@@ -1739,28 +1765,40 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
-            "runFragmentScripts",
+            "prepareScripts",
             Function::new(
                 ctx.clone(),
                 move |ctx: Ctx<'_>, scripts: Vec<u64>| -> JsResult<()> {
                     for raw in scripts {
                         let id = NodeId(raw);
                         let mut dom = st.borrow_mut();
-                        if !dom.tree.is_connected(id) || !dom.fragment_scripts.contains(&id) {
+                        if !dom.tree.is_connected(id) || !dom.unstarted_scripts.contains(&id) {
                             continue;
                         }
                         let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                        let attr = |name| classic_scripts::script_attribute(node, name);
                         if node.namespace_uri.as_deref() != Some(agent_browser_dom::HTML_NAMESPACE)
-                            || node.has_attribute("src")
-                            || node.has_attribute("nomodule")
+                            || attr("nomodule").is_some()
                         {
                             continue;
                         }
-                        let kind = node.get_attribute("type").unwrap_or("").trim();
-                        if !kind.is_empty() && !crate::is_javascript_module_mime_type(kind) {
+                        let kind = attr("type").unwrap_or("").trim();
+                        // Empty src fails before the module and classic fetch paths diverge.
+                        let empty_module = kind.eq_ignore_ascii_case("module")
+                            && attr("src") == Some("");
+                        if !empty_module
+                            && !kind.is_empty()
+                            && !crate::is_javascript_module_mime_type(kind)
+                        {
                             continue;
                         }
-                        let allowed = dom.csp.allows_inline_script(node.get_attribute("nonce"));
+                        if attr("src").is_some() {
+                            dom.queue_classic(id, source_limit)
+                                .map_err(|e| throw_dom_err(&ctx, e))?;
+                            dom.unstarted_scripts.remove(&id);
+                            continue;
+                        }
+                        let allowed = dom.csp.allows_inline_script(attr("nonce"));
                         let code = dom
                             .tree
                             .child_text_content(id)
@@ -1768,7 +1806,7 @@ pub fn install_dom_bindings<'js>(
                         if code.is_empty() {
                             continue;
                         }
-                        dom.fragment_scripts.remove(&id);
+                        dom.unstarted_scripts.remove(&id);
                         if !allowed || code.len() > source_limit {
                             continue;
                         }
@@ -1780,16 +1818,22 @@ pub fn install_dom_bindings<'js>(
                                 .map_err(|e| throw_dom_err(&ctx, e))?
                                 .to_owned(),
                         );
+                        let outer = dom.current_script.replace(id);
                         drop(dom);
-                        if let Err(error) = ctx.eval_with_options::<(), _>(code, options) {
-                            if !matches!(error, JsError::Exception) {
-                                return Err(error);
+                        let result = (|| -> JsResult<()> {
+                            if let Err(error) = ctx.eval_with_options::<(), _>(code, options) {
+                                if !matches!(error, JsError::Exception) {
+                                    return Err(error);
+                                }
+                                let thrown = ctx.catch();
+                                ctx.globals()
+                                    .get::<_, Function>("__agentBrowserReportError")?
+                                    .call::<_, ()>((thrown,))?;
                             }
-                            let thrown = ctx.catch();
-                            ctx.globals()
-                                .get::<_, Function>("__agentBrowserReportError")?
-                                .call::<_, ()>((thrown,))?;
-                        }
+                            Ok(())
+                        })();
+                        st.borrow_mut().current_script = outer;
+                        result?;
                     }
                     Ok(())
                 },
@@ -2054,7 +2098,7 @@ pub fn install_dom_bindings<'js>(
                         })
                         .map_or(dom.tree.root(), |el| el.id);
                     let (fragment, scripts) = parse_range_fragment(&mut dom.tree, &markup, context)?;
-                    dom.fragment_scripts.extend(scripts);
+                    dom.unstarted_scripts.extend(scripts);
                     Ok(fragment)
                 };
                 parse().map(|id| id.0).map_err(|e| throw_dom_err(&ctx, e))
@@ -6368,62 +6412,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         const oldVal = this.getAttribute(attrName);
         origRemoveAttr.call(this, name);
         globalThis.__notifyMutation('attributes', this, { attributeName: attrName, oldValue: oldVal });
-    };
-    globalThis.__maybeExecuteDynamicScript = function(node) {
-        const name = node?.localName;
-        if (name === 'link') {
-            if (node._linkLoaded) return;
-            node._linkLoaded = true;
-            Promise.resolve().then(() => {
-                const ev = new Event('load', { bubbles: false, cancelable: false });
-                if (typeof node.onload === 'function') {
-                    try { node.onload.call(node, ev); } catch (_) {}
-                }
-                node.dispatchEvent(ev);
-            });
-            return;
-        }
-        if (name !== 'script') return;
-        if (node._scriptLoaded) return;
-        Promise.resolve().then(() => {
-            if (node._scriptLoaded) return;
-            if (globalThis.__pendingPageNavigation && globalThis.__pendingPageNavigation.url) {
-                return;
-            }
-            const src = node.src || node.getAttribute('src') || '';
-            if (!src) return;
-            const sLower = String(src).toLowerCase();
-            if (/googletagmanager|google-analytics|doubleclick|cookielaw|onetrust|ada\.support|quantummetric|qualtrics|clarity\.ms|hotjar|sentry|datadoghq|newrelic|connect\.facebook\.net|recaptcha|gstatic\.com\/recaptcha/.test(sLower)) {
-                node._scriptLoaded = true;
-                const ev = new Event('load', { bubbles: false, cancelable: false });
-                if (typeof node.onload === 'function') {
-                    try { node.onload.call(node, ev); } catch (_) {}
-                }
-                node.dispatchEvent(ev);
-                return;
-            }
-            globalThis.__dynamicScriptsLoaded = (globalThis.__dynamicScriptsLoaded || 0) + 1;
-            if (globalThis.__dynamicScriptsLoaded > 32) {
-                return;
-            }
-            try {
-                const [, statusStr, body] = host.resolveAndCheckConnect(src, 'GET', '', '');
-                node._scriptLoaded = true;
-                const status = Number(statusStr) || 0;
-                if (status >= 200 && status < 400 && body) {
-                    try {
-                        (0, eval)(body);
-                    } catch (_) {}
-                    const ev = new Event('load', { bubbles: false, cancelable: false });
-                    if (typeof node.onload === 'function') node.onload.call(node, ev);
-                    node.dispatchEvent(ev);
-                } else if (status > 0) {
-                    const ev = new Event('error', { bubbles: false, cancelable: false });
-                    if (typeof node.onerror === 'function') node.onerror.call(node, ev);
-                    node.dispatchEvent(ev);
-                }
-            } catch (_) {}
-        });
     };
     const origRemoveChild = globalThis.Node.prototype.removeChild;
     globalThis.Node.prototype.removeChild = function(child) {

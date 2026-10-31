@@ -176,7 +176,7 @@
   audible seconds each way with no gap; departure and both exits were verified.
   Range.createContextualFragment passes 35/35 on the upstream HTML page (1
   before). Inline classic scripts run on connection and respect element CSP;
-  external async scripts, Trusted Types and XML fragments remain open.
+  Trusted Types and XML fragments remain open.
   Across 17 related pages the working tree passes 434/473 (395 before).
   The parser matches 132/206 upstream fragment trees (90 before) and 927/1,517
   offline document trees without scripts (897 before), with no matches lost.
@@ -185,17 +185,23 @@
   Live Zoom captured both cameras and 3.99/4.00 audible seconds with no gap;
   the receiver verified departure and both browsers exited.
   HTMLScriptElement.async passes 4/4 assertions across async_001, 002 and 011
-  (1/4 before). Range's external-script test now reaches the wait for both
-  scripts; fetching and ordering them is still open. Across 11 alternating
+  (1/4 before). Across 11 alternating
   release runs, creating 12,000 scripts took 33 ms (37 before); the other
   four benchmark medians held or improved. Live Zoom captured both cameras
   and 3.99/4.01 audible seconds with no gap; departure and both exits passed.
   Parser-loaded data scripts and script base URLs pass 8/8 on five previously
   unrunnable WPT pages. The other 27 pages that returned results kept the same
-  31/47; six cross-origin pages still lack offline responses. Dynamic Range
-  script scheduling remains open. All five release timing medians held or
-  improved over 11 alternating runs. Zoom captured both cameras and 3.99/4.00
-  audible seconds with zero gap; departure and both exits passed.
+  31/47; six cross-origin pages still lack offline responses.
+  Inserted classic scripts (including Range fragments) now run on the document
+  event loop. Controlled responses verify async completion order and insertion
+  order with async=false. Of 162 related upstream pages, 67 pass offline (35
+  before), with no previously passing page lost. script-text.html passes 6/6
+  and emptyish-script-elements.html 7/7. Range's real 300 ms delayed response
+  still needs a loopback WPT run. Dynamic module execution remains open.
+  Across 11 alternating runs, 40,000 appends fell from 28 to 16 ms; 10,000
+  script creations rose from 48 to 49 ms, then measured 48 ms on both builds
+  over 41 isolated runs. Zoom captured both cameras and 4.00 audible seconds
+  each way with no measured gap; departure and both exits passed.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

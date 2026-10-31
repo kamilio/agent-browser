@@ -441,6 +441,12 @@
 
     let lastEventSpelling, lastEventInterface;
     const nonASCII = /[^\x00-\x7f]/;
+    for (const type of [Event, CustomEvent, UIEvent, CompositionEvent, TextEvent, MouseEvent,
+        PointerEvent, WheelEvent, TouchEvent, FocusEvent, KeyboardEvent, InputEvent, SubmitEvent,
+        ClipboardEvent, DragEvent, MessageEvent, ErrorEvent, PopStateEvent, HashChangeEvent,
+        StorageEvent, PromiseRejectionEvent]) {
+        Object.defineProperty(type.prototype, Symbol.toStringTag, {value: type.name, configurable: true});
+    }
     const legacyEventInterfaces = {
         __proto__: null,
         Event, Events: Event, HTMLEvents: Event, SVGEvents: Event, CustomEvent,
@@ -765,7 +771,7 @@
                 globalThis.__notifyMutation('childList', parent, { addedNodes: added });
             }
         }
-        if (scripts) host.runFragmentScripts(scripts);
+        if (scripts) host.prepareScripts(scripts);
     }
 
     class Node extends EventTarget {
@@ -814,6 +820,7 @@
                     removedNodes,
                 });
             }
+            if (this instanceof HTMLScriptElement) host.prepareScripts([this[ID]]);
         }
         get nodeValue() {
             const nt = this.nodeType;
@@ -844,13 +851,13 @@
         appendChild(child) {
             if (!child || !(ID in child)) throw new TypeError('Expected a DOM Node');
             insertNode(this, child, 'append', null);
-            if (typeof globalThis.__maybeExecuteDynamicScript === 'function') globalThis.__maybeExecuteDynamicScript(child);
+            if (child instanceof HTMLLinkElement) queueLinkLoad(child);
             return child;
         }
         insertBefore(child, refNode = null) {
             if (!child || !(ID in child)) throw new TypeError('Expected a DOM Node');
             insertNode(this, child, 'insertBefore', refNode);
-            if (typeof globalThis.__maybeExecuteDynamicScript === 'function') globalThis.__maybeExecuteDynamicScript(child);
+            if (child instanceof HTMLLinkElement) queueLinkLoad(child);
             return child;
         }
         removeChild(child) {
@@ -1529,6 +1536,7 @@
             host.setAttr(this[ID], k, v);
             if (lower.startsWith('on')) updateHandler(this, lower, v);
             if (typeChange) inputTypeChanged(this, oldType, v);
+            if (lower === 'src' && this instanceof HTMLScriptElement) host.prepareScripts([this[ID]]);
             if (lower === 'src' && this.localName === 'iframe') {
                 const hadState = Boolean(this._frameState);
                 delete this._frameState;
@@ -1578,6 +1586,7 @@
             }
             const localName = parts.at(-1), oldValue = this.getAttributeNS(ns, localName);
             host.attrNS('set', this[ID], ns, name, v);
+            if (!ns && name === 'src' && this instanceof HTMLScriptElement) host.prepareScripts([this[ID]]);
             if (!ns && name.startsWith('on')) updateHandler(this, name, v);
             if (!ns && name === 'type' && this instanceof HTMLInputElement) inputTypeChanged(this, oldValue, v);
             if (typeof globalThis.__notifyMutation === 'function') globalThis.__notifyMutation('attributes', this, {attributeName: localName, attributeNamespace: ns, oldValue});
@@ -3211,6 +3220,7 @@
         get documentElement() { return wrapNode(host.docNode('documentElement')); }
         get scrollingElement() { return this.documentElement || this.body; }
         get head() { return wrapNode(host.docNode('head')); }
+        get currentScript() { return wrapNode(host.docNode('currentScript')); }
         get body() { return wrapNode(host.docNode('body')); }
         get forms() {
             const list = this.querySelectorAll('form');
@@ -3356,7 +3366,21 @@
         get version() { return this.getAttribute('version') ?? ''; }
         set version(value) { this.setAttribute('version', value); }
     }
+    class HTMLLinkElement extends HTMLElement {}
+    function queueLinkLoad(link) {
+        if (link._linkLoaded) return;
+        link._linkLoaded = true;
+        Promise.resolve().then(() => link.dispatchEvent(new Event('load')));
+    }
     class HTMLScriptElement extends HTMLElement {
+        get type() { return this.getAttribute('type') ?? ''; }
+        set type(value) { this.setAttribute('type', value); }
+        get text() {
+            let text = '';
+            for (const child of this.childNodes) if (child.nodeType === 3) text += child.data;
+            return text;
+        }
+        set text(value) { this.textContent = `${value}`; }
         get async() { return host.scriptAsync(this[ID]); }
         set async(value) {
             host.clearForceAsync(this[ID]);
@@ -3904,6 +3928,8 @@
                 proto = HTMLHtmlElement.prototype;
             } else if (ns === 'http://www.w3.org/1999/xhtml' && info[1] === 'script') {
                 proto = HTMLScriptElement.prototype;
+            } else if (ns === 'http://www.w3.org/1999/xhtml' && info[1] === 'link') {
+                proto = HTMLLinkElement.prototype;
             } else {
                 const tagUpper = String(info[1] || '').toUpperCase();
                 if (tagUpper === 'INPUT') proto = HTMLInputElement.prototype;
@@ -4012,6 +4038,7 @@
     globalThis.Element = Element;
     globalThis.HTMLElement = HTMLElement;
     globalThis.HTMLHtmlElement = HTMLHtmlElement;
+    globalThis.HTMLLinkElement = HTMLLinkElement;
     globalThis.HTMLScriptElement = HTMLScriptElement;
     globalThis.HTMLDivElement = HTMLDivElement;
     globalThis.HTMLBodyElement = HTMLBodyElement;
