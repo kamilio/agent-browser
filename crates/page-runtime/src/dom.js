@@ -1089,6 +1089,7 @@
             };
         }
     };
+    const canvasPaints = new WeakSet();
     const PageContext2D = globalThis.CanvasRenderingContext2D = class CanvasRenderingContext2D {
         #space;
         constructor(token,space) {
@@ -2527,32 +2528,18 @@
             const space = attrs?.colorSpace ?? 'srgb';
             if (space !== 'srgb' && space !== 'display-p3') throw new TypeError('Invalid canvas color space');
             canvas._pixelColorSpace = space;
-            const parseHexOrRgb = (style) => {
-                const s = String(style || '#000000').trim().toLowerCase();
-                if (s.startsWith('#')) {
-                    const hex = s.slice(1);
-                    if (hex.length === 3 && /^[0-9a-f]{3}$/.test(hex)) {
-                        return [parseInt(hex[0],16)*17, parseInt(hex[1],16)*17, parseInt(hex[2],16)*17, 255];
-                    }
-                    if (hex.length === 6) {
-                        return [
-                            parseInt(hex.slice(0, 2), 16) || 0,
-                            parseInt(hex.slice(2, 4), 16) || 0,
-                            parseInt(hex.slice(4, 6), 16) || 0,
-                            255,
-                        ];
-                    }
-                }
-                const m = s.match(/rgba?\((\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
-                if (m) return [Number(m[1]), Number(m[2]), Number(m[3]), 255];
-                if (s === 'white') return [255, 255, 255, 255];
-                if (s === 'red') return [255, 0, 0, 255];
-                if (s === 'green' || s === 'lime') return [0, 255, 0, 255];
-                if (s === 'blue') return [0, 0, 255, 255];
-                return [0, 0, 0, 255];
+            const black = ['#000000',0xff000000,0xff000000];
+            let fill = black, stroke = black, alpha = 1;
+            const parseStyle = (value, previous) => {
+                if (canvasPaints.has(value)) return [value,black[1],black[2]];
+                if (typeof value === 'object' && value !== null && 'r' in value && 'g' in value && 'b' in value)
+                    value = `rgb(${value.r*100}% ${value.g*100}% ${value.b*100}% / ${value.a ?? 1})`;
+                else value = String(value);
+                if (value.toLowerCase() === 'currentcolor') value = getComputedStyle(canvas).color || 'black';
+                if (value === previous[0]) return previous;
+                return host.canvasStyle(value,space==='display-p3') ?? previous;
             };
-            const stylePixel = space === 'srgb' ? parseHexOrRgb : style =>
-                host.canvasPixelsIn(new Uint8Array(parseHexOrRgb(style)),1,1,'srgb',space);
+            const states = [];
             const opaqueFrames = new WeakSet();
             const ensurePixels = (w = canvas.width, h = canvas.height) => {
                 if (!canvas._pixels || canvas._pixels.length !== w * h * 4) {
@@ -2564,37 +2551,40 @@
                 const prev = canvas.getAttribute('data-canvas-ops');
                 canvas.setAttribute('data-canvas-ops', prev ? prev + ';' + opStr : opStr);
             };
+            const paintRect = (x,y,w,h,clear) => {
+                x=Number(x); y=Number(y); w=Number(w); h=Number(h);
+                if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h) || !w || !h) return;
+                const [cw,ch] = host.canvasSize(canvas[ID]);
+                const left=Math.max(0,Math.floor(Math.min(x,x+w))), top=Math.max(0,Math.floor(Math.min(y,y+h)));
+                const right=Math.min(cw,Math.ceil(Math.max(x,x+w))), bottom=Math.min(ch,Math.ceil(Math.max(y,y+h)));
+                if (right<=left || bottom<=top) return;
+                const buf=ensurePixels(cw,ch), packed=fill[1], a=Math.round((packed>>>24)*alpha);
+                if (!clear && !a) return;
+                if (clear || a===255) {
+                    const words=new Uint32Array(buf.buffer,buf.byteOffset,buf.byteLength/4), pixel=clear ? 0 : packed;
+                    if (left===0 && right===cw) words.fill(pixel,top*cw,bottom*cw);
+                    else for (let py=top;py<bottom;py++) words.fill(pixel,py*cw+left,py*cw+right);
+                } else host.canvasBlendRect(new Uint8Array(buf.buffer,buf.byteOffset,buf.byteLength),cw,
+                    [left,top,right,bottom],((packed&0xffffff)|(a<<24))>>>0);
+                if (clear && left===0 && right===cw && top===0 && bottom===ch) canvas.removeAttribute('data-canvas-ops');
+                else {
+                    const bounds=`${left}|${top}|${right-left}|${bottom-top}`;
+                    if (clear) recordOp(`clearRect|${bounds}`);
+                    else {
+                        const rgb=fill[2];
+                        const css = a===255 && typeof fill[0]==='string' && fill[0][0]==='#' ? fill[0] :
+                            `rgba(${rgb&255},${(rgb>>>8)&255},${(rgb>>>16)&255},${a/255})`;
+                        const op=`fillRect|${bounds}|${css}`;
+                        if (a===255 && left===0 && right===cw && top===0 && bottom===ch) canvas.setAttribute('data-canvas-ops',op);
+                        else recordOp(op);
+                    }
+                }
+            };
             this._ctx2d = Object.assign(new PageContext2D(host,space),{
                 canvas,
-                fillStyle: '#000000',
-                strokeStyle: '#000000',
                 font: '10px sans-serif',
-                fillRect(x, y, w, h) {
-                    const buf = ensurePixels();
-                    const u32 = new Uint32Array(buf.buffer);
-                    const cw = canvas.width;
-                    const ch = canvas.height;
-                    const [r, g, b, a] = stylePixel(this.fillStyle);
-                    const packed = (((a & 0xff) << 24) | ((b & 0xff) << 16) | ((g & 0xff) << 8) | (r & 0xff)) >>> 0;
-                    const x0 = Math.max(0, Math.floor(x));
-                    const y0 = Math.max(0, Math.floor(y));
-                    const x1 = Math.min(cw, Math.ceil(x + w));
-                    const y1 = Math.min(ch, Math.ceil(y + h));
-                    if (x0 === 0 && x1 === cw && y1 > y0) {
-                        u32.fill(packed, y0 * cw, y1 * cw);
-                    } else {
-                        for (let py = y0; py < y1; py++) {
-                            u32.fill(packed, py * cw + x0, py * cw + x1);
-                        }
-                    }
-                    recordOp(`fillRect|${x}|${y}|${w}|${h}|${this.fillStyle}`);
-                },
-                clearRect(x, y, w, h) {
-                    const prev = this.fillStyle;
-                    this.fillStyle = 'rgba(0, 0, 0, 0)';
-                    this.fillRect(x, y, w, h);
-                    this.fillStyle = prev;
-                },
+                fillRect(x,y,w,h) { paintRect(x,y,w,h,false); },
+                clearRect(x,y,w,h) { paintRect(x,y,w,h,true); },
                 strokeRect() {},
                 fillText() {},
                 strokeText() {},
@@ -2643,18 +2633,18 @@
                     }
                 },
                 clip() {},
-                save() {},
-                restore() {},
+                save() { states.push([fill,stroke,alpha]); },
+                restore() { if (states.length) [fill,stroke,alpha]=states.pop(); },
                 scale() {},
                 rotate() {},
                 translate() {},
                 transform() {},
                 setTransform() {},
                 resetTransform() {},
-                createLinearGradient() { return { addColorStop() {} }; },
-                createRadialGradient() { return { addColorStop() {} }; },
-                createConicGradient() { return { addColorStop() {} }; },
-                createPattern() { return {}; },
+                createLinearGradient() { const g={ addColorStop() {} }; canvasPaints.add(g); return g; },
+                createRadialGradient() { const g={ addColorStop() {} }; canvasPaints.add(g); return g; },
+                createConicGradient() { const g={ addColorStop() {} }; canvasPaints.add(g); return g; },
+                createPattern() { const p={}; canvasPaints.add(p); return p; },
                 drawImage(imgSource, ...args) {
                     if (!imgSource) return;
                     const frame = host.isVideoFrame(imgSource);
@@ -2706,17 +2696,17 @@
                     const buf = ensurePixels(cw,ch);
                     let bytes = new Uint8Array(srcPixels.buffer,srcPixels.byteOffset,srcPixels.byteLength);
                     const dest = new Uint8Array(buf.buffer,buf.byteOffset,buf.byteLength);
-                    if (frame && opaqueFrames.has(imgSource) && dx === 0 && dy === 0 && dw === cw && dh === ch &&
+                    if (alpha===1 && frame && opaqueFrames.has(imgSource) && dx === 0 && dy === 0 && dw === cw && dh === ch &&
                         bufW === cw && bufH === ch && sx === 0 && sy === 0 && sw === srcW && sh === srcH) {
                         dest.set(bytes);
                     } else {
                         if (bytes.buffer === dest.buffer) bytes = bytes.slice();
                         const opaque = host.canvasDrawPixels(bytes,dest,[bufW,bufH,cw,ch],
-                            [sx*bufW/srcW,sy*bufH/srcH,sw*bufW/srcW,sh*bufH/srcH],[dx,dy,dw,dh]);
+                            [sx*bufW/srcW,sy*bufH/srcH,sw*bufW/srcW,sh*bufH/srcH],[dx,dy,dw,dh],alpha);
                         if (frame && opaque) opaqueFrames.add(imgSource);
                     }
-                    if (srcUrl) {
-                        recordOp(`drawImage|${dx}|${dy}|${dw}|${dh}|${srcUrl}`);
+                    if (srcUrl && alpha>0) {
+                        recordOp(`drawImage|${dx}|${dy}|${dw}|${dh}|${srcUrl.replaceAll('%','%25').replaceAll(';','%3B').replaceAll('|','%7C')}|${alpha}`);
                     }
                 },
                 getImageData(sx,sy,sw,sh,settings) {
@@ -2768,6 +2758,11 @@
                     else for (let row=top;row<bottom;row++)
                         buf.set(data.subarray((row*iw+left)*4,(row*iw+right)*4),((dy+row)*cw+dx+left)*4);
                 },
+            });
+            Object.defineProperties(this._ctx2d,{
+                fillStyle: {get:()=>fill[0],set:v=>{fill=parseStyle(v,fill);}},
+                strokeStyle: {get:()=>stroke[0],set:v=>{stroke=parseStyle(v,stroke);}},
+                globalAlpha: {get:()=>alpha,set:v=>{v=Number(v); if (v>=0 && v<=1) alpha=v;}},
             });
             return this._ctx2d;
         }

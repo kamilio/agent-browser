@@ -1,5 +1,112 @@
 //! Draw unpremultiplied RGBA samples onto the canvas backing store.
-use rquickjs::{convert::List, TypedArray};
+use rquickjs::{TypedArray, convert::List};
+
+pub(crate) fn style(raw: String, p3: bool) -> Option<List<(String, u32, u32)>> {
+    use color::{ColorSpaceTag, DisplayP3, Srgb, parse_color_prefix};
+    let raw = raw.trim_matches([' ', '\t', '\n', '\r', '\x0c']);
+    // The color crate also accepts mixed units in comma-separated legacy
+    // functions. CSS requires uniform RGB units and percentages for S and L.
+    let normalized;
+    let raw = if let Some((name, args)) = raw.split_once('(') {
+        let args = args.strip_suffix(')').unwrap_or(args);
+        if args.contains(',') {
+            let fields: Vec<_> = args
+                .split(',')
+                .map(|s| s.trim_matches([' ', '\t', '\n', '\r', '\x0c']))
+                .collect();
+            if !(3..=4).contains(&fields.len())
+                || fields.iter().any(|s| s.eq_ignore_ascii_case("none"))
+            {
+                return None;
+            }
+            if name.eq_ignore_ascii_case("rgb") || name.eq_ignore_ascii_case("rgba") {
+                if fields[1..3]
+                    .iter()
+                    .any(|s| s.ends_with('%') != fields[0].ends_with('%'))
+                {
+                    return None;
+                }
+            } else if name.eq_ignore_ascii_case("hsl") || name.eq_ignore_ascii_case("hsla") {
+                if !fields[1].ends_with('%') || !fields[2].ends_with('%') {
+                    return None;
+                }
+            }
+            normalized = format!("{name}({})", fields.join(","));
+            &normalized
+        } else if !raw.ends_with(')') {
+            // CSS closes open functions at EOF.
+            normalized = format!("{raw})");
+            &normalized
+        } else {
+            raw
+        }
+    } else if raw.to_ascii_lowercase().contains("grey") {
+        normalized = raw.to_ascii_lowercase().replace("grey", "gray");
+        &normalized
+    } else {
+        raw
+    };
+    let (end, color) = parse_color_prefix(raw).ok()?;
+    if end != raw.len() {
+        return None;
+    }
+    let srgb = color.to_alpha_color::<Srgb>().to_rgba8();
+    let rgba = [srgb.r, srgb.g, srgb.b, srgb.a];
+    let css = if color.flags.named()
+        && matches!(
+            color.cs,
+            ColorSpaceTag::Srgb | ColorSpaceTag::Hsl | ColorSpaceTag::Hwb
+        ) {
+        if srgb.a == 255 {
+            format!("{srgb:x}")
+        } else {
+            format!(
+                "rgba({}, {}, {}, {})",
+                srgb.r,
+                srgb.g,
+                srgb.b,
+                color.components[3].clamp(0., 1.)
+            )
+        }
+    } else {
+        color.to_string()
+    };
+    let pixel = if p3 {
+        color
+            .to_alpha_color::<DisplayP3>()
+            .components
+            .map(|c| (c * 255.).round() as u8)
+    } else {
+        rgba
+    };
+    Some(List((
+        css,
+        u32::from_le_bytes(pixel),
+        u32::from_le_bytes(rgba),
+    )))
+}
+
+pub(crate) fn blend_rect(
+    destination: TypedArray<'_, u8>,
+    stride: usize,
+    List((left, top, right, bottom)): List<(usize, usize, usize, usize)>,
+    pixel: u32,
+) {
+    let Some(raw) = destination.as_raw() else {
+        return;
+    };
+    if left >= right || top >= bottom || right > stride || bottom > raw.len() / 4 / stride {
+        return;
+    }
+    // The typed array stays live and no JS runs while its bytes are borrowed.
+    let dst = unsafe { &mut *raw.as_ptr() };
+    let src = pixel.to_le_bytes();
+    for row in dst.chunks_exact_mut(stride * 4).take(bottom).skip(top) {
+        for p in row[left * 4..right * 4].chunks_exact_mut(4) {
+            source_over(p, &src);
+        }
+    }
+}
 
 fn source_over(dst: &mut [u8], src: &[u8]) {
     let sa = u32::from(src[3]);
@@ -25,6 +132,7 @@ pub(crate) fn draw(
     List((w, h, cw, ch)): List<(usize, usize, usize, usize)>,
     List((mut sx, mut sy, mut sw, mut sh)): List<(f64, f64, f64, f64)>,
     List((mut dx, mut dy, mut dw, mut dh)): List<(f64, f64, f64, f64)>,
+    opacity: f64,
 ) -> bool {
     let (Some(src), Some(dst)) = (source.as_raw(), destination.as_raw()) else {
         return false;
@@ -70,6 +178,16 @@ pub(crate) fn draw(
         dy += dh;
         dh = -dh;
     }
+    let blend = |d: &mut [u8], s: &[u8]| {
+        if opacity == 1. {
+            source_over(d, s);
+        } else {
+            source_over(
+                d,
+                &[s[0], s[1], s[2], (f64::from(s[3]) * opacity).round() as u8],
+            );
+        }
+    };
     if sx == 0.
         && sy == 0.
         && dx == 0.
@@ -82,12 +200,12 @@ pub(crate) fn draw(
         && h == ch
     {
         // The AND reduction vectorizes. Common opaque draws remain a bulk copy.
-        if src.chunks_exact(4).fold(255, |a, p| a & p[3]) == 255 {
+        if opacity == 1. && src.chunks_exact(4).fold(255, |a, p| a & p[3]) == 255 {
             dst.copy_from_slice(src);
             return true;
         }
         for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
-            source_over(d, s);
+            blend(d, s);
         }
         return false;
     }
@@ -107,7 +225,7 @@ pub(crate) fn draw(
             }
             let i = (py as usize * w + px as usize) * 4;
             let j = (y * cw + x) * 4;
-            source_over(&mut dst[j..j + 4], &src[i..i + 4]);
+            blend(&mut dst[j..j + 4], &src[i..i + 4]);
         }
     }
     false

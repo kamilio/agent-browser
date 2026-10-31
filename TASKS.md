@@ -37,11 +37,15 @@
   WebGL orientation and RGBX texture readback pass 41/41, closed-frame uploads
   2/2, and source validation and row alignment 4/4. Four textured-quad shader
   cases still fail at attribute binding. PNG transparency and
-  bad-IDAT-CRC recovery pass. Sixteen of twenty adjacent HTML/OffscreenCanvas
-  image draw cases pass; global alpha and clipping still fail. Canvas pixel manipulation
-  passes 116/130 across HTML and OffscreenCanvas. ImageData preserves its typed
-  array through cloning and upload; CSS fill colors, alpha and extended-range
-  float canvas storage still account for the other 14 cases.
+  bad-IDAT-CRC recovery pass. Canvas drawImage passes 18/20 adjacent HTML/OffscreenCanvas
+  cases; the two clipping cases remain. Canvas style, alpha, rectangle and
+  ImageData tests improved from 151/483 to 447/483, including 124/130 ImageData
+  cases. Remaining failures include float canvas storage, clipping, transforms,
+  shadows, copy compositing, stroke painting and advanced CSS colors.
+  Alternating release runs measured 2,500 full solid fills at 137.2 → 73.9 ms,
+  400 partial fills at 31.5 → 30.1 ms and 1,200 opaque frame draws at 28.6 → 28.2 ms.
+  Live Zoom verified both camera tiles, four seconds of audio each way with
+  0 ms maximum gap, receiver-confirmed departure and both browsers exiting.
   On the MP4 build, 12,000 camera size reads fell from 275 to 206 ms. Live Zoom
   received both tones with 0 ms maximum gap, both camera tiles and a clean departure.
   The offline HTML runner passed 76/76 file-input, File API and drag-data

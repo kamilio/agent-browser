@@ -79,6 +79,7 @@ dependencies = [
  "agent-browser-layout",
  "agent-browser-media",
  "agent-browser-net",
+ "color",
  "encoding_rs",
  "form_urlencoded",
  "rquickjs",

@@ -2024,6 +2024,8 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
         })?,
     )?;
     host.set("decodePngPixels", Function::new(ctx.clone(), decode_png_pixels)?)?;
+    host.set("canvasStyle", Function::new(ctx.clone(), crate::canvas_pixels::style)?)?;
+    host.set("canvasBlendRect", Function::new(ctx.clone(), crate::canvas_pixels::blend_rect)?)?;
     host.set("canvasDrawPixels", Function::new(ctx.clone(), crate::canvas_pixels::draw)?)?;
     host.set("frameRgba", Function::new(ctx.clone(), crate::video_color::rgba)?)?;
     host.set(

@@ -72,6 +72,20 @@ fn frame_copy_and_canvas_readback_match_reference_colors() {
             check(layer.getImageData(0,0,2,1).data,[170,0,85,192,34,34,34,255]);
             layer.drawImage(layers,0,0,2,1,1,0,2,1);
             check(layer.getImageData(2,0,1,1).data,[34,34,34,255]);
+            layer.clearRect(0,0,3,1);
+            layer.fillStyle = 'rgba(0,0,255,.5)';
+            layer.fillRect(0,0,3,1);
+            layer.save();
+            layer.globalAlpha = 0.5;
+            layer.globalAlpha = Infinity;
+            layer.fillStyle = 'red';
+            layer.fillStyle = 'rgb(100%,0,0)';
+            layer.fillRect(1,1,-1,-1);
+            layer.drawImage(overlay,1,0);
+            layer.clearRect(2,0,1,1);
+            check(layer.getImageData(0,0,3,1).data,[170,0,85,192,102,0,153,160,0,0,0,0]);
+            layer.restore();
+            if (layer.fillStyle!=='rgba(0, 0, 255, 0.5)' || layer.globalAlpha!==1) throw Error('paint state');
             // This P3 green is outside sRGB: routing a bitmap through sRGB loses it.
             const canvas = new OffscreenCanvas(1,1), wide=canvas.getContext('2d',{colorSpace:'display-p3'});
             const green = wide.createImageData(1,1); green.data.set([0,255,0,255]);

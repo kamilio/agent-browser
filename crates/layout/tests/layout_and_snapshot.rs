@@ -230,6 +230,25 @@ fn rasterizes_layout_boxes_backgrounds_and_text_to_bmp_framebuffer() {
 }
 
 #[test]
+fn canvas_partial_clear_reveals_its_background() {
+    use agent_browser_dom::{DocumentLimits, DocumentQueries, parse_html_document};
+    use agent_browser_layout::{LayoutTree, render_page_to_framebuffer};
+
+    let tree = parse_html_document(r#"<canvas id="c" width="4" height="2" style="width:4px;height:2px;background-color:blue" data-canvas-ops="fillRect|0|0|4|2|#ff0000;clearRect|1|0|2|1"></canvas>"#,
+        "https://canvas.test/", Some(DocumentLimits::default())).unwrap();
+    let layout = LayoutTree::compute(&tree, 50., 50.);
+    let canvas = DocumentQueries::get_element_by_id(&tree, tree.root(), "c")
+        .unwrap()
+        .unwrap();
+    let rect = layout.rect_of(canvas);
+    let fb = render_page_to_framebuffer(&tree, &layout);
+    let (x, y) = (rect.x as u32, rect.y as u32);
+    assert_eq!(fb.get_pixel(x, y), Some([255, 0, 0, 255]));
+    assert_eq!(fb.get_pixel(x + 1, y), Some([0, 0, 255, 255]));
+    assert_eq!(fb.get_pixel(x + 1, y + 1), Some([255, 0, 0, 255]));
+}
+
+#[test]
 fn parses_svg_paths_computes_bounds_and_rasterizes_svg_shapes_to_framebuffer() {
     use agent_browser_layout::{parse_svg_path, render_page_to_framebuffer, svg_path_bounds};
 

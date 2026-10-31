@@ -581,6 +581,18 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                 } else {
                     1.0
                 };
+                // A partial clear reveals the page underneath the canvas. Preserve
+                // only its visible rows, and only when a clear will be replayed.
+                let x0 = (rect.x as u32).min(fb.width) as usize;
+                let y0 = (rect.y as u32).min(fb.height) as usize;
+                let x1 = (rect.right().ceil() as u32).min(fb.width) as usize;
+                let y1 = (rect.bottom().ceil() as u32).min(fb.height) as usize;
+                let stride = fb.width as usize;
+                let background = ops_raw.contains("clearRect|").then(|| {
+                    (y0..y1)
+                        .flat_map(|y| fb.pixels[y * stride + x0..y * stride + x1].iter().copied())
+                        .collect::<Vec<_>>()
+                });
                 for entry in ops_raw.split(';') {
                     let parts: Vec<&str> = entry.split('|').collect();
                     if parts.len() == 6
@@ -607,13 +619,47 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                                 fb.stroke_rect(target_rect, [14, 114, 237, 255]);
                             }
                         }
-                    } else if parts.len() == 6 && parts[0] == "drawImage" {
+                    } else if parts.len() == 5 && parts[0] == "clearRect" {
+                        if let Some(bg) = &background {
+                            let x = parts[1].parse::<f32>().unwrap_or(0.) * scale_x + rect.x;
+                            let y = parts[2].parse::<f32>().unwrap_or(0.) * scale_y + rect.y;
+                            let right = x + parts[3].parse::<f32>().unwrap_or(0.) * scale_x;
+                            let bottom = y + parts[4].parse::<f32>().unwrap_or(0.) * scale_y;
+                            let l = (x as usize).clamp(x0, x1);
+                            let r = (right.ceil() as usize).clamp(l, x1);
+                            for row in (y as usize).max(y0)..(bottom.ceil() as usize).min(y1) {
+                                let src = (row - y0) * (x1 - x0) + l - x0;
+                                fb.pixels[row * stride + l..row * stride + r]
+                                    .copy_from_slice(&bg[src..src + r - l]);
+                            }
+                        }
+                    } else if matches!(parts.len(), 6 | 7) && parts[0] == "drawImage" {
                         let dx = parts[1].parse::<f32>().unwrap_or(0.0);
                         let dy = parts[2].parse::<f32>().unwrap_or(0.0);
                         let dw = parts[3].parse::<f32>().unwrap_or(0.0);
                         let dh = parts[4].parse::<f32>().unwrap_or(0.0);
-                        let data_url = parts[5];
-                        if let Ok(decoded) = crate::image_decoder::decode_data_url_image(data_url) {
+                        let decoded_url;
+                        let data_url = if parts.len() == 7 {
+                            decoded_url = parts[5]
+                                .replace("%3B", ";")
+                                .replace("%7C", "|")
+                                .replace("%25", "%");
+                            &decoded_url
+                        } else {
+                            parts[5]
+                        };
+                        if let Ok(mut decoded) =
+                            crate::image_decoder::decode_data_url_image(data_url)
+                        {
+                            let alpha = parts
+                                .get(6)
+                                .and_then(|s| s.parse::<f32>().ok())
+                                .unwrap_or(1.);
+                            if alpha != 1. {
+                                for p in &mut decoded.framebuffer.pixels {
+                                    p[3] = (f32::from(p[3]) * alpha).round() as u8;
+                                }
+                            }
                             fb.blit_scaled(
                                 &decoded.framebuffer,
                                 Rect {
