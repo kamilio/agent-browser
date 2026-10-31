@@ -335,6 +335,7 @@ impl Default for DocumentLimits {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DomError {
     Closed,
+    InvalidState(String),
     InvalidLimits(String),
     InvalidInput(String),
     NotFound(String),
@@ -348,7 +349,8 @@ impl fmt::Display for DomError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Closed => f.write_str("Document is closed"),
-            Self::InvalidLimits(msg)
+            Self::InvalidState(msg)
+            | Self::InvalidLimits(msg)
             | Self::InvalidInput(msg)
             | Self::NotFound(msg)
             | Self::Namespace(msg)

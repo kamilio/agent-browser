@@ -943,6 +943,7 @@ impl Loader for PageModuleLoader {
 
 fn throw_dom_err(ctx: &Ctx<'_>, err: DomError) -> JsError {
     match err {
+        DomError::InvalidState(msg) => Exception::throw_dom(ctx, "InvalidStateError", &msg),
         DomError::Namespace(msg) => Exception::throw_dom(ctx, "NamespaceError", &msg),
         DomError::HierarchyRequest(msg) => Exception::throw_dom(ctx, "HierarchyRequestError", &msg),
         DomError::NotFound(msg) => Exception::throw_dom(ctx, "NotFoundError", &msg),
@@ -2432,9 +2433,15 @@ pub fn install_dom_bindings<'js>(
         host.set(
             "serializeHTML",
             Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, include: bool| {
-                match serialize_html_dom_string(&st.borrow().tree, NodeId(id), include, None)
-                    .map_err(|e| throw_dom_err(&ctx, e))?
-                {
+                let dom = st.borrow();
+                let id = NodeId(id);
+                let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                let markup = if node.in_html_document {
+                    serialize_html_dom_string(&dom.tree, id, include, None)
+                } else {
+                    agent_browser_dom::serialize_xml_fragment(&dom.tree, id, include)
+                };
+                match markup.map_err(|e| throw_dom_err(&ctx, e))? {
                     SerializedHtml::Utf8(text) => {
                         Ok(rquickjs::String::from_str(ctx, &text)?.into_value())
                     }

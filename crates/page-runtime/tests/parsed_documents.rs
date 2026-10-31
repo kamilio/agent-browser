@@ -91,3 +91,34 @@ fn head_template_keeps_its_scripts_and_nested_markup_inert() {
             throw Error('parsed template shares wrong owner');
     "#, "template-head.js",timeout).unwrap();
 }
+
+#[test]
+fn xml_markup_getters_follow_the_owner_document_and_require_well_formed_nodes() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<!doctype html><body></body>", "https://example.test/", None, timeout,
+    ).unwrap();
+    page.evaluate(r#"
+        const xml = new DOMParser().parseFromString('<r xmlns="urn:example"><a/><a/></r>', 'application/xml');
+        const r = xml.documentElement;
+        if (r.innerHTML !== '<a xmlns="urn:example"/><a xmlns="urn:example"/>') throw Error(r.innerHTML);
+        const t = xml.createElementNS('http://www.w3.org/1999/xhtml', 'template');
+        t.content.appendChild(xml.createElement('mixed'));
+        if (t.innerHTML !== '<mixed/>') throw Error(t.innerHTML);
+        for (const n of [xml.createTextNode('\f'), xml.createTextNode('\ud800'), xml.createComment('a--b'),
+                         xml.createProcessingInstruction('a:b', 'value')]) {
+            r.appendChild(n);
+            let name;
+            try { r.innerHTML; } catch (e) { name = e.name; }
+            if (name !== 'InvalidStateError') throw Error('accepted ill-formed node: ' + n.nodeName);
+            new XMLSerializer().serializeToString(r);
+            n.remove();
+        }
+        const br = document.createElement('br');
+        xml.adoptNode(br);
+        if (br.outerHTML !== '<br xmlns="http://www.w3.org/1999/xhtml" />') throw Error(br.outerHTML);
+        document.adoptNode(br);
+        if (br.outerHTML !== '<br>') throw Error(br.outerHTML);
+    "#, "xml-markup.js", timeout).unwrap();
+}

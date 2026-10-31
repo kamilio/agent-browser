@@ -7,7 +7,7 @@ mod input_color;
 pub mod selectors;
 pub mod tree;
 mod xml;
-pub use xml::serialize_xml;
+pub use xml::{serialize_xml, serialize_xml_fragment};
 
 pub use entities::decode_html_entities;
 pub use events::{

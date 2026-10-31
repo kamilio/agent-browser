@@ -1521,7 +1521,13 @@ impl MarkupOutput {
             .remaining
             .checked_sub(before.len() + utf16_code_units(name) + after.len())
             .ok_or_else(output_limit)?;
-        self.chunk.reserve(before.len() + name.len() + after.len());
+        let size = before.len() + name.len() + after.len();
+        // A start tag is usually followed by attributes, children or an end tag.
+        if self.chunk.capacity() == 0 {
+            self.chunk.reserve(size + self.remaining.min(64));
+        } else {
+            self.chunk.reserve(size);
+        }
         self.chunk.push_str(before);
         self.chunk.push_str(name);
         self.chunk.push_str(after);
@@ -1678,9 +1684,7 @@ pub fn serialize_html_dom_string(
     while let Some(task) = pending.pop() {
         match task {
             Task::Close(tag) => {
-                out.append("</")?;
-                out.append(tag)?;
-                out.append(">")?;
+                out.wrapped("</", tag, ">")?;
             }
             Task::Open { id, include, raw } => {
                 let node = tree.get(id)?;
@@ -1717,14 +1721,13 @@ pub fn serialize_html_dom_string(
                     NodeKind::Element => {
                         let is_void = node.is_html_element() && is_void_tag(&node.tag_name);
                         if include {
-                            out.append("<")?;
                             let tag = match node.namespace_uri.as_deref() {
                                 Some(HTML_NAMESPACE | SVG_NAMESPACE | MATHML_NAMESPACE) => {
                                     node.tag_name.as_str()
                                 }
                                 _ => node.qualified_name(),
                             };
-                            out.append(tag)?;
+                            out.wrapped("<", tag, "")?;
                             for (index, (name, val)) in node.attributes.iter().enumerate() {
                                 out.append(" ")?;
                                 let prefix = match node.attribute_namespace(index) {

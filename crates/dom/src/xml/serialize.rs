@@ -114,14 +114,41 @@ impl<'a> Prefixes<'a> {
 /// XMLSerializer.serializeToString uses XML serialization without the
 /// require-well-formed flag, including when serializing HTML documents.
 pub fn serialize_xml(tree: &DocumentTree, root: NodeId) -> Result<SerializedHtml, DomError> {
+    serialize_nodes::<false>(tree, std::slice::from_ref(&root))
+}
+
+pub fn serialize_xml_fragment(
+    tree: &DocumentTree,
+    root: NodeId,
+    include_self: bool,
+) -> Result<SerializedHtml, DomError> {
+    if include_self {
+        return serialize_nodes::<true>(tree, std::slice::from_ref(&root));
+    }
+    let node = tree.get(root)?;
+    let children = match node.template_content {
+        Some(fragment) => &tree.get(fragment)?.children,
+        None => &node.children,
+    };
+    serialize_nodes::<true>(tree, children)
+}
+
+fn serialize_nodes<const WELL_FORMED: bool>(
+    tree: &DocumentTree,
+    roots: &[NodeId],
+) -> Result<SerializedHtml, DomError> {
     enum Task<'a> {
         Node(NodeId, Option<&'a str>),
         End(Cow<'a, str>, usize),
     }
     let mut out = MarkupOutput::new(tree.limits().max_text_code_units);
     let mut prefixes = Prefixes::default();
-    let mut pending = vec![Task::Node(root, None)];
-    while let Some(task) = pending.pop() {
+    let mut pending = Vec::new();
+    let mut roots = roots.iter();
+    while let Some(task) = pending.pop().or_else(|| {
+        prefixes.generated = 0;
+        roots.next().map(|id| Task::Node(*id, None))
+    }) {
         let (id, inherited) = match task {
             Task::Node(id, inherited) => (id, inherited),
             Task::End(name, scope) => {
@@ -131,6 +158,9 @@ pub fn serialize_xml(tree: &DocumentTree, root: NodeId) -> Result<SerializedHtml
             }
         };
         let node = tree.get(id)?;
+        if WELL_FORMED {
+            check_well_formed(tree, node)?;
+        }
         match node.kind {
             NodeKind::Document | NodeKind::Fragment => {
                 pending.extend(
@@ -211,6 +241,59 @@ pub fn serialize_xml(tree: &DocumentTree, root: NodeId) -> Result<SerializedHtml
     Ok(out.finish())
 }
 
+fn check_well_formed(tree: &DocumentTree, node: &crate::DocumentNode) -> Result<(), DomError> {
+    use ::xml::common::{is_name_char, is_name_start_char, is_xml10_char};
+
+    let ncname = |s: &str| {
+        let mut chars = s.chars();
+        chars
+            .next()
+            .is_some_and(|c| c != ':' && is_name_start_char(c))
+            && chars.all(|c| c != ':' && is_name_char(c))
+    };
+    let valid_namespace = |uri: &str| uri.chars().all(is_xml10_char);
+    let invalid = match node.kind {
+        NodeKind::Element => {
+            !ncname(&node.tag_name)
+                || !node.namespace_uri.as_deref().is_none_or(valid_namespace)
+                || node.prefix().is_some_and(|p| p == "xmlns" || !ncname(p))
+                || node.attributes.iter().enumerate().any(|(i, (_, value))| {
+                    let ns = node.attribute_namespace(i);
+                    let local = node.attribute_local_name(i);
+                    !ncname(local)
+                        || !ns.is_none_or(valid_namespace)
+                        || (local == "xmlns" && ns.is_none())
+                        || (ns == Some(XMLNS_NAMESPACE)
+                            && (value == XMLNS_NAMESPACE || (local != "xmlns" && value.is_empty())))
+                        || tree.attribute_unpaired_units(node.id, i).is_some()
+                        || !value.chars().all(is_xml10_char)
+                })
+        }
+        NodeKind::Comment | NodeKind::ProcessingInstruction | NodeKind::Text | NodeKind::CData => {
+            tree.unpaired_data(node.id).is_some()
+                || !node.data.chars().all(is_xml10_char)
+                || match node.kind {
+                    NodeKind::Comment => node.data.contains("--") || node.data.ends_with('-'),
+                    NodeKind::ProcessingInstruction => {
+                        !ncname(&node.tag_name)
+                            || node.tag_name.eq_ignore_ascii_case("xml")
+                            || node.data.contains("?>")
+                    }
+                    NodeKind::CData => node.data.contains("]]>"),
+                    _ => false,
+                }
+        }
+        _ => false,
+    };
+    if invalid {
+        Err(DomError::InvalidState(
+            "Cannot serialize node as well-formed XML".into(),
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 fn write_start<'a>(
     out: &mut MarkupOutput,
     tree: &'a DocumentTree,
@@ -219,6 +302,10 @@ fn write_start<'a>(
     prefixes: &mut Prefixes<'a>,
 ) -> Result<(Cow<'a, str>, Option<&'a str>), DomError> {
     let ns = node.namespace_uri.as_deref();
+    if ns == inherited && node.attributes.is_empty() {
+        out.wrapped("<", &node.tag_name, "")?;
+        return Ok((Cow::Borrowed(&node.tag_name), ns));
+    }
     let id = node.id;
     let mut local = BTreeSet::<Cow<str>>::new();
     let mut default_attr = None;

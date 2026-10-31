@@ -1,5 +1,5 @@
 mod serialize;
-pub use serialize::serialize_xml;
+pub use serialize::{serialize_xml, serialize_xml_fragment};
 
 use crate::{DocumentLimits, DocumentTree, DomError, NodeId};
 use ::xml::{
