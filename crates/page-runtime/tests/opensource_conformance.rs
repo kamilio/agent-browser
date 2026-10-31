@@ -1563,11 +1563,13 @@ fn conformance_suite_13_capture_channels_and_textarea_selection_conformance() {
                 hasPausedHeartbeat: events.some(e => e.paused === true && !e.control),
                 hasEnded: events.some(e => e.ended === true)
             });
-        })()"#,
+        })().catch(e => window.__suite13Out = String(e) + " " + e.stack)"#,
         "run-suite-13.js",
         Duration::from_secs(5),
     )
     .expect("run suite 13");
+    page.advance_timers(Duration::ZERO, Duration::from_secs(5))
+        .expect("deliver worklet port messages");
 
     let out = page
         .evaluate_to_string("window.__suite13Out", "read-suite-13.js", Duration::from_secs(5))
