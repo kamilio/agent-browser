@@ -806,15 +806,16 @@
             return host.textContent(this[ID]);
         }
         set textContent(val) {
+            const text = typeof val === 'string' ? val : val == null ? '' : `${val}`;
             const nt = this.nodeType;
             if (nt === 9 || nt === 10) return;
             if (nt === 3 || nt === 7 || nt === 8) {
-                setCharacterData(this, typeof val === 'string' ? val : val == null ? '' : `${val}`);
+                setCharacterData(this, text);
                 return;
             }
-            const removedNodes = this.childNodes;
-            host.setContent(this[ID], 'setText', val === null || val === undefined ? '' : String(val), '');
-            if (typeof globalThis.__notifyMutation === 'function') {
+            const removedNodes = host.hasMutationObservers ? this.childNodes : null;
+            host.setContent(this[ID], 'setText', text, '');
+            if (removedNodes) {
                 globalThis.__notifyMutation('childList', this, {
                     addedNodes: this.childNodes,
                     removedNodes,
@@ -3192,6 +3193,11 @@
 
     class SVGElement extends Element {}
 
+    function documentNode(field) {
+        const id = host.docNode(field);
+        return nodeCache.get(id) ?? wrapNode(id);
+    }
+
     class Document extends Node {
         get URL() { return host.docStr('url'); }
         get documentURI() { return host.docStr('url'); }
@@ -3217,11 +3223,11 @@
                 globalThis.__notifyMutation('childList', target, {});
             }
         }
-        get documentElement() { return wrapNode(host.docNode('documentElement')); }
+        get documentElement() { return documentNode('documentElement'); }
         get scrollingElement() { return this.documentElement || this.body; }
-        get head() { return wrapNode(host.docNode('head')); }
+        get head() { return documentNode('head'); }
         get currentScript() { return wrapNode(host.docNode('currentScript')); }
-        get body() { return wrapNode(host.docNode('body')); }
+        get body() { return documentNode('body'); }
         get forms() {
             const list = this.querySelectorAll('form');
             for (const f of list) {

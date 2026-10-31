@@ -209,6 +209,12 @@
   both cameras and 4.00 audible seconds each way with no measured gap.
   All seven upstream nomodule pages pass (21/21 assertions, 8 before). Skipped
   classic scripts neither fetch nor restart after reinsertion. Modules still run.
+  Of 199 related pages, 77 pass offline (74 before). With no mutation observer,
+  1,800 script insertions took 37 vs 50 ms, and 50,000 head lookups and appends
+  took 60 vs 63 ms. Batched parser medians were 26.09 vs 25.93 ms for ordinary
+  scripts and 19.15 vs 19.25 ms for fallback scripts.
+  Zoom captured both cameras, with 3.99/4.00 audible seconds, no measured gap,
+  verified departure and clean exits.
   For a 256 KiB Blob, 200 register/revoke operations took 1 vs 13 ms before;
   160 full XHR reads took 18 vs 29 ms, and 160 reads requesting 50 bytes took
   2 vs 29 ms (11 alternating release runs; the old build returned all bytes).

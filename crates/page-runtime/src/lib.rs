@@ -398,7 +398,8 @@ impl PageRuntime {
                         node.attribute_index_ns(None, name).map(|i| node.attributes[i].1.as_str())
                     };
                     let src = attr("src");
-                    if src.is_none() && !has_script_text(tree, node) {
+                    let code = tree.child_text_content(id).unwrap_or_default();
+                    if src.is_none() && code.is_empty() {
                         dom.unstarted_scripts.insert(id);
                         continue;
                     }
@@ -410,7 +411,6 @@ impl PageRuntime {
                         let nonce = attr("nonce").map(str::to_owned);
                         let is_deferred = src.is_some()
                             && (attr("defer").is_some() || attr("async").is_some());
-                        let code = tree.child_text_content(id).unwrap_or_default();
                         let src = src.map(str::to_owned);
                         if kind == ScriptKind::ImportMap {
                             sync_list.push(ScriptItem::ImportMap(code));

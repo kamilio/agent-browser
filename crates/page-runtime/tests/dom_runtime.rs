@@ -1410,6 +1410,36 @@ fn exposes_computed_styles_bounding_rects_hit_testing_and_snapshot_to_page_runti
 }
 
 #[test]
+fn text_content_uses_the_children_and_observers_present_after_coercion() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        "<body>",
+        "https://example.test/",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    eval(
+        &mut page,
+        r#"
+        const el = document.createElement('script');
+        const observer = new MutationObserver(() => {});
+        let old;
+        el.textContent = {toString() {
+            old = el.appendChild(document.createTextNode('old'));
+            observer.observe(el, {childList: true});
+            return 'new';
+        }};
+        const records = observer.takeRecords();
+        if (records.length !== 1 || records[0].removedNodes[0] !== old ||
+            records[0].addedNodes[0] !== el.firstChild || el.textContent !== 'new')
+            throw Error('Wrong child list after conversion');
+    "#,
+    )
+    .unwrap();
+}
+
+#[test]
 fn supports_mutation_observer_microtasks_and_range_selection_apis() {
     let mut page = PageRuntime::load_html(
         default_limits(),
