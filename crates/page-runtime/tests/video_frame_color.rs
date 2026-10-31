@@ -1,0 +1,60 @@
+use agent_browser_page_runtime::{Limits, PageRuntime};
+use std::time::Duration;
+
+#[test]
+fn frame_copy_and_canvas_readback_match_reference_colors() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "",
+        "https://color.test/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(r#"
+        (async () => {
+            function check(bytes,expected,tolerance=0) {
+                if (bytes.length!==expected.length || expected.some((v,i)=>Math.abs(bytes[i]-v)>tolerance))
+                    throw Error(bytes+' expected '+expected);
+            }
+            // Limited-range BT.709 black and white, with independent alpha.
+            const frame = new VideoFrame(Uint8Array.of(16,235,128,128,77,199),
+                {format:'I420A',codedWidth:2,codedHeight:1,timestamp:0});
+            const out = new Uint8Array(11).fill(13);
+            await frame.copyTo(out,{format:'BGRA',layout:[{offset:2,stride:9}]});
+            check(out,[13,13,0,0,0,77,255,255,255,199,13]);
+            // SMPTE 170M / BT.601 matrix red, BT.709 primaries, sRGB transfer.
+            const red = new VideoFrame(Uint8Array.of(81,90,240),{
+                format:'NV12',codedWidth:1,codedHeight:1,timestamp:0,
+                colorSpace:{matrix:'smpte170m',primaries:'bt709',transfer:'iec61966-2-1',fullRange:false}
+            });
+            await red.copyTo(out,{format:'RGBA'});
+            check(out.slice(0,4),[254,0,0,255],1);
+            // sRGB red (D65) encoded in Display P3, rounded to eight bits.
+            const rgb = new VideoFrame(Uint8Array.of(255,0,0,63),{
+                format:'RGBA',codedWidth:1,codedHeight:1,timestamp:0
+            });
+            await rgb.copyTo(out,{format:'BGRA',colorSpace:'display-p3'});
+            check(out.slice(0,4),[35,51,234,63],1);
+            const ctx = new OffscreenCanvas(1,1).getContext('2d',{colorSpace:'display-p3'});
+            ctx.drawImage(rgb,0,0);
+            check(ctx.getImageData(0,0,1,1).data,[234,51,35,63],1);
+            check(ctx.getImageData(0,0,1,1,{colorSpace:'srgb'}).data,[255,0,0,63],2);
+            // Ten-bit planar samples are little endian, not their low eight bits.
+            const deep = new VideoFrame(new Uint16Array([64,940,512,512]),{
+                format:'I420P10',codedWidth:2,codedHeight:1,timestamp:0
+            });
+            await deep.copyTo(out,{format:'RGBX'});
+            check(out.slice(0,8),[0,0,0,255,255,255,255,255]);
+        })().then(()=>globalThis.result='pass', e=>globalThis.result=String(e))
+    "#, "color.js", timeout).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("String(globalThis.result)", "result.js", timeout)
+            .unwrap(),
+        "pass"
+    );
+}

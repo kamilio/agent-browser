@@ -2460,6 +2460,9 @@
             }
             if (this._ctx2d) return this._ctx2d;
             const canvas = this;
+            const space = attrs?.colorSpace ?? 'srgb';
+            if (space !== 'srgb' && space !== 'display-p3') throw new TypeError('Invalid canvas color space');
+            canvas._pixelColorSpace = space;
             const parseHexOrRgb = (style) => {
                 const s = String(style || '#000000').trim().toLowerCase();
                 if (s.startsWith('#')) {
@@ -2480,6 +2483,8 @@
                 if (s === 'blue') return [0, 0, 255, 255];
                 return [0, 0, 0, 255];
             };
+            const stylePixel = space === 'srgb' ? parseHexOrRgb : style =>
+                host.canvasPixelsIn(new Uint8Array(parseHexOrRgb(style)),1,1,'srgb',space);
             const ensurePixels = () => {
                 const w = canvas.width;
                 const h = canvas.height;
@@ -2502,7 +2507,7 @@
                     const u32 = new Uint32Array(buf.buffer);
                     const cw = canvas.width;
                     const ch = canvas.height;
-                    const [r, g, b, a] = parseHexOrRgb(this.fillStyle);
+                    const [r, g, b, a] = stylePixel(this.fillStyle);
                     const packed = (((a & 0xff) << 24) | ((b & 0xff) << 16) | ((g & 0xff) << 8) | (r & 0xff)) >>> 0;
                     const x0 = Math.max(0, Math.floor(x));
                     const y0 = Math.max(0, Math.floor(y));
@@ -2589,21 +2594,24 @@
                     let srcW = 0;
                     let srcH = 0;
                     let srcUrl = '';
-                    if (imgSource._pixels && imgSource.width && imgSource.height) {
-                        srcPixels = imgSource._pixels;
+                    const pixels = host.imagePixels(imgSource,space);
+                    if (pixels) {
                         srcW = imgSource.width;
                         srcH = imgSource.height;
+                    }
+                    if (srcW && srcH) {
+                        srcPixels = pixels;
                     } else if (imgSource.tagName === 'VIDEO' && imgSource.srcObject && typeof imgSource.srcObject.getVideoTracks === 'function') {
                         const vt = imgSource.srcObject.getVideoTracks()[0];
                         if (vt && vt._sourceCanvas && vt._sourceCanvas._pixels) {
-                            srcPixels = vt._sourceCanvas._pixels;
+                            srcPixels = host.imagePixels(vt._sourceCanvas,space);
                             srcW = vt._sourceCanvas.width;
                             srcH = vt._sourceCanvas.height;
                         }
                     } else if (typeof imgSource._ensureDecodedImage === 'function') {
                         const dec = imgSource._ensureDecodedImage();
                         if (dec) {
-                            srcPixels = dec.pixels;
+                            srcPixels = host.canvasPixelsIn(dec.pixels,dec.pixelWidth || dec.width,dec.pixelHeight || dec.height,'srgb',space);
                             srcW = dec.width;
                             srcH = dec.height;
                             srcUrl = imgSource.src || '';
@@ -2658,14 +2666,15 @@
                         recordOp(`drawImage|${dx}|${dy}|${dw}|${dh}|${srcUrl}`);
                     }
                 },
-                createImageData(w, h) {
-                    return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+                createImageData(w, h, settings) {
+                    return { width: w, height: h, colorSpace:settings?.colorSpace ?? space, data: new Uint8ClampedArray(w * h * 4) };
                 },
-                getImageData(sx, sy, sw, sh) {
+                getImageData(sx, sy, sw, sh, settings) {
+                    const target = settings?.colorSpace ?? space;
                     const buf = ensurePixels();
                     const cw = canvas.width;
                     if (sx === 0 && sy === 0 && sw === cw && sh === canvas.height) {
-                        return { width: sw, height: sh, data: new Uint8ClampedArray(buf) };
+                        return { width: sw, height: sh, colorSpace:target, data: new Uint8ClampedArray(host.canvasPixelsIn(buf,sw,sh,space,target)) };
                     }
                     const out = new Uint8ClampedArray(sw * sh * 4);
                     for (let row = 0; row < sh; row++) {
@@ -2678,19 +2687,21 @@
                             out[dstIdx + 3] = buf[srcIdx + 3] || 0;
                         }
                     }
-                    return { width: sw, height: sh, data: out };
+                    const data = space === target ? out : new Uint8ClampedArray(host.canvasPixelsIn(out,sw,sh,space,target));
+                    return { width: sw, height: sh, colorSpace:target, data };
                 },
                 putImageData(imgData, dx, dy) {
+                    const data = host.canvasPixelsIn(imgData.data,imgData.width,imgData.height,imgData.colorSpace ?? 'srgb',space);
                     const buf = ensurePixels();
                     const cw = canvas.width;
                     for (let row = 0; row < imgData.height; row++) {
                         for (let col = 0; col < imgData.width; col++) {
                             const srcIdx = (row * imgData.width + col) * 4;
                             const dstIdx = ((dy + row) * cw + (dx + col)) * 4;
-                            buf[dstIdx] = imgData.data[srcIdx];
-                            buf[dstIdx + 1] = imgData.data[srcIdx + 1];
-                            buf[dstIdx + 2] = imgData.data[srcIdx + 2];
-                            buf[dstIdx + 3] = imgData.data[srcIdx + 3];
+                            buf[dstIdx] = data[srcIdx];
+                            buf[dstIdx + 1] = data[srcIdx + 1];
+                            buf[dstIdx + 2] = data[srcIdx + 2];
+                            buf[dstIdx + 3] = data[srcIdx + 3];
                         }
                     }
                 },
@@ -2704,8 +2715,9 @@
                 Promise.resolve().then(() => callback && callback(null));
                 return;
             }
-            const pixels = this._pixels && this._pixels.length === w * h * 4
-                ? new Uint8ClampedArray(this._pixels)
+            const source = this._pixelColorSpace === 'display-p3' ? host.imagePixels(this) : this._pixels;
+            const pixels = source && source.length === w * h * 4
+                ? new Uint8ClampedArray(source)
                 : new Uint8ClampedArray(w * h * 4);
             const idNum = (globalThis.__nextPngBlobSeq = (globalThis.__nextPngBlobSeq || 0) + 1);
             const pngBytes = new Uint8Array([
@@ -2729,24 +2741,25 @@
             if (this.width === 0 || this.height === 0) return 'data:,';
             const w = this.width || 1;
             const h = this.height || 1;
+            const source = this._pixelColorSpace === 'display-p3' ? host.imagePixels(this) : this._pixels;
             let r = 0, g = 0, b = 0, a = 0;
-            if (this._pixels && this._pixels.length >= 4) {
+            if (source && source.length >= 4) {
                 const cx = Math.floor(w / 2);
                 const cy = Math.floor(h / 2);
                 const idx = (cy * w + cx) * 4;
-                r = this._pixels[idx] || 0;
-                g = this._pixels[idx + 1] || 0;
-                b = this._pixels[idx + 2] || 0;
-                a = this._pixels[idx + 3] ?? 255;
+                r = source[idx] || 0;
+                g = source[idx + 1] || 0;
+                b = source[idx + 2] || 0;
+                a = source[idx + 3] ?? 255;
             }
             const vidBytes = new Uint8Array([0x56, 0x49, 0x44, 0x30, (w >> 8) & 0xff, w & 0xff, (h >> 8) & 0xff, h & 0xff, r, g, b, a, r, g, b, a]);
             const url = `data:${type};base64,` + globalThis.btoa(String.fromCharCode(...vidBytes));
-            if (this._pixels) {
+            if (source) {
                 if (!globalThis.__dataUrlPixels) globalThis.__dataUrlPixels = new Map();
                 globalThis.__dataUrlPixels.set(url, {
                     width: w,
                     height: h,
-                    pixels: new Uint8ClampedArray(this._pixels),
+                    pixels: new Uint8ClampedArray(source),
                 });
             }
             return url;

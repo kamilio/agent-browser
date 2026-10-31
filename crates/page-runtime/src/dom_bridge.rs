@@ -1967,6 +1967,7 @@ pub fn install_dom_bindings(ctx: &Ctx<'_>, state: Rc<RefCell<DomState>>) -> JsRe
             Some(out)
         })?,
     )?;
+    host.set("frameRgba", Function::new(ctx.clone(), crate::video_color::rgba)?)?;
     host.set(
         "mp4VideoSize",
         Function::new(
@@ -8497,6 +8498,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         set width(v) { this.#el.width = v; }
         get height() { return this.#el?.height ?? 0; }
         set height(v) { this.#el.height = v; }
+        get _pixelColorSpace() { return this.#el._pixelColorSpace; }
         get _pixels() { return this.#el._pixels; }
         set _pixels(v) { this.#el._pixels = v; }
         getContext(type, attrs) {

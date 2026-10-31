@@ -4,6 +4,7 @@
 mod async_fetch;
 pub mod dom_bridge;
 mod script_cache;
+mod video_color;
 pub mod wasm_runtime;
 pub use wasm_runtime::{
     WASM_PAGE_SIZE, WasmExportKind, WasmFuncBody, WasmFuncType, WasmModuleInterpreter,

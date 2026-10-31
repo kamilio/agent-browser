@@ -70,8 +70,8 @@
     const closedFrameColor = Object.freeze({primaries:null,transfer:null,matrix:null,fullRange:null});
     function copyFormat(source, requested, colorSpace) {
         if (requested === undefined) return source;
-        if (!/^(RGBA|BGRA|RGBX|BGRX)$/.test(requested) || !/^(RGB|BGR)/.test(source) ||
-            (colorSpace !== undefined && colorSpace !== 'srgb'))
+        if (!/^(RGBA|BGRA|RGBX|BGRX)$/.test(requested) ||
+            (colorSpace !== undefined && colorSpace !== 'srgb' && colorSpace !== 'display-p3'))
             throw new DOMException('Unsupported frame conversion','NotSupportedError');
         return requested;
     }
@@ -84,14 +84,42 @@
         }
         return out;
     }
+    function nativeFrameRgba(bytes, width, height, format, color, target) {
+        const rgba = new FrameBytes(width*height*4);
+        if (!host.frameRgba(bytes,rgba,width,height,format,color,target)) throw new DOMException('Unsupported frame color conversion','NotSupportedError');
+        return rgba;
+    }
+    const canvasColors = {
+        'srgb': {primaries:'bt709',transfer:'iec61966-2-1'},
+        'display-p3': {primaries:'smpte432',transfer:'iec61966-2-1'}
+    };
+    host.canvasPixelsIn = (pixels, width, height, from, to) => {
+        if (from === to || !pixels) return pixels;
+        const bytes = new FrameBytes(frameBuffer(pixels),frameOffset(pixels),pixels.byteLength);
+        return nativeFrameRgba(bytes,width,height,'RGBA',canvasColors[from],to);
+    };
+    function packedInSpace(r,target) {
+        return /^(RGB|BGR)/.test(r.format) && r.colorSpace.fullRange !== false && (r.colorSpace.transfer ?? 'iec61966-2-1') === 'iec61966-2-1' &&
+            (r.colorSpace.primaries ?? 'bt709') === (target === 'display-p3' ? 'smpte432' : 'bt709');
+    }
+    function frameRgba(r, target) {
+        const cached = target === 'display-p3' ? r.p3Pixels : r.pixels;
+        if (cached) return cached;
+        const pixels = packedInSpace(r,target)
+            ? (r.format[0] === 'R' ? r.bytes : convertPacked(r.bytes,r.format,'RGBA'))
+            : nativeFrameRgba(r.bytes,r.width,r.height,r.format,r.colorSpace,target);
+        if (target === 'display-p3') r.p3Pixels = pixels;
+        else r.pixels = pixels;
+        return pixels;
+    }
     function discardFrameAlpha(r) {
         if (/^(RGBA|BGRA)$/.test(r.format)) {
             const format = r.format.slice(0,3)+'X';
-            return {...r, format, bytes:convertPacked(r.bytes,r.format,format), pixels:null,visiblePixels:null};
+            return {...r, format, bytes:convertPacked(r.bytes,r.format,format), pixels:null,p3Pixels:null,visiblePixels:null};
         }
         if (/^I[0-9]+A/.test(r.format)) {
             const format = r.format.replace('A','');
-            return {...r, format, bytes:frameSlice(r.bytes,0,framePlanes(format,r.width,r.height).size)};
+            return {...r, format, pixels:null,p3Pixels:null,visiblePixels:null, bytes:frameSlice(r.bytes,0,framePlanes(format,r.width,r.height).size)};
         }
         return r;
     }
@@ -100,22 +128,25 @@
         #timestamp;
         #duration;
         #renderPixels;
+        #packedLayout;
         static {
             isVideoFrame = value => #resource in value;
-            host.imagePixels = source => {
-                if (typeof source !== 'object' || source === null || !(#resource in source)) return source?._pixels;
+            host.imagePixels = (source, target = 'srgb') => {
+                if (typeof source !== 'object' || source === null || !(#resource in source)) {
+                    const pixels=source?._pixels;
+                    return !pixels || (source._pixelColorSpace ?? 'srgb') === target ? pixels :
+                        host.canvasPixelsIn(pixels,source.width,source.height,source._pixelColorSpace ?? 'srgb',target);
+                }
                 const r = source.#resource;
                 if (!r) return null;
-                const pixels = r.pixels ??= (r.format === 'RGBA' || r.format === 'RGBX' ? r.bytes :
-                    /^BGR/.test(r.format) ? convertPacked(r.bytes,r.format,'RGBA') : new FramePixels(r.width*r.height*4));
+                const pixels = frameRgba(r,target);
                 if (!r.visible) return pixels;
-                if (!r.visiblePixels) {
-                    const rect = r.visible;
-                    const out = new FramePixels(rect.width*rect.height*4);
-                    copyFramePlanes(out,framePlanes('RGBA',rect.width,rect.height),pixels,framePlanes('RGBA',r.width,r.height,null,rect));
-                    r.visiblePixels = out;
-                }
-                return r.visiblePixels;
+                if (target === 'srgb' && r.visiblePixels) return r.visiblePixels;
+                const rect = r.visible;
+                const out = new FramePixels(rect.width*rect.height*4);
+                copyFramePlanes(out,framePlanes('RGBA',rect.width,rect.height),pixels,framePlanes('RGBA',r.width,r.height,null,rect));
+                if (target === 'srgb') r.visiblePixels = out;
+                return out;
             };
             copyVideoFrame = (frame, move) => {
                 if (!frame.#resource) throw new DOMException('Closed VideoFrame', 'DataCloneError');
@@ -177,18 +208,18 @@
                 else copyFramePlanes(bytes,packed,raw,input);
                 visible = null;
             }
-            const pixels = owned === frameResource ? init._pixels : !raw ?
-                (video ? data.srcObject?.getVideoTracks?.()[0]?._sourceCanvas?._pixels : data._pixels) : null;
+            const source = video ? data.srcObject?.getVideoTracks?.()[0]?._sourceCanvas : data;
+            const pixels = owned === frameResource ? init._pixels : !raw ? source?._pixels : null;
             if (!raw && format === 'RGBA') bytes = pixels ? new FrameBytes(pixels) : new FrameBytes(width*height*4);
             if (format.endsWith('X') && bytes) for (let i=3; i<bytes.length; i+=4) bytes[i]=255;
             const rgb = /^(RGB|BGR)/.test(format);
             this.#resource = {
                 bytes, visible,
-                pixels: owned === frameResource ? pixels : !raw ? bytes : null,
+                pixels: owned === frameResource ? pixels : null,
                 format, width, height,
                 displayWidth:init.displayWidth === undefined ? visible?.width ?? width : Number(init.displayWidth),
                 displayHeight:init.displayHeight === undefined ? visible?.height ?? height : Number(init.displayHeight),
-                colorSpace:Object.freeze({...(init.colorSpace ?? {primaries:"bt709",transfer:rgb?"iec61966-2-1":"bt709",matrix:rgb?"rgb":"bt709",fullRange:rgb})})
+                colorSpace:Object.freeze({...(init.colorSpace ?? {primaries:!raw && source?._pixelColorSpace === 'display-p3' ? 'smpte432' : 'bt709',transfer:rgb?"iec61966-2-1":"bt709",matrix:rgb?"rgb":"bt709",fullRange:rgb})})
             };
             this.#validateDisplay(init);
             if (init.alpha === 'discard') this.#resource = discardFrameAlpha(this.#resource);
@@ -237,15 +268,22 @@
             const r=this.#resource;
             const format=copyFormat(r.format,options.format,options.colorSpace);
             const rect=options.rect === undefined ? r.visible : frameRect(options.rect,r.format,r.width,r.height);
-            const input=framePlanes(format,r.width,r.height,null,rect);
+            const input=!rect && format === r.format
+                ? (this.#packedLayout ??= framePlanes(format,r.width,r.height))
+                : framePlanes(format,r.width,r.height,null,rect);
             const output=rect || options.layout ? framePlanes(format,rect?.width ?? r.width,rect?.height ?? r.height,options.layout) : input;
             if (view.length < output.size) throw new TypeError('Destination is too small');
             if (r.bytes) {
-                if (input === output) writeFrameBytes(view,r.bytes);
-                else copyFramePlanes(view,output,r.bytes,input);
-                if (format !== r.format) {
+                let bytes = r.bytes, source = r.format;
+                if (options.format !== undefined && !packedInSpace(r,options.colorSpace ?? 'srgb')) {
+                    bytes = frameRgba(r,options.colorSpace ?? 'srgb');
+                    source = 'RGBA';
+                }
+                if (input === output) writeFrameBytes(view,bytes);
+                else copyFramePlanes(view,output,bytes,input);
+                if (source !== format && (format[0] !== source[0] || format.endsWith('X'))) {
                     const plane = output.planes[0];
-                    const swap = r.format[0] !== format[0];
+                    const swap = format[0] !== source[0];
                     for (let row=0; row<plane.rows; row++) {
                         const start=plane.offset+row*plane.stride;
                         for (let i=start; i<start+plane.rowBytes; i+=4) {
