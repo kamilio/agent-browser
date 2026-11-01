@@ -10,6 +10,9 @@ fn request_uploads_copy_exact_bytes_before_running_user_code() {
     let (tx, rx) = mpsc::channel();
     let server = LiveHttpServer::start(
         Arc::new(move |req| {
+            if req.path == "/custom-method" {
+                assert_eq!(req.method, "paTch");
+            }
             tx.send((
                 req.body.clone(),
                 req.header("content-type").map(str::to_owned),
@@ -72,7 +75,8 @@ fn request_uploads_copy_exact_bytes_before_running_user_code() {
     assert_eq!(
         run(r#"
         const fetchBytes = Uint8Array.of(1,127,255,3);
-        const request = new Request('/echo',{method:'POST',body:fetchBytes.subarray(1,3)});
+        const request = new Request('/custom-method',{method:'paTch',body:fetchBytes.subarray(1,3)});
+        Object.defineProperty(request,'method',{get(){throw Error('shadowed request method')}});
         fetchBytes.fill(0);
         fetch(request);
     "#),

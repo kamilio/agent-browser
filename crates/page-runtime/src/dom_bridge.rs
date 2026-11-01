@@ -5554,7 +5554,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
     globalThis.Headers = Headers;
     const blobResponses = new Map();
-    let getRequestBlob, getRequestBody, snapshotFormBody;
+    let getRequestBlob, getRequestBody, getFetchMethod, snapshotFormBody;
     const missingBlob = () => { throw new TypeError('Revoked or unknown blob URL'); };
     const retainBlob = url => blobResponses.get(url.includes('#') ? url.slice(0,url.indexOf('#')) : url) || missingBlob;
     const RequestBytes = Uint8Array;
@@ -5609,13 +5609,32 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return 'text/plain;charset=UTF-8';
     }
 
+    const httpToken = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+    function fetchMethod(method = 'GET') {
+        if (method === 'GET' || method === 'POST') return method;
+        method = `${method}`;
+        if (!httpToken.test(method)) throw new TypeError('Invalid HTTP method');
+        const upper = method.toUpperCase();
+        switch (upper) {
+        case 'CONNECT': case 'TRACE': case 'TRACK': throw new TypeError('Forbidden HTTP method');
+        case 'GET': case 'POST': case 'HEAD': case 'OPTIONS': case 'DELETE': case 'PUT': return upper;
+        default: return method;
+        }
+    }
+
     const emptyFetchInit = Object.create(null);
     let decodeFormBody;
     class Request {
         static #cloneInit = Object.create(null);
         #blob;
         #body;
+        #method;
         static {
+            getFetchMethod = (input, method) => {
+                if (method !== undefined) return fetchMethod(method);
+                if (!input) return 'GET';
+                return #method in input ? input.#method : fetchMethod(input.method);
+            };
             getRequestBlob = obj => #blob in obj ? obj.#blob : undefined;
             getRequestBody = (obj, method) => {
                 if (!(#body in obj)) return undefined;
@@ -5628,7 +5647,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (input instanceof Request) {
                 this.url = input.url;
                 this.#blob = input.#blob;
-                this.method = String(init.method || input.method || "GET").toUpperCase();
+                const method = init.method;
+                this.#method = method === undefined ? input.#method : fetchMethod(method);
                 this.headers = new Headers(init.headers || input.headers);
                 this.#body = input.#body;
             } else {
@@ -5645,7 +5665,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     }
                     if (this.url.startsWith('blob:')) this.#blob = retainBlob(this.url);
                 }
-                this.method = String(init.method || "GET").toUpperCase();
+                this.#method = fetchMethod(init.method);
                 this.headers = new Headers(init.headers);
             }
             const source = init.body;
@@ -5654,10 +5674,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const type = requestBodyType(source, this.#body, true);
                 if (type && !this.headers._map.has('content-type')) this.headers._map.set('content-type', type);
             }
-            checkRequestMethodBody(this.method, this.#body);
+            checkRequestMethodBody(this.#method, this.#body);
             if (source == null && input instanceof Request && this.#body !== undefined && init !== Request.#cloneInit) input.#consume();
         }
         #used = false;
+        get method() { return this.#method; }
         get bodyUsed() { return this.#used; }
         #consume() {
             if (this.#used) throw new TypeError('Request body already used');
@@ -5684,6 +5705,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         async arrayBuffer() { return (await this.bytes()).buffer; }
         async blob() { return new Blob([await this.bytes()], {type:this.headers.get('content-type') || ''}); }
     }
+    Object.defineProperty(Request.prototype, 'method', {enumerable:true});
     globalThis.Request = Request;
 
     const nullBodyStatus = status => status===101 || status===103 || status===204 || status===205 || status===304;
@@ -5869,7 +5891,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             try {
                 const sig = _init && _init.signal;
                 const isReqObj = input && typeof input === "object" && "url" in input;
-                const reqMethod = String((_init && _init.method) || (isReqObj && input.method) || "GET").toUpperCase();
+                const reqMethod = getFetchMethod(isReqObj ? input : null, _init?.method);
                 const source = _init?.body;
                 const reqBody = fetchBody(isReqObj ? input : null, source, reqMethod);
                 globalThis.__networkRequests.push({method:reqMethod, url:rawUrl, status:200, mocked:false});
@@ -7721,11 +7743,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return Promise.reject(init.signal.reason || new Error('AbortError'));
         }
         const urlStr = (typeof input === 'object' && input !== null && 'url' in input) ? input.url : String(input);
-        const method = String(init?.method || input?.method || 'GET').toUpperCase();
         const route = matchNetworkRoute(urlStr);
         if (route) {
-            try { fetchBody(typeof input === 'object' ? input : null, init?.body, method); }
-            catch (error) { return Promise.reject(error); }
+            let method;
+            try {
+                const req = typeof input === 'object' ? input : null;
+                method = getFetchMethod(req, init?.method);
+                fetchBody(req, init?.body, method);
+            } catch (error) { return Promise.reject(error); }
             const status = Number(route.status) || 200;
             const body = method==='HEAD' || nullBodyStatus(status) ? null : String(route.body ?? '');
             globalThis.__networkRequests.push({ method, url: urlStr, status, mocked: true });
@@ -7738,7 +7763,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     const isXmlMime = type => type==='text/xml' || type==='application/xml' || type.endsWith('+xml');
     const xhrListeners = host.jsListenerKey;
     const forbiddenXhrHeaders = new Set(host.forbiddenXhrHeaders);
-    const httpToken = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
     class ProgressEvent extends Event {
         #loaded; #total; #computable;
         constructor(type, init={}) {

@@ -13,6 +13,17 @@
 
 ## Current status
 
+- Request and Fetch reject invalid and forbidden HTTP methods before consuming
+  the body. Custom methods retain their case on the wire. Seven upstream Request
+  fixtures pass 41/87 checks (31 before); the four request-body fixtures pass
+  16/35. Request stream ownership and HTTP/2 uploads remain open. Across 41
+  paired release runs, median CPU differences for default, text and binary Fetch
+  and Request cloning were −0.54, −0.36, −0.18 and −0.45 ms; the reader result
+  was inconclusive. The integrated Zoom run received 3.74 s outbound
+  (3.80 s required); the unmodified working-tree control passed. The identical candidate
+  rerun captured both cameras and delivered 3.99/4.00 s
+  inbound/outbound audio (maximum gaps 0/0 ms). Departure and cleanup passed.
+  Clean `9ce39b15` and the isolated method patch both lacked usable camera frames.
 - Request and Response now read URL-encoded and multipart forms, including
   binary files. Across 12 upstream body fixtures, 291/293 checks pass (168
   before); the two remaining cases expect no closing boundary for an empty
@@ -22,7 +33,6 @@
   In 21 paired release runs, 1,500 text data URL fetches took 37.42 vs
   48.77 ms CPU, and 180 binary fetches of 4 KiB took 36.36 vs 80.97 ms.
   Live Zoom passed both audio directions, both cameras, departure and cleanup.
-  Next: request streams and body transfer (15/35 checks across four fixtures).
 - Fetch and XHR now send multipart FormData with a fresh boundary, UTF-8 fields
   and unchanged file bytes. All 46 upstream file upload checks pass with an
   in-process echo (0/46 before). Request body checks improved from 71 to 72/79;
