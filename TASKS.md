@@ -185,6 +185,17 @@
   message handler but the frame parser skips its external classic script;
   child ResizeObserver and document layout are missing. The cross-frame
   crashtest still times out. Full WPT, live Zoom and broad performance remain open.
+  Prototypes `391ba3d` and `a5c4ca4` load parser-blocking classic scripts under
+  the frame's CSP and measure observations in each active document's viewport.
+  Iframe notification and cross-realm exception WPTs now pass: at `b05966edb`
+  the 25 resize pages rose to 39/43 and the six additional pages to 4/11;
+  animation frames stayed 16/16. The cross-frame crashtest still times out.
+  Changing only its bare child element ID to getElementById makes it paint;
+  implement Window named access (37/76 reported on 18 static pages). Vertical
+  logical sizes, percentage padding and CSS zoom remain open. In 31 paired
+  runs the resize workload held at 20 ms with all 59 expected widths; synthetic
+  PCM held near 41 ms. All 69 offline media checks passed. Full WPT, live Zoom
+  and broader performance remain unverified.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
