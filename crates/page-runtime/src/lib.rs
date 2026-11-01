@@ -2086,7 +2086,6 @@ impl PageRuntime {
                 EventTargetId::Node(NodeId(id)) => id as i64,
             }
         };
-        let raw_path: Vec<i64> = path.iter().copied().map(encode_target).collect();
         let target_raw = encode_target(target);
 
         let persistent_ev = engine.context.with(|ctx| {
@@ -2095,8 +2094,8 @@ impl PageRuntime {
                 .get("__agentBrowserBeginHostDispatch")
                 .catch(&ctx)
                 .map_err(|e| RuntimeError::JavaScript(e.to_string()))?;
-            let ev: Value = begin
-                .call((target_raw, type_name, bubbles, cancelable, raw_path, no_listeners))
+            let ev: Value = dom_bridge::event_array(ctx.clone(), path.iter().copied().map(encode_target))
+                .and_then(|raw_path| begin.call((target_raw, type_name, bubbles, cancelable, raw_path, no_listeners)))
                 .catch(&ctx)
                 .map_err(|e| {
                     self.stop_reason()

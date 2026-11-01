@@ -1405,6 +1405,26 @@ fn encode_target_id(target: EventTargetId) -> i64 {
     }
 }
 
+// The event path and listener snapshot are internal lists. Install the numbers as
+// own array elements without invoking indexed setters on the page's Array.prototype.
+pub(crate) fn event_array<'js>(
+    ctx: Ctx<'js>,
+    ids: impl Iterator<Item = i64>,
+) -> JsResult<rquickjs::Value<'js>> {
+    use rquickjs::qjs;
+    let values: Vec<_> = ids.map(|id| qjs::JS_NewFloat64(id as f64)).collect();
+    let count = i32::try_from(values.len())
+        .map_err(|_| Exception::throw_range(&ctx, "Event list too large"))?;
+    // The engine consumes the values on success and failure. Numbers hold no references.
+    unsafe {
+        let array = qjs::JS_NewArrayFrom(ctx.as_raw().as_ptr(), count, values.as_ptr());
+        if qjs::JS_IsException(array) {
+            return Err(JsError::Exception);
+        }
+        Ok(rquickjs::Value::from_raw(ctx, array))
+    }
+}
+
 // Store the resulting strings in QuickJS so retained URLs count against the page heap.
 fn parse_page_url<'js>(
     ctx: Ctx<'js>,
@@ -4273,7 +4293,7 @@ pub fn install_dom_bindings<'js>(
             "eventPath",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, target_raw: i64, load: bool| -> JsResult<Vec<i64>> {
+                move |ctx: Ctx<'js>, target_raw: i64, load: bool| {
                     let target = parse_target_id(&ctx, target_raw)?;
                     let dom = st.borrow();
                     // Only load has a distinct path (it stops at the Document).
@@ -4281,7 +4301,7 @@ pub fn install_dom_bindings<'js>(
                         .events
                         .compute_path(&dom.tree, target, if load { "load" } else { "" })
                         .map_err(|e| throw_dom_err(&ctx, e))?;
-                    Ok(path.into_iter().map(encode_target_id).collect())
+                    event_array(ctx, path.into_iter().map(encode_target_id))
                 },
             )?,
         )?;
@@ -4293,11 +4313,7 @@ pub fn install_dom_bindings<'js>(
             "snapshotListeners",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>,
-                      target_raw: i64,
-                      event_type: String,
-                      phase_code: u8|
-                      -> JsResult<Vec<i64>> {
+                move |ctx: Ctx<'js>, target_raw: i64, event_type: String, phase_code: u8| {
                     let target = parse_target_id(&ctx, target_raw)?;
                     let phase = match phase_code {
                         1 => EventPhase::Capturing,
@@ -4310,15 +4326,11 @@ pub fn install_dom_bindings<'js>(
                         return Err(throw_dom_err(&ctx, DomError::Closed));
                     }
                     let list = dom.events.matching_listeners(target, &event_type, phase);
-                    Ok(list
-                        .flat_map(|l| {
-                            [
-                                l.id as i64,
-                                l.callback_key as i64,
-                                i64::from(l.options.once) | (i64::from(l.options.passive) << 1),
-                            ]
-                        })
-                        .collect())
+                    event_array(ctx, list.flat_map(|l| [
+                        l.id as i64,
+                        l.callback_key as i64,
+                        i64::from(l.options.once) | (i64::from(l.options.passive) << 1),
+                    ]))
                 },
             )?,
         )?;

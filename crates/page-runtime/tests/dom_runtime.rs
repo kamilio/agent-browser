@@ -16,6 +16,46 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn page_array_setters_cannot_intercept_event_paths_or_listener_snapshots() {
+    let mut page =
+        PageRuntime::from_html(default_limits(), "<button></button>", "about:blank", None).unwrap();
+    let button = page.query_selector("button").unwrap().unwrap();
+    eval(
+        &mut page,
+        r#"
+        const b = document.querySelector('button');
+        b.remove();
+        const frame = document.createElement('iframe');
+        document.body.append(frame);
+        const win = frame.contentWindow;
+        let hits = 0;
+        win.document.addEventListener('x', e => { if (e.composedPath()[1] === win) hits++; });
+        b.addEventListener('x', e => { if (e.composedPath()[0] === b) hits++; });
+        const trap = {configurable: true, set() { throw Error('page setter called'); }};
+        // A detached path has one node; the frame document also includes its window.
+        Object.defineProperty(Array.prototype, 0, trap);
+        Object.defineProperty(Array.prototype, 1, trap);
+        b.dispatchEvent(new Event('x'));
+        win.document.dispatchEvent(new Event('x'));
+    "#,
+    )
+    .unwrap();
+    page.dispatch_event(
+        EventTargetId::Node(button),
+        "x",
+        false,
+        false,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    eval(
+        &mut page,
+        "delete Array.prototype[0]; delete Array.prototype[1]; if (hits !== 3) throw Error(hits)",
+    )
+    .unwrap();
+}
+
+#[test]
 fn delete_contents_preserves_partial_ancestors_and_relocates_live_ranges_in_order() {
     let mut page = PageRuntime::from_html(
         default_limits(),

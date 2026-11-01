@@ -651,7 +651,9 @@
         if (targetId !== 0 && depth === 1) objPath[0] = resolveTargetObject(targetId);
         const targetObj = objPath[0];
         const frame = rawPath[depth - 1] && st.type !== 'load' && streamFrames.get(objPath[depth - 1]);
-        if (frame) objPath.push(frame.state.window);
+        if (frame) defineEventProperty(objPath, depth, {
+            __proto__: null, value: frame.state.window, writable: true, enumerable: true, configurable: true,
+        });
 
         st.target = targetObj;
         st.path = objPath;
