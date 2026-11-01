@@ -274,6 +274,25 @@ impl ComputedStyle {
         lower.parse::<u16>().is_ok_and(|w| w >= 600)
     }
 
+    pub fn is_non_replaced_inline(&self, tag: &str) -> bool {
+        self.display == Display::Inline
+            && !matches!(
+                tag,
+                "img"
+                    | "svg"
+                    | "canvas"
+                    | "video"
+                    | "audio"
+                    | "input"
+                    | "select"
+                    | "textarea"
+                    | "button"
+                    | "iframe"
+                    | "object"
+                    | "embed"
+            )
+    }
+
     pub fn has_vertical_writing_mode(&self) -> bool {
         self.properties.get("writing-mode").is_some_and(|mode|
             matches!(mode.as_str(), "vertical-rl" | "vertical-lr" | "sideways-rl" | "sideways-lr"))

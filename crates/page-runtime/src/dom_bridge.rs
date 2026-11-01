@@ -5813,23 +5813,6 @@ pub fn install_dom_bindings<'js>(
                 let mut dom = st.borrow_mut();
                 let id = NodeId(id);
                 let depth = dom.tree.depth_of(id) as f64 + 1.;
-                let replaced = dom.tree.get(id).is_ok_and(|n| {
-                    matches!(
-                        n.tag_name.as_str(),
-                        "img"
-                            | "svg"
-                            | "canvas"
-                            | "video"
-                            | "audio"
-                            | "input"
-                            | "select"
-                            | "textarea"
-                            | "button"
-                            | "iframe"
-                            | "object"
-                            | "embed"
-                    )
-                });
                 let updated = dom.cached_layout.as_ref().and_then(|(_, w, h, layout)| {
                     if dom.inline_edit == Some((dom.tree.revision(), id))
                         && *w == dom.viewport_width.to_bits() && *h == dom.viewport_height.to_bits()
@@ -5840,19 +5823,19 @@ pub fn install_dom_bindings<'js>(
                     }
                 });
                 let measured = if let Some((style, size)) = &updated {
-                    Some((style, *size))
+                    dom.tree.get(id).ok().map(|node| (style, *size, node))
                 } else {
-                    let (_, layout) = dom.layout_for_node(id);
-                    layout.styles.get(&id).map(|style| {
+                    let (tree, layout) = dom.layout_for_node(id);
+                    layout.styles.get(&id).zip(tree.get(id).ok()).map(|(style, node)| {
                         let r = layout.untranslated_rect_of(id);
-                        (style, (r.width, r.height))
+                        (style, (r.width, r.height), node)
                     })
                 };
                 let mut sizes = [0.; 8];
                 sizes[7] = depth;
-                if let Some((s, (width, height))) = measured
+                if let Some((s, (width, height), node)) = measured
                     && s.display != agent_browser_layout::Display::None
-                    && (s.display != agent_browser_layout::Display::Inline || replaced)
+                    && !s.is_non_replaced_inline(&node.tag_name)
                 {
                     sizes[0] = s.padding.left as f64;
                     sizes[1] = s.padding.top as f64;
@@ -5877,6 +5860,20 @@ pub fn install_dom_bindings<'js>(
         )?;
     }
     {
+        let st = state.clone();
+        host.set(
+            "clientMetric",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64, metric: u8| {
+                let mut dom = st.borrow_mut();
+                if dom.is_closed() { return Err(throw_dom_err(&ctx, DomError::Closed)); }
+                let id = NodeId(id);
+                let (tree, layout) = dom.layout_for_node(id);
+                let rect = layout.client_box(tree, id);
+                Ok(match metric {
+                    0 => rect.width, 1 => rect.height, 2 => rect.x, _ => rect.y,
+                }.round() as i32)
+            })?,
+        )?;
         let st = state.clone();
         host.set(
             "getBoxRect",

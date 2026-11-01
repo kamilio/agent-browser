@@ -19,6 +19,30 @@ fn page(html: &str) -> PageRuntime {
 }
 
 #[test]
+fn client_metrics_use_each_documents_viewport_and_the_elements_padding_box() {
+    let mut page = page(
+        r#"<!doctype html><iframe style="width:90px;height:60px"
+        srcdoc="<!doctype html><body style='height:200px'>"></iframe>"#,
+    );
+    page.evaluate(r#"
+        const f = document.querySelector('iframe');
+        let doc = f.contentDocument;
+        if (doc.documentElement.clientWidth !== 90 || doc.documentElement.clientHeight !== 60)
+            throw Error('child standards viewport');
+        f.srcdoc = "<body style='height:200px'><div style='width:20px;height:15px;padding:3px;border:2px solid'></div>";
+        doc = f.contentDocument;
+        if (doc.compatMode !== 'BackCompat' || doc.body.clientWidth !== 90 || doc.body.clientHeight !== 60)
+            throw Error('child quirks viewport');
+        const inner = doc.querySelector('div');
+        if (inner.offsetWidth !== 30 || inner.clientWidth !== 26 || inner.clientHeight !== 21 ||
+            inner.clientLeft !== 2 || inner.clientTop !== 2) throw Error('wrong box edges');
+        inner.remove();
+        if (inner.clientWidth || inner.clientHeight || inner.clientLeft || inner.clientTop)
+            throw Error('detached box');
+    "#, "client-metrics.js", TIMEOUT).unwrap();
+}
+
+#[test]
 fn named_window_access_follows_frame_and_element_lifetimes() {
     let mut page = page("<iframe name='first'></iframe><form name='group'></form><img id='group'>");
     page.evaluate(r#"

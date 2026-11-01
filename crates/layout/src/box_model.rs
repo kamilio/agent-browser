@@ -210,6 +210,69 @@ impl LayoutTree {
         self.boxes.get(&node_id).copied().unwrap_or_default()
     }
 
+    /// CSSOM client metrics: padding-box dimensions and its inset from the
+    /// border edge, in untransformed CSS pixels. Scrollbars currently overlay content.
+    pub fn client_box(&self, tree: &DocumentTree, id: NodeId) -> Rect {
+        let (Some(style), Ok(node)) = (self.styles.get(&id), tree.get(id)) else {
+            return Rect::default();
+        };
+        if style.display == Display::None || style.is_non_replaced_inline(&node.tag_name) {
+            return Rect::default();
+        }
+        let rect = self.untranslated_rect_of(id);
+        // Tables expose the wrapper's edges; its border is zero.
+        let mut inset = if style.display == Display::Table {
+            Default::default()
+        } else {
+            style.border
+        };
+        if node.is_html_element() && node.tag_name == "input" {
+            let ty = node.get_attribute("type").unwrap_or("text");
+            if ["text", "search", "email", "url", "tel", "password"]
+                .iter()
+                .any(|t| ty.eq_ignore_ascii_case(t))
+            {
+                // Single-line editors clip at the content edge along their inline axis.
+                if style.has_vertical_writing_mode() {
+                    inset.top += style.padding.top;
+                    inset.bottom += style.padding.bottom;
+                } else {
+                    inset.left += style.padding.left;
+                    inset.right += style.padding.right;
+                }
+            }
+        }
+        let doc = tree.node_document(id);
+        let viewport = if node.parent == Some(doc) || node.tag_name == "body" {
+            let mode = if doc == tree.root() {
+                tree.mode()
+            } else {
+                tree.parsed_document_mode(doc)
+            };
+            if mode == agent_browser_dom::DocumentMode::Quirks {
+                node.tag_name == "body" && tree.document_body(doc).ok().flatten() == Some(id)
+            } else {
+                node.parent == Some(doc) && tree.document_element_in(doc).ok().flatten() == Some(id)
+            }
+        } else {
+            false
+        };
+        Rect {
+            x: inset.left,
+            y: inset.top,
+            width: if viewport {
+                self.viewport_width
+            } else {
+                (rect.width - inset.horizontal()).max(0.)
+            },
+            height: if viewport {
+                self.viewport_height
+            } else {
+                (rect.height - inset.vertical()).max(0.)
+            },
+        }
+    }
+
     /// Original layout coordinates, before CSS translations. Used by offset APIs.
     pub fn untranslated_rect_of(&self, node_id: NodeId) -> Rect {
         self.untranslated_boxes

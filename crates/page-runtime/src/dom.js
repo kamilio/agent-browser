@@ -2181,8 +2181,10 @@
         get offsetLeft() { return Math.round(host.getBoxRect(this[ID], true)[0]); }
         get offsetTop() { return Math.round(host.getBoxRect(this[ID], true)[1]); }
         get offsetParent() { return this.parentElement; }
-        get clientWidth() { return Math.round(host.getBoxRect(this[ID])[2]); }
-        get clientHeight() { return Math.round(host.getBoxRect(this[ID])[3]); }
+        get clientWidth() { return host.clientMetric(this[ID], 0); }
+        get clientHeight() { return host.clientMetric(this[ID], 1); }
+        get clientLeft() { return host.clientMetric(this[ID], 2); }
+        get clientTop() { return host.clientMetric(this[ID], 3); }
         get scrollWidth() {
             let maxW = Math.max(this.clientWidth, Number(this._scrollWidth || 0));
             for (const ch of this.children) {
