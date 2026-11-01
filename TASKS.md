@@ -26,9 +26,12 @@
   now passes 19/19 assertions on 18 upstream pages (3/19 before). In 17 release runs,
   blank frames and parser scripts held steady; delivery of 2,000 messages took 12 ms
   versus 10 ms on the existing asynchronous build and 8 ms on the synchronous baseline.
-  Keep the branch off main: a bound postMessage Promise handler identifies the top
-  window instead of the registering child. Child clone prototypes, built-in descriptors
-  and deletion, delivery performance, and live Zoom validation remain open.
+  Promise jobs now retain the registering window. The upstream sender page passes
+  11/11 assertions (previously none completed); detached-frame jobs still pass 14/14.
+  Child Event and CustomEvent have their own constructors, and CustomEvent.html passes
+  3/3 (was 2/3). In 31 paired runs, 3,000 parser scripts had equal 13 ms medians,
+  but 12,000 took 53 ms versus 52 ms. Keep the branch off main pending child clone
+  prototypes, built-in descriptors and deletion, performance, and live Zoom validation.
 
 - Window `queueMicrotask` reports callback exceptions in queue order and ignores
   callback return values. At WPT `b05966edb580`, 8/9 Window microtask assertions
