@@ -1,20 +1,72 @@
 ((ops, win, TypeError, freeze) => {
-    class DOMRectReadOnly {
-        #x; #y; #width; #height;
-        constructor(x=0,y=0,width=0,height=0) {
-            this.#x = +x; this.#y = +y; this.#width = +width; this.#height = +height;
-        }
-        static fromRect(rect = {}) { return new DOMRectReadOnly(rect.x, rect.y, rect.width, rect.height); }
-        get x() { return this.#x; }
-        get y() { return this.#y; }
-        get width() { return this.#width; }
-        get height() { return this.#height; }
-        get left() { return Math.min(this.#x,this.#x+this.#width); }
-        get right() { return Math.max(this.#x,this.#x+this.#width); }
-        get top() { return Math.min(this.#y,this.#y+this.#height); }
-        get bottom() { return Math.max(this.#y,this.#y+this.#height); }
-        toJSON() { const {x,y,width,height,top,right,bottom,left}=this; return {x,y,width,height,top,right,bottom,left}; }
+    const {rectGet, rectSet} = ops;
+    function data(rect, mutable = false) {
+        const r = rectGet(rect);
+        if (!r || mutable && !r.mutable) throw new TypeError('Expected a DOMRect');
+        return r;
     }
+    const {min, max} = Math;
+    function fromRect(C, rect) {
+        if (rect == null) return new C();
+        if (typeof rect !== 'object' && typeof rect !== 'function') throw new TypeError('Expected DOMRectInit');
+        // Web IDL converts dictionary members as it reads them, in name order.
+        const number = v => v === undefined ? 0 : +v;
+        const height = number(rect.height), width = number(rect.width), x = number(rect.x), y = number(rect.y);
+        return new C(x,y,width,height);
+    }
+    class DOMRectReadOnly {
+        constructor(x=0,y=0,width=0,height=0) {
+            rectSet(this, {x:+x, y:+y, width:+width, height:+height, mutable:false});
+        }
+        static fromRect(rect = undefined) { return fromRect(DOMRectReadOnly, rect); }
+        get x() { return data(this).x; }
+        get y() { return data(this).y; }
+        get width() { return data(this).width; }
+        get height() { return data(this).height; }
+        get top() { const {y,height} = data(this); return min(y,y+height); }
+        get right() { const {x,width} = data(this); return max(x,x+width); }
+        get bottom() { const {y,height} = data(this); return max(y,y+height); }
+        get left() { const {x,width} = data(this); return min(x,x+width); }
+        toJSON() {
+            const {x,y,width,height} = data(this);
+            return {x,y,width,height,top:min(y,y+height),right:max(x,x+width),bottom:max(y,y+height),left:min(x,x+width)};
+        }
+    }
+    class DOMRect extends DOMRectReadOnly {
+        constructor(x=0,y=0,width=0,height=0) {
+            super(x,y,width,height);
+            rectGet(this).mutable = true;
+        }
+        static fromRect(rect = undefined) { return fromRect(DOMRect, rect); }
+        get x() { return data(this,true).x; }
+        set x(v) { data(this,true).x = +v; }
+        get y() { return data(this,true).y; }
+        set y(v) { data(this,true).y = +v; }
+        get width() { return data(this,true).width; }
+        set width(v) { data(this,true).width = +v; }
+        get height() { return data(this,true).height; }
+        set height(v) { data(this,true).height = +v; }
+    }
+    for (const C of [DOMRectReadOnly, DOMRect]) {
+        for (const key of Object.getOwnPropertyNames(C.prototype)) {
+            if (key !== 'constructor') Object.defineProperty(C.prototype,key,{enumerable:true});
+        }
+        Object.defineProperty(C,'fromRect',{enumerable:true});
+        Object.defineProperty(C.prototype,Symbol.toStringTag,{value:C.name,configurable:true});
+    }
+    class DOMRectList {
+        constructor() { throw new TypeError('Illegal constructor'); }
+        get length() { return ops.rectListGet(this).length; }
+        item(index) {
+            const entries = ops.rectListGet(this);
+            if (!entries || !arguments.length) throw new TypeError('Expected a DOMRectList and an index');
+            return entries[index >>> 0] ?? null;
+        }
+    }
+    Object.defineProperty(DOMRectList.prototype, 'length', {enumerable:true});
+    Object.defineProperty(DOMRectList.prototype, 'item', {enumerable:true});
+    Object.defineProperty(DOMRectList.prototype, Symbol.iterator, {value:Array.prototype.values, writable:true, configurable:true});
+    Object.defineProperty(DOMRectList.prototype, Symbol.toStringTag, {value:'DOMRectList', configurable:true});
     const resizeToken = {};
     class ResizeObserverSize {
         #inline; #block;
@@ -62,5 +114,5 @@
         }
         disconnect() { ops.disconnect(this); }
     }
-    return {__proto__:null, DOMRectReadOnly, ResizeObserverSize, ResizeObserverEntry, ResizeObserver};
+    return {__proto__:null, DOMRectReadOnly, DOMRect, DOMRectList, SVGRect:DOMRect, ResizeObserverSize, ResizeObserverEntry, ResizeObserver};
 })

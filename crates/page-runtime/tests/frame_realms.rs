@@ -19,6 +19,37 @@ fn page(html: &str) -> PageRuntime {
 }
 
 #[test]
+fn client_rect_snapshots_keep_their_geometry_and_clone_into_the_receiving_realm() {
+    let mut page = page("<iframe srcdoc='<div style=width:30px></div>'></iframe>");
+    page.evaluate(r#"
+        const frame = document.querySelector('iframe').contentWindow;
+        const target = frame.document.querySelector('div'), Rect = frame.DOMRect;
+        frame.DOMRect = null;
+        const r = target.getBoundingClientRect();
+        if (!(r instanceof Rect) || r instanceof DOMRect || r.width !== 30)
+            throw Error('wrong frame or dimensions');
+        target.style.width = '40px';
+        if (r.width !== 30 || target.getBoundingClientRect().width !== 40) throw Error('not a snapshot');
+        Object.getOwnPropertyDescriptor(DOMRect.prototype, 'width').set.call(r, -8);
+        const list = target.getClientRects();
+        if (!(list instanceof frame.DOMRectList) || list[0] !== list.item(0) || [...list][0].width !== 40)
+            throw Error('wrong list realm or entries');
+        target.style.cssText = 'width:0;height:0';
+        if (target.getClientRects().length !== 1 || list[0].width !== 40) throw Error('empty box or stale list');
+        target.style.display = 'contents';
+        if (target.getClientRects().length !== 0) throw Error('box for display:contents');
+        const x = r.x;
+        Object.defineProperty(r, 'x', {get() { throw Error('read an expando'); }});
+        const copy = structuredClone(r);
+        if (!(copy instanceof DOMRect) || copy.left !== x-8 || copy.right !== x ||
+            DOMRectReadOnly.prototype.toJSON.call(r).x !== x) throw Error('lost geometry');
+        const other = frame.structuredClone(new DOMRectReadOnly(1,2,3,4));
+        if (!(other instanceof frame.DOMRectReadOnly) || other instanceof Rect || other.right !== 4)
+            throw Error('lost read-only interface');
+    "#, "client-rects.js", TIMEOUT).unwrap();
+}
+
+#[test]
 fn offsets_follow_changes_to_the_containing_block_in_the_elements_document() {
     let mut page = page(
         r#"<iframe srcdoc="<main style='position:relative;border:3px solid;padding:10px'><section style='padding:4px'><div></div></section></main>"></iframe>"#,

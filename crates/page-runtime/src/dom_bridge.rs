@@ -5903,20 +5903,14 @@ pub fn install_dom_bindings<'js>(
             "getBoxRect",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, raw_id: i64| -> JsResult<Vec<f64>> {
+                move |ctx: Ctx<'_>, raw_id: i64| -> JsResult<Option<Vec<f32>>> {
                     let mut dom = st.borrow_mut();
                     if dom.is_closed() {
                         return Err(throw_dom_err(&ctx, DomError::Closed));
                     }
                     let id = NodeId(raw_id as u64);
                     let (_, layout) = dom.layout_for_node(id);
-                    let r = layout.rect_of(id);
-                    Ok(vec![
-                        f64::from(r.x),
-                        f64::from(r.y),
-                        f64::from(r.width),
-                        f64::from(r.height),
-                    ])
+                    Ok(layout.client_rect(id).map(|r| vec![r.x, r.y, r.width, r.height]))
                 },
             )?,
         )?;

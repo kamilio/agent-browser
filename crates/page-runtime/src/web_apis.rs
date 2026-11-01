@@ -3491,16 +3491,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         getClientRects() {
             const r = this.getBoundingClientRect();
-            const list = (r.width > 0 || r.height > 0) ? [r] : [];
-            list.item = (i) => list[i] || null;
-            return list;
+            const node = this.#start.node;
+            return host.clientRectList(node.ownerDocument ?? node, r.width > 0 || r.height > 0 ? r : null);
         }
         getBoundingClientRect() {
             const el = this.startContainer && (this.startContainer.nodeType === 1 ? this.startContainer : this.startContainer.parentElement);
             if (el && typeof el.getBoundingClientRect === 'function') {
                 return el.getBoundingClientRect();
             }
-            return { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 };
+            return new (host.rectInterfaces(this.#start.node.ownerDocument ?? this.#start.node).DOMRect)();
         }
     }
     Range.START_TO_START = 0;
@@ -5706,7 +5705,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     });
     Object.defineProperty(frameAccessors, 'name', nameDescriptor);
     host.installFrameHandlers(frameAccessors);
-    for (const key of ['DOMRectReadOnly','ResizeObserver','ResizeObserverEntry','ResizeObserverSize']) {
+    for (const key of ['DOMRect','DOMRectList','SVGRect','DOMRectReadOnly','ResizeObserver','ResizeObserverEntry','ResizeObserverSize']) {
         Object.defineProperty(frameAccessors, key, {configurable:true,
             get() {
                 const value = frameResize(frameOf(this))[key];
@@ -6156,7 +6155,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         host.setResizeDelivery(resizeObservers.size || pendingIntersections.length ? deliverObservations : null);
     }
     const pageArray = Array;
-    const resizeOps = {__proto__:null, nodeId:host.rangeNodeId, isElement: target => target instanceof Element,
+    const rectSlots = new WeakMap(), rectGet = rectSlots.get.bind(rectSlots);
+    const rectLists = new WeakMap(), rectListSet = rectLists.set.bind(rectLists);
+    const resizeOps = {__proto__:null, rectGet, rectSet:rectSlots.set.bind(rectSlots), rectListGet:rectLists.get.bind(rectLists),
+        nodeId:host.rangeNodeId, isElement: target => target instanceof Element,
         register(observer, callback, win, makeEntry) {
             const callbackFrame = hasFrameWindow && frameOf(host.callbackWindow(callback));
             const List = callbackFrame?.html ? messageBuiltins(callbackFrame).Array : pageArray;
@@ -6185,7 +6187,16 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
     };
     const pageResize = ("#, include_str!("resize_interfaces.js"), r#")(resizeOps, null, TypeError, Object.freeze);
-    Object.assign(globalThis, pageResize);
+    for (const [key, value] of Object.entries(pageResize))
+        Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});
+    function rectInterfaces(frame) { return frame?.html ? frameResize(frame) : pageResize; }
+    host.rectInterfaces = doc => rectInterfaces(doc && frameOf(streamOf(doc)?.state.window));
+    host.clientRectList = (doc, rect) => {
+        const entries = rect ? [rect] : [];
+        const list = host.indexedList(host.rectInterfaces(doc).DOMRectList.prototype, entries);
+        rectListSet(list, entries);
+        return list;
+    };
     const FrameRect = pageResize.DOMRectReadOnly;
     const frameResizeFactory = host.frameResizeFactory;
     delete host.frameResizeFactory;

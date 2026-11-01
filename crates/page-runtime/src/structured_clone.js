@@ -61,6 +61,11 @@
                     setPrototypeOf(value, portInterfaces(frame).MessagePort.prototype);
                     return;
                 }
+                const rect = rectGet(value);
+                if (rect) {
+                    setPrototypeOf(value, rectInterfaces(frame)[rect.mutable ? 'DOMRect' : 'DOMRectReadOnly'].prototype);
+                    return;
+                }
                 const old = getPrototypeOf(value);
                 let type = old === from.Object.prototype ? 'Object' : kind(value);
                 if (type === 'Error') {
@@ -92,7 +97,7 @@
             // Look up the original constructors, even if script replaced a child Window property.
             const realm = targetFrame?.html ? messageBuiltins(targetFrame) : localBuiltins;
             if (transfer === undefined && typeof input === 'object' && input !== globalThis &&
-                !imageDataView(input) && !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
+                !rectGet(input) && !imageDataView(input) && !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
                 const flat = flatRecord(input, plainPrototype, realm.Object.prototype);
                 if (flat) return flat;
             }
@@ -121,6 +126,12 @@
                 if (mapHas(memory, v)) return mapGet(memory, v);
                 const r = {value:undefined};
                 mapSet(memory, v, r);
+                const rect = rectGet(v);
+                if (rect) {
+                    const Rect = rectInterfaces(targetFrame)[rect.mutable ? 'DOMRect' : 'DOMRectReadOnly'];
+                    r.value = new Rect(rect.x, rect.y, rect.width, rect.height);
+                    return r;
+                }
                 const type = kind(v);
                 if (type === 'Proxy') {
                     const files = host.fileListEntries(v);

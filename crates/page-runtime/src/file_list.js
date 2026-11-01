@@ -43,6 +43,7 @@
             preventExtensions() { return false; },
         });
     }
+    host.indexedList = indexedList;
     class FileList {
         constructor() { throw new TypeError('Illegal constructor'); }
         get length() { return filesOf(this).length; }

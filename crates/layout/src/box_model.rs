@@ -194,6 +194,13 @@ impl LayoutTree {
         self.boxes.get(&node_id).copied().unwrap_or_default()
     }
 
+    pub fn client_rect(&self, id: NodeId) -> Option<Rect> {
+        self.boxes
+            .get(&id)
+            .copied()
+            .filter(|_| self.styles.get(&id).is_some_and(|s| s.has_principal_box()))
+    }
+
     /// The table background and borders belong to the grid inside the caption margins.
     pub fn grid_or_border_rect(&self, id: NodeId, mut rect: Rect) -> Rect {
         if let Some(&(top, bottom)) = self.caption_heights.get(&id) {

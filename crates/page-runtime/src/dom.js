@@ -1817,6 +1817,31 @@
         if (typeChange) inputTypeChanged(el, oldValue, v);
         if (observed) globalThis.__notifyMutation('attributes', el, {attributeName: localName, attributeNamespace: ns, oldValue});
     }
+    function elementClientRect(el, doc) {
+        const box = host.getBoxRect(el[ID]);
+        if (!box) return null;
+        let [x, y, width, height] = box;
+        if ((hasScrolledElement || globalThis.__viewportScrollX || globalThis.__viewportScrollY) &&
+            el.localName !== 'html' && host.getComputedProperty(el[ID], 'position') !== 'fixed') {
+            if ((globalThis.__viewportScrollX || globalThis.__viewportScrollY) && (!doc || doc === docObj)) {
+                x -= Number(globalThis.__viewportScrollX || 0);
+                y -= Number(globalThis.__viewportScrollY || 0);
+            }
+            let cur = hasScrolledElement && el.parentElement;
+            while (cur && cur.localName !== 'html' && cur.localName !== 'body') {
+                x -= Number(cur._scrollLeft || 0);
+                y -= Number(cur._scrollTop || 0);
+                cur = cur.parentElement;
+            }
+        }
+        const vh = Number(globalThis.innerHeight || 720);
+        if (vh > 0 && ((el.classList && el.classList.contains('calendar-tag-panel')) || (el.localName === 'dialog' && el.hasAttribute('open')))) {
+            if (height > vh) height = vh;
+            if (y + height > vh) y = Math.max(0, vh - height);
+            if (y < 0) y = 0;
+        }
+        return new (host.rectInterfaces(doc).DOMRect)(x, y, width, height);
+    }
     class Element extends Node {
         get tagName() { return this.nodeName; }
         get prefix() { return host.getContent(this[ID], 'prefix') || null; }
@@ -2114,22 +2139,8 @@
         setAttributeNodeNS(attr) { return setAttrNode(this, attr); }
         removeAttributeNode(attr) { return removeAttrNode(this, attr); }
         getClientRects() {
-            const makeList = (items) => {
-                items.item = (i) => items[i] || null;
-                return items;
-            };
-            if (!this.isConnected) return makeList([]);
-            let cur = this;
-            while (cur && cur.nodeType === 1) {
-                if (cur.hasAttribute && cur.hasAttribute('hidden')) return makeList([]);
-                if (cur.tagName === 'DIALOG' && !cur.hasAttribute('open')) return makeList([]);
-                cur = cur.parentElement;
-            }
-            const disp = host.getComputedProperty(this[ID], 'display');
-            if (disp === 'none') return makeList([]);
-            const r = this.getBoundingClientRect();
-            if (r.width <= 0 && r.height <= 0) return makeList([]);
-            return makeList([r]);
+            const doc = hasSecondaryDocuments ? this.ownerDocument : null;
+            return host.clientRectList(doc, elementClientRect(this, doc));
         }
         matches(sel) { return host.matchesSelector(this[ID], String(sel)); }
         closest(sel) { return wrapNode(host.queryOne(this[ID], 'closest', String(sel))); }
@@ -2142,39 +2153,8 @@
         get innerText() { return host.getInnerText(this[ID]); }
         set innerText(val) { this.textContent = val; }
         getBoundingClientRect() {
-            let [x, y, width, height] = host.getBoxRect(this[ID]);
-            const pos = host.getComputedProperty(this[ID], 'position');
-            if (pos !== 'fixed' && this.localName !== 'html') {
-                if ((globalThis.__viewportScrollX || globalThis.__viewportScrollY) && this.ownerDocument === docObj) {
-                    x -= Number(globalThis.__viewportScrollX || 0);
-                    y -= Number(globalThis.__viewportScrollY || 0);
-                }
-                let cur = this.parentElement;
-                while (cur && cur.localName !== 'html' && cur.localName !== 'body') {
-                    x -= Number(cur._scrollLeft || 0);
-                    y -= Number(cur._scrollTop || 0);
-                    cur = cur.parentElement;
-                }
-            }
-            const vh = Number(globalThis.innerHeight || 720);
-            if (vh > 0 && ((this.classList && this.classList.contains('calendar-tag-panel')) || (this.localName === 'dialog' && this.hasAttribute('open')))) {
-                if (height > vh) height = vh;
-                if (y + height > vh) y = Math.max(0, vh - height);
-                if (y < 0) y = 0;
-            }
-            return {
-                x,
-                y,
-                width,
-                height,
-                top: y,
-                right: x + width,
-                bottom: y + height,
-                left: x,
-                toJSON() {
-                    return { x, y, width, height, top: y, right: x + width, bottom: y + height, left: x };
-                },
-            };
+            const doc = hasSecondaryDocuments ? this.ownerDocument : null;
+            return elementClientRect(this, doc) ?? new (host.rectInterfaces(doc).DOMRect)();
         }
         get clientWidth() { return host.clientMetric(this[ID], 0); }
         get clientHeight() { return host.clientMetric(this[ID], 1); }
@@ -2201,7 +2181,10 @@
         set scrollTop(v) {
             const next = Math.max(0, Number(v) || 0);
             if (this.localName === 'html') globalThis.__viewportScrollY = next;
-            else this._scrollTop = next;
+            else {
+                this._scrollTop = next;
+                if (next) hasScrolledElement = true;
+            }
         }
         get scrollLeft() {
             if (this.localName === 'html') return Number(globalThis.__viewportScrollX || 0);
@@ -2212,7 +2195,10 @@
             const isRtl = typeof globalThis.__isRtlElement === 'function' && globalThis.__isRtlElement(this);
             const next = isRtl ? Math.min(0, raw) : Math.max(0, raw);
             if (this.localName === 'html') globalThis.__viewportScrollX = next;
-            else this._scrollLeft = next;
+            else {
+                this._scrollLeft = next;
+                if (next) hasScrolledElement = true;
+            }
         }
         setPointerCapture(pointerId) {
             if (!this._capturedPointers) this._capturedPointers = new Set();
@@ -3680,7 +3666,7 @@
         return nodeCache.get(id) ?? wrapNode(id);
     }
 
-    let hasSecondaryDocuments = false;
+    let hasSecondaryDocuments = false, hasScrolledElement = false;
     const secondaryTypes = new WeakMap(), implementations = new WeakMap(), implementationDocs = new WeakMap();
     const htmlNS = 'http://www.w3.org/1999/xhtml';
     function initDocument(doc, type, id = host.createNode('document', type, '')) {
