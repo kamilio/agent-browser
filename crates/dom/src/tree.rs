@@ -3074,6 +3074,13 @@ impl DocumentTree {
         previous
     }
 
+    pub(crate) fn radio_group_is_unchecked(&self, radio: &DocumentNode) -> bool {
+        !radio.checkedness()
+            && (!radio.is_named_radio()
+                || self.active_radios.is_empty()
+                || self.radio_group(radio.id, true).next().is_none())
+    }
+
     pub fn radio_value_missing(&self, id: NodeId) -> Result<bool, DomError> {
         if self.get(id)?.input_attribute("name").is_none_or(str::is_empty) {
             return Ok(false);

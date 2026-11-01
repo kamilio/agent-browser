@@ -1174,6 +1174,17 @@ fn matches_simple(
                     _ => false,
                 }
             }
+            "indeterminate" if node.is_html_element() => match node.tag_name.as_str() {
+                "input" => match node.input_attribute("type") {
+                    Some(ty) if ty.eq_ignore_ascii_case("checkbox") => node.control.indeterminate,
+                    Some(ty) if ty.eq_ignore_ascii_case("radio") => {
+                        tree.radio_group_is_unchecked(node)
+                    }
+                    _ => false,
+                },
+                "progress" => node.input_attribute("value").is_none(),
+                _ => false,
+            },
             "disabled" => tree.is_disabled(element),
             "enabled" => {
                 node.is_html_element()
