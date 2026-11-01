@@ -264,6 +264,15 @@
   string attribute writes took 1 ms longer in the timed loop.
   Keep these changes off main pending performance and live Zoom. Linked-sheet
   CSSOM, imports, font loading, and several absolute flex offsets remain open.
+  Prototype `49bd14e` fixes single-line row flex auto margins and stretch.
+  Across 1,208 comparable pages (1,252 attempted), passes rose from 4,459 to
+  4,490 of 14,474; no subtests or harnesses regressed. Array and attribute
+  changes (`68f1ef4`, `c331f90`, `16ae971`, `0a71b8d`) passed all 476
+  selected Test262 runs; 69 offline Zoom checks passed. Against `3df7da8`,
+  median capture of 6,000 PCM blocks fell from 72 to 49 ms (spread), 58 to
+  50 ms (literal), and 1,682 to 61 ms (ten-block bursts). Gallery and numeric
+  attribute times held; 150,000 string writes took 57 vs 56 ms. Performance
+  and live Zoom remain open; reference Chrome could not start its sandbox.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
