@@ -40,8 +40,12 @@
   existing asynchronous build). Window getters now pass all 8 descriptor and 2
   frame-removal assertions. Inserted inline classic scripts run in their active frame
   under its CSP and sandbox, with per-document currentScript and error delivery.
-  The same 52 offline WPT pages pass 125/126 (123 before); only postMessage timer
-  starvation remains in that selection. External and module frame scripts remain open.
+  MessagePort delivery yields to timers and drains microtasks between messages.
+  The 52 offline WPT pages pass 126/126 (125 before); an overlapping 19-page
+  port selection passes 27/27 (23 before). In 31 paired release runs, 6,000
+  chained replies held at 24 ms and burst delivery went from 25 to 24 ms.
+  Offline audio capture flushes the final samples before one stop acknowledgement.
+  External and module frame scripts remain open.
   In 31 paired release runs, medians matched for blank frames, parser scripts, top
   document script insertion and ordinary reads. Catching 180,000 child Errors took
   90 ms versus 89 ms. Keep the branch off main pending child clone prototypes, speed
