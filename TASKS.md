@@ -15,6 +15,18 @@
 
 ## Current status
 
+- `reportError(value)` dispatches synchronously on the receiving window,
+  preserves the thrown value and reads diagnostics without invoking getters.
+  An uncanceled dedicated-worker report reaches the owning Worker object.
+  Both Window WPT reportError fixtures pass (6/6 assertions, 1 before);
+  the timer results below and 21 neighboring error-event assertions are
+  unchanged. Three neighboring fixtures still need framesets or an HTTP 404.
+  Paired release medians for 60,000 ordinary events and 12,000 listener
+  exceptions changed by -1 and -3 ms; 100,000 cached window reads and 500
+  iframe creations/removals changed by -1 and +0 ms. Zoom captured both
+  cameras, received 4.00/4.00 s inbound/outbound (maximum gaps 0/0 ms;
+  decoded outbound 0 ms), verified departure and exited both browsers.
+
 - Callable iframe timeouts and intervals now use their owning window, ignore
   another window’s clear calls, and discard timers when the frame or an
   ancestor is removed. Zero-delay intervals now first fire in registration

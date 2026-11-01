@@ -492,6 +492,7 @@
     // A target absent from a set has never registered a listener for that pass.
     // The host registry still decides which listeners are currently active.
     const captureTargets = new WeakSet(), bubbleTargets = new WeakSet();
+    const eventWindow = globalThis;
     const JS_LISTENERS = Symbol('jsListeners');
     host.jsListenerKey = JS_LISTENERS;
     class EventTarget {
@@ -510,8 +511,8 @@
                 capture = !!options;
             }
             if (listener == null || signal?.aborted) return;
-            const selfObj = this ?? globalThis;
-            const targetId = selfObj === globalThis ? 0 : selfObj[ID];
+            const selfObj = this ?? eventWindow;
+            const targetId = selfObj === eventWindow ? 0 : selfObj[ID];
             if (passive !== undefined) passive = !!passive;
             if (signal) {
                 signal.addEventListener('abort', () => {
@@ -549,8 +550,8 @@
             const capture = options != null && (typeof options === 'object' || typeof options === 'function')
                 ? !!options.capture : !!options;
             if (listener == null) return;
-            const selfObj = (this === undefined || this === null) ? globalThis : this;
-            const targetId = selfObj === globalThis ? 0 : selfObj[ID];
+            const selfObj = this ?? eventWindow;
+            const targetId = selfObj === eventWindow ? 0 : selfObj[ID];
             if (selfObj._listenerRecords) {
                 selfObj._listenerRecords = selfObj._listenerRecords.filter(
                     r => !(r.type === type && r.listener === listener && r.useCapture === capture)
@@ -580,12 +581,13 @@
                 throw new DOMException('Event is uninitialized or already dispatching', 'InvalidStateError');
             }
             if (st.isTrusted && st.target != null) st.isTrusted = false;
-            const selfObj = (this === undefined || this === null) ? globalThis : this;
-            const targetId = selfObj === globalThis ? 0 : selfObj[ID];
+            const selfObj = this ?? eventWindow;
+            const targetId = selfObj === eventWindow ? 0 : selfObj[ID];
             if (targetId === undefined) {
                 st.target = selfObj;
                 const listeners = selfObj[JS_LISTENERS];
-                if (!listeners) {
+                let list = listeners?.get(st.type);
+                if (!list?.length) {
                     st.stopped = st.immediate = false;
                     return !st.canceled;
                 }
@@ -593,10 +595,11 @@
                 st.eventPhase = 2;
                 st.dispatching = true;
                 try {
-                    for (let capture = captureTargets.has(selfObj); !st.stopped; capture = false) {
-                        invokeJsListeners(selfObj, listeners, event, st, capture);
-                        if (!capture) break;
+                    if (!st.stopped && (list.length === 1 ? list[0].capture : captureTargets.has(selfObj))) {
+                        invokeJsListeners(selfObj, list, event, st, true);
+                        list = listeners.get(st.type);
                     }
+                    if (!st.stopped) invokeJsListeners(selfObj, list, event, st, false);
                 } finally {
                     st.currentTarget = null;
                     st.eventPhase = 0;
@@ -609,8 +612,7 @@
         }
     }
 
-    function invokeJsListeners(selfObj, listeners, event, st, capture) {
-        const list = listeners.get(st.type);
+    function invokeJsListeners(selfObj, list, event, st, capture) {
         if (!list) return;
         const length = list.length;
         const snapshot = length > 1 ? list.slice() : list;
@@ -658,33 +660,83 @@
         return event;
     };
 
-    let reportingListenerError = false;
-    function reportListenerError(error, location, muted = false) {
-        // Listener exceptions are reported to the window, not to dispatchEvent's
-        // caller. They neither cancel the event nor skip remaining listeners.
-        let canceled = false;
-        if (!reportingListenerError) {
-            reportingListenerError = true;
-            try {
-                let message = 'Script error.';
-                if (!muted) {
-                    location ??= host.errorLocation(error);
-                    try { message = String(error && error.message || error); } catch (_) { message = ''; }
+    function dispatchGlobalError(target, listeners, event, st) {
+        st.currentTarget = target;
+        st.path = [target];
+        st.eventPhase = 2;
+        st.dispatching = true;
+        try {
+            if (listeners && captureTargets.has(target)) invokeJsListeners(target, listeners.get(st.type), event, st, true);
+            if (!st.stopped) {
+                const handler = target.onerror;
+                if (typeof handler === 'function') {
+                    try {
+                        if (handler.call(target, event.message, event.filename, event.lineno, event.colno, event.error) === true)
+                            event.preventDefault();
+                    } catch (err) { reportListenerError(err, undefined, false, frameWindows.get(target) ?? workerErrors.get(target)); }
                 }
-                const event = new ErrorEvent('error', {
-                    error, message, cancelable: true,
-                    filename: location?.[0], lineno: location?.[1], colno: location?.[2],
-                });
-                event[EV_STATE].isTrusted = true;
-                canceled = !dispatchOnTarget(0, event);
+                if (listeners && !st.immediate) invokeJsListeners(target, listeners.get(st.type), event, st, false);
+            }
+        } finally {
+            st.currentTarget = st.path = null;
+            st.eventPhase = 0;
+            st.dispatching = st.stopped = st.immediate = false;
+        }
+        return !st.canceled;
+    }
+    // Diagnostics already have converted fields; only initialize the underlying event.
+    const toErrorString = String, constructEvent = Reflect.construct, reportedErrorArgs = ['error', {__proto__: null, cancelable: true, __trusted: true}];
+    const workerErrors = new WeakMap(), topErrorState = {window: eventWindow, reporting: false, workerReport: null};
+    function reportListenerError(error, location, muted = false, state = topErrorState, caller = false) {
+        let message = 'Script error.';
+        if (!muted) {
+            const details = host.errorDetails(error, caller);
+            location ??= details;
+            message = typeof details[3] === 'string' && details[3] ? details[3]
+                : error !== null && (typeof error === 'object' || typeof error === 'function')
+                    ? 'Uncaught exception' : toErrorString(error) || 'Uncaught exception';
+        }
+        let canceled = false;
+        if (!state.reporting) {
+            state.reporting = true;
+            try {
+                const event = constructEvent(Event, reportedErrorArgs, ErrorEvent);
+                event.message = message;
+                event.filename = location?.[0] ?? '';
+                event.lineno = location?.[1] >>> 0;
+                event.colno = location?.[2] >>> 0;
+                event.error = error;
+                if (state === topErrorState) canceled = !dispatchOnTarget(0, event);
+                else {
+                    const st = event[EV_STATE];
+                    st.target = state.window;
+                    canceled = !dispatchGlobalError(state.window, state.window[JS_LISTENERS], event, st);
+                }
+                if (!canceled && state.workerReport) {
+                    state.workerReport(message, event.filename, event.lineno, event.colno);
+                    return;
+                }
             } finally {
-                reportingListenerError = false;
+                state.reporting = false;
             }
         }
         if (!canceled) {
-            try { globalThis.console?.error(muted ? 'Script error.' : error); } catch (_) {}
+            try { globalThis.console?.error(message); } catch (_) {}
         }
     }
+    host.installReportError = ownState => {
+        if (ownState.workerReport) workerErrors.set(ownState.window, ownState);
+        return ownState.window.reportError = {reportError(error) {
+            'use strict';
+            const state = this == null || this === ownState.window ? ownState :
+                this === eventWindow ? topErrorState : frameWindows.get(this) ?? workerErrors.get(this);
+            if (!state)
+                throw new TypeError('Expected a global object');
+            if (!arguments.length) throw new TypeError('reportError requires an argument');
+            reportListenerError(error, undefined, false, state, true);
+        }}.reportError;
+    };
+    host.installReportError(topErrorState);
 
     function compileHandler(prop, source, windowError) {
         try {
@@ -734,7 +786,7 @@
             }
         }
         const listeners = win[JS_LISTENERS];
-        if (listeners && !st.immediate) invokeJsListeners(win, listeners, event, st, capture);
+        if (listeners && !st.immediate) invokeJsListeners(win, listeners.get(st.type), event, st, capture);
     }
 
     function dispatchOnTarget(targetId, event) {
@@ -5222,7 +5274,7 @@
         enumerable: false,
         configurable: true,
     });
-    Object.defineProperty(globalThis, '__agentBrowserReportError', { value: reportListenerError });
+    Object.defineProperty(globalThis, '__agentBrowserReportError', { value(error, location, muted) { reportListenerError(error, location, muted); } });
     Object.defineProperty(globalThis, '__agentBrowserGetCallback', {
         value(key) { return callbacksByKey.get(key); },
         enumerable: false,

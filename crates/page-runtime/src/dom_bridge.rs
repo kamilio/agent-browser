@@ -1811,15 +1811,33 @@ pub fn install_dom_bindings<'js>(
     }
     document_stream::install(ctx, &host, state.clone(), source_limit)?;
     let error_state = state.clone();
-    host.set(
-        "errorLocation",
-        Function::new(
-            ctx.clone(),
-            move |ctx: Ctx<'js>, error: rquickjs::Value<'js>| {
-                error_state.borrow().error_location(&ctx, error.as_raw())
-            },
-        )?,
-    )?;
+    host.set("errorDetails", Function::new(ctx.clone(), move |ctx: Ctx<'js>, error: rquickjs::Value<'js>, caller: bool| {
+        use rquickjs::qjs;
+        let dom = error_state.borrow();
+        let (file, line, column) = match dom.error_location(&ctx, error.as_raw())? {
+            Some(location) => location.0,
+            None if caller => dom.binding_location(&ctx)?,
+            None => Default::default(),
+        };
+        let mut message = rquickjs::Value::new_undefined(ctx.clone());
+        // Native Error instances cannot be proxies. Read only their own data
+        // property, without invoking accessors or converting its value.
+        if unsafe { qjs::JS_IsError(error.as_raw()) } {
+            let raw = ctx.as_raw().as_ptr();
+            let mut desc = std::mem::MaybeUninit::uninit();
+            match unsafe { qjs::JS_GetOwnProperty(raw, desc.as_mut_ptr(), error.as_raw(), qjs::JS_ATOM_message as _) } {
+                -1 => return Err(JsError::Exception),
+                1 => unsafe {
+                    let desc = desc.assume_init();
+                    qjs::JS_FreeValue(raw, desc.getter);
+                    qjs::JS_FreeValue(raw, desc.setter);
+                    message = rquickjs::Value::from_raw(ctx.clone(), desc.value);
+                },
+                _ => {}
+            }
+        }
+        Ok::<_, JsError>(rquickjs::convert::List((file, line, column, message)))
+    })?)?;
 
     host.set(
         "parseXhrMime",
@@ -11149,8 +11167,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         function commit(state) {
             state.owner = owner;
             const win = state.window;
-            const frame = {window: win, element: iframeEl, state, schedule: null, parent: owner === document ? null : host.frameWindows.get(owner.defaultView)};
+            const frame = {__proto__: null, window: win, element: iframeEl, state, schedule: null, parent: owner === document ? null : host.frameWindows.get(owner.defaultView)};
             host.frameWindows.set(win, frame);
+            host.installReportError(frame);
             frame.setTimeout = win.setTimeout = frameTimerMethod(frame, false, windowTimeout);
             frame.setInterval = win.setInterval = frameTimerMethod(frame, true, windowInterval);
             win.clearTimeout = win.clearInterval = function(id) {
@@ -11170,7 +11189,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         if (xmlType) {
             const doc = host.responseDocument(responseSource, xmlType, responseUrl, false, charset, owner.characterSet);
-            const win = {document: doc, location: parsedLoc, Node, Element, DOMException, Document, XMLDocument};
+            const win = {__proto__: EventTarget.prototype, document: doc, location: parsedLoc, Node, Element, DOMException, Document, XMLDocument};
             win.window = win.self = win;
             Object.defineProperties(doc, {defaultView: {value: win}, location: {value: parsedLoc}});
             return commit({url: resolvedUrl, fetchOk, mockHtml: iframeEl._mockHtml,
@@ -11422,6 +11441,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (_src && String(_src).trim()) {
                 const workerInstance = this;
                 const workerSelf = {
+                    __proto__: globalThis.EventTarget.prototype,
+                    onerror: null,
                     navigator: globalThis.navigator,
                     postMessage(msg, options) {
                         if (workerInstance._terminated) return;
@@ -11438,7 +11459,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                             }
                         }, 0);
                     },
-                    addEventListener(type, fn) {
+                    addEventListener(type, fn, options) {
+                        if (type !== 'message') return globalThis.EventTarget.prototype.addEventListener.call(workerSelf, type, fn, options);
                         if (type === 'message' && typeof fn === 'function') {
                             workerInstance._workerListeners.push(fn);
                         }
@@ -11449,19 +11471,19 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 workerSelf.self = workerSelf;
                 workerSelf.setTimeout = secondaryTimerMethod(globalThis.setTimeout, workerSelf);
                 workerSelf.setInterval = secondaryTimerMethod(globalThis.setInterval, workerSelf);
-                try {
-                    const fn = new Function('self', 'navigator', 'postMessage', 'addEventListener', 'globalThis', 'setTimeout', 'setInterval', String(_src));
-                    fn.call(workerSelf, workerSelf, globalThis.navigator, workerSelf.postMessage.bind(workerSelf), workerSelf.addEventListener.bind(workerSelf), workerSelf, workerSelf.setTimeout, workerSelf.setInterval);
-                } catch (err) {
+                const reportWorkerError = host.installReportError({window: workerSelf, workerReport(message, filename, lineno, colno) {
                     globalThis.setTimeout(() => {
                         if (workerInstance._terminated) return;
-                        const errEv = new globalThis.Event('error');
-                        errEv.message = String(err && err.message ? err.message : err);
-                        workerInstance.dispatchEvent(errEv);
-                        if (typeof workerInstance.onerror === 'function') {
-                            workerInstance.onerror.call(workerInstance, errEv);
-                        }
+                        const event = new ErrorEvent('error', {message, filename, lineno, colno, error: null, cancelable: true, __trusted: true});
+                        workerInstance.dispatchEvent(event);
+                        if (typeof workerInstance.onerror === 'function') workerInstance.onerror(event);
                     }, 0);
+                }});
+                try {
+                    const fn = new Function('self', 'navigator', 'postMessage', 'addEventListener', 'globalThis', 'setTimeout', 'setInterval', 'reportError', String(_src));
+                    fn.call(workerSelf, workerSelf, globalThis.navigator, workerSelf.postMessage.bind(workerSelf), workerSelf.addEventListener.bind(workerSelf), workerSelf, workerSelf.setTimeout, workerSelf.setInterval, workerSelf.reportError);
+                } catch (err) {
+                    reportWorkerError(err);
                 }
             }
         }
