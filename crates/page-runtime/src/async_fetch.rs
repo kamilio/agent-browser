@@ -10,6 +10,10 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 enum Response {
     Pending,
+    Upload {
+        writer: Option<tokio::io::DuplexStream>,
+        _cancel_on_drop: tokio::sync::oneshot::Sender<()>,
+    },
     Ready(Vec<String>),
     StorageLimit,
 }
@@ -52,12 +56,86 @@ impl AsyncFetchResponses {
     }
 
     pub(crate) fn reserve(&self) -> Option<FetchTicket> {
+        self.reserve_with(Response::Pending)
+    }
+
+    pub(crate) fn start_upload<F, Fut>(&self, send: F) -> std::io::Result<u64>
+    where
+        F: FnOnce(tokio::io::DuplexStream) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = Vec<String>> + Send + 'static,
+    {
+        static RUNTIME: std::sync::OnceLock<std::io::Result<tokio::runtime::Runtime>> =
+            std::sync::OnceLock::new();
+        let runtime = RUNTIME
+            .get_or_init(|| {
+                tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(1)
+                    .enable_all()
+                    .build()
+            })
+            .as_ref()
+            .map_err(std::io::Error::other)?;
+        let (writer, reader) = tokio::io::duplex(16 * 1024);
+        let (cancel, cancelled) = tokio::sync::oneshot::channel();
+        let ticket = self
+            .reserve_with(Response::Upload {
+                writer: Some(writer),
+                _cancel_on_drop: cancel,
+            })
+            .ok_or_else(|| std::io::Error::other("Asynchronous fetch request limit exceeded"))?;
+        let id = ticket.id;
+        runtime.spawn(async move {
+            tokio::select! {
+                biased;
+                _ = cancelled => {},
+                response = send(reader) => ticket.complete(response)
+            }
+        });
+        Ok(id)
+    }
+
+    // Page JS retries on its event loop when the bounded pipe is full.
+    pub(crate) fn write_upload(&self, id: u64, bytes: Option<&[u8]>) -> std::io::Result<usize> {
+        use std::{
+            pin::Pin,
+            task::{Context, Poll, Waker},
+        };
+        use tokio::io::AsyncWrite;
+        let mut state = self
+            .0
+            .lock()
+            .map_err(|_| std::io::Error::other("Upload closed"))?;
+        // A response can finish between the page's poll and its next write.
+        if matches!(
+            state.responses.get(&id),
+            Some(Response::Ready(_) | Response::StorageLimit)
+        ) {
+            return Ok(0);
+        }
+        let Some(Response::Upload { writer, .. }) = state.responses.get_mut(&id) else {
+            return Err(std::io::Error::other("Upload closed"));
+        };
+        let Some(bytes) = bytes else {
+            *writer = None;
+            return Ok(0);
+        };
+        let writer = writer
+            .as_mut()
+            .ok_or_else(|| std::io::Error::other("Upload ended"))?;
+        match Pin::new(writer).poll_write(&mut Context::from_waker(Waker::noop()), bytes) {
+            Poll::Ready(Err(e)) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(0),
+            Poll::Ready(n) => n,
+            Poll::Pending => Ok(0),
+        }
+    }
+
+    fn reserve_with(&self, response: Response) -> Option<FetchTicket> {
         let mut state = self.0.lock().ok()?;
         if state.closed || state.responses.len() >= state.max_requests {
             return None;
         }
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        state.responses.insert(id, Response::Pending);
+        state.responses.insert(id, response);
         Some(FetchTicket {
             id,
             owner: Arc::downgrade(&self.0),
@@ -75,7 +153,10 @@ impl AsyncFetchResponses {
 
     pub(crate) fn take(&self, id: u64) -> Option<Vec<String>> {
         let mut state = self.0.lock().ok()?;
-        if matches!(state.responses.get(&id), Some(Response::Pending)) {
+        if matches!(
+            state.responses.get(&id),
+            Some(Response::Pending | Response::Upload { .. })
+        ) {
             return None;
         }
         match state.responses.remove(&id)? {
@@ -87,7 +168,7 @@ impl AsyncFetchResponses {
                 "__ERR__".to_owned(),
                 "Asynchronous fetch response storage limit exceeded".to_owned(),
             ]),
-            Response::Pending => unreachable!(),
+            Response::Pending | Response::Upload { .. } => unreachable!(),
         }
     }
 
@@ -117,7 +198,10 @@ impl FetchTicket {
             return;
         };
         // Aborted requests and closed documents no longer have a pending slot.
-        if !matches!(state.responses.get(&self.id), Some(Response::Pending)) {
+        if !matches!(
+            state.responses.get(&self.id),
+            Some(Response::Pending | Response::Upload { .. })
+        ) {
             return;
         }
         let bytes = response_bytes(&response);
@@ -133,6 +217,28 @@ impl FetchTicket {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_document_drops_pending_upload() {
+        let responses = AsyncFetchResponses::default();
+        let (started, running) = std::sync::mpsc::channel();
+        let (guard, closed) = std::sync::mpsc::channel::<()>();
+        let id = responses
+            .start_upload(move |_body| async move {
+                let _guard = guard;
+                started.send(()).unwrap();
+                std::future::pending().await
+            })
+            .unwrap();
+        let limit = std::time::Duration::from_secs(5);
+        running.recv_timeout(limit).unwrap();
+        responses.close();
+        assert_eq!(
+            closed.recv_timeout(limit),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        );
+        assert!(responses.write_upload(id, Some(b"closed")).is_err());
+    }
 
     #[test]
     fn abort_and_close_discard_completed_and_late_responses() {

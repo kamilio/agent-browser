@@ -2,6 +2,7 @@ pub mod cookies;
 pub mod cors;
 pub mod csp;
 pub mod http_client;
+pub mod h2_upload;
 pub mod policy;
 pub mod socket_transport;
 pub mod url;

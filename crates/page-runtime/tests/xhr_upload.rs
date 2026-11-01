@@ -127,3 +127,44 @@ fn request_uploads_copy_exact_bytes_before_running_user_code() {
     }
     assert_ne!(boundaries[0], boundaries[1]);
 }
+
+#[test]
+fn inherited_upload_checks_mode_before_transfer_and_aborts_the_producer() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 1 << 20,
+            source_bytes: 1 << 20,
+        },
+        "<!doctype html>",
+        "https://upload.fixture.test/",
+        None,
+    )
+    .unwrap();
+    let timeout = Duration::from_secs(2);
+    page.evaluate(r#"
+        globalThis.uploadResult = 'pending';
+        (async () => {
+            let cancelled;
+            const controller = new AbortController();
+            const body = new ReadableStream({cancel(reason) { cancelled = reason; }});
+            const req = new Request('/echo', {method:'POST', body, duplex:'half', signal:controller.signal});
+            for (const init of [{keepalive:true}, {mode:'no-cors'}]) {
+                try { await fetch(req, init); throw Error('invalid stream accepted'); }
+                catch (e) { if (!(e instanceof TypeError)) throw e; }
+                if (req.bodyUsed) throw Error('rejected init consumed the body');
+            }
+            const upload = fetch(req);
+            controller.abort(false);
+            try { await upload; throw Error('aborted upload fulfilled'); }
+            catch (e) { if (e !== false) throw e; }
+            if (cancelled !== false) throw Error('producer did not receive the abort reason');
+            uploadResult = 'ok';
+        })().catch(e => { uploadResult = String(e); });
+    "#, "upload-abort.js", timeout).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("uploadResult", "result.js", timeout)
+            .unwrap(),
+        "ok"
+    );
+}

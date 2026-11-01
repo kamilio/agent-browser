@@ -1,5 +1,7 @@
 //! QuickJS <-> Rust DOM, Network/CSP/Cookies, ES6 Module Loader, and Event Loop bridge.
 
+#[path = "fetch_upload.rs"]
+mod fetch_upload;
 #[path = "document_stream.rs"]
 mod document_stream;
 #[path = "inserted_scripts.rs"]
@@ -3521,6 +3523,7 @@ pub fn install_dom_bindings<'js>(
     )?;
 
 
+    fetch_upload::install(&ctx, &host, state.clone())?;
     {
         let st_start = state.clone();
         host.set(
@@ -5554,7 +5557,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
     globalThis.Headers = Headers;
     const blobResponses = new Map();
-    let getRequestBlob, getRequestBody, getFetchMethod, snapshotFormBody;
+    let getRequestSignal, getRequestBlob, getRequestBody, getFetchMethod, snapshotFormBody;
     const missingBlob = () => { throw new TypeError('Revoked or unknown blob URL'); };
     const retainBlob = url => blobResponses.get(url.includes('#') ? url.slice(0,url.indexOf('#')) : url) || missingBlob;
     const RequestBytes = Uint8Array;
@@ -5640,7 +5643,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return packageBytes(bytes);
     }
 
+    function requestDuplex(value) {
+        if (value !== undefined && `${value}` !== 'half') throw new TypeError('Invalid request duplex');
+        return value !== undefined;
+    }
     const emptyFetchInit = Object.create(null);
+    const requestSignals = new WeakMap();
     let decodeFormBody;
     class Request {
         static #cloneInit = Object.create(null);
@@ -5648,19 +5656,27 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         #body;
         #stream;
         #method;
+        #options;
         static {
             getFetchMethod = (input, method) => {
                 if (method !== undefined) return fetchMethod(method);
                 if (!input) return 'GET';
                 return #method in input ? input.#method : fetchMethod(input.method);
             };
+            getRequestSignal = obj => #options in obj ? obj.#options?.signal : undefined;
             getRequestBlob = obj => #blob in obj ? obj.#blob : undefined;
-            getRequestBody = (obj, method, url) => {
+            getRequestBody = (obj, method, url, init) => {
                 if (!(#body in obj)) return undefined;
                 checkRequestMethodBody(method, obj.#body ?? obj.#stream);
+                if (obj.#stream && obj.#body === undefined && ((init?.keepalive ?? obj.#options?.keepalive) || (init?.mode ?? obj.#options?.mode) === 'no-cors'))
+                    throw new TypeError('Invalid streaming request mode');
                 const body = obj.#consume();
                 if (obj.#stream) {
-                    if (body === undefined) return streamUpload(host.proxyBodyStream(obj.#stream), url);
+                    if (body === undefined) {
+                        const upload = streamUpload(obj.#stream, url);
+                        if (!upload) host.proxyBodyStream(obj.#stream);
+                        return upload;
+                    }
                     // The transport can take the immutable snapshot directly. Consume its exposed stream too.
                     host.discardBodyStream(obj.#stream);
                 }
@@ -5672,14 +5688,18 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (input instanceof Request) {
                 this.url = input.url;
                 this.#blob = input.#blob;
-                const method = init.method;
-                this.#method = method === undefined ? input.#method : fetchMethod(method);
-                this.headers = new Headers(init.headers || input.headers);
                 this.#body = input.#body;
+                this.#options = input.#options;
                 if (init === Request.#cloneInit) {
+                    this.#method = input.#method;
+                    this.headers = new Headers();
+                    for (const [k,v] of input.headers._map) this.headers._map.set(k,v);
                     if (input.#stream) [input.#stream, this.#stream] = host.teeBodyStream(input.#stream, cloneForMessage);
                     return;
                 }
+                const method = init.method;
+                this.#method = method === undefined ? input.#method : fetchMethod(method);
+                this.headers = new Headers(init.headers || input.headers);
             } else {
                 const raw = String(input ?? "");
                 const blob = raw.startsWith('blob:') && blobResponses.get(raw);
@@ -5687,35 +5707,66 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     this.url = raw;
                     this.#blob = blob;
                 } else {
-                    try {
-                        this.url = new globalThis.URL(raw, globalThis.location ? globalThis.location.href : "http://localhost/").href;
-                    } catch (_) {
-                        this.url = raw;
-                    }
+                    this.url = host.parseURL(wellFormedBody(raw), globalThis.location ? globalThis.location.href : "http://localhost/")?.href ?? raw;
                     if (this.url.startsWith('blob:')) this.#blob = retainBlob(this.url);
                 }
                 this.#method = fetchMethod(init.method);
                 this.headers = new Headers(init.headers);
             }
             const source = init.body;
+            const duplex = requestDuplex(init.duplex);
+            const mode = init.mode, credentials = init.credentials, keepalive = init.keepalive, signal = init.signal;
+            if (mode !== undefined || credentials !== undefined || keepalive !== undefined || signal !== undefined) {
+                const opts = {__proto__:null, ...this.#options};
+                if (mode !== undefined) {
+                    opts.mode = `${mode}`;
+                    if (!['cors','same-origin','no-cors'].includes(opts.mode)) throw new TypeError('Invalid request mode');
+                }
+                if (credentials !== undefined) {
+                    opts.credentials = `${credentials}`;
+                    if (!['include','omit','same-origin'].includes(opts.credentials)) throw new TypeError('Invalid credentials mode');
+                }
+                if (keepalive !== undefined) opts.keepalive = !!keepalive;
+                if (signal != null && !host.isAbortSignal(signal)) throw new TypeError('Invalid abort signal');
+                if (signal !== undefined) opts.signal = signal;
+                this.#options = opts;
+            }
             if (typeof source === 'object' && source !== null && host.isReadableStream(source)) {
-                if (host.unusableBodyStream(source)) throw new TypeError('Request stream is unusable');
+                if (!duplex || this.#options?.keepalive || this.#options?.mode === 'no-cors' || host.unusableBodyStream(source)) throw new TypeError('Invalid streaming request body');
                 this.#stream = source;
                 this.#body = undefined;
             } else if (source != null) {
-                this.#body = snapshotRequestBody(convertRequestBody(source));
-                const type = requestBodyType(source, this.#body);
+                const text = typeof source === 'string';
+                this.#body = text ? wellFormedBody(source) : snapshotRequestBody(convertRequestBody(source));
+                const type = text ? 'text/plain;charset=UTF-8' : requestBodyType(source, this.#body);
                 if (type && !this.headers._map.has('content-type')) this.headers._map.set('content-type', type);
             }
             if (source == null && input instanceof Request) {
                 const stream = input.#stream;
                 checkRequestMethodBody(this.#method, this.#body ?? stream);
+                if (stream && this.#body === undefined && (this.#options?.keepalive || this.#options?.mode === 'no-cors'))
+                    throw new TypeError('Invalid streaming request mode');
                 input.#consume();
                 if (stream) this.#stream = host.proxyBodyStream(stream);
             } else checkRequestMethodBody(this.#method, this.#body ?? this.#stream);
         }
         #used = false;
         get method() { return this.#method; }
+        get duplex() { return 'half'; }
+        get mode() { return this.#options?.mode ?? 'cors'; }
+        get credentials() { return this.#options?.credentials ?? 'same-origin'; }
+        get keepalive() { return this.#options?.keepalive ?? false; }
+        get signal() {
+            let signal = requestSignals.get(this);
+            if (!signal) {
+                const follower = new AbortController(), source = this.#options?.signal;
+                if (source?.aborted) follower.abort(source.reason);
+                else source?.addEventListener('abort', () => follower.abort(source.reason), {once:true});
+                signal = follower.signal;
+                requestSignals.set(this, signal);
+            }
+            return signal;
+        }
         get body() {
             if (this.#stream) return this.#stream;
             if (this.#body === undefined) return null;
@@ -5773,7 +5824,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return this.#stream ? readBodyStream(this.#stream, blob) : blob(materializeBody(raw) ?? '');
         }
     }
-    Object.defineProperties(Request.prototype, {method:{enumerable:true}, body:{enumerable:true}});
+    for (const name of ['method','body','duplex','mode','credentials','keepalive','signal'])
+        Object.defineProperty(Request.prototype, name, {enumerable:true});
     globalThis.Request = Request;
 
     const nullBodyStatus = status => status===101 || status===103 || status===204 || status===205 || status===304;
@@ -5911,17 +5963,77 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
 
     function streamUpload(stream, url) {
-        // The current HTTP transport requires a known, finite body. Never stringify or buffer a streaming upload.
-        if (url == null || /^(?:data|blob):/i.test(url)) return;
-        const error = new TypeError('Streaming HTTP uploads are not supported');
-        host.discardBodyStream(stream, error);
-        throw error;
+        return url == null || /^(?:data|blob):/i.test(url) ? undefined : stream;
+    }
+    function sendUpload(stream, url, method, input, init, signal) {
+        return new Promise((resolve,reject) => {
+            const fields = [...new Headers(init?.headers ?? input?.headers)];
+            const mode = init?.mode ?? input?.mode ?? 'cors';
+            const credentials = init?.credentials ?? input?.credentials ?? 'same-origin';
+            const reader = host.uploadReader(stream);
+            let id, timer, done = false, reading = false, ended = false, bytes, offset;
+            function cleanup() {
+                done = true;
+                globalThis.clearTimeout(timer);
+                signal?.removeEventListener('abort', abort);
+            }
+            function fail(reason) {
+                if (done) return;
+                cleanup();
+                if (id) host.cancelAsyncFetch(id);
+                reader.cancel(reason);
+                reject(reason);
+            }
+            function abort() { fail(signal.reason); }
+            function poll() {
+                if (done) return;
+                globalThis.clearTimeout(timer);
+                try {
+                    const response = host.pollAsyncFetch(id);
+                    if (response?.length) {
+                        if (response[0] === '__ERR__') throw new TypeError(response[1]);
+                        cleanup();
+                        if (!ended) reader.cancel();
+                        resolve(response);
+                        return;
+                    }
+                    if (bytes) {
+                        offset += host.writeUpload(id, bytes, offset);
+                        if (offset === bytes.length) bytes = undefined;
+                    }
+                    if (!bytes && !reading && !ended) {
+                        reading = true;
+                        reader.read(value => {
+                            if (!value || typeof value !== 'object' || host.cloneClass(value) !== 'Uint8Array')
+                                throw new TypeError('Expected a Uint8Array upload chunk');
+                            bytes = new RequestBytes(value);
+                            offset = 0;
+                        }).then(more => {
+                            if (done) return;
+                            reading = false;
+                            if (!more) { ended = true; host.writeUpload(id, null, 0); }
+                            poll();
+                        }).catch(fail);
+                    }
+                    timer = globalThis.setTimeout(poll, 5);
+                } catch (e) { fail(e); }
+            }
+            if (signal?.aborted) { abort(); return; }
+            signal?.addEventListener('abort', abort, {once:true});
+            // A same-task abort must reach the producer even if opening the transport fails.
+            Promise.resolve().then(() => {
+                if (done) return;
+                id = host.openUpload(url, method, fields, mode, credentials);
+                poll();
+            }).catch(fail);
+        });
     }
     function fetchBody(input, source, method, url, init) {
-        if (source == null) return input ? getRequestBody(input, method, url) : undefined;
+        const value = init?.duplex, duplex = value !== undefined && requestDuplex(value);
+        if (source == null) return input ? getRequestBody(input, method, url, init) : undefined;
         if (typeof source === 'object' && source !== null && host.isReadableStream(source)) {
             checkRequestMethodBody(method, source);
-            if (init?.duplex !== 'half' || host.unusableBodyStream(source))
+            if (!duplex || (init?.keepalive ?? input?.keepalive) || (init?.mode ?? input?.mode) === 'no-cors' || host.unusableBodyStream(source))
                 throw new TypeError('Invalid streaming request body');
             return streamUpload(source, url);
         }
@@ -5930,13 +6042,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return snapshotRequestBody(body);
     }
 
-    globalThis.fetch = function(input, _init = {}) {
+    globalThis.fetch = async function(input, _init = {}) {
         const rawUrl = typeof input === 'string' ? input : String(input && input.url ? input.url : input);
         if (/\/frame\?after=[^&]+/.test(rawUrl) && !(_init && _init.__deferredPoll)) {
             return new Promise((resolve, reject) => {
                 const sig = _init && _init.signal;
                 if (sig && sig.aborted) {
-                    reject(sig.reason || new Error("AbortError"));
+                    reject(sig.reason);
                     return;
                 }
                 const tid = globalThis.setTimeout(() => {
@@ -5945,110 +6057,110 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 if (sig && typeof sig.addEventListener === "function") {
                     sig.addEventListener("abort", () => {
                         globalThis.clearTimeout(tid);
-                        reject(sig.reason || new Error("AbortError"));
+                        reject(sig.reason);
                     }, { once: true });
                 }
             });
         }
-        return new Promise(async (resolve, reject) => {
-            try {
-                const sig = _init && _init.signal;
-                const isReqObj = input && typeof input === "object" && "url" in input;
-                const reqMethod = getFetchMethod(isReqObj ? input : null, _init?.method);
-                const source = _init?.body;
-                const reqBody = fetchBody(isReqObj ? input : null, source, reqMethod, rawUrl, _init);
-                globalThis.__networkRequests.push({method:reqMethod, url:rawUrl, status:200, mocked:false});
-                const blob = isReqObj && getRequestBlob(input);
-                let resTuple;
-                if (blob) {
-                    const headers = _init?.headers || input.headers;
-                    resTuple = blob(rawUrl, reqMethod, (headers instanceof Headers ? headers : new Headers(headers)).get('range'));
-                } else {
-                    let reqHeaders = serializeJsHeaders((_init && _init.headers) || (isReqObj && input.headers));
-                    const type = requestBodyType(source, reqBody);
-                    if (type && !/^content-type:/im.test(reqHeaders))
-                        reqHeaders += (reqHeaders ? '\n' : '') + 'Content-Type: ' + type;
-                    const wireBody = materializeBody(reqBody);
-                    const lowerHdrs = reqHeaders.toLowerCase();
-                    if (!lowerHdrs.includes('user-agent:') && globalThis.navigator && globalThis.navigator.userAgent) {
-                        reqHeaders += (reqHeaders ? '\n' : '') + 'User-Agent: ' + globalThis.navigator.userAgent;
+        const isReqObj = input && typeof input === "object" && "url" in input;
+        const sig = _init?.signal === undefined && isReqObj ? getRequestSignal(input) : _init?.signal;
+        try {
+            const reqMethod = getFetchMethod(isReqObj ? input : null, _init?.method);
+            const source = _init?.body;
+            const reqBody = fetchBody(isReqObj ? input : null, source, reqMethod, rawUrl, _init);
+            globalThis.__networkRequests.push({method:reqMethod, url:rawUrl, status:200, mocked:false});
+            const blob = isReqObj && getRequestBlob(input);
+            let resTuple;
+            if (sig?.aborted && !(reqBody && typeof reqBody === "object" && host.isReadableStream(reqBody))) throw sig.reason;
+            if (reqBody && typeof reqBody === 'object' && host.isReadableStream(reqBody)) {
+                resTuple = await sendUpload(reqBody, rawUrl, reqMethod, isReqObj ? input : null, _init, sig);
+            } else if (blob) {
+                const headers = _init?.headers || input.headers;
+                resTuple = blob(rawUrl, reqMethod, (headers instanceof Headers ? headers : new Headers(headers)).get('range'));
+            } else {
+                let reqHeaders = serializeJsHeaders((_init && _init.headers) || (isReqObj && input.headers));
+                const type = requestBodyType(source, reqBody);
+                if (type && !/^content-type:/im.test(reqHeaders))
+                    reqHeaders += (reqHeaders ? '\n' : '') + 'Content-Type: ' + type;
+                const wireBody = materializeBody(reqBody);
+                const lowerHdrs = reqHeaders.toLowerCase();
+                if (!lowerHdrs.includes('user-agent:') && globalThis.navigator && globalThis.navigator.userAgent) {
+                    reqHeaders += (reqHeaders ? '\n' : '') + 'User-Agent: ' + globalThis.navigator.userAgent;
+                }
+                if (globalThis.navigator && globalThis.navigator.userAgentData) {
+                    const uad = globalThis.navigator.userAgentData;
+                    if (!lowerHdrs.includes('sec-ch-ua:') && Array.isArray(uad.brands)) {
+                        const brandsHdr = uad.brands.map(b => `"${b.brand}";v="${b.version}"`).join(', ');
+                        reqHeaders += (reqHeaders ? '\n' : '') + 'sec-ch-ua: ' + brandsHdr;
                     }
-                    if (globalThis.navigator && globalThis.navigator.userAgentData) {
-                        const uad = globalThis.navigator.userAgentData;
-                        if (!lowerHdrs.includes('sec-ch-ua:') && Array.isArray(uad.brands)) {
-                            const brandsHdr = uad.brands.map(b => `"${b.brand}";v="${b.version}"`).join(', ');
-                            reqHeaders += (reqHeaders ? '\n' : '') + 'sec-ch-ua: ' + brandsHdr;
-                        }
-                        if (!lowerHdrs.includes('sec-ch-ua-mobile:')) {
-                            reqHeaders += (reqHeaders ? '\n' : '') + 'sec-ch-ua-mobile: ' + (uad.mobile ? '?1' : '?0');
-                        }
-                        if (!lowerHdrs.includes('sec-ch-ua-platform:') && uad.platform) {
-                            reqHeaders += (reqHeaders ? '\n' : '') + 'sec-ch-ua-platform: ' + JSON.stringify(uad.platform);
-                        }
+                    if (!lowerHdrs.includes('sec-ch-ua-mobile:')) {
+                        reqHeaders += (reqHeaders ? '\n' : '') + 'sec-ch-ua-mobile: ' + (uad.mobile ? '?1' : '?0');
                     }
-                    const asyncReqId = (typeof host.startAsyncFetch === 'function')
-                        ? host.startAsyncFetch(rawUrl, reqMethod, wireBody, reqHeaders)
-                        : 0;
-                    if (asyncReqId > 0) {
-                        const immediate = host.pollAsyncFetch(asyncReqId);
-                        if (immediate && immediate.length > 0) {
-                            if (immediate[0] === '__ERR__') throw new TypeError(immediate[1] || 'Failed to fetch');
-                            resTuple = immediate;
-                        } else {
-                            resTuple = await new Promise((resolveFetch, rejectFetch) => {
-                                const pollFetch = () => {
-                                    if (sig && sig.aborted) {
-                                        host.cancelAsyncFetch(asyncReqId);
-                                        rejectFetch(new DOMException('The operation was aborted.', 'AbortError'));
-                                        return;
-                                    }
-                                    const r = host.pollAsyncFetch(asyncReqId);
-                                    if (r && r.length > 0) {
-                                        if (r[0] === '__ERR__') rejectFetch(new TypeError(r[1] || 'Failed to fetch'));
-                                        else resolveFetch(r);
-                                    } else {
-                                        globalThis.setTimeout(pollFetch, 10);
-                                    }
-                                };
-                                globalThis.setTimeout(pollFetch, 5);
-                            });
-                        }
+                    if (!lowerHdrs.includes('sec-ch-ua-platform:') && uad.platform) {
+                        reqHeaders += (reqHeaders ? '\n' : '') + 'sec-ch-ua-platform: ' + JSON.stringify(uad.platform);
+                    }
+                }
+                const asyncReqId = !rawUrl.startsWith('data:') && typeof host.startAsyncFetch === 'function'
+                    ? host.startAsyncFetch(rawUrl, reqMethod, wireBody, reqHeaders)
+                    : 0;
+                if (asyncReqId > 0) {
+                    const immediate = host.pollAsyncFetch(asyncReqId);
+                    if (immediate && immediate.length > 0) {
+                        if (immediate[0] === '__ERR__') throw new TypeError(immediate[1] || 'Failed to fetch');
+                        resTuple = immediate;
                     } else {
-                        resTuple = host.resolveAndCheckConnect(rawUrl, reqMethod, wireBody, reqHeaders);
+                        resTuple = await new Promise((resolveFetch, rejectFetch) => {
+                            const pollFetch = () => {
+                                if (sig && sig.aborted) {
+                                    host.cancelAsyncFetch(asyncReqId);
+                                    rejectFetch(sig.reason);
+                                    return;
+                                }
+                                const r = host.pollAsyncFetch(asyncReqId);
+                                if (r && r.length > 0) {
+                                    if (r[0] === '__ERR__') rejectFetch(new TypeError(r[1] || 'Failed to fetch'));
+                                    else resolveFetch(r);
+                                } else {
+                                    globalThis.setTimeout(pollFetch, 10);
+                                }
+                            };
+                            globalThis.setTimeout(pollFetch, 5);
+                        });
                     }
+                } else {
+                    resTuple = host.resolveAndCheckConnect(rawUrl, reqMethod, wireBody, reqHeaders);
                 }
-                const [href, statusStr, body, cookieHdr, bodyB64, respHeadersRaw] = resTuple;
-                const status = Number(statusStr) || 200;
-                const respHeaders = new Headers();
-                if (respHeadersRaw) {
-                    for (const line of String(respHeadersRaw).split('\n')) {
-                        const idx = line.indexOf(':');
-                        if (idx > 0) {
-                            respHeaders.set(line.slice(0, idx).trim(), line.slice(idx + 1).trim());
-                        }
-                    }
-                }
-                if (reqMethod==='HEAD' || nullBodyStatus(status)) {
-                    const response = new Response(null, {status, statusText:status===200 ? 'OK' : String(status),
-                        url:href, redirected:href!==rawUrl, type:'basic', headers:respHeaders});
-                    response.sentCookies=cookieHdr;
-                    resolve(response);
-                    return;
-                }
-                if (!respHeaders.has('content-type')) {
-                    const trimmed = String(body || '').trimStart();
-                    respHeaders.set('content-type', trimmed.startsWith('{') || trimmed.startsWith('[')
-                        ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8');
-                }
-                const response = new Response(bodyB64 ? host.fetchBodyBytes(bodyB64) : body, {status,
-                    statusText:status === 200 ? 'OK' : status === 206 ? 'Partial Content' : String(status),
-                    url:href, redirected:href!==rawUrl, type:'basic', headers:respHeaders});
-                response.sentCookies = cookieHdr;
-                resolve(response);
-            } catch (err) {
-                reject(_init?.signal?.aborted || err instanceof TypeError ? err : new TypeError(err.message));
             }
-        });
+            const [href, statusStr, body, cookieHdr, bodyB64, respHeadersRaw] = resTuple;
+            const status = Number(statusStr) || 200;
+            const respHeaders = new Headers();
+            if (respHeadersRaw) {
+                for (const line of String(respHeadersRaw).split('\n')) {
+                    const idx = line.indexOf(':');
+                    if (idx > 0) {
+                        respHeaders.set(line.slice(0, idx).trim(), line.slice(idx + 1).trim());
+                    }
+                }
+            }
+            if (reqMethod==='HEAD' || nullBodyStatus(status)) {
+                const response = new Response(null, {status, statusText:status===200 ? 'OK' : String(status),
+                    url:href, redirected:href!==rawUrl, type:'basic', headers:respHeaders});
+                response.sentCookies=cookieHdr;
+                return response;
+            }
+            if (!respHeaders.has('content-type')) {
+                const trimmed = String(body || '').trimStart();
+                respHeaders.set('content-type', trimmed.startsWith('{') || trimmed.startsWith('[')
+                    ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8');
+            }
+            const response = new Response(bodyB64 ? host.fetchBodyBytes(bodyB64) : body, {status,
+                statusText:status === 200 ? 'OK' : status === 206 ? 'Partial Content' : String(status),
+                url:href, redirected:href!==rawUrl, type:'basic', headers:respHeaders});
+            response.sentCookies = cookieHdr;
+            return response;
+        } catch (err) {
+            throw sig?.aborted || err instanceof TypeError ? err : new TypeError(err?.message);
+        }
     };
 
     globalThis.WebSocket = class WebSocket extends globalThis.EventTarget {
@@ -7802,12 +7914,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     const origFetch = globalThis.fetch;
     globalThis.fetch = function(input, init = {}) {
-        if (init && init.signal && init.signal.aborted) {
-            return Promise.reject(init.signal.reason || new Error('AbortError'));
-        }
         const urlStr = (typeof input === 'object' && input !== null && 'url' in input) ? input.url : String(input);
         const route = matchNetworkRoute(urlStr);
         if (route) {
+            if (init?.signal?.aborted) return Promise.reject(init.signal.reason);
             let method;
             try {
                 const req = typeof input === 'object' ? input : null;

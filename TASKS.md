@@ -13,6 +13,20 @@
 
 ## Current status
 
+- Fetch streams HTTPS request bodies over HTTP/2 with backpressure and abort
+  propagation. At WPT `b05966edb580`, the window upload fixture passed 12/12
+  against an independent TLS/HTTP/2 peer over pipes (including 401, 421 without
+  replay, and abort). Four Request fixtures improved from 29/35 to 35/35;
+  body, Response stream, and multipart file checks held at 291/293, 111/111,
+  and 46/46. Real TCP against wptserve, worker coverage and streaming redirects
+  remain open. Final integrated Zoom: both cameras, 4.09/3.92 s received
+  inbound/outbound, zero measured gaps, zero bots remaining and both processes
+  exited. An earlier candidate had an 80 ms outbound gap; the control passed.
+  In 21 paired release runs, median CPU differences were −0.54/−0.88/−0.07 ms
+  for default/text/binary Fetch and −4.22/−4.99 ms for Request clone/text.
+  Response stream reads took 2.58 ms longer across fresh processes; on an
+  already-loaded page the paired difference was +0.52 ms for 5,000 reads
+  (middle half −1.06 to +1.95 ms). A small reader cost remains unresolved.
 - Request body streams now retain their identity, transfer on construction, and
   clone without sharing mutable chunks. Four upstream Request fixtures pass
   29/35 checks (16 before). All six failures concern `duplex`. Streaming HTTP

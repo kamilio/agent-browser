@@ -31,6 +31,21 @@ bodyHost.proxyBodyStream = stream => {
     p(br(stream, proxy._writable, false, false, false));
     return proxy._readable;
 };
+// Resolve only booleans across the promise boundary; a page-defined
+// Object.prototype.then must not replace the chunk delivered by Streams.
+bodyHost.uploadReader = stream => {
+    const reader = V(stream);
+    return {
+        read(accept) {
+            return u((resolve,reject) => te(reader,{
+                _chunkSteps(chunk) { try { accept(chunk); resolve(true); } catch (e) { reject(e); } },
+                _closeSteps() { resolve(false); },
+                _errorSteps: reject
+            }));
+        },
+        cancel(reason) { p(W(reader,reason)); }
+    };
+};
 bodyHost.readBodyStream = (stream, chunkSteps) => {
     const reader = V(stream);
     return u((resolve, reject) => {
