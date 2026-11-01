@@ -52,10 +52,15 @@
   JavaScript objects with the receiving HTML window's original prototypes. The
   cross-realm method WPT passes 4/4 (was 0/4); the clone battery holds at 150/152.
   In 31 paired release runs, 3,000 child messages held at 18 ms and 10,000 graph
-  clones at 145 ms. Child MessageEvent and MessagePort constructors are still
-  missing, and the transferred ports array has the parent prototype. Keep the branch
-  off main pending those fixes, overall performance and live Zoom: reference Chrome
-  still aborts at startup with no usable sandbox.
+  clones at 145 ms. HTML frames now receive their own MessageEvent, MessagePort
+  and MessageChannel objects; transferred ports retain queued graphs in the new
+  realm. Both channel navigation WPTs pass: 159/159 on 74 offline pages (157 before).
+  Eight constructor assertions pass separately (four before); the service-worker
+  assertion still needs a live harness. In 31 paired release runs, 500 simulated
+  PCM capture blocks fell from 107 to 46 ms; port and frame medians held or improved.
+  Child EventTarget and the initial property descriptors of frame constructors remain
+  open. Keep the prototype off main pending overall performance and live Zoom:
+  reference Chrome still aborts at startup with no usable sandbox.
 
 - Window `queueMicrotask` reports callback exceptions in queue order and ignores
   callback return values. At WPT `b05966edb580`, 8/9 Window microtask assertions
