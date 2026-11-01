@@ -15,6 +15,23 @@
 
 ## Current status
 
+- Child-list MutationObserver records now include the source removal and the
+  siblings on each side of a move. Overlapping registrations deliver one
+  record per observer. At WPT `b05966edb580`, MutationObserver-childList
+  rose from 18/40 to 31/40; two replaceChildren and seven Range content
+  cases still fail. The integrated run passed 40,367/40,498 across 47 fixtures.
+  For 12,000 observed append/remove pairs, median paired changes were −2 ms
+  (empty parent), +1 ms (1,000 siblings), −7 ms (two observers) and −3 ms
+  (subtree). The first Zoom run had a 50 ms outbound gap; the control and
+  final build passed with both cameras, 4 s gap-free each way, no remaining
+  bots and both browsers exited.
+- Local branch `wpt/live-range-child-edits` passes all 230 upstream
+  insertion, removal, replacement and adoption checks (118 on main).
+  Performance blocks merging: 10,000 select-text/remove-subtree cycles
+  took 36 vs 9 ms, and 20,000 cycles that moved the range away before
+  removal took 125 vs 72 ms. Reduce stale container watches and the cost
+  of relocating endpoints before repeating performance and Zoom gates.
+
 - `Node.normalize()` merges adjacent Text nodes once per run, moves live
   range endpoints and reports each removal with its siblings. The three
   upstream normalization fixtures now pass 10/10 (4/10 before); the two

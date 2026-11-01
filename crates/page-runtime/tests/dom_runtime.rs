@@ -16,6 +16,55 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn child_list_observers_report_each_move_once_with_its_neighbors() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(
+        &mut page,
+        r#"
+        const root = document.createElement('main'), p = document.createElement('p');
+        const a = document.createTextNode('a'), b = document.createTextNode('b'), c = document.createTextNode('c');
+        root.append(p); p.append(a,b,c);
+        const obs = new MutationObserver(() => {});
+        obs.observe(root, {childList:true, subtree:true});
+        obs.observe(p, {childList:true});
+        function check(target, added, removed, prev, next) {
+            const r = records.shift();
+            if (!r || r.type !== 'childList' || r.target !== target || r.previousSibling !== prev || r.nextSibling !== next ||
+                r.addedNodes.length !== added.length || added.some((n,i) => n !== r.addedNodes[i]) ||
+                r.removedNodes.length !== removed.length || removed.some((n,i) => n !== r.removedNodes[i]))
+                throw Error('wrong child list record');
+        }
+        const second = new MutationObserver(() => {});
+        second.observe(root, {childList:true, subtree:true});
+        p.insertBefore(c,b);
+        const moved = second.takeRecords();
+        if (moved.length !== 2 || moved[0].removedNodes[0] !== c || moved[1].addedNodes[0] !== c)
+            throw Error('second observer missed the move');
+        second.disconnect();
+        p.replaceChild(c,c);
+        try { p.removeChild(root); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+        c.remove();
+        const records = obs.takeRecords();
+        check(p,[],[c],b,null); check(p,[c],[],a,b);
+        check(p,[],[c],a,b); check(p,[c],[],a,b); check(p,[],[c],a,b);
+        if (records.length) throw Error('duplicate child list records');
+        obs.disconnect();
+        obs.observe(p, {childList:true}); obs.observe(p, {attributes:true});
+        p.append(c);
+        if (obs.takeRecords().length) throw Error('stale registration');
+        const fragment = document.createDocumentFragment();
+        fragment.append(a,b);
+        obs.observe(fragment, {childList:true}); obs.observe(p, {childList:true});
+        p.appendChild(fragment);
+        records.push(...obs.takeRecords());
+        check(fragment,[],[a,b],null,null); check(p,[a,b],[],c,null);
+        if (records.length) throw Error('duplicate fragment records');
+    "#,
+    )
+    .unwrap();
+}
+
+#[test]
 fn normalize_moves_shared_gaps_without_coupling_ranges_or_losing_surrogates() {
     let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
     eval(

@@ -2510,6 +2510,62 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
+            "mutationPosition",
+            Function::new(
+                ctx.clone(),
+                move |parent: u64, child: u64, reference: u64, replace: bool| {
+                    let dom = st.borrow();
+                    let siblings = |id: NodeId| {
+                        let parent = dom.tree.parent_of(id).ok()??;
+                        let children = dom.tree.children_of(parent).ok()?;
+                        let index = if children.last() == Some(&id) {
+                            children.len() - 1
+                        } else {
+                            children.iter().position(|&n| n == id)?
+                        };
+                        Some((
+                            parent.0,
+                            index.checked_sub(1).map_or(0, |i| children[i].0),
+                            children.get(index + 1).map_or(0, |n| n.0),
+                        ))
+                    };
+                    let (source, previous, next) = siblings(NodeId(child)).unwrap_or_default();
+                    let (mut before, mut after) = if parent == 0 {
+                        (0, 0)
+                    } else if reference == 0 {
+                        (
+                            dom.tree
+                                .last_child(NodeId(parent))
+                                .ok()
+                                .flatten()
+                                .map_or(0, |n| n.0),
+                            0,
+                        )
+                    } else if reference == child {
+                        (previous, next)
+                    } else {
+                        let (_, prev, following) = siblings(NodeId(reference)).unwrap_or_default();
+                        (prev, if replace { following } else { reference })
+                    };
+                    if before == child {
+                        before = previous;
+                    }
+                    if after == child {
+                        after = next;
+                    }
+                    // removeChild already has the source parent. A lone child's
+                    // removal and insertion into an empty parent need no sibling IDs.
+                    let source = if parent == 0 { 0 } else { source };
+                    (source | previous | next | before | after != 0).then_some(
+                        rquickjs::convert::List((source, previous, next, before, after)),
+                    )
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
             "childPosition",
             Function::new(ctx.clone(), move |id: u64| {
                 let dom = st.borrow();
@@ -7370,7 +7426,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     // 10. MutationObserver, Range, and Selection
     const activeMutationObservers = new Set();
+    let soleMutationObserver;
     host.hasMutationObservers = false;
+    host.childListObservers = 0;
 
     class MutationRecord {
         constructor(type, target, init = {}) {
@@ -7401,6 +7459,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (!target || typeof target !== 'object') {
                 throw new TypeError('MutationObserver.observe requires a target Node');
             }
+            const previous = this._targets.get(target);
             this._targets.set(target, {
                 childList: Boolean(options.childList),
                 attributes: Boolean(options.attributes ?? (options.attributeOldValue || options.attributeFilter)),
@@ -7410,13 +7469,19 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 characterDataOldValue: Boolean(options.characterDataOldValue),
                 attributeFilter: Array.isArray(options.attributeFilter) ? options.attributeFilter.map(String) : null,
             });
+            this._lastTarget = target;
+            host.childListObservers += Number(this._targets.get(target).childList) - Number(previous?.childList ?? false);
             activeMutationObservers.add(this);
+            soleMutationObserver = activeMutationObservers.size === 1 ? this : null;
             host.hasMutationObservers = true;
         }
         disconnect() {
+            this._lastTarget = null;
+            for (const opts of this._targets.values()) if (opts.childList) host.childListObservers--;
             this._targets.clear();
             this._records = [];
             activeMutationObservers.delete(this);
+            soleMutationObserver = activeMutationObservers.size === 1 ? activeMutationObservers.values().next().value : null;
             host.hasMutationObservers = activeMutationObservers.size !== 0;
         }
         takeRecords() {
@@ -7441,7 +7506,19 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     globalThis.MutationObserver = MutationObserver;
 
     globalThis.__notifyMutation = function(type, target, init = {}) {
+        if (type === 'childList' && soleMutationObserver) {
+            const obs = soleMutationObserver, watched = obs._lastTarget, opts = obs._targets.get(watched);
+            if (opts?.childList && (watched === target || (opts.subtree && typeof watched.contains === 'function' && watched.contains(target)))) {
+                obs._enqueue(new MutationRecord(type, target, init));
+                return;
+            }
+            if (obs._targets.size === 1) return;
+        }
         for (const obs of activeMutationObservers) {
+            if (!soleMutationObserver && type === 'childList' && obs._targets.get(target)?.childList) {
+                obs._enqueue(new MutationRecord(type, target, init));
+                continue;
+            }
             for (const [watchedTarget, opts] of obs._targets.entries()) {
                 const matchesTarget = watchedTarget === target || (opts.subtree && typeof watchedTarget.contains === 'function' && watchedTarget.contains(target));
                 if (!matchesTarget) continue;
@@ -7455,6 +7532,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     }
                 } else if (type === 'childList' && opts.childList) {
                     obs._enqueue(new MutationRecord('childList', target, init));
+                    break;
                 } else if (type === 'characterData' && opts.characterData) {
                     obs._enqueue(new MutationRecord('characterData', target, {
                         oldValue: opts.characterDataOldValue ? init.oldValue : null,
@@ -7479,13 +7557,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         origRemoveAttr.call(this, name);
         globalThis.__notifyMutation('attributes', this, { attributeName: attrName, oldValue: oldVal });
     };
-    const origRemoveChild = globalThis.Node.prototype.removeChild;
-    globalThis.Node.prototype.removeChild = function(child) {
-        const res = origRemoveChild.call(this, child);
-        globalThis.__notifyMutation('childList', this, { removedNodes: [child] });
-        return res;
-    };
-
     function __getBoundaryInfo(container, offset) {
         if (!container) return { root: null, charOffset: 0, order: 0 };
         let root = container;

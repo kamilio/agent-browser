@@ -779,23 +779,30 @@
         return !st.canceled;
     }
 
+    // These IDs come directly from the tree while it is being edited.
+    function mutationNode(id) {
+        return id ? nodeCache.get(id) ?? wrapNode(id) : null;
+    }
     function insertNode(parent, child, op, ref) {
-        let added, fragment;
-        if (host.hasMutationObservers) {
-            fragment = child instanceof DocumentFragment;
-            added = fragment ? child.childNodes : [child];
-        }
         const childId = child[ID], refId = ref == null ? 0 : ref[ID];
         if (nodeCache.get(childId) !== child || (ref != null && ref !== child && nodeCache.get(refId) !== ref))
             throw new TypeError('Expected a DOM Node');
+        let added, position;
+        if (host.childListObservers) {
+            added = child instanceof DocumentFragment ? host.navList(childId, 'childNodes').map(wrapNode) : [child];
+            position = host.mutationPosition(parent[ID], childId, refId, op === host.replaceChild);
+        }
         const inserted = op(parent[ID], childId, refId);
         if (added) {
-            if (fragment && added.length) globalThis.__notifyMutation('childList', child, { removedNodes: added });
-            if (op === host.replaceChild) {
-                globalThis.__notifyMutation('childList', parent, { addedNodes: added, removedNodes: [ref] });
-            } else if (added.length) {
-                globalThis.__notifyMutation('childList', parent, { addedNodes: added });
-            }
+            const source = child instanceof DocumentFragment && added.length ? child : mutationNode(position?.[0]);
+            if (source) globalThis.__notifyMutation('childList', source, {
+                removedNodes: added, previousSibling: mutationNode(position?.[1]), nextSibling: mutationNode(position?.[2])
+            });
+            const replaced = op === host.replaceChild && ref !== child;
+            if (added.length || replaced) globalThis.__notifyMutation('childList', parent, {
+                addedNodes: added, removedNodes: replaced ? [ref] : [],
+                previousSibling: mutationNode(position?.[3]), nextSibling: mutationNode(position?.[4])
+            });
         }
         if (inserted) {
             if (inserted[0].length) host.prepareScripts(inserted[0]);
@@ -850,10 +857,10 @@
                 setCharacterData(this, text);
                 return;
             }
-            const removedNodes = host.hasMutationObservers ? this.childNodes : null;
+            const removedNodes = host.childListObservers ? this.childNodes : null;
             if (host.rangeTextCheck?.id === this[ID]) host.rangeTextCheck.length = -1;
             const prepare = host.setContent(this[ID], 'setText', text, '');
-            if (removedNodes) {
+            if (removedNodes && (removedNodes.length || text.length)) {
                 globalThis.__notifyMutation('childList', this, {
                     addedNodes: this.childNodes,
                     removedNodes,
@@ -900,7 +907,12 @@
         }
         removeChild(child) {
             if (!child || !(ID in child)) throw new TypeError('Expected a DOM Node');
+            const observed = host.childListObservers;
+            const position = observed && host.mutationPosition(0, child[ID], 0, false);
             const removed = host.removeChild(this[ID], child[ID], 0);
+            if (observed) globalThis.__notifyMutation('childList', this, {
+                removedNodes: [child], previousSibling: mutationNode(position?.[1]), nextSibling: mutationNode(position?.[2])
+            });
             if (removed) for (const id of removed[1]) {
                 const f = nodeCache.get(id) ?? wrapNode(id);
                 delete f._frameState;
@@ -1092,7 +1104,14 @@
             if (arguments.length < 3) throw new TypeError('Expected offset, count and data');
             replaceCharacterData(this, offset >>> 0, count >>> 0, `${value}`);
         }
-        remove() { host.removeSelf(0, this[ID], 0); }
+        remove() {
+            if (!host.childListObservers) {
+                host.removeSelf(0, this[ID], 0);
+                return;
+            }
+            const parent = this.parentNode;
+            if (parent) parent.removeChild(this);
+        }
         before(...nodes) {
             const parent = this.parentNode;
             if (!parent) return;
@@ -1862,7 +1881,7 @@
         get innerHTML() { return host.serializeHTML(this[ID], false); }
         set innerHTML(v) {
             const markup = typeof v === 'string' ? v : v === null ? '' : `${v}`;
-            const target = host.hasMutationObservers ? (wrapNode(host.navOne(this[ID], 'templateContent')) ?? this) : null;
+            const target = host.childListObservers ? (wrapNode(host.navOne(this[ID], 'templateContent')) ?? this) : null;
             const removedNodes = target?.childNodes;
             host.setContent(this[ID], 'setInnerHTML', markup, '');
             if (typeof globalThis.__syncNamedWindowIds === 'function') {
