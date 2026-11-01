@@ -175,6 +175,16 @@
   pages stayed 38/43, and the cross-frame crashtest still times out. All 69
   offline media checks passed; synthetic PCM held at 40 ms. Live Zoom,
   full WPT and the broader performance gate remain open.
+  Prototypes `87f66a7` and `321f414` deliver child Window load before iframe
+  element load and give each Window independent animation-frame handles.
+  At `b05966edb`, 12 automated animation-frame pages rose from 9/16 to 16/16;
+  two iframe element load pages stayed 7/7. In 31 paired runs, 16,000 frame
+  requests with immediate cancellation took 24 vs 25 ms; the observed resize
+  workload held at 21 ms with all 59 widths, and synthetic PCM held at 41 ms.
+  All 69 offline media checks passed. Resize WPT 007 now reaches the child
+  message handler but the frame parser skips its external classic script;
+  child ResizeObserver and document layout are missing. The cross-frame
+  crashtest still times out. Full WPT, live Zoom and broad performance remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
