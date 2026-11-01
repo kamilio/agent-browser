@@ -5,22 +5,6 @@
     const frameBuffer = Function.prototype.call.bind(Object.getOwnPropertyDescriptor(Object.getPrototypeOf(FrameBytes.prototype), 'buffer').get);
     const frameOffset = Function.prototype.call.bind(Object.getOwnPropertyDescriptor(Object.getPrototypeOf(FrameBytes.prototype), 'byteOffset').get);
     const frameSlice = (bytes, start, end) => new FrameBytes(frameBuffer(bytes), frameOffset(bytes) + start, end - start);
-    const FrameRect = globalThis.DOMRectReadOnly = class DOMRectReadOnly {
-        #x; #y; #width; #height;
-        constructor(x=0,y=0,width=0,height=0) {
-            this.#x = +x; this.#y = +y; this.#width = +width; this.#height = +height;
-        }
-        static fromRect(rect = {}) { return new FrameRect(rect.x, rect.y, rect.width, rect.height); }
-        get x() { return this.#x; }
-        get y() { return this.#y; }
-        get width() { return this.#width; }
-        get height() { return this.#height; }
-        get left() { return Math.min(this.#x,this.#x+this.#width); }
-        get right() { return Math.max(this.#x,this.#x+this.#width); }
-        get top() { return Math.min(this.#y,this.#y+this.#height); }
-        get bottom() { return Math.max(this.#y,this.#y+this.#height); }
-        toJSON() { const {x,y,width,height,top,right,bottom,left}=this; return {x,y,width,height,top,right,bottom,left}; }
-    };
     function frameRotation(value) {
         const degrees = +value;
         if (!Number.isFinite(degrees)) throw new TypeError('Invalid frame rotation');

@@ -305,6 +305,8 @@ pub struct DomState {
     pub viewport_width: f32,
     pub viewport_height: f32,
     pub evaluated_modules: std::collections::BTreeSet<String>,
+    frame_layouts: HashMap<NodeId, LayoutTree>,
+    frame_layout_key: Option<(u64, u32, u32)>,
     inline_edit: Option<(u64, NodeId)>,
     pub cached_layout: Option<(u64, u32, u32, LayoutTree)>,
     pub navigation_history: Vec<(String, String)>,
@@ -507,6 +509,8 @@ impl DomState {
             viewport_width: 1280.0,
             viewport_height: 720.0,
             evaluated_modules: std::collections::BTreeSet::new(),
+            frame_layouts: HashMap::new(),
+            frame_layout_key: None,
             inline_edit: None,
             cached_layout: None,
             navigation_history: vec![(initial_url, "null".to_owned())],
@@ -528,7 +532,14 @@ impl DomState {
         {
             let current = self.tree.revision();
             *revision = current;
-            if self.resize_revision == Some(previous)
+            let frames_unchanged = self.frame_layouts.is_empty() || (
+                self.frame_layout_key == Some((previous, *width, *height)) &&
+                self.frame_layouts.values().all(|frame| frame.ignores_attribute_write(name))
+            );
+            if frames_unchanged && !self.frame_layouts.is_empty() {
+                self.frame_layout_key = Some((current, *width, *height));
+            }
+            if frames_unchanged && self.resize_revision == Some(previous)
                 && *width == self.viewport_width.to_bits()
                 && *height == self.viewport_height.to_bits()
             {
@@ -539,6 +550,68 @@ impl DomState {
 
     pub fn layout(&mut self) -> &LayoutTree {
         self.layout_for_viewport(self.viewport_width, self.viewport_height)
+    }
+
+    fn ensure_frame_layout(&mut self, id: NodeId) -> Option<NodeId> {
+        if self.current_documents.is_empty() {
+            return None;
+        }
+        let doc = self.tree.node_document(id);
+        if !self.frame_containers.contains_key(&doc)
+            || !self.active_event_target(EventTargetId::Node(doc))
+        {
+            return None;
+        }
+        let key = (
+            self.tree.revision(),
+            self.viewport_width.to_bits(),
+            self.viewport_height.to_bits(),
+        );
+        if self.frame_layout_key != Some(key) {
+            self.frame_layouts.clear();
+            self.frame_layout_key = Some(key);
+        }
+        if !self.frame_layouts.contains_key(&doc) {
+            let mut path = Vec::new();
+            let mut current = doc;
+            while !self.frame_layouts.contains_key(&current) {
+                let Some(&(owner, element)) = self.frame_containers.get(&current) else {
+                    break;
+                };
+                path.push((owner, element, current));
+                current = owner;
+            }
+            for (owner, element, child) in path.into_iter().rev() {
+                let parent = if owner == self.tree.root() {
+                    self.layout()
+                } else {
+                    &self.frame_layouts[&owner]
+                };
+                let r = parent.untranslated_rect_of(element);
+                let Some(s) = parent.style_of(element) else {
+                    return None;
+                };
+                if s.display == agent_browser_layout::Display::None
+                    || !parent.boxes.contains_key(&element)
+                {
+                    return None;
+                }
+                let width = (r.width - s.padding.horizontal() - s.border.horizontal()).max(0.);
+                let height = (r.height - s.padding.vertical() - s.border.vertical()).max(0.);
+                let layout = LayoutTree::compute_document(&self.tree, child, width, height);
+                self.frame_layouts.insert(child, layout);
+            }
+        }
+        Some(doc)
+    }
+
+    fn layout_for_node(&mut self, id: NodeId) -> (&DocumentTree, &LayoutTree) {
+        if let Some(doc) = self.ensure_frame_layout(id) {
+            (&self.tree, &self.frame_layouts[&doc])
+        } else {
+            self.layout();
+            (&self.tree, &self.cached_layout.as_ref().unwrap().3)
+        }
     }
 
     pub fn layout_for_viewport(&mut self, width: f32, height: f32) -> &LayoutTree {
@@ -565,6 +638,7 @@ impl DomState {
         self.events.close();
         self.tree.close();
         self.cookies.clear();
+        self.frame_layouts.clear();
         self.frame_containers.clear();
         self.current_documents.clear();
         self.last_event_activity.set(None);
@@ -2176,6 +2250,9 @@ pub fn install_dom_bindings<'js>(
     host.set("frameEventFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         // Evaluate only the embedded factory. Page eval and Function stay subject to the frame's CSP.
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("event_interfaces.js"))
+    })?)?;
+    host.set("frameResizeFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
+        frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("resize_interfaces.js"))
     })?)?;
     host.set("frameTargetFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("event_target.js"))
@@ -5632,7 +5709,7 @@ pub fn install_dom_bindings<'js>(
                 let measured = if let Some((style, size)) = &updated {
                     Some((style, *size))
                 } else {
-                    let layout = dom.layout();
+                    let (_, layout) = dom.layout_for_node(id);
                     layout.styles.get(&id).map(|style| {
                         let r = layout.untranslated_rect_of(id);
                         (style, (r.width, r.height))
@@ -5689,7 +5766,7 @@ pub fn install_dom_bindings<'js>(
                         return Err(throw_dom_err(&ctx, DomError::Closed));
                     }
                     let id = NodeId(raw_id as u64);
-                    let layout = dom.layout();
+                    let (_, layout) = dom.layout_for_node(id);
                     let r = if untranslated.unwrap_or(false) {
                         layout.untranslated_rect_of(id)
                     } else {
@@ -5718,7 +5795,7 @@ pub fn install_dom_bindings<'js>(
                     }
                     let id = NodeId(raw_id as u64);
                     Ok(dom
-                        .layout()
+                        .layout_for_node(id).1
                         .style_of(id)
                         .map_or_else(String::new, |s| s.get_property_value(&prop)))
                 },
@@ -5731,14 +5808,18 @@ pub fn install_dom_bindings<'js>(
             "elementFromPoint",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, x: f64, y: f64| -> JsResult<i64> {
+                move |ctx: Ctx<'_>, doc: u64, x: f64, y: f64| -> JsResult<i64> {
                     let mut dom = st.borrow_mut();
                     if dom.is_closed() {
                         return Err(throw_dom_err(&ctx, DomError::Closed));
                     }
-                    Ok(dom
-                        .layout()
-                        .element_from_point(x as f32, y as f32)
+                    let (tree, layout) = dom.layout_for_node(NodeId(doc));
+                    if NodeId(doc) != tree.root() && (x < 0. || y < 0. ||
+                        x >= f64::from(layout.viewport_width) || y >= f64::from(layout.viewport_height)) {
+                        return Ok(0);
+                    }
+                    Ok(layout.element_from_point(x as f32, y as f32)
+                        .filter(|&id| tree.node_document(id) == NodeId(doc))
                         .map_or(0, |id| id.0 as i64))
                 },
             )?,
@@ -5796,9 +5877,8 @@ pub fn install_dom_bindings<'js>(
                         return Err(throw_dom_err(&ctx, DomError::Closed));
                     }
                     let id = NodeId(raw_id as u64);
-                    dom.layout();
-                    let layout = &dom.cached_layout.as_ref().unwrap().3;
-                    Ok(extract_visible_text_from_node(&dom.tree, layout, id))
+                    let (tree, layout) = dom.layout_for_node(id);
+                    Ok(extract_visible_text_from_node(tree, layout, id))
                 },
             )?,
         )?;

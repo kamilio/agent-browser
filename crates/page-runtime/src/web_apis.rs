@@ -5654,6 +5654,16 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     windowAccessors.window.configurable = windowAccessors.top.configurable = false;
     Object.defineProperties(timerWindow, windowAccessors);
     const frameAccessors = Object.create(null);
+    for (const key of ['DOMRectReadOnly','ResizeObserver','ResizeObserverEntry','ResizeObserverSize']) {
+        Object.defineProperty(frameAccessors, key, {configurable:true,
+            get() {
+                const value = frameResize(frameOf(this))[key];
+                Object.defineProperty(this, key, {configurable:true, writable:true, value});
+                return value;
+            },
+            set(value) { Object.defineProperty(this, key, {configurable:true, writable:true, value}); }
+        });
+    }
     for (const key of ['requestAnimationFrame', 'cancelAnimationFrame']) {
         Object.defineProperty(frameAccessors, key, {configurable:true,
             get() {
@@ -5878,32 +5888,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         if (iframeEl._frameState !== state) return state;
         // A UTF-16 response can contain tags that the UTF-8 preview cannot see.
         const wideEncoding = responseSource !== undefined && frameDoc.characterSet.startsWith('UTF-16');
-        // Parse simple CSS rules from <style> for child button/iframe positioning
-        if (wideEncoding || /<style/i.test(htmlText)) {
-            const styleTags = frameDoc.querySelectorAll('style');
-            let cssTextAll = '';
-            for (let i = 0; i < styleTags.length; i++) {
-                cssTextAll += (styleTags[i].textContent || '') + '\n';
-            }
-            const applyRule = (sel, propsStr) => {
-                try {
-                    const els = frameDoc.querySelectorAll(sel);
-                    for (let i = 0; i < els.length; i++) {
-                        const existing = els[i].getAttribute('style') || '';
-                        els[i].setAttribute('style', propsStr + ';' + existing);
-                    }
-                } catch (_) {}
-            };
-            const ruleRegex = /([a-zA-Z0-9_#.\-\s,]+)\{([^}]+)\}/g;
-            let match;
-            while ((match = ruleRegex.exec(cssTextAll)) !== null) {
-                const selGroup = match[1].trim();
-                const decls = match[2].trim();
-                if (!selGroup.includes(':')) {
-                    applyRule(selGroup, decls);
-                }
-            }
-        }
         const autoEl = (wideEncoding || /autofocus/i.test(htmlText)) ? frameDoc.querySelector('[autofocus]') : null;
         if (autoEl && !state.activeElement) {
             state.activeElement = autoEl;
@@ -5923,12 +5907,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             try { globalThis.__ensureIframeLoaded(f); } catch (_) {}
         }
     };
-    const parsePx = (styleStr, prop, fallback) => {
-        const re = new RegExp('(?:^|;)\\s*' + prop + '\\s*:\\s*(-?\\d+(?:\\.\\d+)?)px', 'i');
-        const m = String(styleStr || '').match(re);
-        return m ? Number(m[1]) : fallback;
-    };
-
     globalThis.__dispatchIframeMouseEvent = function(iframeEl, mType, localX, localY, buttons, modProps, clickCount, parentBaseUrl) {
         if (typeof mType === 'number' && typeof localY === 'string') {
             const origX = mType;
@@ -5946,11 +5924,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         const nestedIframes = state.container.querySelectorAll('iframe');
         for (let i = 0; i < nestedIframes.length; i++) {
             const nf = nestedIframes[i];
-            const st = nf.getAttribute('style') || '';
-            const l = parsePx(st, 'left', 0);
-            const t = parsePx(st, 'top', 0);
-            const w = parsePx(st, 'width', 300);
-            const h = parsePx(st, 'height', 150);
+            const {left:l, top:t, width:w, height:h} = nf.getBoundingClientRect();
             if (localX >= l && localX <= l + w && localY >= t && localY <= t + h) {
                 const ns = globalThis.__ensureIframeLoaded(nf, state.url);
                 const evName = mType === 'mouseMoved' ? 'mousemove' : (mType === 'mousePressed' ? 'mousedown' : (mType === 'mouseReleased' ? 'mouseup' : mType));
@@ -5968,11 +5942,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         let hitChild = candidates[0] || null;
         for (let i = 0; i < candidates.length; i++) {
             const c = candidates[i];
-            const st = c.getAttribute('style') || '';
-            const l = parsePx(st, 'left', 0);
-            const t = parsePx(st, 'top', 0);
-            const w = parsePx(st, 'width', 250);
-            const h = parsePx(st, 'height', 42);
+            const {left:l, top:t, width:w, height:h} = c.getBoundingClientRect();
             if (localX >= l && localX <= l + w && localY >= t && localY <= t + h) {
                 hitChild = c;
                 break;
@@ -6133,45 +6103,57 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
 
     // React 18 & Zoom Web Client Layout Observers + Canvas 2D / WebGL2 Contexts
-    const resizeStates = new WeakMap(), resizeObservers = new Set();
+    const resizeStates = new WeakMap(), resizeObservers = new Map();
     let resizeOrder = 0, resizeRegistrations = 0, pendingIntersections = [];
     function updateResizeDelivery() {
         resizeRegistrations++;
         host.setResizeDelivery(resizeObservers.size || pendingIntersections.length ? deliverObservations : null);
     }
-    const resizeToken = {};
-    class ResizeObserverSize {
-        #inline; #block;
-        constructor(token, i, b) {
-            if (token !== resizeToken) throw new TypeError('Illegal constructor');
-            this.#inline = i; this.#block = b;
+    const pageArray = Array;
+    const resizeOps = {__proto__:null, nodeId:host.rangeNodeId, isElement: target => target instanceof Element,
+        register(observer, callback, win, makeEntry) {
+            const callbackFrame = hasFrameWindow && frameOf(host.callbackWindow(callback));
+            const List = callbackFrame?.html ? messageBuiltins(callbackFrame).Array : pageArray;
+            resizeStates.set(observer, {callback, win, makeEntry, List, targets:new Map(), order:++resizeOrder});
+        },
+        observe(observer, target, id, box) {
+            const {win, targets} = resizeStates.get(observer);
+            if (targets.get(target)?.box === box) return;
+            targets.delete(target);
+            targets.set(target, {id,box});
+            let observers = resizeObservers.get(win);
+            if (!observers) resizeObservers.set(win, observers = new Set());
+            observers.add(observer);
+            updateResizeDelivery();
+        },
+        unobserve(observer, target) {
+            const {targets} = resizeStates.get(observer);
+            if (targets.delete(target) && !targets.size) resizeOps.disconnect(observer);
+        },
+        disconnect(observer) {
+            const {targets, win} = resizeStates.get(observer);
+            targets.clear();
+            const observers = resizeObservers.get(win);
+            if (observers?.delete(observer) && !observers.size) resizeObservers.delete(win);
+            updateResizeDelivery();
         }
-        get inlineSize() { return this.#inline; }
-        get blockSize() { return this.#block; }
+    };
+    const pageResize = ("#, include_str!("resize_interfaces.js"), r#")(resizeOps, null, TypeError, Object.freeze);
+    Object.assign(globalThis, pageResize);
+    const FrameRect = pageResize.DOMRectReadOnly;
+    const frameResizeFactory = host.frameResizeFactory;
+    delete host.frameResizeFactory;
+    function frameResize(frame) {
+        return frame.resize ??= frameResizeFactory(frame.window, frame.documentId)(
+            resizeOps, frame.window, messageBuiltins(frame).TypeError, Object.freeze);
     }
-    class ResizeObserverEntry {
-        #target; #rect; #content; #border; #pixels;
-        constructor(token, target, x, y, w, h, bw, bh, pw, ph, vertical) {
-            if (token !== resizeToken) throw new TypeError('Illegal constructor');
-            const size = (a,b) => Object.freeze([new ResizeObserverSize(token, vertical ? b : a, vertical ? a : b)]);
-            this.#target = target;
-            this.#rect = new FrameRect(x,y,w,h);
-            this.#content = size(w,h); this.#border = size(bw,bh); this.#pixels = size(pw,ph);
-        }
-        get target() { return this.#target; }
-        get contentRect() { return this.#rect; }
-        get contentBoxSize() { return this.#content; }
-        get borderBoxSize() { return this.#border; }
-        get devicePixelContentBoxSize() { return this.#pixels; }
-    }
-    globalThis.ResizeObserverEntry = ResizeObserverEntry;
-    globalThis.ResizeObserverSize = ResizeObserverSize;
-    function deliverObservations() {
+    function deliverResize(frame, observers) {
         let depth = 0;
         for (;;) {
+            if (frame && (!currentFrame(frame) || !connectedFrame(frame))) return;
             let skipped = false, minDepth = Infinity;
             const batch = [];
-            for (const observer of resizeObservers) {
+            for (const observer of observers) {
                 const state = resizeStates.get(observer), active = [];
                 for (const [target, watch] of state.targets) {
                     const [x,y,w,h,bw,bh,vertical,d] = host.resizeBox(watch.id);
@@ -6182,7 +6164,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     const i = vertical ? height : width, b = vertical ? width : height;
                     if (i === watch.inline && b === watch.block) continue;
                     if (d <= depth) { skipped = true; continue; }
-                    const entry = new ResizeObserverEntry(resizeToken,target,x,y,w,h,bw,bh,pw,ph,vertical);
+                    const entry = state.makeEntry(target,x,y,w,h,bw,bh,pw,ph,vertical);
                     active.push({entry,watch,i,b,d});
                 }
                 if (active.length) batch.push({observer,state,active});
@@ -6190,7 +6172,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (!batch.length) {
                 if (skipped) {
                     updateResizeDelivery();
-                    globalThis.dispatchEvent(new ErrorEvent('error', {
+                    (frame?.window ?? globalThis).dispatchEvent(new ErrorEvent('error', {
                         message:'ResizeObserver loop completed with undelivered notifications.', cancelable:true
                     }));
                 }
@@ -6199,7 +6181,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const revision = host.treeRevision(), registrations = resizeRegistrations;
             batch.sort((a,b) => a.state.order - b.state.order);
             for (const {observer,state,active} of batch) {
-                const entries = [];
+                const entries = new state.List();
                 for (const {entry,watch,i,b,d} of active) {
                     if (state.targets.get(entry.target) !== watch) continue;
                     watch.inline = i; watch.block = b;
@@ -6213,6 +6195,39 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
             if (!skipped && registrations === resizeRegistrations && revision === host.treeRevision()) break;
             depth = minDepth;
+            observers = resizeObservers.get(frame?.window ?? null);
+            if (!observers) break;
+        }
+    }
+    function deliverObservations() {
+        const top = resizeObservers.get(null);
+        // Snapshot the rendering documents before author callbacks add observers.
+        // Ancestors render first, then siblings in container tree order.
+        const frames = [];
+        if (resizeObservers.size > (top ? 1 : 0)) {
+            for (const win of resizeObservers.keys()) {
+                if (!win) continue;
+                const path = [];
+                for (let f = frameOf(win); f; f = f.parent) path.push(f.window);
+                frames.push(path.reverse());
+            }
+            frames.sort((a,b) => {
+                let i = 0;
+                while (i < a.length && i < b.length && a[i] === b[i]) i++;
+                if (i === a.length || i === b.length) return a.length - b.length;
+                return host.comparePosition(rangeNodeId(frameOf(a[i]).element),rangeNodeId(frameOf(b[i]).element)) & 4 ? -1 : 1;
+            });
+        }
+        if (top) deliverResize(null, top);
+        for (const path of frames) {
+            const win = path[path.length-1], frame = frameOf(win), observers = resizeObservers.get(win);
+            if (!observers) continue;
+            if (!currentFrame(frame) || !connectedFrame(frame)) {
+                resizeObservers.delete(win);
+                updateResizeDelivery();
+            } else {
+                deliverResize(frame, observers);
+            }
         }
         if (pendingIntersections.length) {
             const tasks = pendingIntersections;
@@ -6221,40 +6236,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             windowTimeout(() => { for (const task of tasks) task(); }, 0);
         }
     }
-    globalThis.ResizeObserver = class ResizeObserver {
-        constructor(callback) {
-            if (typeof callback !== 'function') throw new TypeError('Expected a ResizeObserver callback');
-            resizeStates.set(this, {callback, targets:new Map(), order:++resizeOrder});
-        }
-        observe(target, options = {}) {
-            if (!(target instanceof Element)) throw new TypeError('Expected an Element');
-            const id = host.rangeNodeId(target);
-            const value = options?.box;
-            const box = value === undefined ? 'content-box' : `${value}`;
-            if (box !== 'content-box' && box !== 'border-box' && box !== 'device-pixel-content-box')
-                throw new TypeError('Invalid ResizeObserver box');
-            const targets = resizeStates.get(this).targets;
-            if (targets.get(target)?.box === box) return;
-            targets.delete(target);
-            targets.set(target, {id, box});
-            resizeObservers.add(this);
-            updateResizeDelivery();
-        }
-        unobserve(target) {
-            if (!(target instanceof Element)) throw new TypeError('Expected an Element');
-            const targets = resizeStates.get(this).targets;
-            if (targets.delete(target) && !targets.size) {
-                resizeObservers.delete(this);
-                updateResizeDelivery();
-            }
-        }
-        disconnect() {
-            resizeStates.get(this).targets.clear();
-            resizeObservers.delete(this);
-            updateResizeDelivery();
-        }
-    };
-
     globalThis.IntersectionObserver = class IntersectionObserver {
         constructor(callback, options = {}) {
             this._callback = callback;

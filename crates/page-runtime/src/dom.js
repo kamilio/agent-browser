@@ -2122,8 +2122,10 @@
             let [x, y, width, height] = host.getBoxRect(this[ID]);
             const pos = host.getComputedProperty(this[ID], 'position');
             if (pos !== 'fixed' && this.localName !== 'html') {
-                x -= Number(globalThis.__viewportScrollX || 0);
-                y -= Number(globalThis.__viewportScrollY || 0);
+                if ((globalThis.__viewportScrollX || globalThis.__viewportScrollY) && this.ownerDocument === docObj) {
+                    x -= Number(globalThis.__viewportScrollX || 0);
+                    y -= Number(globalThis.__viewportScrollY || 0);
+                }
                 let cur = this.parentElement;
                 while (cur && cur.localName !== 'html' && cur.localName !== 'body') {
                     x -= Number(cur._scrollLeft || 0);
@@ -4177,17 +4179,20 @@
             return event;
         }
         elementFromPoint(x, y) {
-            if (this !== docObj) return null;
             const cx = Number(x);
             const cy = Number(y);
             if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
+            if (this !== docObj) {
+                if (!streamForDocument(this)) return null;
+                return wrapNode(host.elementFromPoint(this[ID], cx, cy));
+            }
             const sx = Number(globalThis.__viewportScrollX || 0);
             const sy = Number(globalThis.__viewportScrollY || 0);
-            const hitScrolled = wrapNode(host.elementFromPoint(cx + sx, cy + sy));
+            const hitScrolled = wrapNode(host.elementFromPoint(this[ID], cx + sx, cy + sy));
             if (hitScrolled && hitScrolled.localName !== 'html' && hitScrolled.localName !== 'body') {
                 return hitScrolled;
             }
-            const hitUnscrolled = wrapNode(host.elementFromPoint(cx, cy));
+            const hitUnscrolled = wrapNode(host.elementFromPoint(this[ID], cx, cy));
             return hitUnscrolled || hitScrolled;
         }
         elementsFromPoint(x, y) {

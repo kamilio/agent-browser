@@ -622,13 +622,17 @@ impl DocumentTree {
     }
 
     pub fn document_style_elements(&self) -> Vec<NodeId> {
+        self.style_elements_in(self.root)
+    }
+
+    pub fn style_elements_in(&self, document: NodeId) -> Vec<NodeId> {
         let mut ids: Vec<_> = self
             .style_nodes
             .iter()
             .copied()
             .filter(|&id| {
                 self.get(id).is_ok_and(|n| n.qualified_name() == "style")
-                    && self.contains(self.root, id)
+                    && self.contains(document, id)
             })
             .collect();
         ids.sort_unstable_by(|&a, &b| {
@@ -2869,7 +2873,11 @@ impl DocumentTree {
     }
 
     pub fn document_element(&self) -> Result<Option<NodeId>, DomError> {
-        Ok(self.get(self.root)?.children.iter().copied().find(|&id| {
+        self.document_element_in(self.root)
+    }
+
+    pub fn document_element_in(&self, document: NodeId) -> Result<Option<NodeId>, DomError> {
+        Ok(self.get(document)?.children.iter().copied().find(|&id| {
             self.nodes
                 .get(&id)
                 .is_some_and(|n| n.kind == NodeKind::Element)

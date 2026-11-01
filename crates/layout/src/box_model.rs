@@ -77,12 +77,15 @@ fn shift_subtree(
 
 impl LayoutTree {
     pub fn compute(tree: &DocumentTree, viewport_width: f32, viewport_height: f32) -> Self {
+        Self::compute_document(tree, tree.root(), viewport_width, viewport_height)
+    }
+
+    pub fn compute_document(tree: &DocumentTree, root: NodeId, viewport_width: f32, viewport_height: f32) -> Self {
         let (styles, attribute_dependencies, stylesheet) =
-            compute_layout_styles(tree, viewport_width, viewport_height);
-        let intrinsic = measure_intrinsic_widths(tree, &styles);
+            compute_layout_styles(tree, root, viewport_width, viewport_height);
+        let intrinsic = measure_intrinsic_widths(tree, root, &styles);
         let mut boxes = BTreeMap::new();
         let mut paint_order = Vec::new();
-        let root = tree.root();
 
         layout_node(
             tree,
@@ -135,12 +138,13 @@ impl LayoutTree {
 
         let untranslated_boxes = crate::translation::apply_translations(
             tree,
+            root,
             &styles,
             &mut boxes,
             viewport_width,
             viewport_height,
         );
-        let paint_order = stacking_paint_order(tree, &styles);
+        let paint_order = stacking_paint_order(tree, root, &styles);
 
         Self {
             viewport_width,
@@ -292,9 +296,10 @@ impl LayoutTree {
 // never escape its containing context. Text uses the same order for painting.
 fn stacking_paint_order(
     tree: &DocumentTree,
+    root: NodeId,
     styles: &BTreeMap<NodeId, ComputedStyle>,
 ) -> Vec<NodeId> {
-    let mut pending = vec![(tree.root(), Vec::<(i32, usize)>::new())];
+    let mut pending = vec![(root, Vec::<(i32, usize)>::new())];
     let mut entries = Vec::new();
     let mut tree_order = 0usize;
     while let Some((id, mut context)) = pending.pop() {
@@ -1073,7 +1078,7 @@ pub(crate) fn intrinsic_element_media_size(node: &agent_browser_dom::DocumentNod
         }
         return (attr_w.unwrap_or(0.0), attr_h.unwrap_or(0.0));
     }
-    if node.tag_name == "canvas" {
+    if matches!(node.tag_name.as_str(), "canvas" | "iframe") {
         let w = node
             .get_attribute("width")
             .and_then(|v| v.trim_end_matches("px").trim().parse::<f32>().ok())

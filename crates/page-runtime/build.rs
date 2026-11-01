@@ -17,6 +17,7 @@ fn main() {
         "message_ports.js",
         "abort_interfaces.js",
         "video_frame.js",
+        "resize_interfaces.js",
         "structured_clone.js",
     ] {
         println!("cargo:rerun-if-changed=src/{path}");

@@ -36,6 +36,7 @@ fn in_flow(style: Option<&ComputedStyle>) -> bool {
 
 pub(crate) fn measure_intrinsic_widths(
     tree: &DocumentTree,
+    root: NodeId,
     styles: &BTreeMap<NodeId, ComputedStyle>,
 ) -> BTreeMap<NodeId, IntrinsicWidths> {
     fn measure(
@@ -139,7 +140,7 @@ pub(crate) fn measure_intrinsic_widths(
         size
     }
     let mut result = BTreeMap::new();
-    measure(tree, tree.root(), styles, &mut result, false);
+    measure(tree, root, styles, &mut result, false);
     result
 }
 

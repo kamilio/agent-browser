@@ -1126,3 +1126,73 @@ fn frame_classic_scripts_distinguish_fetch_errors_from_muted_script_errors() {
     "#, "muted.js", TIMEOUT).unwrap();
     assert_eq!(trace, "error:image,error:cors,Script error.||0|0|true,load:opaque");
 }
+
+#[test]
+fn observers_use_frame_styles_viewports_and_document_order() {
+    let mut page = page("<style>.probe {width:999px}</style><iframe></iframe><iframe></iframe>");
+    page.evaluate(r#"
+        const seen = [], frameset = Array.from(document.querySelectorAll('iframe'));
+        for (const [i, f] of frameset.entries()) {
+            f.style.cssText = 'width:200px; height:80px; padding:3px; border:2px solid';
+            f.srcdoc = '<style>:root .probe {width:50%;height:10vh} body:has([data-wide]) .probe {width:75%}</style><div class=probe></div>';
+        }
+        for (const [i, f] of [...frameset.entries()].reverse()) {
+            const w = f.contentWindow, el = w.document.querySelector('.probe');
+            if (el.hasAttribute('style')) throw Error('copied stylesheet into inline style');
+            if (w.document.elementFromPoint(5, 4) !== el) throw Error("child hit test");
+            new w.ResizeObserver(entries => {
+                const e = entries[0];
+                if (!(entries instanceof Array && e instanceof w.ResizeObserverEntry &&
+                    e.contentRect instanceof w.DOMRectReadOnly && e.borderBoxSize[0] instanceof w.ResizeObserverSize &&
+                    !(e instanceof ResizeObserverEntry))) { seen.push('wrong realm'); return; }
+                seen.push([i,e.contentRect.width,e.contentRect.height,el.offsetWidth].join(':'));
+            }).observe(el);
+        }
+    "#, "observers.js", TIMEOUT).unwrap();
+    let frame = Duration::from_millis(16);
+    page.advance_timers(frame, TIMEOUT).unwrap();
+    page.evaluate(
+        "frameset[0].contentDocument.body.firstElementChild.setAttribute('data-wide','')",
+        "resize.js",
+        TIMEOUT,
+    )
+    .unwrap();
+    page.advance_timers(frame, TIMEOUT).unwrap();
+    page.evaluate(
+        "frameset[1].remove();frameset[0].style.width='240px'",
+        "container.js",
+        TIMEOUT,
+    )
+    .unwrap();
+    page.advance_timers(frame, TIMEOUT).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("seen.join()", "seen.js", TIMEOUT)
+            .unwrap(),
+        "0:100:8:100,1:100:8:100,0:150:8:150,0:180:8:180"
+    );
+}
+
+#[test]
+fn nested_frame_geometry_uses_the_content_viewport_and_stops_at_detached_frames() {
+    let mut page = page("<style>p {width:999px}</style><iframe></iframe>");
+    let result = page
+        .evaluate_to_string(
+            r#"
+        const f = document.querySelector('iframe');
+        f.style.width = '400px';
+        const d = f.contentDocument, inner = d.createElement('iframe');
+        inner.style.cssText = 'width:50%;height:50px;border:4px solid';
+        inner.srcdoc = '<style>p {width:50vw;height:50vh}</style><p>content</p>';
+        d.body.append(inner);
+        const p = inner.contentDocument.querySelector('p'), widths = [p.offsetWidth,p.offsetHeight];
+        f.style.width = '160px';
+        widths.push(p.offsetWidth, p.offsetHeight);
+        f.remove(); widths.push(p.offsetWidth, p.offsetHeight);
+        widths.join()
+    "#,
+            "nested-geometry.js",
+            TIMEOUT,
+        )
+        .unwrap();
+    assert_eq!(result, "100,25,40,25,0,0");
+}

@@ -538,15 +538,16 @@ pub fn compute_styles_with_viewport(
     viewport_w: f32,
     viewport_h: f32,
 ) -> BTreeMap<NodeId, ComputedStyle> {
-    compute_layout_styles(tree, viewport_w, viewport_h).0
+    compute_layout_styles(tree, tree.root(), viewport_w, viewport_h).0
 }
 
 pub(crate) fn compute_layout_styles(
     tree: &DocumentTree,
+    root: NodeId,
     viewport_w: f32,
     viewport_h: f32,
 ) -> (BTreeMap<NodeId, ComputedStyle>, BTreeSet<String>, StylesheetIndex) {
-    let rules = collect_stylesheet_rules(tree, viewport_w, viewport_h);
+    let rules = parse_document_sheets(stylesheet_texts(tree, root), viewport_w, viewport_h, coarse_pointer(tree));
     let mut metadata = BTreeSet::new();
     for rule in &rules {
         if rule.selector.contains('[')
@@ -559,7 +560,6 @@ pub(crate) fn compute_layout_styles(
     }
     let index = StylesheetIndex::build(rules);
     let mut styles = BTreeMap::new();
-    let root = tree.root();
     compute_node_style_recursive(tree, root, None, &index, viewport_w, viewport_h, &mut styles);
     (styles, metadata, index)
 }
@@ -620,7 +620,7 @@ impl FocusStyles {
         height: f32,
     ) -> bool {
         let media = (width.to_bits(), height.to_bits(), coarse_pointer(tree));
-        let sheets: Vec<_> = stylesheet_texts(tree).collect();
+        let sheets: Vec<_> = stylesheet_texts(tree, tree.root()).collect();
         if self.media != media
             || !sheets
                 .iter()
@@ -715,8 +715,8 @@ fn rendered_for_focus(
     inherited.is_some_and(|style| style.visibility == Visibility::Visible)
 }
 
-fn stylesheet_texts(tree: &DocumentTree) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
-    tree.document_style_elements().into_iter().filter_map(|id| {
+fn stylesheet_texts(tree: &DocumentTree, document: NodeId) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
+    tree.style_elements_in(document).into_iter().filter_map(|id| {
         let style = tree.get(id).ok()?;
         let mut p = style.parent;
         while let Some(parent) = p {
@@ -764,10 +764,6 @@ fn parse_document_sheets<S: AsRef<str>>(
         );
     }
     rules
-}
-
-fn collect_stylesheet_rules(tree: &DocumentTree, width: f32, height: f32) -> Vec<CssRule> {
-    parse_document_sheets(stylesheet_texts(tree), width, height, coarse_pointer(tree))
 }
 
 fn split_top_level_commas(input: &str) -> Vec<&str> {
@@ -1394,7 +1390,7 @@ fn default_style_for_tag(tag: &str, parent_style: Option<&ComputedStyle>) -> Com
         "span" | "a" | "strong" | "em" | "b" | "i" | "code" | "label" | "small" | "sub"
         | "sup" | "abbr" | "acronym" | "cite" | "dfn" | "kbd" | "mark" | "q" | "s" | "samp"
         | "time" | "tt" | "u" | "var" | "del" | "ins" | "big" | "font" | "bdi" | "bdo"
-        | "wbr" | "ruby" | "rt" | "rp" => Display::Inline,
+        | "wbr" | "ruby" | "rt" | "rp" | "iframe" => Display::Inline,
         "button" | "input" | "select" | "textarea" | "img" => Display::InlineBlock,
         "table" => Display::Table,
         "tr" => Display::TableRow,

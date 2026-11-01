@@ -1122,7 +1122,7 @@ fn matches_simple(
             }
         }
         SimpleSelector::Pseudo(name) => match name.as_str() {
-            "root" => tree.document_element().ok().flatten() == Some(element),
+            "root" => tree.document_element_in(tree.node_document(element)).ok().flatten() == Some(element),
             "scope" => {
                 if tree
                     .get(scope_root)
@@ -1130,7 +1130,8 @@ fn matches_simple(
                 {
                     element == scope_root
                 } else {
-                    tree.document_element().ok().flatten() == Some(element)
+                    tree.get(scope_root).is_ok_and(|n| n.kind == NodeKind::Document)
+                        && tree.document_element_in(scope_root).ok().flatten() == Some(element)
                 }
             }
             "empty" => node.children.iter().all(|&cid| {

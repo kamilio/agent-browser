@@ -65,6 +65,7 @@ fn translation(raw: &str, rect: Rect, font_size: f32, vw: f32, vh: f32) -> Optio
 
 pub(crate) fn apply_translations(
     tree: &DocumentTree,
+    root: NodeId,
     styles: &BTreeMap<NodeId, ComputedStyle>,
     boxes: &mut BTreeMap<NodeId, Rect>,
     viewport_width: f32,
@@ -73,7 +74,7 @@ pub(crate) fn apply_translations(
     // Preserve original boxes only for nodes that actually move. Offsets and
     // normal flow must not change merely because an element is translated.
     let mut original = BTreeMap::new();
-    let mut pending = vec![(tree.root(), 0.0f32, 0.0f32)];
+    let mut pending = vec![(root, 0.0f32, 0.0f32)];
     while let Some((id, mut dx, mut dy)) = pending.pop() {
         let Ok(node) = tree.get(id) else {
             continue;
