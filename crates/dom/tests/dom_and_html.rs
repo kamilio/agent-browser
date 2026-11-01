@@ -1367,7 +1367,7 @@ fn rustdoc_line_number_anchor_detection_works() {
         None,
     )
     .unwrap();
-    let a12 = DocumentQueries::query_selector(&tree, tree.root(), "#12")
+    let a12 = DocumentQueries::get_element_by_id(&tree, tree.root(), "12")
         .unwrap()
         .unwrap();
     let other = DocumentQueries::query_selector(&tree, tree.root(), "#other")

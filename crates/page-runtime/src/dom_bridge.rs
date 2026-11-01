@@ -1494,6 +1494,7 @@ fn throw_dom_err(ctx: &Ctx<'_>, err: DomError) -> JsError {
     match err {
         DomError::InvalidState(msg) => Exception::throw_dom(ctx, "InvalidStateError", &msg),
         DomError::IndexSize(msg) => Exception::throw_dom(ctx, "IndexSizeError", &msg),
+        DomError::SyntaxError(msg) => Exception::throw_dom(ctx, "SyntaxError", &msg),
         DomError::Namespace(msg) => Exception::throw_dom(ctx, "NamespaceError", &msg),
         DomError::HierarchyRequest(msg) => Exception::throw_dom(ctx, "HierarchyRequestError", &msg),
         DomError::NotFound(msg) => Exception::throw_dom(ctx, "NotFoundError", &msg),

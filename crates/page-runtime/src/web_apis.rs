@@ -5249,7 +5249,21 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return typeof propOrCond === 'string' && propOrCond.length > 0 && typeof val === 'string' && val.length > 0;
         },
         escape(ident) {
-            return String(ident ?? '').replace(/[^a-zA-Z0-9_-]/g, (c) => '\\' + c);
+            if (arguments.length === 0) throw new TypeError('CSS.escape requires an identifier');
+            const value = `${ident}`;
+            let result = '', start = 0;
+            for (let i = 0; i < value.length; ++i) {
+                const c = value.charCodeAt(i);
+                if (c >= 128 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c === 95) continue;
+                const digit = c >= 48 && c <= 57;
+                if (digit && i > 0 && (i !== 1 || value[0] !== '-') || c === 45 && value.length !== 1) continue;
+                result += value.slice(start, i);
+                if (c === 0) result += '\uFFFD';
+                else if (digit || c < 32 || c === 127) result += '\\' + c.toString(16) + ' ';
+                else result += '\\' + value[i];
+                start = i + 1;
+            }
+            return start ? result + value.slice(start) : value;
         },
     };
     globalThis.matchMedia = (query) => {

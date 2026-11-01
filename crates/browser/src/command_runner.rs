@@ -755,7 +755,7 @@ impl CommandRunner {
                         let node = tree.get(node_id).ok()?;
                         if let Some(id) = node.get_attribute("id") {
                             if !id.is_empty() {
-                                return Some(format!("#{id}"));
+                                return Some(agent_browser_dom::selectors::id_selector(id));
                             }
                         }
                         if let Some(name) = node.get_attribute("name") {

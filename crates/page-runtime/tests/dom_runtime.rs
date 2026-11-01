@@ -469,6 +469,38 @@ fn replace_children_preserves_the_destination_on_failure_and_owns_its_temporary_
 }
 
 #[test]
+fn escaped_ids_round_trip_and_shadow_id_lookup_stays_in_its_tree() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<main><b id='12.a'></b></main>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const host = document.querySelector('main'), light = host.firstChild;
+        const shadow = host.attachShadow({mode:'open'}), inner = document.createElement('div');
+        shadow.appendChild(inner);
+        const nested = inner.attachShadow({mode:'closed'}), hidden = document.createElement('b');
+        hidden.id = light.id;
+        nested.appendChild(hidden);
+        if (shadow.getElementById(light.id) !== null) throw Error('crossed tree boundary');
+        const item = document.createElement('i');
+        item.id = light.id;
+        inner.appendChild(item);
+        if (shadow.getElementById(item.id) !== item || document.querySelector('#' + CSS.escape(light.id)) !== light)
+            throw Error('wrong element with the same ID');
+        const alias = document.createElement('span');
+        alias.setAttributeNS('urn:alias', 'id', light.id);
+        if (alias.matches('#' + CSS.escape(light.id))) throw Error('namespaced attribute used as ID');
+        for (const invalid of ['#12', '.-1', '#-', '#x\\\ny']) {
+            try { light.matches(invalid); throw Error('accepted ' + invalid); }
+            catch (e) { if (!(e instanceof DOMException) || e.name !== 'SyntaxError') throw e; }
+        }
+    "#).unwrap();
+}
+
+#[test]
 fn replace_children_preserves_shadow_and_light_siblings_and_runs_scripts_after_the_record() {
     let mut page = PageRuntime::from_html(
         default_limits(),

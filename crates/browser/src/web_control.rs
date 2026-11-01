@@ -372,7 +372,7 @@ impl WatchableBrowserSession {
                         let sel = if let Some(id) = dom_node.get_attribute("id")
                             && !id.is_empty()
                         {
-                            format!("#{id}")
+                            agent_browser_dom::selectors::id_selector(id)
                         } else {
                             normalized_ref.clone()
                         };

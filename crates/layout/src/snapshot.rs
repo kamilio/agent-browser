@@ -2786,12 +2786,12 @@ pub fn generate_playwright_locator(
             }
         }
     }
-    if let Some(id) = node
-        .get_attribute("id")
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        let expr = format!("locator('#{}')", id.replace('\'', "\\'"));
+    if let Some(id) = node.get_attribute("id").filter(|s| !s.is_empty()) {
+        let selector = agent_browser_dom::selectors::id_selector(id);
+        let expr = format!(
+            "locator('{}')",
+            selector.replace('\\', "\\\\").replace('\'', "\\'")
+        );
         if let Some(res) = check_unique(&expr, "id") {
             return Some(res);
         }

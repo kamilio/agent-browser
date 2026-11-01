@@ -212,6 +212,27 @@ pub fn parse_selector_list(input: &str) -> Result<Vec<ComplexSelector>, DomError
     Ok(list)
 }
 
+/// Generate a selector for automation locators from a nonempty element ID.
+pub fn id_selector(id: &str) -> String {
+    use std::fmt::Write;
+    let mut selector = String::with_capacity(id.len() + 1);
+    selector.push('#');
+    for (i, ch) in id.char_indices() {
+        if ch.is_ascii_digit() && (i == 0 || (i == 1 && id.starts_with('-')))
+            || ch.is_ascii_control()
+        {
+            write!(selector, "\\{:x} ", ch as u32).unwrap();
+        } else {
+            if ch.is_ascii() && !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' && id != "-")
+            {
+                selector.push('\\');
+            }
+            selector.push(ch);
+        }
+    }
+    selector
+}
+
 pub fn selector_specificity(selector: &str) -> Result<Specificity, DomError> {
     let list = parse_selector_list(selector)?;
     Ok(max_specificity(&list))
@@ -429,17 +450,43 @@ impl<'a> SelectorParser<'a> {
     }
 
     fn parse_identifier(&mut self) -> Result<String, DomError> {
+        let input = &self.input.as_bytes()[self.pos..];
+        if matches!(input.first(), Some(b'0'..=b'9'))
+            || input.first() == Some(&b'-')
+                && !input.get(1).is_some_and(|b| {
+                    b.is_ascii_alphabetic() || matches!(b, b'_' | b'-' | b'\\' | 0 | 128..=255)
+                })
+        {
+            return Err(DomError::SyntaxError(
+                "Expected CSS identifier in selector".to_owned(),
+            ));
+        }
         let mut out = String::new();
-        while let Some(ch) = self.peek() {
-            if ch == '\\' {
-                self.next_char();
-                let escaped = self.parse_escape()?;
-                out.push(escaped);
-            } else if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || !ch.is_ascii() {
-                self.next_char();
-                out.push(ch);
-            } else {
-                break;
+        loop {
+            let start = self.pos;
+            let bytes = self.input.as_bytes();
+            while let Some(&b) = bytes.get(self.pos) {
+                if !(b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | 128..=255)) {
+                    break;
+                }
+                self.pos += 1;
+            }
+            out.push_str(&self.input[start..self.pos]);
+            match bytes.get(self.pos) {
+                Some(b'\\') => {
+                    self.pos += 1;
+                    if matches!(self.peek(), Some('\n' | '\r' | '\x0c')) {
+                        return Err(DomError::SyntaxError(
+                            "Unexpected newline in identifier".to_owned(),
+                        ));
+                    }
+                    out.push(self.parse_escape()?);
+                }
+                Some(0) => {
+                    self.pos += 1;
+                    out.push('\u{FFFD}');
+                }
+                _ => break,
             }
         }
         if out.is_empty() {
@@ -467,9 +514,12 @@ impl<'a> SelectorParser<'a> {
                 }
             }
             if let Some(ws) = self.peek()
-                && ws.is_ascii_whitespace()
+                && matches!(ws, ' ' | '\r' | '\n' | '\t' | '\x0c')
             {
                 self.next_char();
+                if ws == '\r' && self.peek() == Some('\n') {
+                    self.next_char();
+                }
             }
             if hex == 0 || (0xD800..=0xDFFF).contains(&hex) || hex > 0x10FFFF {
                 Ok('\u{FFFD}')
@@ -477,7 +527,7 @@ impl<'a> SelectorParser<'a> {
                 Ok(char::from_u32(hex).unwrap_or('\u{FFFD}'))
             }
         } else {
-            Ok(first)
+            Ok(if first == '\0' { '\u{FFFD}' } else { first })
         }
     }
 
@@ -1022,7 +1072,10 @@ fn matches_simple(
                 &node.tag_name == tag
             }
         }
-        SimpleSelector::Id(id) => node.get_attribute("id") == Some(id.as_str()),
+        SimpleSelector::Id(id) => node.attribute_index_ns(None, "id").is_some_and(|index| {
+            node.attributes[index].1 == *id
+                && tree.attribute_unpaired_units(element, index).is_none()
+        }),
         SimpleSelector::Class(class) => {
             let Some(attr) = node.get_attribute("class") else {
                 return false;

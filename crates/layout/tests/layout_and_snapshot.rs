@@ -494,6 +494,25 @@ fn decodes_png_gif_jpeg_svg_images_and_computes_intrinsic_img_layout() {
 }
 
 #[test]
+fn generated_id_locators_round_trip_css_and_locator_string_escapes() {
+    use agent_browser_layout::{
+        generate_playwright_locator, parse_target_locator, resolve_target_locator,
+    };
+    let tree = parse_html_document("<span id=\"-0.a'\\ 🌱\"></span>", "about:blank", None).unwrap();
+    let element = DocumentQueries::query_selector(&tree, tree.root(), "span")
+        .unwrap()
+        .unwrap();
+    let layout = LayoutTree::compute(&tree, 800.0, 600.0);
+    let generated = generate_playwright_locator(&tree, &layout, element).unwrap();
+    assert_eq!(generated.strategy, "id");
+    let locator = parse_target_locator(&generated.locator).unwrap().unwrap();
+    assert_eq!(
+        resolve_target_locator(&tree, &layout, &locator).unwrap(),
+        [element]
+    );
+}
+
+#[test]
 fn semantic_target_locators_and_html_aria_table_extraction_work() {
     use agent_browser_layout::{extract_tables, parse_target_locator, resolve_target_locator};
 
