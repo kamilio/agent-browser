@@ -174,6 +174,69 @@ mod script_metrics_tests {
     }
 }
 
+#[cfg(test)]
+mod abort_tests {
+    use super::*;
+
+    #[test]
+    fn dependent_signal_lifetime_follows_its_abort_listeners() {
+        let timeout = Duration::from_secs(2);
+        let mut page = PageRuntime::from_html(
+            Limits {
+                memory_bytes: 24 << 20,
+                stack_bytes: 512 << 10,
+                source_bytes: 1 << 20,
+            },
+            "<body></body>",
+            "https://signals.test/",
+            None,
+        )
+        .unwrap();
+        page.evaluate(
+            r#"
+            const root = new AbortController(), log = [], listener = () => log.push('kept');
+            const orphan = (() => {
+                const source = new AbortController().signal;
+                return [AbortSignal.any([source]), new WeakRef(source)];
+            })();
+            const refs = (() => {
+                const mid = AbortSignal.any([root.signal]), leaf = AbortSignal.any([mid]);
+                const removed = AbortSignal.any([mid]), cleared = AbortSignal.any([mid]);
+                leaf.addEventListener('abort', listener);
+                removed.addEventListener('abort', listener);
+                removed.removeEventListener('abort', listener);
+                cleared.onabort = listener; cleared.onabort = null;
+                return [mid, leaf, removed, cleared].map(s => new WeakRef(s));
+            })();
+        "#,
+            "signal-lifetime.js",
+            timeout,
+        )
+        .unwrap();
+        page.engine.as_ref().unwrap().runtime.run_gc();
+        page.evaluate(
+            r#"
+            if (orphan[1].deref() || AbortSignal.any([orphan[0]]).aborted)
+                throw Error('dependent retained its unreachable source');
+            if (refs.map(r => !!r.deref()).join() !== 'false,true,false,false')
+                throw Error('retained signals: ' + refs.map(r => !!r.deref()));
+            root.abort();
+            if (log.join() !== 'kept') throw Error('observed signal lost');
+        "#,
+            "signal-lifetime.js",
+            timeout,
+        )
+        .unwrap();
+        page.engine.as_ref().unwrap().runtime.run_gc();
+        page.evaluate(
+            "if (refs[1].deref()) throw Error('source retained aborted signal')",
+            "signal-lifetime.js",
+            timeout,
+        )
+        .unwrap();
+    }
+}
+
 /// A single-thread-owned page. Only its cancellation handle crosses threads.
 pub struct PageRuntime {
     engine: Option<Engine>,

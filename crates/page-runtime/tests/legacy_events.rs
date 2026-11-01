@@ -58,3 +58,39 @@ fn legacy_events_initialize_and_allow_client_navigation_to_cancel_default_activa
     )
     .unwrap();
 }
+
+#[test]
+fn abort_handler_replacement_keeps_its_position_and_registration_identity() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<body></body>",
+        "https://events.example/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
+        const signal = new AbortController().signal, log = [];
+        function cb(e) { log.push(this === signal ? 'cb' : 'wrong target'); return false; }
+        signal.onabort = () => log.push('old');
+        signal.addEventListener('abort', () => log.push('middle'));
+        signal.addEventListener('abort', cb);
+        signal.onabort = cb;
+        const fire = () => signal.dispatchEvent(new Event('abort', {cancelable:true}));
+        if (fire() || log.join() !== 'cb,middle,cb') throw Error('replacement: ' + log);
+        signal.removeEventListener('abort', cb);
+        log.length = 0;
+        if (fire() || log.join() !== 'cb,middle') throw Error('listener removal: ' + log);
+        signal.onabort = null;
+        log.length = 0;
+        if (!fire() || log.join() !== 'middle') throw Error('handler removal: ' + log);
+        "#,
+        "abort-handler.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+}

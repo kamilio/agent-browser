@@ -418,6 +418,14 @@
     host.makeChildTarget = (frame, errors) => childTargetFactory(frame.window, frame.documentId)(targetOps, frame.window, frame, errors);
 
     // Host messages arrive as newly initialized events. Public dispatch validates its argument first.
+    host.fireAbort = (signal, EventClass) => {
+        const listeners = signal[JS_LISTENERS], list = listeners?.get('abort');
+        if (!list?.length) return;
+        const event = new EventClass('abort'), st = event[EV_STATE];
+        st.isTrusted = true;
+        st.target = signal;
+        dispatchJsListeners(signal, event, st, listeners, list);
+    };
     host.dispatchMessage = (target, event) => {
         const id = target === eventWindow ? 0 : target[ID];
         return id === undefined ? dispatchJsTarget(target, event, event[EV_STATE]) : dispatchOnTarget(id, event);
@@ -427,11 +435,14 @@
         const listeners = selfObj[JS_LISTENERS];
         if (st.type === 'error' && (frameWindows.has(selfObj) || workerErrors.has(selfObj)))
             return dispatchGlobalError(selfObj, listeners, event, st);
-        let list = listeners?.get(st.type);
+        const list = listeners?.get(st.type);
         if (!list?.length) {
             st.stopped = st.immediate = false;
             return !st.canceled;
         }
+        return dispatchJsListeners(selfObj, event, st, listeners, list);
+    }
+    function dispatchJsListeners(selfObj, event, st, listeners, list) {
         st.currentTarget = selfObj;
         st.eventPhase = 2;
         st.dispatching = true;

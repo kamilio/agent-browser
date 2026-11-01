@@ -54086,6 +54086,32 @@ static const JSCFunctionListEntry js_symbol_funcs[] = {
     JS_PROP_SYMBOL_DEF("asyncDispose", JS_ATOM_Symbol_asyncDispose, 0),
 };
 
+/* Embedding only: DOM ordered weak sets. Snapshot live keys without invoking JS. */
+JSValue JS_GetWeakSetKeys(JSContext *ctx, JSValueConst set)
+{
+    JSMapState *s = JS_GetOpaque2(ctx, set, JS_CLASS_WEAKSET);
+    struct list_head *el;
+    if (!s)
+        return JS_EXCEPTION;
+    JSValue array = JS_NewArray(ctx);
+    if (JS_IsException(array) || !s->record_count)
+        return array;
+    JSObject *p = JS_VALUE_GET_OBJ(array);
+    if (expand_fast_array(ctx, p, s->record_count)) {
+        JS_FreeValue(ctx, array);
+        return JS_EXCEPTION;
+    }
+    uint32_t n = 0;
+    list_for_each(el, &s->records) {
+        JSMapRecord *mr = list_entry(el, JSMapRecord, link);
+        assert(!mr->empty); /* weak sets have no active JS iterators */
+        p->u.array.u.values[n++] = js_dup(mr->key);
+    }
+    p->u.array.count = n;
+    p->prop[0].u.value = JS_NewUint32(ctx, n);
+    return array;
+}
+
 /* Set/Map/WeakSet/WeakMap */
 
 #define MAGIC_SET (1 << 0)

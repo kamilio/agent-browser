@@ -726,3 +726,52 @@ fn inserted_frame_scripts_respect_sandbox_ancestors_and_stale_documents() {
     )
     .unwrap();
 }
+
+#[test]
+fn frame_abort_methods_share_signal_state_and_keep_the_event_realm() {
+    let mut page = page("<iframe></iframe>");
+    page.evaluate(r#"
+        const w = frames[0], C = w.AbortController, S = w.AbortSignal, E = w.Event;
+        const c = new C(), reason = {}, seen = [];
+        const child = S.any([c.signal]), parent = AbortSignal.any([child]);
+        child.onabort = e => seen.push(e instanceof E && e.isTrusted && e.target === child);
+        parent.onabort = e => seen.push(e instanceof Event && !(e instanceof E));
+        w.Event = w.AbortSignal = w.AbortController = null;
+        AbortController.prototype.abort.call(c, reason);
+        if (seen.join() !== 'true,true' || child.reason !== reason) throw Error('wrong events: ' + seen);
+        try { S.prototype.throwIfAborted.call(parent); throw Error('did not throw'); }
+        catch (e) { if (e !== reason) throw e; }
+        try { S.any([parent, {}]); throw Error('invalid signal accepted'); }
+        catch (e) { if (!(e instanceof w.TypeError)) throw e; }
+    "#, "frame-abort.js", TIMEOUT).unwrap();
+}
+
+#[test]
+fn request_abort_dependencies_exist_before_the_first_signal_read() {
+    let mut page = page("<body></body>");
+    page.evaluate(
+        r#"
+        const c = new AbortController(), reason = {}, log = [];
+        const a = new Request('/a', {signal:c.signal}), b = a.clone();
+        const both = AbortSignal.any([c.signal]), late = new Request(b);
+        const independent = new Request(b, {signal:null});
+        c.signal.addEventListener('abort', e => {
+            e.stopImmediatePropagation();
+            if (!e.isTrusted) return;
+            if (late.signal.reason !== reason) throw Error('late signal missing reason');
+            late.signal.onabort = () => log.push('late');
+        });
+        both.onabort = () => log.push('both');
+        b.signal.onabort = () => log.push('clone');
+        a.signal.onabort = () => log.push('request');
+        c.signal.dispatchEvent(new Event('abort'));
+        if (a.signal.aborted || log.length) throw Error('synthetic event canceled request');
+        c.abort(reason);
+        if (log.join() !== 'request,clone,both,late' || independent.signal.aborted ||
+            b.signal === a.signal || b.signal.reason !== reason) throw Error('abort order: ' + log);
+    "#,
+        "request-abort.js",
+        TIMEOUT,
+    )
+    .unwrap();
+}

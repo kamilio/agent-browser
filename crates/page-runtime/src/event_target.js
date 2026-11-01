@@ -36,11 +36,14 @@
             }
             if (targetId === undefined) {
                 const listeners = selfObj[JS_LISTENERS] ??= new Map();
-                const list = listeners.get(type) || [];
-                if (!list.some(e => e.listener === listener && e.capture === capture)) {
-                    if (capture) captureTargets.add(selfObj);
-                    list.push({ listener, capture, once, passive: !!passive });
-                    listeners.set(type, list);
+                const list = listeners.get(type);
+                if (list?.some(e => e.listener === listener && e.capture === capture)) return;
+                if (capture) captureTargets.add(selfObj);
+                const entry = {listener, capture, once, passive: !!passive};
+                if (list?.length) list.push(entry);
+                else {
+                    listeners.set(type, [entry]);
+                    if (type === 'abort') host.observeAbort(selfObj, true);
                 }
                 return;
             }
@@ -81,6 +84,7 @@
                 if (entry) {
                     entry.removed = true;
                     listeners.set(type, list.filter(e => e !== entry));
+                    if (type === 'abort' && list.length === 1) host.observeAbort(selfObj, false);
                 }
                 return;
             }

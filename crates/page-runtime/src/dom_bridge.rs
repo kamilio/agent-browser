@@ -1941,6 +1941,14 @@ pub fn install_dom_bindings<'js>(
     host.set("frameTargetFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("event_target.js"))
     })?)?;
+    host.set("abortDependents", Function::new(ctx.clone(), |ctx: Ctx<'js>, set: Object<'js>| unsafe {
+        let value = rquickjs::qjs::JS_GetWeakSetKeys(ctx.as_raw().as_ptr(), set.as_raw());
+        if rquickjs::qjs::JS_IsException(value) { return Err(JsError::Exception); }
+        Ok(rquickjs::Value::from_raw(ctx, value))
+    })?)?;
+    host.set("frameAbortFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
+        frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("abort_interfaces.js"))
+    })?)?;
     host.set("framePortFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("message_ports.js"))
     })?)?;
@@ -7010,7 +7018,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return value !== undefined;
     }
     const emptyFetchInit = Object.create(null);
-    const requestSignals = new WeakMap();
     let decodeFormBody;
     class Request {
         static #cloneInit = Object.create(null);
@@ -7019,13 +7026,17 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         #stream;
         #method;
         #options;
+        #signal;
         static {
             getFetchMethod = (input, method) => {
                 if (method !== undefined) return fetchMethod(method);
                 if (!input) return 'GET';
                 return #method in input ? input.#method : fetchMethod(input.method);
             };
-            getRequestSignal = obj => #options in obj ? obj.#options?.signal : undefined;
+            getRequestSignal = obj => {
+                const sig = #signal in obj ? obj.#signal : undefined;
+                return sig && signalOf(sig).sources !== emptySources ? sig : undefined;
+            };
             getRequestBlob = obj => #blob in obj ? obj.#blob : undefined;
             getRequestBody = (obj, method, url, init) => {
                 if (!(#body in obj)) return undefined;
@@ -7057,6 +7068,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     this.headers = new Headers();
                     for (const [k,v] of input.headers._map) this.headers._map.set(k,v);
                     if (input.#stream) [input.#stream, this.#stream] = host.teeBodyStream(input.#stream, cloneForMessage);
+                    if (input.#signal) this.#signal = dependentRequestSignal(input.#signal);
                     return;
                 }
                 const method = init.method;
@@ -7078,7 +7090,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const source = init.body;
             const duplex = requestDuplex(init.duplex);
             const mode = init.mode, credentials = init.credentials, keepalive = init.keepalive, signal = init.signal;
-            if (mode !== undefined || credentials !== undefined || keepalive !== undefined || signal !== undefined) {
+            if (mode !== undefined || credentials !== undefined || keepalive !== undefined) {
                 const opts = {__proto__:null, ...this.#options};
                 if (mode !== undefined) {
                     opts.mode = `${mode}`;
@@ -7089,10 +7101,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     if (!['include','omit','same-origin'].includes(opts.credentials)) throw new TypeError('Invalid credentials mode');
                 }
                 if (keepalive !== undefined) opts.keepalive = !!keepalive;
-                if (signal != null && !host.isAbortSignal(signal)) throw new TypeError('Invalid abort signal');
-                if (signal !== undefined) opts.signal = signal;
                 this.#options = opts;
             }
+            if (signal != null && !host.isAbortSignal(signal)) throw new TypeError('Invalid abort signal');
             if (typeof source === 'object' && source !== null && host.isReadableStream(source)) {
                 if (!duplex || this.#options?.keepalive || this.#options?.mode === 'no-cors' || host.unusableBodyStream(source)) throw new TypeError('Invalid streaming request body');
                 this.#stream = source;
@@ -7111,6 +7122,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 input.#consume();
                 if (stream) this.#stream = host.proxyBodyStream(stream);
             } else checkRequestMethodBody(this.#method, this.#body ?? this.#stream);
+            const parent = signal === undefined && input instanceof Request ? input.#signal : signal;
+            if (parent) this.#signal = dependentRequestSignal(parent);
         }
         #used = false;
         get method() { return this.#method; }
@@ -7118,17 +7131,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         get mode() { return this.#options?.mode ?? 'cors'; }
         get credentials() { return this.#options?.credentials ?? 'same-origin'; }
         get keepalive() { return this.#options?.keepalive ?? false; }
-        get signal() {
-            let signal = requestSignals.get(this);
-            if (!signal) {
-                const follower = new AbortController(), source = this.#options?.signal;
-                if (source?.aborted) follower.abort(source.reason);
-                else source?.addEventListener('abort', () => follower.abort(source.reason), {once:true});
-                signal = follower.signal;
-                requestSignals.set(this, signal);
-            }
-            return signal;
-        }
+        get signal() { return this.#signal ??= dependentRequestSignal(); }
         get body() {
             if (this.#stream) return this.#stream;
             if (this.#body === undefined) return null;
@@ -9675,49 +9678,128 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     globalThis.FormData = FormData;
 
-    const abortSignals = new WeakSet();
-    host.isAbortSignal = signal => abortSignals.has(signal);
-    class AbortSignal extends globalThis.EventTarget {
-        constructor() {
-            super();
-            abortSignals.add(this);
-            this.aborted = false;
-            this.reason = undefined;
-            this.onabort = null;
+    const abortSignals = new WeakMap(), controllers = new WeakMap();
+    const signalOf = abortSignals.get.bind(abortSignals);
+    host.isAbortSignal = abortSignals.has.bind(abortSignals);
+    const fireAbort = host.fireAbort, frameAbortFactory = host.frameAbortFactory;
+    delete host.fireAbort;
+    delete host.frameAbortFactory;
+    // The DOM graph uses ordered weak sets. Only dependents with abort listeners
+    // also have a strong reference from each reachable source.
+    const weakKeys = host.abortDependents;
+    delete host.abortDependents;
+    const intrinsic = fn => Function.prototype.call.bind(fn);
+    const WeakSignals = WeakSet, Observed = Set, Weak = WeakRef, ListenerMap = Map;
+    const addDependent = intrinsic(WeakSet.prototype.add), hasDependent = intrinsic(WeakSet.prototype.has),
+        dropDependent = intrinsic(WeakSet.prototype.delete), derefSignal = intrinsic(WeakRef.prototype.deref),
+        keepSignal = intrinsic(Set.prototype.add), releaseSignal = intrinsic(Set.prototype.delete);
+    const defineAbortItem = Object.defineProperty;
+    function appendAbortItem(list, value) {
+        defineAbortItem(list, list.length, {__proto__:null, value, writable:true, configurable:true, enumerable:true});
+    }
+    host.observeAbort = (signal, observed) => {
+        const sources = signalOf(signal)?.sources;
+        if (!sources) return;
+        for (let i = 0; i < sources.length; i++) {
+            const source = signalOf(derefSignal(sources[i]));
+            if (!source) continue;
+            if (observed) keepSignal(source.observed ??= new Observed(), signal);
+            else if (source.observed) releaseSignal(source.observed, signal);
         }
-        throwIfAborted() {
-            if (this.aborted) {
-                throw this.reason;
-            }
+    };
+    const emptySources = [];
+    function sourcesOf(signal, state) {
+        return state.sources ?? (state.origin ??= [new Weak(signal)]);
+    }
+    function followOne(result, input) {
+        const state = signalOf(result), parent = signalOf(input);
+        if (parent.reason !== undefined) { state.reason = parent.reason; return; }
+        if (!parent.sources) {
+            state.sources = sourcesOf(input, parent);
+            addDependent(parent.dependents ??= new WeakSignals(), result);
+            return;
         }
-        static abort(reason) {
-            const ctrl = new AbortController();
-            ctrl.abort(reason);
-            return ctrl.signal;
-        }
-        static timeout(ms) {
-            const ctrl = new AbortController();
-            globalThis.setTimeout(() => ctrl.abort(new Error('TimeoutError')), Number(ms) || 0);
-            return ctrl.signal;
+        const sources = state.sources = parent.sources;
+        for (let i = 0; i < sources.length; i++) {
+            const root = signalOf(derefSignal(sources[i]));
+            if (root) addDependent(root.dependents ??= new WeakSignals(), result);
         }
     }
-    class AbortController {
-        constructor() {
-            this.signal = new AbortSignal();
+    function followSignals(result, inputs) {
+        if (inputs.length === 1) { followOne(result, inputs[0]); return; }
+        const state = signalOf(result);
+        for (let i = 0; i < inputs.length; i++) {
+            const reason = signalOf(inputs[i]).reason;
+            if (reason !== undefined) { state.reason = reason; return; }
         }
-        abort(reason) {
-            if (this.signal.aborted) return;
-            this.signal.aborted = true;
-            this.signal.reason = reason !== undefined ? reason : new DOMException('The operation was aborted', 'AbortError');
-            const ev = new globalThis.Event('abort');
-            this.signal.dispatchEvent(ev);
-            if (typeof this.signal.onabort === 'function') {
-                this.signal.onabort.call(this.signal, ev);
+        const refs = state.sources = inputs.length ? [] : emptySources;
+        for (let i = 0; i < inputs.length; i++) {
+            const input = inputs[i], sources = sourcesOf(input, signalOf(input));
+            for (let j = 0; j < sources.length; j++) {
+                const ref = sources[j], root = signalOf(derefSignal(ref));
+                if (!root) continue;
+                const deps = root.dependents ??= new WeakSignals();
+                if (hasDependent(deps, result)) continue;
+                addDependent(deps, result);
+                appendAbortItem(refs, ref);
             }
         }
     }
-    globalThis.AbortSignal = AbortSignal;
-    globalThis.AbortController = AbortController;
+    function abortSignal(signal, reason) {
+        const state = signalOf(signal);
+        if (state.reason !== undefined) return;
+        state.reason = reason === undefined ? state.abortError() : reason;
+        const pending = state.dependents && weakKeys(state.dependents);
+        if (pending) {
+            state.dependents = state.observed = undefined;
+            for (let i = 0; i < pending.length; i++) {
+                const dependent = pending[i], d = signalOf(dependent);
+                d.reason = state.reason;
+                if (d.sources !== state.origin) for (let j = 0; j < d.sources.length; j++) {
+                    const root = signalOf(derefSignal(d.sources[j]));
+                    if (!root?.dependents) continue;
+                    dropDependent(root.dependents, dependent);
+                    if (root.observed) releaseSignal(root.observed, dependent);
+                }
+                d.sources = undefined;
+            }
+        }
+        // All reasons are visible before user code can abort a second source.
+        fireAbort(signal, state.Event);
+        if (pending) for (let i = 0; i < pending.length; i++)
+            fireAbort(pending[i], signalOf(pending[i]).Event);
+    }
+    const abortOps = {__proto__:null, get:signalOf, set:abortSignals.set.bind(abortSignals),
+        controller:controllers.get.bind(controllers), setController:controllers.set.bind(controllers),
+        define:Object.defineProperty, trunc:Math.trunc, tag:Symbol.toStringTag, append:appendAbortItem, follow:followSignals, abort:abortSignal,
+        handler(signal, state, fn) {
+            if (typeof fn === 'function') {
+                if (state.handler) { state.handler.fn = fn; return; }
+                const entry = state.handler = {__proto__:null, fn, capture:false, listener(event) {
+                    if (callMessageHandler(entry.fn, this, event) === false) event.preventDefault();
+                }};
+                const lists = signal[jsListeners] ??= new ListenerMap(), list = lists.get('abort');
+                if (list?.length) appendAbortItem(list, entry);
+                else { lists.set('abort', [entry]); host.observeAbort(signal, true); }
+            } else if (state.handler) {
+                invokeTimer(unlisten, signal, ['abort', state.handler.listener]);
+                state.handler = undefined;
+            }
+        },
+    };
+    const pageAbort = ("#, include_str!("abort_interfaces.js"), r#")(portBase, Event, {TypeError, DOMException}, windowTimeout, abortOps);
+    function dependentRequestSignal(input) {
+        const result = pageAbort.createSignal();
+        if (input) followOne(result, input);
+        else signalOf(result).sources = emptySources;
+        return result;
+    }
+    globalThis.AbortSignal = pageAbort.AbortSignal;
+    globalThis.AbortController = pageAbort.AbortController;
+    function frameAbort(frame) {
+        return frame.abortInterfaces ??= frameAbortFactory(frame.window, frame.documentId)(
+            frameTarget(frame), frameEvents(frame).Event, messageBuiltins(frame), frame.setTimeout.bind(frame.window), abortOps);
+    }
 
     globalThis.__networkRequests = [];
     globalThis.__consoleMessages = [];
@@ -9766,7 +9848,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
 
     const isXmlMime = type => type==='text/xml' || type==='application/xml' || type.endsWith('+xml');
-    const xhrListeners = host.jsListenerKey;
+    const jsListeners = host.jsListenerKey;
     const forbiddenXhrHeaders = new Set(host.forbiddenXhrHeaders);
     class ProgressEvent extends Event {
         #loaded; #total; #computable;
@@ -9885,7 +9967,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         #stateChange(state) {
             this.#state=state;
-            if (this[xhrListeners]?.get('readystatechange')?.length) this.dispatchEvent(new Event('readystatechange'));
+            if (this[jsListeners]?.get('readystatechange')?.length) this.dispatchEvent(new Event('readystatechange'));
         }
         #cancel() {
             const req=this.#pending;
@@ -9933,7 +10015,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return Object.keys(this.#respHeaders).sort().map(k=>k+': '+this.#respHeaders[k]+'\r\n').join('');
         }
         #progress(type,loaded=0,total=0) {
-            if (this[xhrListeners]?.get(type)?.length) this.dispatchEvent(new ProgressEvent(type,{loaded,total,lengthComputable:total>0}));
+            if (this[jsListeners]?.get(type)?.length) this.dispatchEvent(new ProgressEvent(type,{loaded,total,lengthComputable:total>0}));
         }
         #fail(type) {
             this.#cancel(); this.#resetResponse(); this.#stateChange(4);
@@ -9955,7 +10037,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const name=line.slice(0,i).trim().toLowerCase();
                 if (name!=='set-cookie' && name!=='set-cookie2') this.#respHeaders[name]=line.slice(i+1).trim();
             }
-            const observed=this[xhrListeners];
+            const observed=this[jsListeners];
             if (this._async && observed?.get('readystatechange')?.length) {
                 this.#stateChange(2);
                 if (this.#pending!==req) return;
@@ -10048,12 +10130,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const entry=this[slot];
                 if (typeof fn==='function') {
                     if (entry) { entry.listener=fn; return; }
-                    const listeners=(this[xhrListeners] ??= new Map());
+                    const listeners=(this[jsListeners] ??= new Map());
                     const list=listeners.get(type);
                     const added=this[slot]={listener:fn};
                     if (list) list.push(added); else listeners.set(type,[added]);
                 } else if (entry) {
-                    const list=this[xhrListeners].get(type);
+                    const list=this[jsListeners].get(type);
                     list.splice(list.indexOf(entry),1);
                     entry.listener=null; this[slot]=null;
                 }
@@ -11399,11 +11481,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     windowAccessors.window.configurable = windowAccessors.top.configurable = false;
     Object.defineProperties(timerWindow, windowAccessors);
     const frameAccessors = Object.create(null);
-    for (const key of ['EventTarget','Event','CustomEvent','MessageEvent','MessagePort','MessageChannel']) {
+    for (const key of ['EventTarget','Event','CustomEvent','MessageEvent','MessagePort','MessageChannel','AbortSignal','AbortController']) {
         Object.defineProperty(frameAccessors, key, {configurable:true,
             get() {
                 const frame = host.frameWindows.get(this);
-                const value = key === 'EventTarget' ? frameTarget(frame) : (key === 'MessagePort' || key === 'MessageChannel' ? portInterfaces(frame) : frameEvents(frame))[key];
+                const value = key === 'EventTarget' ? frameTarget(frame) :
+                    (key === 'AbortSignal' || key === 'AbortController' ? frameAbort(frame) :
+                     key === 'MessagePort' || key === 'MessageChannel' ? portInterfaces(frame) : frameEvents(frame))[key];
                 Object.defineProperty(this, key, {configurable:true, writable:true, value});
                 return value;
             },

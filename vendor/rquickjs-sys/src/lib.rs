@@ -28,6 +28,7 @@ include!("inlines/common.rs");
 
 #[cfg(not(feature = "bindgen"))]
 extern "C" {
+    pub fn JS_GetWeakSetKeys(ctx: *mut JSContext, set: JSValue) -> JSValue;
     pub fn JS_GetArrayBufferViewCloneLength(ctx: *mut JSContext, obj: JSValue) -> JSValue;
     pub fn JS_NewSharedWasmStorage(ctx: *mut JSContext, initial: u32, capacity: u32) -> JSValue;
     pub fn JS_NewSharedWasmView(ctx: *mut JSContext, owner: JSValue, len: u32) -> JSValue;
