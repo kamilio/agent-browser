@@ -1131,9 +1131,8 @@ fn matches_simple(
                 }
                 AttrOp::DashMatch => {
                     str_eq(actual, value, ci)
-                        || (actual.len() > value.len()
-                            && str_eq(&actual[..value.len()], value, ci)
-                            && actual.as_bytes()[value.len()] == b'-')
+                        || (actual.as_bytes().get(value.len()) == Some(&b'-')
+                            && str_eq(&actual[..value.len()], value, ci))
                 }
                 AttrOp::Prefix => {
                     !value.is_empty()

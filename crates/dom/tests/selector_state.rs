@@ -34,3 +34,12 @@ fn repeated_selector_matches_follow_mutations_and_document_identity() {
         assert!(DocumentQueries::matches(&other, item, ":scope.link").unwrap());
     }
 }
+
+#[test]
+fn dash_match_compares_whole_utf8_prefixes() {
+    let tree = parse_html_document("<p lang='é-fr'>", "about:blank", None).unwrap();
+    let p = DocumentQueries::query_selector(&tree, tree.root(), "p").unwrap().unwrap();
+    for (selector, expected) in [("[lang|=a]", false), ("[lang|=é]", true), ("[lang|=é-fr]", true)] {
+        assert_eq!(DocumentQueries::matches(&tree, p, selector).unwrap(), expected);
+    }
+}
