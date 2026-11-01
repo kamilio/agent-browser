@@ -2351,6 +2351,7 @@ impl DocumentTree {
                 self.copy_attribute_values(el, &node, saved.as_deref().unwrap_or_default())?;
                 self.nodes.get_mut(&el).unwrap().control = ControlState {
                     custom_validity: None,
+                    indeterminate: false,
                     ..node.control.clone()
                 };
                 if node.is_named_radio() {
@@ -2893,32 +2894,34 @@ impl DocumentTree {
         Ok(node.checkedness())
     }
 
-    fn radio_group(&self, id: NodeId, checked_only: bool) -> impl Iterator<Item = &DocumentNode> {
+    fn radio_group_member(&self, id: NodeId) -> impl Fn(&DocumentNode) -> bool {
         let radio = &self.nodes[&id];
         let name = radio.attribute_index_ns(None, "name");
         let scope = self.form_tree_scope(id);
         let owner = self.form_owner(id);
+        move |other| {
+            if other.id == id {
+                return true;
+            }
+            let Some(i) = name else { return false };
+            if radio.attributes[i].1.is_empty() {
+                return false;
+            }
+            let Some(j) = other.attribute_index_ns(None, "name") else {
+                return false;
+            };
+            self.same_attribute_value(radio, i, other, j)
+                && self.form_tree_scope(other.id) == scope
+                && self.form_owner(other.id) == owner
+        }
+    }
+
+    fn radio_group(&self, id: NodeId, checked_only: bool) -> impl Iterator<Item = &DocumentNode> {
+        let member = self.radio_group_member(id);
         self.active_radios
             .iter()
             .map(|id| &self.nodes[id])
-            .filter(move |other| {
-                if checked_only && !other.checkedness() {
-                    return false;
-                }
-                if other.id == id {
-                    return true;
-                }
-                let Some(i) = name else {
-                    return false;
-                };
-                if radio.attributes[i].1.is_empty() {
-                    return false;
-                }
-                let j = other.attribute_index_ns(None, "name").unwrap();
-                self.same_attribute_value(radio, i, other, j)
-                    && self.form_tree_scope(other.id) == scope
-                    && self.form_owner(other.id) == owner
-            })
+            .filter(move |other| (!checked_only || other.checkedness()) && member(other))
     }
 
     // Inserting a checked radio into a disconnected, ownerless subtree does not
@@ -3050,23 +3053,25 @@ impl DocumentTree {
             self.active_radios.remove(&id);
         }
     }
-    fn select_radio(&mut self, id: NodeId) {
+    fn select_radio(&mut self, id: NodeId) -> Option<NodeId> {
         let node = &self.nodes[&id];
         if self.active_radios.len() < 2
             || (node.parent.is_none() && node.children.is_empty())
             || !self.active_radios.contains(&id)
         {
-            return;
+            return None;
         }
         let others: Vec<_> = self
             .radio_group(id, true)
             .filter(|n| n.id != id)
             .map(|n| n.id)
             .collect();
+        let previous = others.first().copied();
         for peer in others {
             self.nodes.get_mut(&peer).unwrap().control.checked = Some(false);
             self.index_radio(peer);
         }
+        previous
     }
 
     pub fn radio_value_missing(&self, id: NodeId) -> Result<bool, DomError> {
@@ -3084,15 +3089,57 @@ impl DocumentTree {
     }
 
     pub fn set_control_checked(&mut self, id: NodeId, checked: bool) -> Result<(), DomError> {
+        self.change_checked(id, checked, true).map(|_| ())
+    }
+
+    fn change_checked(
+        &mut self,
+        id: NodeId,
+        checked: bool,
+        dirty: bool,
+    ) -> Result<Option<NodeId>, DomError> {
         let node = self.get_mut(id)?;
         node.control.checked = Some(checked);
-        node.control.dirty_checked = true;
-        if node.is_named_radio() {
+        node.control.dirty_checked |= dirty;
+        let named = node.is_named_radio();
+        self.revision += 1;
+        if named {
             self.index_radio(id);
             if checked {
-                self.select_radio(id);
+                return Ok(self.select_radio(id));
             }
         }
+        Ok(None)
+    }
+
+    pub fn activate_radio(&mut self, id: NodeId) -> Result<Option<NodeId>, DomError> {
+        let was_checked = self.control_checked(id)?;
+        let peer = self.change_checked(id, true, true)?;
+        Ok(if was_checked { Some(id) } else { peer })
+    }
+
+    pub fn cancel_radio_activation(
+        &mut self,
+        id: NodeId,
+        previous: Option<NodeId>,
+    ) -> Result<(), DomError> {
+        if let Some(peer) = previous {
+            let radio = self.get(id)?;
+            let other = self.get(peer)?;
+            if id == peer
+                || (radio.is_named_radio()
+                    && other.is_named_radio()
+                    && self.radio_group_member(id)(other))
+            {
+                self.change_checked(peer, true, false)?;
+                return Ok(());
+            }
+        }
+        self.set_control_checked(id, false)
+    }
+
+    pub fn set_indeterminate(&mut self, id: NodeId, value: bool) -> Result<(), DomError> {
+        self.get_mut(id)?.control.indeterminate = value;
         self.revision += 1;
         Ok(())
     }

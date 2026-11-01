@@ -1,6 +1,6 @@
 (({
     host, pageWindow, ID, JS_LISTENERS, setOwner, Map, captureTargets, bubbleTargets, markCapture,
-    getCallbackKey, callbackIds, setListenerDocuments, Event, messages, isChildEvent, EV_STATE, dispatchJsTarget, dispatchOnTarget
+    getCallbackKey, callbackIds, setListenerDocuments, Event, messages, isChildEvent, EV_STATE, dispatchJsTarget, dispatchOnTarget, dispatchMouseClick
 }, eventWindow, frame, errors) => {
     const TypeError = errors?.TypeError ?? globalThis.TypeError;
     function checkListener(listener) {
@@ -104,7 +104,8 @@
             if (st.isTrusted && st.target != null) st.isTrusted = false;
             const selfObj = this ?? eventWindow;
             const id = selfObj === pageWindow ? 0 : selfObj[ID];
-            return id === undefined ? dispatchJsTarget(selfObj, event, st) : dispatchOnTarget(id, event);
+            if (id === undefined) return dispatchJsTarget(selfObj, event, st);
+            return st.mouse && st.type === 'click' ? dispatchMouseClick(selfObj, id, event) : dispatchOnTarget(id, event, st);
         }
     };
 })

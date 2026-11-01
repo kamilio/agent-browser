@@ -147,6 +147,7 @@
     class MouseEvent extends UIEvent {
         constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
+            this[EV_STATE].mouse = true;
             const clientX = +(init?.clientX ?? 0);
             this.clientX = clientX;
             const clientY = +(init?.clientY ?? 0);
@@ -428,7 +429,7 @@
             capturesDom = true;
             if (type === 'load') capturesLoad = true;
         },
-        getCallbackKey, callbackIds, setListenerDocuments, Event, messages, isChildEvent, EV_STATE, dispatchJsTarget, dispatchOnTarget,
+        getCallbackKey, callbackIds, setListenerDocuments, Event, messages, isChildEvent, EV_STATE, dispatchJsTarget, dispatchOnTarget, dispatchMouseClick,
     };
     const EventTarget = makeEventTarget(targetOps, eventWindow);
     const childTargetFactory = host.frameTargetFactory;
@@ -673,8 +674,35 @@
         if (listeners && !st.immediate) invokeJsListeners(win, listeners.get(st.type), event, st, capture);
     }
 
-    function dispatchOnTarget(targetId, event) {
-        const st = event[EV_STATE];
+    function dispatchMouseClick(target, id, event) {
+        if (!(target instanceof HTMLInputElement)) return dispatchOnTarget(id, event);
+        const type = host.getAttr(id, 'type')?.toLowerCase();
+        if (type !== 'checkbox' && type !== 'radio') return dispatchOnTarget(id, event);
+        event[EV_STATE].activatedInput = true;
+        let checked, indeterminate, previous;
+        if (type === 'checkbox') {
+            checked = host.getControlFlag(id, 'checked');
+            indeterminate = host.getControlFlag(id, 'indeterminate');
+            host.setControlFlag(id, 'checked', !checked);
+            if (indeterminate) host.setControlFlag(id, 'indeterminate', false);
+        } else {
+            previous = host.activateRadio(id);
+        }
+        if (!dispatchOnTarget(id, event)) {
+            if (type === 'radio') host.cancelRadioActivation(id, previous);
+            else {
+                host.setControlFlag(id, 'checked', checked);
+                host.setControlFlag(id, 'indeterminate', indeterminate);
+            }
+        } else if (previous !== id && host.isConnected(id) && !host.getControlFlag(id, 'disabled')
+                   && host.getAttr(id, 'type')?.toLowerCase() === type) {
+            dispatchOnTarget(id, new Event('input', {__proto__:null, bubbles:true, composed:true, __trusted:true}));
+            dispatchOnTarget(id, new Event('change', {__proto__:null, bubbles:true, __trusted:true}));
+        }
+        return !event[EV_STATE].canceled;
+    }
+
+    function dispatchOnTarget(targetId, event, st = event[EV_STATE]) {
         if (st.dispatching) throw new Error('Event is already being dispatched');
         const rawPath = host.eventPath(targetId, st.type === 'load');
         const depth = rawPath.length;
@@ -2278,6 +2306,7 @@
             configurable: true, enumerable: true, get() { return validityOwners.get(this)[validityFlags]()[flag]; },
         });
     }
+    const clicking = new WeakSet();
     class HTMLElement extends Element {
         get hidden() { return this.hasAttribute('hidden'); }
         set hidden(v) {
@@ -3451,118 +3480,104 @@
             return url;
         }
         click() {
-            if (this.disabled) return;
-            globalThis.__userActivated = true;
-            const trusted = Boolean(globalThis.__trustedInputDepth > 0);
-            let prevChecked = undefined;
-            let toggledCheckable = false;
-            if (this.localName === 'input') {
-                const t = this.type;
-                if (t === 'checkbox') {
-                    prevChecked = this.checked;
-                    this.checked = !this.checked;
-                    toggledCheckable = true;
-                } else if (t === 'radio') {
-                    prevChecked = this.checked;
-                    this.checked = true;
-                    toggledCheckable = !prevChecked;
-                }
-            } else if (this.localName === 'select' && !this.multiple) {
-                if (this.hasAttribute('open')) {
-                    this.removeAttribute('open');
-                    delete this._highlightedIndex;
-                } else {
-                    this.setAttribute('open', '');
-                    this._openInitialIndex = this.selectedIndex;
-                    this._highlightedIndex = this.selectedIndex;
-                }
-            }
-            const isPointerClick = Boolean(trusted && !globalThis.__inKeyboardDispatch);
-            const ev = new PointerEvent('click', {
-                bubbles: true,
-                cancelable: true,
-                detail: isPointerClick ? 1 : 0,
-                pointerId: isPointerClick ? (globalThis.__lastTrustedPointerId || 1) : 0,
-                pointerType: isPointerClick ? (globalThis.__lastTrustedPointerType || 'mouse') : '',
-                isPrimary: isPointerClick,
-                button: 0,
-                __trusted: trusted,
-            });
-            const notCanceled = this.dispatchEvent(ev);
-            if (!notCanceled && prevChecked !== undefined) {
-                this.checked = prevChecked;
-            }
-            if (notCanceled) {
-                if (toggledCheckable) {
-                    this.dispatchEvent(new Event('input', { bubbles: true, cancelable: false, __trusted: trusted }));
-                    this.dispatchEvent(new Event('change', { bubbles: true, cancelable: false, __trusted: trusted }));
-                }
-                const summaryEl = typeof this.closest === 'function' ? this.closest('summary') : (this.localName === 'summary' ? this : null);
-                const interactiveSelf = ['a', 'button', 'input', 'select', 'textarea'].includes(this.localName);
-                if (summaryEl && (!interactiveSelf || this === summaryEl) && summaryEl.parentElement && summaryEl.parentElement.localName === 'details') {
-                    const details = summaryEl.parentElement;
-                    details._inSummaryClickToggle = true;
-                    details.open = !details.open;
-                    details._inSummaryClickToggle = false;
-                    details.dispatchEvent(new Event('toggle', { bubbles: false, cancelable: false, __trusted: trusted }));
-                }
-                const anchorEl = typeof this.closest === 'function' ? this.closest('a[href], area[href]') : (this.localName === 'a' && this.href ? this : null);
-                const destination = anchorEl && hyperlink(anchorEl).url;
-                const isDownloadAnchor = destination && (anchorEl.hasAttribute('download') ||
-                    (destination.protocol !== 'javascript:' && (/\/file($|\/|\?)/i.test(destination.href) || /\.(txt|pdf|zip|csv|webm|png|jpg|jpeg|bin)($|\?)/i.test(destination.href))));
-                if (destination && !isDownloadAnchor) {
-                    const targetHref = destination.href;
-                    if (targetHref.startsWith('javascript:')) {
-                        host.checkJavascriptNavigation(anchorEl[ID], targetHref, true);
-                    } else if (targetHref.includes('#') && targetHref.split('#')[0] === globalThis.location.href.split('#')[0]) {
-                        globalThis.location.hash = targetHref.slice(targetHref.indexOf('#'));
-                    } else if (targetHref) {
-                        globalThis.__navGen = (globalThis.__navGen || 0) + 1; globalThis.__pendingPageNavigation = { method: 'GET', url: targetHref, gen: globalThis.__navGen };
+            if (this.disabled || clicking.has(this)) return;
+            clicking.add(this);
+            try {
+                globalThis.__userActivated = true;
+                const trusted = Boolean(globalThis.__trustedInputDepth > 0);
+                if (this.localName === 'select' && !this.multiple) {
+                    if (this.hasAttribute('open')) {
+                        this.removeAttribute('open');
+                        delete this._highlightedIndex;
+                    } else {
+                        this.setAttribute('open', '');
+                        this._openInitialIndex = this.selectedIndex;
+                        this._highlightedIndex = this.selectedIndex;
                     }
                 }
-                if (this.localName === 'label') {
-                    const ctrl = this.control;
-                    if (ctrl && ctrl !== this) {
-                        if (typeof ctrl.focus === 'function') ctrl.focus();
-                        if (typeof ctrl.click === 'function') ctrl.click();
+                const isPointerClick = Boolean(trusted && !globalThis.__inKeyboardDispatch);
+                const ev = new PointerEvent('click', {
+                    bubbles: true, composed: true,
+                    cancelable: true,
+                    detail: isPointerClick ? 1 : 0,
+                    pointerId: isPointerClick ? (globalThis.__lastTrustedPointerId || 1) : 0,
+                    pointerType: isPointerClick ? (globalThis.__lastTrustedPointerType || 'mouse') : '',
+                    isPrimary: isPointerClick,
+                    button: 0,
+                    __trusted: trusted,
+                });
+                const notCanceled = dispatchMouseClick(this, this[ID], ev);
+                if (ev[EV_STATE].activatedInput) return;
+                if (notCanceled) {
+                    const summaryEl = typeof this.closest === 'function' ? this.closest('summary') : (this.localName === 'summary' ? this : null);
+                    const interactiveSelf = ['a', 'button', 'input', 'select', 'textarea'].includes(this.localName);
+                    if (summaryEl && (!interactiveSelf || this === summaryEl) && summaryEl.parentElement && summaryEl.parentElement.localName === 'details') {
+                        const details = summaryEl.parentElement;
+                        details._inSummaryClickToggle = true;
+                        details.open = !details.open;
+                        details._inSummaryClickToggle = false;
+                        details.dispatchEvent(new Event('toggle', { bubbles: false, cancelable: false, __trusted: trusted }));
                     }
-                } else if ((this.localName === 'button' || this.localName === 'input') &&
-                           (this.type === 'submit' || this.type === 'image')) {
-                    const form = this.form;
-                    if (form && form.isConnected && typeof form.requestSubmit === 'function') {
-                        form.requestSubmit(this);
-                    }
-                } else if ((this.localName === 'button' || this.localName === 'input') && this.type === 'reset') {
-                    const form = this.form;
-                    if (form && form.isConnected && typeof form.reset === 'function') {
-                        form.reset();
-                    }
-                } else if (isDownloadAnchor) {
-                    globalThis.__cdpDownloadsQueue = globalThis.__cdpDownloadsQueue || [];
-                    let dataB64 = '';
-                    const hrefStr = destination.href;
-                    if (hrefStr.startsWith('blob:') && globalThis.__blobObjectMap && globalThis.__blobObjectMap.has(hrefStr)) {
-                        const blobObj = globalThis.__blobObjectMap.get(hrefStr);
-                        const bytes = blobObj && blobObj._bytes instanceof Uint8Array
-                            ? blobObj._bytes
-                            : new globalThis.TextEncoder().encode(String(blobObj && blobObj._text ? blobObj._text : ''));
-                        dataB64 = globalThis.btoa(globalThis.__bytesToBinaryString(bytes));
-                    } else if (hrefStr.startsWith('data:')) {
-                        const commaIdx = hrefStr.indexOf(',');
-                        if (commaIdx >= 0) {
-                            const meta = hrefStr.slice(5, commaIdx);
-                            const payload = hrefStr.slice(commaIdx + 1);
-                            dataB64 = meta.includes(';base64')
-                                ? payload
-                                : globalThis.btoa(decodeURIComponent(payload));
+                    const anchorEl = typeof this.closest === 'function' ? this.closest('a[href], area[href]') : (this.localName === 'a' && this.href ? this : null);
+                    const destination = anchorEl && hyperlink(anchorEl).url;
+                    const isDownloadAnchor = destination && (anchorEl.hasAttribute('download') ||
+                        (destination.protocol !== 'javascript:' && (/\/file($|\/|\?)/i.test(destination.href) || /\.(txt|pdf|zip|csv|webm|png|jpg|jpeg|bin)($|\?)/i.test(destination.href))));
+                    if (destination && !isDownloadAnchor) {
+                        const targetHref = destination.href;
+                        if (targetHref.startsWith('javascript:')) {
+                            host.checkJavascriptNavigation(anchorEl[ID], targetHref, true);
+                        } else if (targetHref.includes('#') && targetHref.split('#')[0] === globalThis.location.href.split('#')[0]) {
+                            globalThis.location.hash = targetHref.slice(targetHref.indexOf('#'));
+                        } else if (targetHref) {
+                            globalThis.__navGen = (globalThis.__navGen || 0) + 1; globalThis.__pendingPageNavigation = { method: 'GET', url: targetHref, gen: globalThis.__navGen };
                         }
                     }
-                    globalThis.__cdpDownloadsQueue.push({
-                        url: hrefStr,
-                        suggestedFilename: anchorEl.getAttribute('download') || 'download',
-                        dataB64,
-                    });
+                    if (this.localName === 'label') {
+                        const ctrl = this.control;
+                        if (ctrl && ctrl !== this) {
+                            if (typeof ctrl.focus === 'function') ctrl.focus();
+                            if (typeof ctrl.click === 'function') ctrl.click();
+                        }
+                    } else if ((this.localName === 'button' || this.localName === 'input') &&
+                               (this.type === 'submit' || this.type === 'image')) {
+                        const form = this.form;
+                        if (form && form.isConnected && typeof form.requestSubmit === 'function') {
+                            form.requestSubmit(this);
+                        }
+                    } else if ((this.localName === 'button' || this.localName === 'input') && this.type === 'reset') {
+                        const form = this.form;
+                        if (form && form.isConnected && typeof form.reset === 'function') {
+                            form.reset();
+                        }
+                    } else if (isDownloadAnchor) {
+                        globalThis.__cdpDownloadsQueue = globalThis.__cdpDownloadsQueue || [];
+                        let dataB64 = '';
+                        const hrefStr = destination.href;
+                        if (hrefStr.startsWith('blob:') && globalThis.__blobObjectMap && globalThis.__blobObjectMap.has(hrefStr)) {
+                            const blobObj = globalThis.__blobObjectMap.get(hrefStr);
+                            const bytes = blobObj && blobObj._bytes instanceof Uint8Array
+                                ? blobObj._bytes
+                                : new globalThis.TextEncoder().encode(String(blobObj && blobObj._text ? blobObj._text : ''));
+                            dataB64 = globalThis.btoa(globalThis.__bytesToBinaryString(bytes));
+                        } else if (hrefStr.startsWith('data:')) {
+                            const commaIdx = hrefStr.indexOf(',');
+                            if (commaIdx >= 0) {
+                                const meta = hrefStr.slice(5, commaIdx);
+                                const payload = hrefStr.slice(commaIdx + 1);
+                                dataB64 = meta.includes(';base64')
+                                    ? payload
+                                    : globalThis.btoa(decodeURIComponent(payload));
+                            }
+                        }
+                        globalThis.__cdpDownloadsQueue.push({
+                            url: hrefStr,
+                            suggestedFilename: anchorEl.getAttribute('download') || 'download',
+                            dataB64,
+                        });
+                    }
                 }
+            } finally {
+                clicking.delete(this);
             }
         }
     }
@@ -4497,6 +4512,8 @@
         set defaultValue(v) { this.setAttribute('value', String(v ?? '')); }
         get checked() { return Boolean(host.getControlFlag(this[ID], 'checked')); }
         set checked(v) { host.setControlFlag(this[ID], 'checked', Boolean(v)); }
+        get indeterminate() { return host.getControlFlag(this[ID], 'indeterminate'); }
+        set indeterminate(v) { host.setControlFlag(this[ID], 'indeterminate', Boolean(v)); }
         get defaultChecked() { return this.hasAttribute('checked'); }
         set defaultChecked(v) {
             if (v) this.setAttribute('checked', '');

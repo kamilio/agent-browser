@@ -4082,6 +4082,34 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
+            "activateRadio",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: i64| {
+                st.borrow_mut()
+                    .tree
+                    .activate_radio(NodeId(id as u64))
+                    .map(|peer| peer.map_or(0, |id| id.0 as i64))
+                    .map_err(|e| throw_dom_err(&ctx, e))
+            })?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "cancelRadioActivation",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: i64, peer: i64| {
+                st.borrow_mut()
+                    .tree
+                    .cancel_radio_activation(
+                        NodeId(id as u64),
+                        (peer != 0).then_some(NodeId(peer as u64)),
+                    )
+                    .map_err(|e| throw_dom_err(&ctx, e))
+            })?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
             "getControlFlag",
             Function::new(
                 ctx.clone(),
@@ -4092,6 +4120,11 @@ pub fn install_dom_bindings<'js>(
                         "checked" => dom
                             .tree
                             .control_checked(nid)
+                            .map_err(|e| throw_dom_err(&ctx, e)),
+                        "indeterminate" => dom
+                            .tree
+                            .get(nid)
+                            .map(|n| n.control.indeterminate)
                             .map_err(|e| throw_dom_err(&ctx, e)),
                         "selected" => dom
                             .tree
@@ -4131,6 +4164,10 @@ pub fn install_dom_bindings<'js>(
                         "checked" => dom
                             .tree
                             .set_control_checked(nid, flag)
+                            .map_err(|e| throw_dom_err(&ctx, e)),
+                        "indeterminate" => dom
+                            .tree
+                            .set_indeterminate(nid, flag)
                             .map_err(|e| throw_dom_err(&ctx, e)),
                         "selected" => dom
                             .tree

@@ -94,3 +94,46 @@ fn abort_handler_replacement_keeps_its_position_and_registration_identity() {
     )
     .unwrap();
 }
+
+#[test]
+fn input_activation_observes_group_changes_and_prevents_recursive_clicks() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<body><input type=radio name=g checked><input type=radio name=g><input type=checkbox>",
+        "https://events.example/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
+        const [first, next, box] = document.querySelectorAll('input');
+        let selectedDuringClick;
+        next.onclick = e => {
+            selectedDuringClick = !first.checked && next.checked;
+            first.name = 'other';
+            e.preventDefault();
+        };
+        if (next.dispatchEvent(new MouseEvent('click', {cancelable:true})) || !selectedDuringClick || first.checked || next.checked)
+            throw Error('restored radio outside group');
+        box.dispatchEvent(new Event('click'));
+        if (box.checked) throw Error('plain Event activated checkbox');
+        const log = [];
+        box.onclick = e => { log.push(e.type); box.click(); };
+        box.oninput = e => log.push(e.type, e.composed, e.isTrusted);
+        box.onchange = e => log.push(e.type, e.composed, e.isTrusted);
+        box.click();
+        if (!box.checked || log.join() !== 'click,input,true,true,change,false,true')
+            throw Error('recursive click or incorrect change events: ' + log);
+        box.remove();
+        box.click();
+        if (box.checked || log.length !== 8) throw Error('disconnected activation');
+        "#,
+        "input-activation.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+}
