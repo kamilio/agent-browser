@@ -288,6 +288,16 @@
   tests and 69 offline Zoom checks passed. In 19 paired runs, 180 relayouts
   of a 48-tile gallery fell from 57 to 45 ms; 6,000 PCM blocks held at 8 ms.
   CSSOM rule access, full performance coverage and live Zoom remain open.
+  Prototype `66579a5` shares CSS feature checks between script and stylesheet
+  groups and fixes An+B selector parsing. At WPT `b05966edb`, four focused files
+  pass 1,535/1,535 (139 before). Across 797 CSS pages attempted, 646 reported
+  results: 3,239/6,889 versus 2,036/7,832. Feature checks now expose missing
+  container queries (110 pages) and skip one line-clamp assertion; nine formerly
+  passing checks exposed missing picker/details pseudo-elements. In 17 paired
+  release runs, gallery relayout and simulated PCM held at 41 and 8 ms;
+  100,000 repeated feature checks fell from 10 to 8 ms. All 182 selected Rust
+  tests and 69 offline Zoom checks passed. Full WPT, performance and live Zoom
+  remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
