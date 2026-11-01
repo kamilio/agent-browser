@@ -156,6 +156,7 @@ fn html_frame_loads_observe_the_current_navigation_and_native_document() {
         frag.appendChild(section);
         document.body.appendChild(frag);
         const removed = document.createElement('iframe');
+        removed.srcdoc = '<p>pending load</p>';
         removed.onload = () => seen.push('removed');
         document.body.appendChild(removed);
         removed.remove();
