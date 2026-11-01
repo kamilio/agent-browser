@@ -315,6 +315,14 @@
   passed. In 19 paired runs, 250 sheet counts after DOM changes fell from 8 to
   2 ms, gallery relayout took 42→41 ms, and PCM held at 8 ms. Media lists,
   imported and adopted sheets, container queries and live Zoom remain open.
+  Prototype `d796bf1` applies sheet and @media list edits to layout, including
+  opaque linked sheets without exposing their rules. At WPT `b05966edb`,
+  677 of 833 CSS pages reported: 5,011/8,765 subtests passed versus 4,411,
+  with no new failures or lost subtests. All 186 selected Rust tests and 69
+  offline Zoom checks passed. Across 19 paired release runs, gallery relayout
+  and PCM held at 41 and 8 ms; 15,000 repeated matchMedia calls took 33→32 ms
+  and 12,000 sheet toggles with a width read took 43→41 ms. Subframe viewport
+  sizing, media query math, full WPT, broader performance and live Zoom remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
