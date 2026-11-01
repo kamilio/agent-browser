@@ -569,36 +569,46 @@ impl StylesheetIndex {
         node: &agent_browser_dom::DocumentNode,
         tag: &str,
     ) -> impl Iterator<Item = &(String, String, bool)> {
-        let mut candidate_indices: Vec<usize> = Vec::with_capacity(32);
-        candidate_indices.extend_from_slice(&self.universal);
+        // Each bucket is already in rule order. Only a union of buckets needs sorting.
+        let mut candidate_indices = std::borrow::Cow::Borrowed(self.universal.as_slice());
+        let mut add = |rules| {
+            if candidate_indices.is_empty() {
+                candidate_indices = std::borrow::Cow::Borrowed(rules);
+            } else {
+                candidate_indices.to_mut().extend_from_slice(rules);
+            }
+        };
         if !self.by_tag.is_empty()
             && let Some(tag_rules) = self.by_tag.get(index_key(tag).as_ref())
         {
-            candidate_indices.extend_from_slice(tag_rules);
+            add(tag_rules.as_slice());
         }
         if !self.by_id.is_empty()
             && let Some(i) = node.attribute_index_ns(None, "id")
             && let Some(rules) = self.by_id.get(index_key(&node.attributes[i].1).as_ref())
         {
-            candidate_indices.extend_from_slice(rules);
+            add(rules.as_slice());
         }
         if !self.by_class.is_empty()
             && let Some(i) = node.attribute_index_ns(None, "class")
         {
             for cls in node.attributes[i].1.split_ascii_whitespace() {
                 if let Some(rules) = self.by_class.get(index_key(cls).as_ref()) {
-                    candidate_indices.extend_from_slice(rules);
+                    add(rules.as_slice());
                 }
             }
         }
-        candidate_indices.sort_unstable();
-        candidate_indices.dedup();
+        if let std::borrow::Cow::Owned(indices) = &mut candidate_indices {
+            indices.sort_unstable();
+            indices.dedup();
+        }
 
         // Layer order precedes specificity, and reverses for !important.
         let mut matched = Vec::new();
-        for rule_idx in candidate_indices {
+        let doc = tree.node_document(node.id);
+        for &rule_idx in candidate_indices.iter() {
             let rule = &self.rules[rule_idx];
-            if matches_complex(tree, node.id, tree.node_document(node.id), &rule.selector) {
+            if matches_complex(tree, node.id, doc, &rule.selector) {
                 for decl in &rule.declarations {
                     matched.push((rule.specificity, rule.order, decl, &rule.layer_order));
                 }
