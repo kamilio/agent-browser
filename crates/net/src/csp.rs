@@ -99,6 +99,17 @@ impl ContentSecurityPolicy {
             .all(|p| p.allows_inline("script-src-attr", None, |_, _| false))
     }
 
+    pub fn report_inline_handler(&self, mut report: impl FnMut(&std::sync::Arc<str>, bool)) {
+        for policy in &self.policies {
+            if !policy.allows_inline("script-src-attr", None, |_, _| false) {
+                report(
+                    &policy.serialized,
+                    policy.has_keyword("script-src-attr", "'report-sample'"),
+                );
+            }
+        }
+    }
+
     pub fn allows_eval(&self) -> bool {
         self.policies
             .iter()

@@ -15,12 +15,24 @@
 
 ## Current status
 
+- Setting an inline event handler attribute now queues a CSP violation for each
+  policy that blocks it. The event records the setter's source location and is
+  delivered in the original document even if the element moves before dispatch.
+  At WPT `b05966edb580`, 16 handler and DOM attribute fixtures passed 73/105
+  assertions (57/97 before; no pass lost). Six setter targeting fixtures pass;
+  handlers created by the markup and shadow fragment parsers remain open.
+  The detached-document fixture also shows that CSP does not yet block eval().
+  Eleven paired release runs on each of the clean and integrated builds showed
+  lower median times across five attribute operations. Final Zoom passed both
+  cameras, 3.99/4.00 s inbound/outbound with no measured gaps, and cleanup.
+  The preceding build also passed after a recording-worker startup failure.
+
 - Blocked inline scripts and import maps now queue a CSP event per enforcing
   policy in the document that blocked them. The upstream srcdoc test passes.
   At WPT `b05966edb580`, 35 CSP and DOM event fixtures passed 188/258 checks
   (166/254 before; the targeting test now reaches four more assertions).
   Eleven paired release runs showed no median slowdown in event dispatch,
-  script insertion or frame loading. Violation reports for handlers, eval and
+  script insertion or frame loading. Violation reports for eval and
   JavaScript URLs are still missing.
   Zoom: an early candidate had a 150 ms outbound recording gap (decoded track:
   0 ms); its repeat and the control passed. The final build initially had a

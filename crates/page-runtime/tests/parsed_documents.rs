@@ -424,6 +424,52 @@ fn blocked_scripts_queue_one_violation_per_policy_in_the_originating_document() 
 }
 
 #[test]
+fn handler_attribute_reports_at_assignment_and_stays_blocked_after_adoption() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<body>",
+        "https://example.test/page?query#fragment",
+        None,
+        timeout,
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
+        const frame = document.createElement('iframe');
+        frame.srcdoc = `<meta http-equiv="Content-Security-Policy" content="script-src-attr 'none' 'report-sample'">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'"><body>`;
+        document.body.appendChild(frame);
+        const d = frame.contentDocument;
+        const seen = [], el = d.createElement('a');
+        d.onsecuritypolicyviolation = e => seen.push(e);
+        el.setAttributeNS(null, 'onclick', 'void(0)');
+        if (el.onclick !== null || el.onclick !== null || seen.length) throw Error('sync report');
+        el.removeAttribute('onclick');
+        el.setAttribute('onclick', 'globalThis.leaked = true; //\ud800');
+        document.body.appendChild(el);
+        el.click();
+        if (globalThis.leaked || el.onclick !== null) throw Error('adopted handler activated');
+    "#,
+        "https://example.test/set.js?secret#hash",
+        timeout,
+    )
+    .unwrap();
+    page.advance_timers(Duration::from_millis(10), timeout)
+        .unwrap();
+    page.evaluate(r#"
+        if (seen.length !== 4 || seen.some(e => e.target !== d || !e.isTrusted ||
+            e.effectiveDirective !== 'script-src-attr' || e.violatedDirective !== e.effectiveDirective ||
+            e.sourceFile !== 'https://example.test/set.js' || e.lineNumber <= 0) ||
+            seen.map(e => e.sample).join('|') !== 'void(0)||globalThis.leaked = true; //\ufffd|') throw Error('invalid violation records');
+    "#, "verify.js", timeout).unwrap();
+}
+
+#[test]
 fn pointer_moves_reach_a_nested_frame_window_once() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::load_html(

@@ -8223,6 +8223,28 @@ static void js_save_error_location(JSContext *ctx, JSObject *p, JSAtom file, int
     loc->column = column;
 }
 
+/* Find the page call site outside the JS implementation of a host binding.
+   Read the saved bytecode PC without invoking a page-provided stack formatter. */
+JSValue JS_GetBindingCallerLocation(JSContext *ctx, int *line, int *column)
+{
+    JSAtom binding_file = JS_ATOM_NULL;
+    for (JSStackFrame *sf = ctx->rt->current_stack_frame; sf; sf = sf->prev_frame) {
+        if (!JS_IsObject(sf->cur_func))
+            continue;
+        JSObject *p = JS_VALUE_GET_OBJ(sf->cur_func);
+        if (!js_class_has_bytecode(p->class_id))
+            continue;
+        JSFunctionBytecode *b = p->u.func.function_bytecode;
+        if (binding_file == JS_ATOM_NULL)
+            binding_file = b->filename;
+        if (b->filename != binding_file && sf->cur_pc) {
+            *line = find_line_num(ctx, b, sf->cur_pc - b->byte_code_buf - 1, column);
+            return JS_AtomToString(ctx, b->filename);
+        }
+    }
+    return JS_UNDEFINED;
+}
+
 JSValue JS_GetErrorLocation(JSContext *ctx, JSValueConst error, int *line, int *column)
 {
     if (JS_IsException(error)) {

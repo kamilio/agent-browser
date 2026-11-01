@@ -41,9 +41,28 @@ struct ScriptViolation {
     doc: NodeId,
     element: NodeId,
     policy: std::sync::Arc<str>,
+    handler_source: Option<String>,
     sample: String,
     position: (usize, usize),
     url: String,
+}
+
+fn strip_csp_url(input: &str, source_file: bool) -> String {
+    ada_url::Url::parse(input, None)
+        .ok()
+        .map(|mut url| match url.protocol() {
+            "http:" | "https:" | "ws:" | "wss:" => {
+                let _ = url.set_username(Some(""));
+                let _ = url.set_password(Some(""));
+                url.set_hash(None);
+                if source_file {
+                    url.set_search(None);
+                }
+                url.href().to_owned()
+            }
+            _ => url.protocol().trim_end_matches(':').to_owned(),
+        })
+        .unwrap_or_default()
 }
 
 #[derive(Clone, Debug)]
@@ -319,6 +338,15 @@ impl DomState {
                 ),
             )
         };
+        self.map_script_location(filename, line, column)
+    }
+
+    fn map_script_location(
+        &self,
+        filename: rquickjs::Value<'_>,
+        mut line: i32,
+        mut column: i32,
+    ) -> JsResult<Option<rquickjs::convert::List<(String, i32, i32)>>> {
         if filename.is_exception() {
             return Err(JsError::Exception);
         }
@@ -600,26 +628,30 @@ impl DomState {
         if allowed {
             return Ok(true);
         }
+        let position = self.tree.script_position(element).unwrap_or_default();
+        self.queue_inline_violations(doc, element, code, violations, position, None)?;
+        Ok(false)
+    }
+
+    fn queue_inline_violations(
+        &mut self,
+        doc: NodeId,
+        element: NodeId,
+        code: &str,
+        violations: Vec<(std::sync::Arc<str>, bool)>,
+        position: (usize, usize),
+        handler_source: Option<String>,
+    ) -> Result<(), DomError> {
         if self.script_violations.len() + violations.len() > self.max_timers {
             return Err(DomError::ResourceLimit(
                 "Pending CSP violation limit exceeded".into(),
             ));
         }
-        let position = self.tree.script_position(element).unwrap_or_default();
         let url = self
             .tree
             .document_url(doc)
             .ok()
-            .and_then(|s| ada_url::Url::parse(s, None).ok())
-            .map(|mut url| match url.protocol() {
-                "http:" | "https:" | "ws:" | "wss:" => {
-                    let _ = url.set_username(Some(""));
-                    let _ = url.set_password(Some(""));
-                    url.set_hash(None);
-                    url.href().to_owned()
-                }
-                _ => url.protocol().trim_end_matches(':').to_owned(),
-            })
+            .map(|url| strip_csp_url(url, false))
             .unwrap_or_default();
         for (policy, include_sample) in violations {
             let key = self.enqueue_task(0, None, false);
@@ -631,6 +663,7 @@ impl DomState {
                     policy,
                     position,
                     url: url.clone(),
+                    handler_source: handler_source.clone(),
                     sample: if include_sample {
                         code.chars().take(40).collect()
                     } else {
@@ -639,7 +672,7 @@ impl DomState {
                 },
             );
         }
-        Ok(false)
+        Ok(())
     }
 
     fn enqueue_task(
@@ -2526,15 +2559,97 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
-            "allowsInlineHandler",
-            Function::new(ctx.clone(), move |element: u64| {
-                let dom = st.borrow();
-                // These handlers still compile in the top realm. Do not grant a
-                // frame capabilities forbidden in the realm that executes them.
-                dom.csp.allows_inline_handler() && (dom.frame_policies.is_empty() ||
-                    dom.frame_policies.get(&dom.tree.node_document(NodeId(element)))
-                        .is_none_or(ContentSecurityPolicy::allows_inline_handler))
+            "checkInlineHandler",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64, name: String| {
+                let mut dom = st.borrow_mut();
+                let element = NodeId(id);
+                let doc = dom.tree.node_document(element);
+                let policy = if doc == dom.tree.root() {
+                    Some(&dom.csp)
+                } else {
+                    dom.frame_policies.get(&doc)
+                };
+                let mut violations = Vec::new();
+                if let Some(policy) = policy {
+                    policy.report_inline_handler(|p, sample| violations.push((p.clone(), sample)));
+                }
+                if violations.is_empty() {
+                    return Ok(doc == dom.tree.root() || dom.csp.allows_inline_handler());
+                }
+                let node = dom.tree.get(element).map_err(|e| throw_dom_err(&ctx, e))?;
+                if !matches!(
+                    node.namespace_uri.as_deref(),
+                    Some(agent_browser_dom::HTML_NAMESPACE | agent_browser_dom::SVG_NAMESPACE)
+                ) {
+                    return Ok(false);
+                }
+                let Some(index) = node.attribute_index_ns(None, &name) else {
+                    return Ok(false);
+                };
+                let sample = if violations.iter().any(|(_, include)| *include) {
+                    node.attributes[index]
+                        .1
+                        .chars()
+                        .take(40)
+                        .collect::<String>()
+                } else {
+                    String::new()
+                };
+                let (mut line, mut column) = (0, 0);
+                let filename = unsafe {
+                    rquickjs::Value::from_raw(
+                        ctx.clone(),
+                        rquickjs::qjs::JS_GetBindingCallerLocation(
+                            ctx.as_raw().as_ptr(),
+                            &mut line,
+                            &mut column,
+                        ),
+                    )
+                };
+                let (file, line, column) = dom
+                    .map_script_location(filename, line, column)?
+                    .map(|loc| loc.0)
+                    .unwrap_or_default();
+                dom.queue_inline_violations(
+                    doc,
+                    element,
+                    &sample,
+                    violations,
+                    (line.max(0) as usize, column.max(0) as usize),
+                    Some(strip_csp_url(&file, true)),
+                )
+                .map_err(|e| throw_dom_err(&ctx, e))?;
+                Ok::<_, JsError>(false)
             })?,
+        )?;
+    }
+
+    {
+        let st = state.clone();
+        host.set(
+            "inlineHandlerSource",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'js>, element: u64, name: String| {
+                    let dom = st.borrow();
+                    let id = NodeId(element);
+                    let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                    let Some(index) = node.attribute_index_ns(None, &name) else {
+                        return Ok(None);
+                    };
+                    // Handlers compile in the top realm: both it and the element's document must allow execution.
+                    if !dom.csp.allows_inline_handler()
+                        || (!dom.frame_policies.is_empty()
+                            && dom
+                                .frame_policies
+                                .get(&dom.tree.node_document(id))
+                                .is_some_and(|p| !p.allows_inline_handler()))
+                    {
+                        return Ok(None);
+                    }
+                    js_attribute(&ctx, &dom.tree, node, index).map(Some)
+                },
+            )?,
         )?;
     }
 
@@ -2569,15 +2684,17 @@ pub fn install_dom_bindings<'js>(
             Function::new(
                 ctx.clone(),
                 move |ctx: Ctx<'js>, id: i64, name: String, value: rquickjs::String<'js>| {
+                    let mut dom = st.borrow_mut();
                     set_js_attribute(
                         &ctx,
-                        &mut st.borrow_mut().tree,
+                        &mut dom.tree,
                         NodeId(id as u64),
                         None,
                         &name,
                         value,
                         false,
-                    )
+                    )?;
+                    Ok::<_, JsError>(!dom.csp.is_empty() || !dom.frame_policies.is_empty())
                 },
             )?,
         )?;
@@ -2633,6 +2750,8 @@ pub fn install_dom_bindings<'js>(
                     let mut dom = st.borrow_mut();
                     let id = NodeId(id);
                     let ns = namespace.as_deref();
+                    // Let the setter skip the reporting bridge entirely on pages without policy.
+                    let has_policy = !dom.csp.is_empty() || !dom.frame_policies.is_empty();
                     match op.as_str() {
                         "get" => {
                             let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
@@ -2643,10 +2762,10 @@ pub fn install_dom_bindings<'js>(
                         "attach" => dom
                             .tree
                             .set_attribute_node(id, ns, &name, &string_units(&ctx, &value)?)
-                            .map(|_| None)
+                            .map(|_| has_policy.then(|| rquickjs::Value::new_bool(ctx.clone(), true)))
                             .map_err(|e| throw_dom_err(&ctx, e)),
                         "set" => set_js_attribute(&ctx, &mut dom.tree, id, ns, &name, value, true)
-                            .map(|()| None),
+                            .map(|()| has_policy.then(|| rquickjs::Value::new_bool(ctx.clone(), true))),
                         "remove" => dom
                             .tree
                             .remove_attribute_ns(id, ns, &name)
@@ -3711,7 +3830,7 @@ pub fn install_dom_bindings<'js>(
         let st = state.clone();
         host.set("takeScriptViolation", Function::new(ctx.clone(), move |id: u64| {
             st.borrow_mut().script_violations.remove(&id).map(|v| rquickjs::convert::List((
-                v.doc.0, v.element.0, v.url, v.policy.to_string(), v.sample, v.position.0, v.position.1,
+                v.doc.0, v.element.0, v.url, v.policy.to_string(), v.sample, v.position.0, v.position.1, v.handler_source,
             )))
         })?)?;
     }
@@ -7878,14 +7997,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
     };
 
-    // Hook setAttribute/removeAttribute/appendChild/removeChild on Element/Node to notify MutationObserver
-    const origSetAttr = globalThis.Element.prototype.setAttribute;
-    globalThis.Element.prototype.setAttribute = function(name, value) {
-        const attrName = String(name).toLowerCase();
-        const oldVal = this.getAttribute(attrName);
-        origSetAttr.call(this, name, value);
-        globalThis.__notifyMutation('attributes', this, { attributeName: attrName, oldValue: oldVal });
-    };
     const origRemoveAttr = globalThis.Element.prototype.removeAttribute;
     globalThis.Element.prototype.removeAttribute = function(name) {
         const attrName = String(name).toLowerCase();

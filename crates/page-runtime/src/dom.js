@@ -696,10 +696,10 @@
     }
 
     function attributeHandler(target, prop) {
-        const source = target instanceof Element ? host.getAttr(target[ID], prop) : target.getAttribute(prop);
-        if (source == null || !host.allowsInlineHandler(target[ID] || 0)) return null;
+        const source = host.inlineHandlerSource(target[ID], prop);
+        if (source == null) return null;
         // The frame cannot compile a written handler in its own realm yet.
-        if (hasSecondaryDocuments && target instanceof Element) {
+        if (hasSecondaryDocuments) {
             const doc = nodeCache.get(host.navOne(target[ID], 'ownerDocument'));
             if (doc !== docObj && writtenDocuments.has(doc)) return null;
         }
@@ -717,7 +717,7 @@
         if (target === globalThis) return target[prop];
         if (bodyHandlers.has(target) && reflectedHandlers.has(prop)) return null;
         const fn = target[prop];
-        if (fn !== undefined || typeof target.getAttribute !== 'function') return fn;
+        if (fn !== undefined || !(target instanceof Element)) return fn;
         return attributeHandler(target, prop);
     }
     globalThis.__agentBrowserDispatchHandler = dispatchHandler;
@@ -1777,12 +1777,12 @@
         const observed = host.hasMutationObservers;
         const typeChange = !ns && name === 'type' && el instanceof HTMLInputElement;
         const oldValue = observed || typeChange ? host.attrNS('get', el[ID], ns, localName, '') ?? null : null;
-        host.attrNS(op, el[ID], ns, name, v);
+        const hasPolicy = host.attrNS(op, el[ID], ns, name, v);
         if (attached) attached();
         if ((!ns && name === 'src' && el instanceof HTMLScriptElement) ||
             (localName === 'href' && (!ns || ns === xlinkNS) && el instanceof SVGScriptElement)) host.prepareScripts([el[ID]]);
         if (!ns && (name === 'src' || name === 'srcdoc') && el instanceof HTMLIFrameElement) frameSourceChanged(el, name, v);
-        if (!ns && name.startsWith('on')) updateHandler(el, name, v);
+        if (!ns && name.startsWith('on')) updateHandler(el, name, v, hasPolicy);
         if (typeChange) inputTypeChanged(el, oldValue, v);
         if (observed) globalThis.__notifyMutation('attributes', el, {attributeName: localName, attributeNamespace: ns, oldValue});
     }
@@ -1990,12 +1990,16 @@
             const lower = k.toLowerCase();
             const typeChange = lower === 'type' && this instanceof HTMLInputElement;
             const oldType = typeChange && this.getAttribute(k);
-            host.setAttr(this[ID], k, v);
-            if (lower.startsWith('on')) updateHandler(this, lower, v);
+            const observed = host.hasMutationObservers;
+            const oldValue = observed ? this.getAttribute(k) : null;
+            const hasPolicy = host.setAttr(this[ID], k, v);
+            if (lower.startsWith('on') && (k === lower || (this.namespaceURI === htmlNS && this.ownerDocument.contentType === 'text/html')))
+                updateHandler(this, lower, v, hasPolicy);
             if (typeChange) inputTypeChanged(this, oldType, v);
             if ((lower === 'src' && this instanceof HTMLScriptElement) || (k === 'href' && this instanceof SVGScriptElement)) host.prepareScripts([this[ID]]);
             if ((lower === 'src' || lower === 'srcdoc') && this instanceof HTMLIFrameElement)
                 frameSourceChanged(this, lower, v);
+            if (observed) globalThis.__notifyMutation('attributes', this, {attributeName: lower, oldValue});
         }
         removeAttribute(name) {
             const key = String(name);
@@ -2018,7 +2022,8 @@
         setAttributeNS(namespace, qualifiedName, value) {
             const ns = namespace == null || namespace === '' ? null : String(namespace);
             const name = String(qualifiedName), v = String(value);
-            const local = attributeLocalName(ns, name);
+            // The native setter already validates an unprefixed, no-namespace name.
+            const local = !ns && name !== 'xmlns' && !name.includes(':') ? name : attributeLocalName(ns, name);
             writeAttributeNS(this, 'set', ns, name, local, v);
         }
         removeAttributeNS(namespace, localName) {
@@ -3726,14 +3731,15 @@
         if (doc !== docObj && secondaryTypes.get(doc) !== 'text/html')
             throw new DOMException('Expected an HTML document', 'InvalidStateError');
     }
-    host.dispatchScriptViolation = (docId, elementId, url, policy, sample, line, column) => {
+    host.dispatchScriptViolation = (docId, elementId, url, policy, sample, line, column, handlerSource) => {
         const doc = wrapNode(docId);
         const frame = streamFrames.get(doc);
         if (frame && (frame.element._frameState !== frame.state || !frame.element.isConnected)) return;
+        const directive = handlerSource == null ? 'script-src-elem' : 'script-src-attr';
         const event = new SecurityPolicyViolationEvent('securitypolicyviolation', {
             bubbles: true, composed: true, documentURI: url, blockedURI: 'inline',
-            effectiveDirective: 'script-src-elem', violatedDirective: 'script-src-elem',
-            originalPolicy: policy, sourceFile: url, sample, lineNumber: line, columnNumber: column,
+            effectiveDirective: directive, violatedDirective: directive,
+            originalPolicy: policy, sourceFile: handlerSource ?? url, sample, lineNumber: line, columnNumber: column,
         });
         event[EV_STATE].isTrusted = true;
         dispatchOnTarget(host.contains(docId, elementId) ? elementId : docId, event);
@@ -4822,12 +4828,19 @@
         return !hasSecondaryDocuments && !Object.hasOwn(body, 'ownerDocument') ? globalThis : body.ownerDocument?.defaultView;
     }
     const handlerValues = new Map();
-    function updateHandler(element, name, source) {
+    function updateHandler(element, name, source, checkPolicy) {
         const values = handlerValues.get(name);
         if (!values) return;
+        if (checkPolicy && source !== null) {
+            if (reflectedHandlers.has(name) && !bodyHandlers.has(element) && !(name in HTMLElement.prototype)) return;
+            if (!host.checkInlineHandler(element[ID], name)) {
+                // A later adoption into a less restrictive document must not activate this source.
+                if (!values.has(element)) values.set(element, null);
+                return;
+            }
+        }
         if (bodyHandlers.has(element) && reflectedHandlers.has(name)) {
             const view = handlerWindow(element);
-            if (source !== null && !host.allowsInlineHandler(element[ID])) return;
             if (view === globalThis) {
                 values.set(view, source);
             } else if (view) {
@@ -4841,7 +4854,7 @@
     globalThis.__agentBrowserInstallBodyHandlers = id => {
         const body = wrapNode(id);
         for (const attr of body.attributes) {
-            if (!attr.namespaceURI) updateHandler(body, attr.name, attr.value);
+            if (!attr.namespaceURI) updateHandler(body, attr.name, attr.value, true);
         }
     };
 
