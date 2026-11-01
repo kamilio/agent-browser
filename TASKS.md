@@ -196,6 +196,15 @@
   runs the resize workload held at 20 ms with all 59 expected widths; synthetic
   PCM held near 41 ms. All 69 offline media checks passed. Full WPT, live Zoom
   and broader performance remain unverified.
+  Prototype `3540217` implements Document.append, needed when a retained named
+  collection follows a replaced child document root. The pinned ParentNode.append
+  WPT rose from 18/25 to 25/25. In 31 paired runs, frame creation, resize and
+  synthetic Zoom PCM differed by less than 0.2 ms on the paired median; 69 offline
+  media checks passed. An uncommitted Window named-properties experiment painted
+  the cross-frame crashtest and raised named-access results from 40/82 to 79/82
+  with both child fixtures supplied. Rejected: 1,000 unrelated attribute writes
+  interleaved with missing Window lookups rose from 15 to 381 ms. Avoid rebuilding
+  names on unrelated edits or running a JS trap for every missing global.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
