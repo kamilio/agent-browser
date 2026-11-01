@@ -894,8 +894,9 @@ fn split_nth_of(input: &str) -> Option<(&str, &str)> {
 }
 
 fn parse_an_plus_b(raw: &str) -> Result<(i32, i32), DomError> {
-    let compact: String = raw.chars().filter(|c| !c.is_ascii_whitespace()).collect();
-    let lower = compact.to_ascii_lowercase();
+    let css_whitespace = |c: char| matches!(c, ' ' | '\t' | '\r' | '\n' | '\x0c');
+    let lower = raw.trim_matches(css_whitespace).to_ascii_lowercase();
+    let invalid = || DomError::SyntaxError(format!("Invalid An+B formula: {raw:?}"));
     if lower == "odd" {
         return Ok((2, 1));
     }
@@ -906,23 +907,30 @@ fn parse_an_plus_b(raw: &str) -> Result<(i32, i32), DomError> {
         let step = match a_part {
             "" | "+" => 1,
             "-" => -1,
-            num => num
-                .parse::<i32>()
-                .map_err(|_| DomError::SyntaxError(format!("Invalid An+B formula: {raw:?}")))?,
+            num => num.parse::<i32>().map_err(|_| invalid())?,
         };
-        let offset = if b_part.is_empty() {
+        let b = b_part.trim_start_matches(css_whitespace);
+        let offset = if b.is_empty() {
             0
         } else {
-            b_part
-                .parse::<i32>()
-                .map_err(|_| DomError::SyntaxError(format!("Invalid An+B formula: {raw:?}")))?
+            let digits = b
+                .strip_prefix(['+', '-'])
+                .ok_or_else(invalid)?
+                .trim_start_matches(css_whitespace);
+            if !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(invalid());
+            }
+            let magnitude = digits.parse::<i64>().map_err(|_| invalid())?;
+            i32::try_from(if b.starts_with('-') {
+                -magnitude
+            } else {
+                magnitude
+            })
+            .map_err(|_| invalid())?
         };
         Ok((step, offset))
     } else {
-        let offset = lower
-            .parse::<i32>()
-            .map_err(|_| DomError::SyntaxError(format!("Invalid An+B formula: {raw:?}")))?;
-        Ok((0, offset))
+        Ok((0, lower.parse::<i32>().map_err(|_| invalid())?))
     }
 }
 
@@ -1706,11 +1714,11 @@ fn matches_an_plus_b(index: i32, step: i32, offset: i32) -> bool {
     if step == 0 {
         return index == offset;
     }
-    let diff = index - offset;
+    let diff = i64::from(index) - i64::from(offset);
     if (diff > 0 && step < 0) || (diff < 0 && step > 0) {
         return false;
     }
-    diff % step == 0
+    diff % i64::from(step) == 0
 }
 
 fn inherited_lang(tree: &DocumentTree, mut id: NodeId) -> Option<String> {

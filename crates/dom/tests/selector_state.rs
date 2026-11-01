@@ -74,12 +74,16 @@ fn forgiving_lists_recover_at_component_boundaries_without_ignoring_limits() {
         ":not(a || b)",
         ":is([oops))",
         ":nth-child(2n 🌱)",
+        ":nth-child(2n 4)",
+        ":nth-child(2 n+1)",
+        ":nth-last-child(n + 1 2)",
     ] {
         assert!(
             DocumentQueries::query_selector(&tree, root, selector).is_err(),
             "{selector}"
         );
     }
+    assert!(supports_selector(":nth-child(-2n + 3 of p)"));
     assert!(supports_selector(":has(:is(p, #hit))"));
     assert!(!supports_selector("main, p"));
     assert_eq!(
