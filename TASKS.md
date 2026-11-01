@@ -298,6 +298,15 @@
   100,000 repeated feature checks fell from 10 to 8 ms. All 182 selected Rust
   tests and 69 offline Zoom checks passed. Full WPT, performance and live Zoom
   remain open.
+  Prototype `e4844da` exposes live inline stylesheet rules. Nested edits and
+  disabling a sheet update layout without rewriting its DOM text. At WPT
+  `b05966edb`, 646 of 797 CSS pages reported: 3,939/7,066 subtests passed
+  versus 3,239/6,889. Twelve harness errors cleared; no page lost coverage.
+  All 302 selected Rust tests and 69 offline Zoom checks passed. In 19 paired
+  release runs, gallery relayout and simulated PCM held at 41 and 8 ms;
+  2,000 rule reads fell from 26 to 2 ms and 500 edit/relayout cycles from 8 to
+  7 ms. Sheet adoption, linked-sheet CSSOM access, container queries, broader
+  performance coverage and live Zoom remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
