@@ -16,6 +16,48 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn static_range_snapshots_dictionary_members_in_web_idl_order() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<!doctype html><p>abcd</p>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    eval(
+        &mut page,
+        r#"
+        const t = document.querySelector('p').firstChild, order = [];
+        const init = {
+            get endContainer() { order.push('end'); return t; },
+            get endOffset() { return { valueOf() { order.push('end offset'); return -1; } }; },
+            get startContainer() { order.push('start'); return t; },
+            get startOffset() { return { valueOf() { order.push('start offset'); return 2.9; } }; }
+        };
+        const r = new StaticRange(init);
+        if (order.join() !== 'end,end offset,start,start offset') throw Error('conversion order');
+        t.data = '';
+        t.remove();
+        if (r.startContainer !== t || r.endContainer !== t || r.startOffset !== 2 ||
+            r.endOffset !== 0xffffffff || r.collapsed) throw Error('endpoints changed');
+        const get = Object.getOwnPropertyDescriptor(AbstractRange.prototype, 'startOffset').get;
+        if (!(r instanceof AbstractRange) || !(new Range() instanceof AbstractRange) ||
+            get.call(r) !== 2 || get.call(new Range()) !== 0) throw Error('AbstractRange getters');
+        function rejects(fn) {
+            try { fn(); } catch (e) { if (e instanceof TypeError) return; throw e; }
+            throw Error('expected TypeError');
+        }
+        rejects(() => new AbstractRange());
+        rejects(() => get.call(Object.create(StaticRange.prototype)));
+        rejects(() => new StaticRange({
+            endContainer: document.doctype, endOffset: 0, startContainer: t, startOffset: 1n
+        }));
+    "#,
+    )
+    .unwrap();
+}
+
+#[test]
 fn range_offsets_follow_native_edits_and_reentrant_conversion() {
     let mut page =
         PageRuntime::from_html(default_limits(), "<p>abcd</p>", "about:blank", None).unwrap();

@@ -15,6 +15,16 @@
 
 ## Current status
 
+- StaticRange preserves its original nodes and UTF-16 offsets across DOM edits.
+  All 17 upstream constructor checks now pass (0 before); across 19 Range
+  fixtures at WPT `b05966edb580`, 34,564/34,571 pass. Nine paired release
+  runs measured 6 ms less per 40,000 live Range constructions; endpoint reads
+  and comparisons were unchanged. A longer run alternating setters between
+  two ranges measured 58 vs 57 ms per 160,000 calls. Zoom verified both cameras,
+  3.91/4.00 s inbound/outbound audio with no gaps, zero remaining bots and both exits.
+  Native live endpoints remain open: a prototype passed all 230 child-list
+  and adoption checks but took 49 vs 8 ms per 40,000 boundary comparisons.
+
 - Child insertion and replacement now validate the document hierarchy before
   detaching nodes. At WPT `b05966edb580`, insertBefore passes 40/40 (37
   before), replaceChild 29/29 (21 before), and DocumentType.remove 4/4

@@ -7547,15 +7547,56 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         if (!position) throw new DOMException('Node has no parent', 'InvalidNodeTypeError');
         return position;
     }
+    class AbstractRange {
+        constructor() { throw new TypeError('Illegal constructor'); }
+    }
+    // Install the same private boundary fields on both Web IDL receivers.
+    // Each public constructor owns its receiver; AbstractRange cannot be constructed.
+    class RangeSlots extends class { constructor(receiver) { return receiver; } } {
+        #start; #end;
+        constructor(receiver, start, end) {
+            super(receiver);
+            this.#start = start;
+            this.#end = end;
+        }
+        static {
+            Object.defineProperties(AbstractRange.prototype, Object.getOwnPropertyDescriptors({
+                get startContainer() { return this.#start.node; },
+                get startOffset() { return this.#start.offset; },
+                get endContainer() { return this.#end.node; },
+                get endOffset() { return this.#end.offset; },
+                get collapsed() { return this.#start.node === this.#end.node && this.#start.offset === this.#end.offset; }
+            }));
+        }
+    }
+    class StaticRange {
+        constructor(init) {
+            if (init === null || (typeof init !== 'object' && typeof init !== 'function'))
+                throw new TypeError('Expected a StaticRangeInit dictionary');
+            // Web IDL converts required dictionary members in name order,
+            // before the DOM constructor checks for forbidden node types.
+            const end = init.endContainer, endId = host.rangeNodeId(end);
+            let endOffset = init.endOffset;
+            if (endOffset === undefined) throw new TypeError('Missing endOffset');
+            endOffset >>>= 0;
+            const start = init.startContainer, startId = host.rangeNodeId(start);
+            let startOffset = init.startOffset;
+            if (startOffset === undefined) throw new TypeError('Missing startOffset');
+            startOffset >>>= 0;
+            if (!startId || !endId || host.nodeType(startId) === 10 || host.nodeType(endId) === 10)
+                throw new DOMException('Attr and DocumentType cannot bound a StaticRange', 'InvalidNodeTypeError');
+            new RangeSlots(this, {node: start, offset: startOffset}, {node: end, offset: endOffset});
+        }
+    }
     class Range {
-        #start = {node: globalThis.document, id: host.rangeNodeId(globalThis.document), offset: 0};
-        #end = {node: globalThis.document, id: host.rangeNodeId(globalThis.document), offset: 0};
-        get startContainer() { return this.#start.node; }
-        get startOffset() { return this.#start.offset; }
-        get endContainer() { return this.#end.node; }
-        get endOffset() { return this.#end.offset; }
+        #start; #end;
+        constructor() {
+            const node = globalThis.document, id = host.rangeNodeId(node);
+            this.#start = {node, id, offset: 0};
+            this.#end = {node, id, offset: 0};
+            new RangeSlots(this, this.#start, this.#end);
+        }
         get commonAncestorContainer() { return host.rangeCommonAncestor(this.#start.node, this.#end.node); }
-        get collapsed() { return this.#start.node === this.#end.node && this.#start.offset === this.#end.offset; }
         #set(start, node, offset, id) {
             const point = start ? this.#start : this.#end, other = start ? this.#end : this.#start;
             const order = boundaryOrder(node, id, offset, other);
@@ -7616,7 +7657,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         selectNodeContents(node) {
             const start = this.#start, end = this.#end;
             const id = start.node === node ? start.id : host.rangeNodeId(node);
-            const length = host.rangeNodeLength(id);
+            const length = id ? host.selectableLength(id) : 0;
             if (start.node === node && end.node === node) {
                 start.offset = 0;
                 end.offset = length;
@@ -7719,7 +7760,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     Range.prototype.START_TO_END = 1;
     Range.prototype.END_TO_END = 2;
     Range.prototype.END_TO_START = 3;
-    globalThis.Range = Range;
+    for (const ctor of [Range, StaticRange]) {
+        Object.setPrototypeOf(ctor, AbstractRange);
+        Object.setPrototypeOf(ctor.prototype, AbstractRange.prototype);
+    }
+    for (const ctor of [AbstractRange, StaticRange, Range]) {
+        Object.defineProperty(ctor.prototype, Symbol.toStringTag, {value: ctor.name, configurable: true});
+        Object.defineProperty(globalThis, ctor.name, {value: ctor, configurable: true, writable: true});
+    }
     globalThis.__viewportScrollX = 0;
     globalThis.__viewportScrollY = 0;
     globalThis.__isRtlElement = function(el) {
