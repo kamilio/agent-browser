@@ -95,6 +95,17 @@
   took 27→26 ms; 66 offline media tests passed. Sandboxed reference Chrome
   aborts on about:blank before the live call. The performance gate stays open:
   6,000 markup replacements after registration cost 1 ms more (paired median).
+  Customized built-ins now keep their creation-time is value through parsing,
+  cloning and adoption. At WPT `b05966edb`, all 444 built-in coverage assertions,
+  438 HTML interface assertions and 1,975 custom-name assertions pass. Across
+  19 selected pages, 2,913/2,963 reported assertions pass (322/2,813 before;
+  more subtests now run). Two pages still abort on child-window registries and
+  one on reentrant createElementNS; autonomous construction and parser timing
+  also remain incomplete. On prototype `b7a4cba`, precompiling the Web APIs
+  reduced fresh-process startup from 24.3 to 11.9 ms and 64 pages from 590
+  to 577 ms. In 31 paired runs, 6,000 post-registration markup replacements
+  held at 29 ms and synthetic Zoom PCM at 26 ms. All 66 offline Zoom media
+  checks passed; reference Chrome still aborts on about:blank. Keep off main.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
