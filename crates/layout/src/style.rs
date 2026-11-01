@@ -2143,82 +2143,17 @@ pub fn parse_px_with_viewport(
 ) -> Option<f32> {
     let s = raw.trim().to_ascii_lowercase();
     if s == "0" {
-        return Some(0.0);
+        return Some(0.);
     }
-    if let Some(inner) = s.strip_prefix("calc(").and_then(|r| r.strip_suffix(')')) {
-        return eval_simple_math_expr(inner, font_size, viewport_w, viewport_h);
+    let dimension = |token: &str| {
+        crate::length_dimension(token, None, font_size, 16., (viewport_w, viewport_h))
+    };
+    if s.contains('(') {
+        crate::evaluate_dimension_math(&s, dimension)
+    } else {
+        // Unitless HTML dimensions retain their legacy pixel interpretation.
+        dimension(&s).or_else(|| s.parse::<f32>().ok().filter(|v| v.is_finite()))
     }
-    if let Some(inner) = s.strip_prefix("min(").and_then(|r| r.strip_suffix(')')) {
-        let vals: Vec<f32> = inner
-            .split(',')
-            .filter_map(|p| parse_px_with_viewport(p, font_size, viewport_w, viewport_h))
-            .collect();
-        return vals.into_iter().reduce(f32::min);
-    }
-    if let Some(inner) = s.strip_prefix("max(").and_then(|r| r.strip_suffix(')')) {
-        let vals: Vec<f32> = inner
-            .split(',')
-            .filter_map(|p| parse_px_with_viewport(p, font_size, viewport_w, viewport_h))
-            .collect();
-        return vals.into_iter().reduce(f32::max);
-    }
-    if let Some(inner) = s.strip_prefix("clamp(").and_then(|r| r.strip_suffix(')')) {
-        let vals: Vec<f32> = inner
-            .split(',')
-            .filter_map(|p| parse_px_with_viewport(p, font_size, viewport_w, viewport_h))
-            .collect();
-        if vals.len() == 3 {
-            return Some(vals[1].max(vals[0]).min(vals[2]));
-        }
-    }
-    if let Some(px) = s.strip_suffix("px") {
-        return px.trim().parse::<f32>().ok();
-    }
-    if let Some(rem) = s.strip_suffix("rem") {
-        return rem.trim().parse::<f32>().ok().map(|v| v * 16.0);
-    }
-    if let Some(em) = s.strip_suffix("em") {
-        return em.trim().parse::<f32>().ok().map(|v| v * font_size);
-    }
-    for suffix in ["dvh", "svh", "lvh", "vh"] {
-        if let Some(num) = s.strip_suffix(suffix) {
-            return num.trim().parse::<f32>().ok().map(|v| v * (viewport_h / 100.0));
-        }
-    }
-    for suffix in ["dvw", "svw", "lvw", "vw"] {
-        if let Some(num) = s.strip_suffix(suffix) {
-            return num.trim().parse::<f32>().ok().map(|v| v * (viewport_w / 100.0));
-        }
-    }
-    s.parse::<f32>().ok()
-}
-
-fn eval_simple_math_expr(expr: &str, font_size: f32, viewport_w: f32, viewport_h: f32) -> Option<f32> {
-    if let Some((lhs, rhs)) = expr.split_once(" + ") {
-        return Some(
-            parse_px_with_viewport(lhs, font_size, viewport_w, viewport_h)?
-                + parse_px_with_viewport(rhs, font_size, viewport_w, viewport_h)?,
-        );
-    }
-    if let Some((lhs, rhs)) = expr.split_once(" - ") {
-        return Some(
-            parse_px_with_viewport(lhs, font_size, viewport_w, viewport_h)?
-                - parse_px_with_viewport(rhs, font_size, viewport_w, viewport_h)?,
-        );
-    }
-    if let Some((lhs, rhs)) = expr.split_once('*') {
-        let a = parse_px_with_viewport(lhs, font_size, viewport_w, viewport_h)?;
-        let b = parse_px_with_viewport(rhs, font_size, viewport_w, viewport_h)?;
-        return Some(a * b);
-    }
-    if let Some((lhs, rhs)) = expr.split_once('/') {
-        let a = parse_px_with_viewport(lhs, font_size, viewport_w, viewport_h)?;
-        let b = parse_px_with_viewport(rhs, font_size, viewport_w, viewport_h)?;
-        if b.abs() > f32::EPSILON {
-            return Some(a / b);
-        }
-    }
-    parse_px_with_viewport(expr, font_size, viewport_w, viewport_h)
 }
 
 pub fn parse_grid_columns_count(raw: &str) -> usize {

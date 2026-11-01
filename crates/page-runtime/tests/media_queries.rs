@@ -17,9 +17,20 @@ fn match_media_and_styles_agree_on_negation_and_fractional_breakpoints() {
             ['not print', true],
             ['projection', false],
             ['(width >= 10in) and (1cm < height)', true],
+            ['(width: calc(100vw / 1em * 16px))', true],
+            ['not (min-width: calc(1px + 10%))', false],
+            ['not (width: calc(10px * 2em))', false],
             ['(aspect-ratio: 128000/72001)', false],
             ['not (aspect-ratio: -1/1)', false],
             ['(resolution: 96dpi) and (min-resolution: 37dpcm)', true],
+            ['(resolution: calc((2dppx * 96dpi) / 2x))', true],
+            ['(resolution <= max(96dpi, .5x))', true],
+            ['not (resolution: calc(1px + 2x))', false],
+            ['not (resolution: calc(2x * 3x))', false],
+            ['not (unknown(width) and (height: 0px))', true],
+            ['not (unknown(width) or (height: 0px))', false],
+            ['(grid: 0) and (not (scan: interlace))', true],
+            ['not (grid: 2)', false],
             ['not (resolution: -1dpi)', false],
             ['not all and (missing-feature: 2)', false],
             ['(orientation: landscape) and (400px < width <= 2000px)', true],
@@ -40,6 +51,12 @@ fn match_media_and_styles_agree_on_negation_and_fractional_breakpoints() {
         if (matchMedia('(max-width:559.98px)').matches) throw Error('Fractional breakpoint rounded');
         __setViewportSize(400, 720);
         if (!matchMedia('not all and (min-width:560px)').matches) throw Error('Stale viewport');
+        const box = document.getElementById('content');
+        box.style.width = 'calc((50vw / 2em) * 4px)';
+        if (box.getBoundingClientRect().width !== 25 || !matchMedia('(width: calc(25px * 16))').matches)
+            throw Error('used length disagrees with the media viewport');
+        if (CSS.supports('width', 'calc(1px * 2em)') || CSS.supports('width', 'calc(1px + 3)'))
+            throw Error('invalid dimensional arithmetic accepted');
         const pointer = matchMedia('(any-pointer: coarse)'), root = document.documentElement;
         if (pointer.matches) throw Error('unexpected coarse pointer');
         root.setAttribute('data-touch-emulation', 'true');

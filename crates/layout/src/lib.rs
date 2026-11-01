@@ -2655,25 +2655,29 @@ pub fn evaluate_css_media_query(query: &str, viewport: &MediaViewport) -> bool {
     media::matches(query, viewport, false, (viewport.width, viewport.height))
 }
 
-fn parse_media_length(s: &str) -> Option<f32> {
-    let number = s.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-    let scale = match &s[number.len()..] {
-        "px" => 1.,
-        "em" | "rem" => 16.,
-        "in" => 96.,
-        "cm" => 96. / 2.54,
-        "mm" => 96. / 25.4,
-        "q" => 96. / 101.6,
-        "pt" => 96. / 72.,
-        "pc" => 16.,
-        "" => return number.parse::<f32>().ok().filter(|n| *n == 0.),
-        _ => return None,
+fn parse_media_length(value: &str, viewport: &MediaViewport) -> Option<f32> {
+    let dimension = |token: &str| {
+        // Media queries have no associated element, so use the initial horizontal writing mode.
+        if token.ends_with(['i', 'b']) {
+            let number = token.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+            let axis = match &token[number.len()..] {
+                "vi" | "svi" | "lvi" | "dvi" => viewport.width,
+                "vb" | "svb" | "lvb" | "dvb" => viewport.height,
+                _ => return None,
+            };
+            return number
+                .parse::<f32>()
+                .ok()
+                .filter(|n| n.is_finite())
+                .map(|n| n * (axis / 100.));
+        }
+        length_dimension(token, None, 16., 16., (viewport.width, viewport.height))
     };
-    number
-        .parse::<f32>()
-        .ok()
-        .filter(|n| n.is_finite())
-        .map(|n| n * scale)
+    if value.contains('(') {
+        evaluate_dimension_math(value, dimension)
+    } else {
+        dimension(value).or_else(|| value.parse::<f32>().ok().filter(|n| *n == 0.))
+    }
 }
 
 fn parse_media_ratio(s: &str) -> Option<f32> {
@@ -2688,6 +2692,13 @@ fn parse_media_ratio(s: &str) -> Option<f32> {
 }
 
 fn parse_media_resolution(s: &str) -> Option<f32> {
+    if s.contains('(') {
+        return evaluate_dimension_math(s, resolution_dimension).map(|n| n.max(0.));
+    }
+    resolution_dimension(s).filter(|n| *n >= 0.)
+}
+
+fn resolution_dimension(s: &str) -> Option<f32> {
     let number = s.trim_end_matches(|c: char| c.is_ascii_alphabetic());
     let scale = match &s[number.len()..] {
         "x" | "dppx" => 1.,
@@ -2698,7 +2709,7 @@ fn parse_media_resolution(s: &str) -> Option<f32> {
     number
         .parse::<f32>()
         .ok()
-        .filter(|n| n.is_finite() && *n >= 0.)
+        .filter(|n| n.is_finite())
         .map(|n| n * scale)
 }
 
@@ -4214,18 +4225,69 @@ pub fn evaluate_css_length_math(
     root_font_size_px: f32,
     viewport: (f32, f32),
 ) -> Option<f32> {
+    evaluate_dimension_math(expr, |token| {
+        length_dimension(
+            token,
+            Some(basis_px),
+            font_size_px,
+            root_font_size_px,
+            viewport,
+        )
+    })
+}
+
+fn length_dimension(
+    token: &str,
+    basis: Option<f32>,
+    em: f32,
+    rem: f32,
+    viewport: (f32, f32),
+) -> Option<f32> {
+    let number = token.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%');
+    let factor = match &token[number.len()..] {
+        "px" => 1.,
+        "em" => em,
+        "rem" => rem,
+        "ex" => em * 0.625,
+        "ch" => em * 0.5,
+        "ic" => em,
+        "vw" | "svw" | "lvw" | "dvw" => viewport.0 / 100.,
+        "vh" | "svh" | "lvh" | "dvh" => viewport.1 / 100.,
+        "vmin" | "svmin" | "lvmin" | "dvmin" => viewport.0.min(viewport.1) / 100.,
+        "vmax" | "svmax" | "lvmax" | "dvmax" => viewport.0.max(viewport.1) / 100.,
+        "cm" => 96. / 2.54,
+        "mm" => 96. / 25.4,
+        "in" => 96.,
+        "pt" => 96. / 72.,
+        "pc" => 16.,
+        "q" => 96. / 101.6,
+        "%" => basis? / 100.,
+        _ => return None,
+    };
+    number
+        .parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .map(|v| v * factor)
+}
+
+fn evaluate_dimension_math(expr: &str, dimension: impl Fn(&str) -> Option<f32>) -> Option<f32> {
     if expr.len() > 4096 || !is_css_length_math(expr) {
         return None;
     }
-    struct MathParser<'a> {
+    #[derive(Clone, Copy)]
+    struct Term {
+        value: f32,
+        // One for a dimension, zero for a number; products and quotients combine powers.
+        power: i32,
+    }
+
+    struct MathParser<'a, F> {
         src: &'a str,
         pos: usize,
-        basis: f32,
-        em: f32,
-        rem: f32,
-        vp: (f32, f32),
+        dimension: F,
     }
-    impl<'a> MathParser<'a> {
+    impl<F: Fn(&str) -> Option<f32>> MathParser<'_, F> {
         fn skip_ws(&mut self) {
             while let Some(b) = self.src.as_bytes().get(self.pos) {
                 if b.is_ascii_whitespace() {
@@ -4235,7 +4297,7 @@ pub fn evaluate_css_length_math(
                 }
             }
         }
-        fn parse_sum(&mut self, depth: usize) -> Option<f32> {
+        fn parse_sum(&mut self, depth: usize) -> Option<Term> {
             if depth > 32 {
                 return None;
             }
@@ -4261,18 +4323,21 @@ pub fn evaluate_css_length_math(
                 }
                 self.pos += 1;
                 let right = self.parse_product(depth)?;
-                left = if op == b'+' {
-                    left + right
+                if left.power != right.power {
+                    return None;
+                }
+                left.value = if op == b'+' {
+                    left.value + right.value
                 } else {
-                    left - right
+                    left.value - right.value
                 };
-                if !left.is_finite() {
+                if !left.value.is_finite() {
                     return None;
                 }
             }
             Some(left)
         }
-        fn parse_product(&mut self, depth: usize) -> Option<f32> {
+        fn parse_product(&mut self, depth: usize) -> Option<Term> {
             let mut left = self.parse_atom(depth)?;
             loop {
                 self.skip_ws();
@@ -4284,21 +4349,23 @@ pub fn evaluate_css_length_math(
                 }
                 self.pos += 1;
                 let right = self.parse_atom(depth)?;
-                if op == b'/' && right == 0.0 {
+                if op == b'/' && right.value == 0.0 {
                     return None;
                 }
-                left = if op == b'*' {
-                    left * right
+                if op == b'*' {
+                    left.value *= right.value;
+                    left.power += right.power;
                 } else {
-                    left / right
-                };
-                if !left.is_finite() {
+                    left.value /= right.value;
+                    left.power -= right.power;
+                }
+                if !left.value.is_finite() {
                     return None;
                 }
             }
             Some(left)
         }
-        fn parse_atom(&mut self, depth: usize) -> Option<f32> {
+        fn parse_atom(&mut self, depth: usize) -> Option<Term> {
             if depth > 32 {
                 return None;
             }
@@ -4315,8 +4382,9 @@ pub fn evaluate_css_length_math(
                 return Some(val);
             }
             for fn_name in ["calc(", "min(", "max(", "clamp("] {
-                if rest.len() >= fn_name.len()
-                    && rest[..fn_name.len()].eq_ignore_ascii_case(fn_name)
+                if rest
+                    .get(..fn_name.len())
+                    .is_some_and(|name| name.eq_ignore_ascii_case(fn_name))
                 {
                     self.pos += fn_name.len();
                     let mut args = Vec::new();
@@ -4333,19 +4401,23 @@ pub fn evaluate_css_length_math(
                         return None;
                     }
                     self.pos += 1;
-                    return match fn_name {
-                        "calc(" => (args.len() == 1).then(|| args[0]),
-                        "min(" => args.into_iter().reduce(f32::min),
-                        "max(" => args.into_iter().reduce(f32::max),
-                        "clamp(" => {
-                            if args.len() == 3 {
-                                Some(args[0].max(args[1].min(args[2])))
-                            } else {
-                                None
-                            }
+                    let first = args[0];
+                    if !args.iter().all(|a| a.power == first.power) {
+                        return None;
+                    }
+                    let value = match fn_name {
+                        "calc(" if args.len() == 1 => first.value,
+                        "min(" => args.iter().fold(first.value, |a, b| a.min(b.value)),
+                        "max(" => args.iter().fold(first.value, |a, b| a.max(b.value)),
+                        "clamp(" if args.len() == 3 => {
+                            first.value.max(args[1].value.min(args[2].value))
                         }
-                        _ => None,
+                        _ => return None,
                     };
+                    return Some(Term {
+                        value,
+                        power: first.power,
+                    });
                 }
             }
             let start = self.pos;
@@ -4360,43 +4432,21 @@ pub fn evaluate_css_length_math(
             if token.is_empty() {
                 return None;
             }
-            for (unit, factor) in [
-                ("vmin", self.vp.0.min(self.vp.1) / 100.0),
-                ("vmax", self.vp.0.max(self.vp.1) / 100.0),
-                ("rem", self.rem),
-                ("px", 1.0),
-                ("em", self.em),
-                ("ex", self.em * 0.625),
-                ("vw", self.vp.0 / 100.0),
-                ("vh", self.vp.1 / 100.0),
-                ("cm", 96.0 / 2.54),
-                ("mm", 96.0 / 25.4),
-                ("in", 96.0),
-                ("pt", 96.0 / 72.0),
-                ("pc", 16.0),
-                ("q", 96.0 / 101.6),
-                ("%", self.basis / 100.0),
-            ] {
-                if let Some(num_str) = token.strip_suffix(unit) {
-                    let n: f32 = num_str.parse().ok()?;
-                    return n.is_finite().then_some(n * factor);
-                }
+            if let Some(value) = (self.dimension)(&token) {
+                return value.is_finite().then_some(Term { value, power: 1 });
             }
             let n: f32 = token.parse().ok()?;
-            n.is_finite().then_some(n)
+            n.is_finite().then_some(Term { value: n, power: 0 })
         }
     }
     let mut parser = MathParser {
         src: expr.trim(),
         pos: 0,
-        basis: basis_px,
-        em: font_size_px,
-        rem: root_font_size_px,
-        vp: viewport,
+        dimension,
     };
     let val = parser.parse_atom(0)?;
     parser.skip_ws();
-    (parser.pos == parser.src.len() && val.is_finite()).then_some(val)
+    (parser.pos == parser.src.len() && val.power == 1 && val.value.is_finite()).then_some(val.value)
 }
 
 /// Bounded cache for custom property (`--var`) resolution (`src/css-variable-resolution-cache.ts`).

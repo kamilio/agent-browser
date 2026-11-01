@@ -147,6 +147,12 @@ fn ident(s: &str) -> bool {
     true
 }
 
+// A function token in a media condition is a <general-enclosed>: valid syntax
+// with an unknown truth value, even underneath "not".
+fn function_condition(s: &str) -> bool {
+    s.split_once('(').is_some_and(|(name, _)| ident(name))
+}
+
 fn branch(
     words: &[String],
     invalid: bool,
@@ -165,7 +171,7 @@ fn branch(
     let Some(first) = words.get(i) else {
         return ("not all".into(), None);
     };
-    let typed = !first.starts_with('(');
+    let typed = !first.starts_with('(') && !function_condition(first);
     let mut result = Vec::new();
     if typed {
         let ty = first.to_ascii_lowercase();
@@ -198,61 +204,75 @@ fn branch(
     }
     let mut op = None;
     loop {
-        let Some(inner) = words
-            .get(i)
-            .and_then(|w| w.strip_prefix('(')?.strip_suffix(')'))
-        else {
+        let Some(term) = words.get(i) else {
             return ("not all".into(), None);
         };
-        let inner = inner.trim();
-        let condition = if let Some((name, value)) = inner.split_once(':')
-            && ident(name.trim())
-        {
-            let name = name.trim();
-            let name = if name.starts_with("--") {
-                name.to_owned()
-            } else {
-                name.to_ascii_lowercase()
-            };
-            let value = value.trim();
-            if matches!(
-                name.as_str(),
-                "aspect-ratio"
-                    | "min-aspect-ratio"
-                    | "max-aspect-ratio"
-                    | "device-aspect-ratio"
-                    | "min-device-aspect-ratio"
-                    | "max-device-aspect-ratio"
-            ) && let Some((num, den)) = value.split_once('/')
-                && crate::parse_media_ratio(value).is_some()
-            {
-                format!("{name}: {} / {}", num.trim(), den.trim())
-            } else {
-                format!("{name}: {value}")
-            }
-        } else if ident(inner) && !inner.starts_with("--") {
-            inner.to_ascii_lowercase()
+        let (css, test) = if function_condition(term) {
+            (term.clone(), None)
         } else {
-            inner.to_owned()
-        };
-        let test = viewport.and_then(|(vp, coarse)| {
-            if (inner.starts_with('(')
-                || inner
-                    .get(..4)
-                    .is_some_and(|s| s.eq_ignore_ascii_case("not ")))
-                && depth < 32
+            let Some(inner) = term.strip_prefix('(').and_then(|s| s.strip_suffix(')')) else {
+                return ("not all".into(), None);
+            };
+            let inner = inner.trim();
+            let condition = if let Some((name, value)) = inner.split_once(':')
+                && ident(name.trim())
             {
-                let mut nested = None;
-                let mut count = 0;
-                branches(inner, |words, invalid| {
-                    count += 1;
-                    nested = branch(words, invalid, viewport, screen, depth + 1).1;
-                });
-                if count == 1 { nested } else { None }
+                let name = name.trim();
+                let name = if name.starts_with("--") {
+                    name.to_owned()
+                } else {
+                    name.to_ascii_lowercase()
+                };
+                let value = value.trim();
+                if matches!(
+                    name.as_str(),
+                    "aspect-ratio"
+                        | "min-aspect-ratio"
+                        | "max-aspect-ratio"
+                        | "device-aspect-ratio"
+                        | "min-device-aspect-ratio"
+                        | "max-device-aspect-ratio"
+                ) && let Some((num, den)) = value.split_once('/')
+                    && crate::parse_media_ratio(value).is_some()
+                {
+                    format!("{name}: {} / {}", num.trim(), den.trim())
+                } else if matches!(
+                    name.as_str(),
+                    "resolution" | "min-resolution" | "max-resolution"
+                ) && value.contains('(')
+                    && let Some(v) =
+                        crate::evaluate_dimension_math(value, crate::resolution_dimension)
+                {
+                    format!("{name}: calc({v}dppx)")
+                } else {
+                    format!("{name}: {value}")
+                }
+            } else if ident(inner) && !inner.starts_with("--") {
+                inner.to_ascii_lowercase()
             } else {
-                feature(&condition, vp, coarse, screen)
-            }
-        });
+                inner.to_owned()
+            };
+            let test = viewport.and_then(|(vp, coarse)| {
+                if (inner.starts_with('(')
+                    || function_condition(inner)
+                    || inner
+                        .get(..4)
+                        .is_some_and(|s| s.eq_ignore_ascii_case("not ")))
+                    && depth < 32
+                {
+                    let mut nested = None;
+                    let mut count = 0;
+                    branches(inner, |words, invalid| {
+                        count += 1;
+                        nested = branch(words, invalid, viewport, screen, depth + 1).1;
+                    });
+                    if count == 1 { nested } else { None }
+                } else {
+                    feature(&condition, vp, coarse, screen)
+                }
+            });
+            (format!("({condition})"), test)
+        };
         let or = op.as_deref() == Some("or");
         // In three-valued logic false decides AND and true decides OR.
         value = if i == 0 {
@@ -264,7 +284,7 @@ fn branch(
         } else {
             None
         };
-        result.push(format!("({condition})"));
+        result.push(css);
         i += 1;
         if i == words.len() {
             return finish(result.join(" "), value);
@@ -285,6 +305,23 @@ fn feature(expr: &str, vp: &MediaViewport, coarse: bool, screen: (f32, f32)) -> 
         .split_once(':')
         .map_or((low.as_str(), None), |(k, v)| (k.trim(), Some(v.trim())));
     let (actual, keywords) = match name {
+        // This is a bitmap display; scan modes apply only to television media.
+        "scan" => {
+            return match value {
+                None | Some("interlace" | "progressive") => Some(false),
+                _ => None,
+            };
+        }
+        "grid" => {
+            return match value {
+                None => Some(false),
+                Some(v) => match v.parse::<i32>().ok()? {
+                    0 => Some(true),
+                    1 => Some(false),
+                    _ => None,
+                },
+            };
+        }
         "pointer" | "any-pointer" => (if coarse { "coarse" } else { "fine" }, "none coarse fine"),
         "hover" | "any-hover" => (if coarse { "none" } else { "hover" }, "none hover"),
         "prefers-color-scheme" => (vp.color_scheme.as_str(), "light dark"),
@@ -337,7 +374,7 @@ fn feature(expr: &str, vp: &MediaViewport, coarse: bool, screen: (f32, f32)) -> 
             let Some(v) = value else {
                 return (n == name).then_some(actual != 0.);
             };
-            let target = numeric_value(n, v)?;
+            let target = numeric_value(n, v, vp)?;
             return Some(if name.starts_with("min-") {
                 actual >= target
             } else if name.starts_with("max-") {
@@ -374,9 +411,11 @@ fn numeric_feature(name: &str, vp: &MediaViewport, screen: (f32, f32)) -> Option
     })
 }
 
-fn numeric_value(name: &str, value: &str) -> Option<f32> {
+fn numeric_value(name: &str, value: &str, vp: &MediaViewport) -> Option<f32> {
     match name {
-        "width" | "height" | "device-width" | "device-height" => crate::parse_media_length(value),
+        "width" | "height" | "device-width" | "device-height" => {
+            crate::parse_media_length(value, vp)
+        }
         "aspect-ratio" | "device-aspect-ratio" => crate::parse_media_ratio(value),
         "resolution" => crate::parse_media_resolution(value),
         _ => value.parse::<i32>().ok().map(|n| n as f32),
@@ -409,12 +448,12 @@ fn numeric_range(expr: &str, vp: &MediaViewport, screen: (f32, f32)) -> Option<b
             return None;
         }
         let actual = numeric_feature(b, vp, screen)?;
-        let (lower, upper) = (numeric_value(b, a)?, numeric_value(b, c)?);
+        let (lower, upper) = (numeric_value(b, a, vp)?, numeric_value(b, c, vp)?);
         Some(compare(lower, op, actual) && compare(actual, op2, upper))
     } else if let Some(actual) = numeric_feature(a, vp, screen) {
-        Some(compare(actual, op, numeric_value(a, rest)?))
+        Some(compare(actual, op, numeric_value(a, rest, vp)?))
     } else {
         let actual = numeric_feature(rest, vp, screen)?;
-        Some(compare(numeric_value(rest, a)?, op, actual))
+        Some(compare(numeric_value(rest, a, vp)?, op, actual))
     }
 }
