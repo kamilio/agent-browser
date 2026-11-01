@@ -157,6 +157,16 @@
   70 focused frames with 2,400 other elements cost +0.08 ms (+0.29 ms with
   500 CSS rules); synthetic PCM was −0.16 ms. All 69 offline media checks
   passed. Live Zoom and the performance gate remain open.
+  Prototype `9d15958` delivers resize observations after animation callbacks
+  and before focus fixup. Ordinary focus fixup rose from 1/8 to 8/8; move/focus
+  stayed 15/15. At WPT `b05966edb`, 25 resize pages rose from 11/33 to 38/43;
+  iframe delivery, vertical logical sizes, percentage padding and CSS zoom
+  still fail. The cross-frame resize crashtest still times out. In 31 paired
+  release runs, 60 metadata edits with one observer on a 1,200-element page
+  held at 24 ms; with a layout read each frame, 255 ms fell to 25 ms. Actual
+  width changes took 250 ms vs 25 ms (59 notifications vs 1): avoid full layout
+  for each resize before promoting. Synthetic PCM differed by −0.19 ms; 69
+  offline media checks passed. Sandboxed reference Chrome still cannot start.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
