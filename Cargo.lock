@@ -90,6 +90,7 @@ dependencies = [
  "form_urlencoded",
  "getrandom",
  "html5ever",
+ "memchr",
  "rquickjs",
 ]
 

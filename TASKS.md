@@ -13,6 +13,16 @@
 
 ## Current status
 
+- Request and Response now read URL-encoded and multipart forms, including
+  binary files. Across 12 upstream body fixtures, 291/293 checks pass (168
+  before); the two remaining cases expect no closing boundary for an empty
+  form, contrary to the multipart fixture. All 111 checks in 12 response
+  stream fixtures pass (30 before), including errors, locks and repeated
+  reads. The timed HTTP cancellation fixture still requires the WPT server.
+  In 21 paired release runs, 1,500 text data URL fetches took 37.42 vs
+  48.77 ms CPU, and 180 binary fetches of 4 KiB took 36.36 vs 80.97 ms.
+  Live Zoom passed both audio directions, both cameras, departure and cleanup.
+  Next: request streams and body transfer (15/35 checks across four fixtures).
 - Fetch and XHR now send multipart FormData with a fresh boundary, UTF-8 fields
   and unchanged file bytes. All 46 upstream file upload checks pass with an
   in-process echo (0/46 before). Request body checks improved from 71 to 72/79;

@@ -3,6 +3,7 @@
 
 mod async_fetch;
 pub mod dom_bridge;
+mod form_data;
 mod script_cache;
 mod canvas_pixels;
 mod video_color;
