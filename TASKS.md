@@ -19,7 +19,7 @@
   and microtask assertions (32/35 on main). Parser-approved frame scripts run
   separately from eval and Function, which enforce inherited, response and parsed
   meta CSP. The WPT keyword parsing fixture improved from 3/6 to 4/6; it still
-  times out on dynamic script insertion. In 17 paired release runs, medians
+  times out on dynamic external script insertion. In 17 paired release runs, medians
   stayed at 11 ms for 500 blank frames, 8 ms for 250 frames with blocked scripts,
   9 ms for 3,000 parser scripts and 182 ms for 200,000 permitted evals. Eager
   contexts previously took 58 ms for 500 blank frames. Same-origin Window messaging
@@ -38,12 +38,14 @@
   every blank frame, delivery took 15 ms versus 14 ms before; 12,000 scripts took
   49 ms versus 50 ms. Delivering 2,000 messages still took 12 ms (9 ms on the
   existing asynchronous build). Window getters now pass all 8 descriptor and 2
-  frame-removal assertions. Across 52 offline WPT pages, 123/126 pass (117 before);
-  two inserted frame scripts time out and repeated postMessage delivery starves a timer.
-  In 31 paired release runs, 500,000 ordinary read pairs improved by 1 ms in a child
-  and 8 ms at the top; frame creation, getter reflection and parser scripts were unchanged
-  by paired median. Keep the branch off main pending child clone prototypes, performance
-  and live Zoom validation.
+  frame-removal assertions. Inserted inline classic scripts run in their active frame
+  under its CSP and sandbox, with per-document currentScript and error delivery.
+  The same 52 offline WPT pages pass 125/126 (123 before); only postMessage timer
+  starvation remains in that selection. External and module frame scripts remain open.
+  In 31 paired release runs, medians matched for blank frames, parser scripts, top
+  document script insertion and ordinary reads. Catching 180,000 child Errors took
+  90 ms versus 89 ms. Keep the branch off main pending child clone prototypes, speed
+  and live Zoom: the reference Chrome could not start its sandbox, so neither peer joined.
 
 - Window `queueMicrotask` reports callback exceptions in queue order and ignores
   callback return values. At WPT `b05966edb580`, 8/9 Window microtask assertions
