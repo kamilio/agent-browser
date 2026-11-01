@@ -37,8 +37,13 @@
   500,000 Array reads, and 12 ms for 3,000 parser scripts. With a load listener on
   every blank frame, delivery took 15 ms versus 14 ms before; 12,000 scripts took
   49 ms versus 50 ms. Delivering 2,000 messages still took 12 ms (9 ms on the
-  existing asynchronous build). Keep the branch off main: window/top fail 4/8
-  unforgeable-property assertions; child clone prototypes, speed and live Zoom remain open.
+  existing asynchronous build). Window getters now pass all 8 descriptor and 2
+  frame-removal assertions. Across 52 offline WPT pages, 123/126 pass (117 before);
+  two inserted frame scripts time out and repeated postMessage delivery starves a timer.
+  In 31 paired release runs, 500,000 ordinary read pairs improved by 1 ms in a child
+  and 8 ms at the top; frame creation, getter reflection and parser scripts were unchanged
+  by paired median. Keep the branch off main pending child clone prototypes, performance
+  and live Zoom validation.
 
 - Window `queueMicrotask` reports callback exceptions in queue order and ignores
   callback return values. At WPT `b05966edb580`, 8/9 Window microtask assertions
