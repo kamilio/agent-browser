@@ -247,6 +247,14 @@
   set runs passed. Across 51 pairs, processing 1,500 synthetic PCM blocks fell from
   72 to 54 ms; gallery and overlay medians did not increase. Live Zoom remains
   unverified: reference Chrome aborted on about:blank with “No usable sandbox”.
+  Prototypes `e9ecf87` and `3df7da8` return DOMRect snapshots and DOMRectList
+  objects and fix array spread iterator handling. Across 645 offline WPT pages at
+  `b05966edb`, passes rose from 2,596/6,855 to 2,667/6,893; two setup errors
+  cleared and no new subtest failures appeared. All 336 selected Test262 runs and
+  69 offline Zoom checks passed. In 71 paired runs, median gallery time fell from
+  17.38 to 15.58 ms; 1,500 PCM blocks took 65.58→31.59 ms with spread and
+  29.22→29.01 ms with literal arguments. Linked CSS still does not reach layout:
+  supplying flexbox.css leaves a probe at display:block; embedding it centers the child.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
