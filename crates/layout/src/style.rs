@@ -440,18 +440,6 @@ impl ComputedStyle {
             return val.clone();
         }
         match key {
-            "display" => match self.display {
-                Display::Block => "block".to_owned(),
-                Display::Inline => "inline".to_owned(),
-                Display::InlineBlock => "inline-block".to_owned(),
-                Display::Flex => "flex".to_owned(),
-                Display::Grid => "grid".to_owned(),
-                Display::Table => "table".to_owned(),
-                Display::TableCaption => "table-caption".to_owned(),
-                Display::TableRow => "table-row".to_owned(),
-                Display::TableCell => "table-cell".to_owned(),
-                Display::None => "none".to_owned(),
-            },
             "visibility" => match self.visibility {
                 Visibility::Visible => "visible".to_owned(),
                 Visibility::Hidden => "hidden".to_owned(),
@@ -464,8 +452,6 @@ impl ComputedStyle {
                 Position::Fixed => "fixed".to_owned(),
                 Position::Sticky => "sticky".to_owned(),
             },
-            "color" => self.color.clone(),
-            "background-color" => self.background_color.clone(),
             "font-size" => format!("{}px", self.font_size),
             "opacity" => format!("{}", self.opacity),
             "width" => self
@@ -479,6 +465,32 @@ impl ComputedStyle {
                 .get("overflow")
                 .cloned()
                 .unwrap_or_else(|| "visible".to_owned()),
+            "padding-top" => format!("{}px", self.padding.top),
+            "padding-right" => format!("{}px", self.padding.right),
+            "padding-bottom" => format!("{}px", self.padding.bottom),
+            "padding-left" => format!("{}px", self.padding.left),
+            "margin-top" => format!("{}px", self.margin.top),
+            "margin-right" => format!("{}px", self.margin.right),
+            "margin-bottom" => format!("{}px", self.margin.bottom),
+            "margin-left" => format!("{}px", self.margin.left),
+            "min-width" if self.min_width > 0.0 => format!("{}px", self.min_width),
+            "min-height" if self.min_height > 0.0 => format!("{}px", self.min_height),
+            "accent-color" | "cursor" | "min-width" | "min-height" | "z-index" | "pointer-events"
+            | "top" | "right" | "bottom" | "left" | "text-underline-offset" => "auto".into(),
+            "caret-color" | "outline-color" => self.color.clone(),
+            "background-image" | "grid-template-columns" | "text-transform" => "none".into(),
+            "align-items" | "content" | "justify-content" | "line-height" | "overflow-wrap" => "normal".into(),
+            "word-spacing" | "text-indent" => "0px".into(),
+            "border-collapse" => "separate".into(),
+            "box-sizing" => "content-box".into(),
+            "flex-direction" => match self.flex_direction {
+                FlexDirection::Row => "row".into(),
+                FlexDirection::Column => "column".into(),
+            },
+            "font-family" => "serif".into(),
+            "font-weight" => "400".into(),
+            "list-style-type" => "disc".into(),
+            "text-align" => "start".into(),
             "overflow" => "visible".to_owned(),
             "text-decoration-line" => "none".to_owned(),
             "text-decoration-style" => "solid".to_owned(),
@@ -550,6 +562,7 @@ pub(crate) struct StylesheetIndex {
     by_class: BTreeMap<String, Vec<usize>>,
     by_tag: BTreeMap<String, Vec<usize>>,
     universal: Vec<usize>,
+    pseudos: BTreeMap<String, Vec<usize>>,
 }
 
 // Candidate keys can fold ASCII case: the full selector still enforces
@@ -603,12 +616,18 @@ impl StylesheetIndex {
             indices.dedup();
         }
 
+        self.matched_rules(tree, node.id, &candidate_indices)
+    }
+
+    fn matched_rules<'a>(
+        &'a self, tree: &DocumentTree, id: NodeId, indices: &[usize],
+    ) -> impl Iterator<Item = &'a (String, String, bool)> + use<'a> {
         // Layer order precedes specificity, and reverses for !important.
         let mut matched = Vec::new();
-        let doc = tree.node_document(node.id);
-        for &rule_idx in candidate_indices.iter() {
+        let doc = tree.node_document(id);
+        for &rule_idx in indices {
             let rule = &self.rules[rule_idx];
-            if matches_complex(tree, node.id, doc, &rule.selector) {
+            if matches_complex(tree, id, doc, &rule.selector) {
                 for decl in &rule.declarations {
                     matched.push((rule.specificity, rule.order, decl, &rule.layer_order));
                 }
@@ -630,7 +649,13 @@ impl StylesheetIndex {
             rules,
             ..Self::default()
         };
-        for (idx, rule) in index.rules.iter().enumerate() {
+        for (idx, rule) in index.rules.iter_mut().enumerate() {
+            let subject = &mut rule.selector.parts.last_mut().unwrap().1.simples;
+            if matches!(subject.last(), Some(SimpleSelector::PseudoElement(_))) {
+                let Some(SimpleSelector::PseudoElement(name)) = subject.pop() else { unreachable!() };
+                index.pseudos.entry(name).or_default().push(idx);
+                continue;
+            }
             let mut key = None;
             for simple in &rule.selector.parts.last().unwrap().1.simples {
                 match simple {
@@ -1445,7 +1470,69 @@ pub(crate) fn compute_element_style(
     let matched: Vec<_> = if index.rules.is_empty() { Vec::new() } else {
         index.matching_declarations(tree, node, tag).collect()
     };
-    let inline_css = node.get_attribute("style");
+    let hidden = node.get_attribute("hidden").is_some()
+        || node.get_attribute("aria-hidden") == Some("true")
+        || has_hidden_utility_class
+        || (tag == "dialog" && node.get_attribute("open").is_none());
+    cascade_declarations(&mut style, node, parent_style, matched, node.get_attribute("style"), hidden, (viewport_w, viewport_h));
+
+    // Width/height HTML attributes fallback for img/svg/canvas/input
+    if style.width.is_none() && style.width_pct.is_none() {
+        if let Some(w_attr) = node.get_attribute("width") {
+            if let Some(px) = parse_px_with_viewport(w_attr, style.font_size, viewport_w, viewport_h) {
+                style.width = Some(px);
+            }
+        }
+    }
+    if style.height.is_none() && style.height_pct.is_none() {
+        if let Some(h_attr) = node.get_attribute("height") {
+            if let Some(px) = parse_px_with_viewport(h_attr, style.font_size, viewport_w, viewport_h) {
+                style.height = Some(px);
+            }
+        }
+    }
+
+    let is_suppressed_banner_or_popup = is_hidden_wiki_menu
+        || is_llm_or_docusaurus_fallback_banner
+        || node.get_attribute("class").is_some_and(|cls| {
+            cls.split_whitespace().any(|token| {
+                matches!(
+                    token,
+                    "cookie-banner"
+                        | "cookie-consent"
+                        | "cookie-notice"
+                        | "cookie-bar"
+                        | "cc-banner"
+                        | "cc-window"
+                        | "gdpr-banner"
+                        | "fs-cc-prefs"
+                        | "fs-cc-banner"
+                        | "fs-cc-manager"
+                        | "os-mac"
+                        | "os-win"
+                        | "os-windows"
+                        | "os-macos"
+                        | "os-osx"
+                        | "os-ios"
+                        | "os-android"
+                        | "currentMode"
+                        | "vp-navbar-dropdown-title-mobile"
+                )
+            })
+        });
+    if is_suppressed_banner_or_popup || parent_style.is_some_and(|p| p.display == Display::None) {
+        style.display = Display::None;
+        style.properties.insert("display".to_owned(), "none".to_owned());
+    }
+
+    style
+}
+
+fn cascade_declarations(
+    style: &mut ComputedStyle, node: &agent_browser_dom::DocumentNode, parent_style: Option<&ComputedStyle>,
+    matched: Vec<&(String, String, bool)>, inline_css: Option<&str>, hidden: bool,
+    (viewport_w, viewport_h): (f32, f32),
+) {
     let inline = inline_css.map(parse_declarations).unwrap_or_default();
     let declarations = || matched.iter().copied().chain(inline.iter());
 
@@ -1556,13 +1643,10 @@ pub(crate) fn compute_element_style(
         apply_declaration_with_viewport(style, parent_style, prop, val, viewport_w, viewport_h);
     };
     for (prop, val, important) in matched {
-        cascade(&mut style, prop.as_str(), val.as_str(), *important);
+        cascade(style, prop.as_str(), val.as_str(), *important);
     }
 
-    if node.get_attribute("hidden").is_some()
-        || node.get_attribute("aria-hidden") == Some("true")
-        || has_hidden_utility_class
-        || (tag == "dialog" && node.get_attribute("open").is_none())
+    if hidden
     {
         style.display = Display::None;
         style.properties.insert("display".to_owned(), "none".to_owned());
@@ -1571,7 +1655,7 @@ pub(crate) fn compute_element_style(
     // Inline style attribute (only overrides !important stylesheet rules if inline is also !important)
     if let Some(inline_css) = inline_css {
         for (prop, val, important) in &inline {
-            cascade(&mut style, prop.as_str(), val.as_str(), *important);
+            cascade(style, prop.as_str(), val.as_str(), *important);
         }
         if style.opacity == 0.0 {
             let ic_lower = inline_css.to_ascii_lowercase();
@@ -1605,56 +1689,93 @@ pub(crate) fn compute_element_style(
         style.properties.insert("background-color".into(), style.background_color.clone());
     }
 
-    // Width/height HTML attributes fallback for img/svg/canvas/input
-    if style.width.is_none() && style.width_pct.is_none() {
-        if let Some(w_attr) = node.get_attribute("width") {
-            if let Some(px) = parse_px_with_viewport(w_attr, style.font_size, viewport_w, viewport_h) {
-                style.width = Some(px);
-            }
-        }
-    }
-    if style.height.is_none() && style.height_pct.is_none() {
-        if let Some(h_attr) = node.get_attribute("height") {
-            if let Some(px) = parse_px_with_viewport(h_attr, style.font_size, viewport_w, viewport_h) {
-                style.height = Some(px);
-            }
-        }
-    }
+}
 
-    let is_suppressed_banner_or_popup = is_hidden_wiki_menu
-        || is_llm_or_docusaurus_fallback_banner
-        || node.get_attribute("class").is_some_and(|cls| {
-            cls.split_whitespace().any(|token| {
-                matches!(
-                    token,
-                    "cookie-banner"
-                        | "cookie-consent"
-                        | "cookie-notice"
-                        | "cookie-bar"
-                        | "cc-banner"
-                        | "cc-window"
-                        | "gdpr-banner"
-                        | "fs-cc-prefs"
-                        | "fs-cc-banner"
-                        | "fs-cc-manager"
-                        | "os-mac"
-                        | "os-win"
-                        | "os-windows"
-                        | "os-macos"
-                        | "os-osx"
-                        | "os-ios"
-                        | "os-android"
-                        | "currentMode"
-                        | "vp-navbar-dropdown-title-mobile"
-                )
-            })
-        });
-    if is_suppressed_banner_or_popup || parent_style.is_some_and(|p| p.display == Display::None) {
-        style.display = Display::None;
-        style.properties.insert("display".to_owned(), "none".to_owned());
+impl StylesheetIndex {
+    pub(crate) fn pseudo_style(
+        &self,
+        tree: &DocumentTree,
+        id: NodeId,
+        parent: &ComputedStyle,
+        pseudo: &str,
+        viewport_w: f32,
+        viewport_h: f32,
+    ) -> Option<ComputedStyle> {
+        let node = tree.get(id).ok()?;
+        let mut style = default_style_for_tag("span", Some(parent));
+        let rules = self.pseudos.get(pseudo).map_or(&[][..], Vec::as_slice);
+        let mut matched: Vec<_> = self.matched_rules(tree, id, rules).collect();
+        if pseudo == "marker" {
+            // Marker boxes take their display and positioning from the list, not from author rules.
+            style.display = if parent
+                .properties
+                .get("list-style-position")
+                .is_some_and(|v| v == "inside")
+            {
+                Display::Inline
+            } else {
+                Display::InlineBlock
+            };
+            style
+                .properties
+                .insert("unicode-bidi".into(), "isolate".into());
+            style
+                .properties
+                .insert("font-variant-numeric".into(), "tabular-nums".into());
+            style
+                .properties
+                .insert("text-transform".into(), "none".into());
+            // CSS Pseudo-Elements §3.2: marker text, generated content, animations
+            // and transitions can be styled; box and list properties cannot.
+            matched.retain(|(name, _, _)| {
+                name.starts_with("--")
+                    || name.starts_with("font-")
+                    || name.starts_with("animation-")
+                    || name.starts_with("transition-")
+                    || name.starts_with("white-space-")
+                    || name.starts_with("text-emphasis-")
+                    || matches!(
+                        name.as_str(),
+                        "font"
+                            | "animation"
+                            | "transition"
+                            | "line-height"
+                            | "white-space"
+                            | "color"
+                            | "content"
+                            | "quotes"
+                            | "direction"
+                            | "unicode-bidi"
+                            | "cursor"
+                            | "hyphens"
+                            | "letter-spacing"
+                            | "line-break"
+                            | "overflow-wrap"
+                            | "tab-size"
+                            | "text-combine-upright"
+                            | "text-transform"
+                            | "text-decoration-skip-ink"
+                            | "text-emphasis"
+                            | "text-shadow"
+                            | "word-break"
+                            | "word-spacing"
+                            | "text-wrap"
+                            | "text-wrap-mode"
+                            | "text-wrap-style"
+                    )
+            });
+        }
+        cascade_declarations(
+            &mut style,
+            node,
+            Some(parent),
+            matched,
+            None,
+            false,
+            (viewport_w, viewport_h),
+        );
+        Some(style)
     }
-
-    style
 }
 
 fn default_style_for_tag(tag: &str, parent_style: Option<&ComputedStyle>) -> ComputedStyle {

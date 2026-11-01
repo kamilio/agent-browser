@@ -1377,41 +1377,134 @@
         return !name.startsWith('--') && host.cssSupports(name, 'inherit');
     };
 
-    globalThis.getComputedStyle = function(element) {
-        if (!element || typeof element.getBoundingClientRect !== 'function') {
-            throw new TypeError('Expected an Element');
+    const cssName = prop => {
+        prop = String(prop);
+        return prop.startsWith('--') ? prop : prop.toLowerCase();
+    };
+    const declarations = new WeakMap();
+    class CSSStyleDeclaration {
+        constructor() { throw new TypeError('Illegal constructor'); }
+        get length() { return declarations.get(this).names().length; }
+        item(index) {
+            if (!arguments.length) throw new TypeError('item requires an index');
+            return declarations.get(this).names()[index >>> 0] ?? '';
         }
-        // A retained style keeps reading the same node as its CSS changes.
-        const symbol = ID in element ? ID : Object.getOwnPropertySymbols(element)[0];
-        const id = symbol && element[symbol];
-        const getProp = (prop) => {
+        [Symbol.iterator]() { return Array.prototype.values.call(this); }
+        get parentRule() { return declarations.get(this).parentRule; }
+        get cssText() { return declarations.get(this).cssText; }
+        set cssText(value) { declarations.get(this).cssText = value; }
+        getPropertyValue(prop) { return declarations.get(this).getPropertyValue(cssName(prop)); }
+        getPropertyPriority(prop) { return declarations.get(this).getPropertyPriority(cssName(prop)); }
+        setProperty(prop, value, priority) { declarations.get(this).setProperty(cssName(prop), value, priority); }
+        removeProperty(prop) { return declarations.get(this).removeProperty(cssName(prop)); }
+    }
+    class CSSStyleProperties extends CSSStyleDeclaration {}
+    const [computedLonghands, shorthands] = host.stylePropertyNames();
+    for (const name of computedLonghands.concat(shorthands)) {
+        const descriptor = {
+            configurable: true, enumerable: true,
+            get() { return declarations.get(this).getPropertyValue(name); },
+            set(v) { declarations.get(this).setProperty(name, v); },
+        };
+        Object.defineProperty(CSSStyleProperties.prototype, name, descriptor);
+        const camel = name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+        if (camel !== name) Object.defineProperty(CSSStyleProperties.prototype, camel, descriptor);
+    }
+    globalThis.CSSStyleDeclaration = CSSStyleDeclaration;
+    globalThis.CSSStyleProperties = CSSStyleProperties;
+    const styleIndex = p => typeof p === 'string' && p.length > 0 && p.charCodeAt(0) <= 57 &&
+        String(p >>> 0) === p && p !== '4294967295';
+    const declarationProxy = {
+        get(t, p, receiver) {
+            if (p in t) return Reflect.get(t, p, receiver);
+            if (typeof p !== 'string') return;
+            const d = declarations.get(t);
+            if (styleIndex(p)) return d.names()[p];
+            return d.getPropertyValue(host.stylePropertyName(p));
+        },
+        has(t, p) {
+            if (styleIndex(p)) return +p < declarations.get(t).names().length;
+            return host.hasStyleProperty(t, p);
+        },
+        set(t, p, value, receiver) {
+            if (styleIndex(p)) return false;
+            if (p in t || typeof p !== 'string') return Reflect.set(t, p, value, receiver);
+            const d = declarations.get(t);
+            if (d.readonly && !host.hasStyleProperty(t, p)) return Reflect.set(t, p, value, receiver);
+            d.setProperty(host.stylePropertyName(p), value);
+            return true;
+        },
+        ownKeys(t) {
+            return declarations.get(t).names().map((_, i) => String(i)).concat(Reflect.ownKeys(t));
+        },
+        getOwnPropertyDescriptor(t, p) {
+            if (styleIndex(p)) {
+                const value = declarations.get(t).names()[p];
+                if (value !== undefined) return { value, writable: false, enumerable: true, configurable: true };
+            }
+            return Reflect.getOwnPropertyDescriptor(t, p);
+        },
+        defineProperty(t, p, descriptor) {
+            return !styleIndex(p) && Reflect.defineProperty(t, p, descriptor);
+        },
+        deleteProperty(t, p) {
+            return styleIndex(p) ? +p >= declarations.get(t).names().length : Reflect.deleteProperty(t, p);
+        },
+        preventExtensions() { return false; },
+    };
+    function declarationObject(data) {
+        const target = Object.create(CSSStyleProperties.prototype);
+        const proxy = new Proxy(target, declarationProxy);
+        declarations.set(target, data);
+        declarations.set(proxy, data);
+        return proxy;
+    }
+
+    function readOnlyStyle() { throw new DOMException('Computed style is read only', 'NoModificationAllowedError'); }
+    const computedDeclaration = {
+        readonly: true, parentRule: null,
+        get cssText() { return ''; }, set cssText(_) { readOnlyStyle(); },
+        getPropertyPriority() { return ''; }, setProperty: readOnlyStyle, removeProperty: readOnlyStyle,
+        names() {
+            const revision = host.treeRevision();
+            if (this.revision !== revision || this.viewport !== viewport.revision || this.screen !== viewport.screenRevision) {
+                const custom = this.id && host.computedCustomNames(this.id, this.pseudo);
+                this.keys = !custom ? [] : custom.length ? computedLonghands.concat(custom) : computedLonghands;
+                this.revision = revision;
+                this.viewport = viewport.revision;
+                this.screen = viewport.screenRevision;
+            }
+            return this.keys;
+        },
+        getPropertyValue(prop) {
+            const {element, id} = this;
+            if (!element) return '';
             if (String(prop) === 'display' && element.hasAttribute && element.hasAttribute('data-edit') && typeof element.closest === 'function' && element.closest('.soundboard[data-editing="false"]')) {
                 return 'none';
             }
-            const val = id ? host.getComputedProperty(id, String(prop)) : '';
+            const val = id ? host.getComputedProperty(id, String(prop), this.pseudo) : null;
+            if (val == null || this.pseudo) return val ?? '';
             if (val && !String(val).includes('var(')) return val;
             const inlineVal = element.style && typeof element.style.getPropertyValue === 'function'
                 ? element.style.getPropertyValue(String(prop))
                 : '';
             if (inlineVal && !String(inlineVal).includes('var(')) return inlineVal;
             return val || inlineVal || (prop === 'cursor' ? 'auto' : '');
-        };
-        return new Proxy({
-            getPropertyValue(prop) { return getProp(prop); }
-        }, {
-            has: host.hasStyleProperty,
-            get(target, prop) {
-                if (prop in target) return target[prop];
-                if (typeof prop === 'string') {
-                    return getProp(host.stylePropertyName(prop));
-                }
-                return undefined;
-            }
-        });
+        },
+    };
+    globalThis.getComputedStyle = function(element, pseudo = null) {
+        if (!element || typeof element.getBoundingClientRect !== 'function') throw new TypeError('Expected an Element');
+        if (pseudo != null) pseudo = String(pseudo);
+        if (pseudo?.startsWith(':')) {
+            pseudo = host.cssomPseudo(pseudo);
+            if (!pseudo) return declarationObject({ __proto__: computedDeclaration, element: null, id: 0 });
+        } else pseudo = null;
+        const symbol = ID in element ? ID : Object.getOwnPropertySymbols(element)[0];
+        return declarationObject({ __proto__: computedDeclaration, element, pseudo, id: symbol && element[symbol] });
     };
 
-    function createStyleDeclaration(element) {
-        let cachedText, cachedMap;
+    function createStyleDeclaration(element, parentRule = null) {
+        let cachedText, cachedMap, cachedNames;
         const parseMap = raw => {
             if (raw === cachedText) return cachedMap;
             const map = new Map();
@@ -1423,6 +1516,7 @@
                 }
             }
             cachedText = raw;
+            cachedNames = undefined;
             return cachedMap = map;
         };
         const readMap = () => parseMap(element.getAttribute('style') || '');
@@ -1435,23 +1529,27 @@
         const writeMap = map => {
             cachedText = serialize(map);
             cachedMap = map;
+            cachedNames = undefined;
             element.setAttribute('style', cachedText);
         };
         const base = {
+            parentRule, names() {
+                const map = readMap();
+                return cachedNames ??= Array.from(map.keys());
+            },
             get cssText() { return serialize(readMap()); },
             set cssText(v) { writeMap(parseMap(String(v ?? ''))); },
             getPropertyValue(prop) {
                 const map = readMap();
-                const entry = map.get(toKebab(prop));
+                const entry = map.get(prop);
                 return entry ? entry.value : '';
             },
             getPropertyPriority(prop) {
                 const map = readMap();
-                const entry = map.get(toKebab(prop));
+                const entry = map.get(prop);
                 return entry ? entry.priority : '';
             },
-            setProperty(prop, value, priority = '') {
-                const k = toKebab(prop);
+            setProperty(k, value, priority = '') {
                 const raw = String(value ?? '');
                 const v = raw.trim();
                 priority = String(priority ?? '').toLowerCase();
@@ -1477,38 +1575,14 @@
                 }
                 writeMap(map);
             },
-            removeProperty(prop) {
+            removeProperty(k) {
                 const map = readMap();
-                const k = toKebab(prop);
                 const prev = map.get(k)?.value || '';
                 if (map.delete(k)) writeMap(map);
                 return prev;
             },
         };
-        return new Proxy(base, {
-            has: host.hasStyleProperty,
-            get(target, prop) {
-                if (prop in target) {
-                    const v = target[prop];
-                    return typeof v === 'function' ? v.bind(target) : v;
-                }
-                if (typeof prop === 'string') {
-                    return target.getPropertyValue(styleAttributeName(prop));
-                }
-                return undefined;
-            },
-            set(target, prop, value) {
-                if (prop === 'cssText') {
-                    target.cssText = value;
-                    return true;
-                }
-                if (typeof prop === 'string') {
-                    target.setProperty(styleAttributeName(prop), value);
-                    return true;
-                }
-                return false;
-            },
-        });
+        return declarationObject(base);
     }
 
     host.createStyleDeclaration = createStyleDeclaration;
@@ -1888,7 +1962,7 @@
         if (!box) return null;
         let [x, y, width, height] = box;
         if ((hasScrolledElement || globalThis.__viewportScrollX || globalThis.__viewportScrollY) &&
-            el.localName !== 'html' && host.getComputedProperty(el[ID], 'position') !== 'fixed') {
+            el.localName !== 'html' && host.getComputedProperty(el[ID], 'position', null) !== 'fixed') {
             if ((globalThis.__viewportScrollX || globalThis.__viewportScrollY) && (!doc || doc === docObj)) {
                 x -= Number(globalThis.__viewportScrollX || 0);
                 y -= Number(globalThis.__viewportScrollY || 0);

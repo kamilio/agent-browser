@@ -115,3 +115,44 @@ fn declaration_edits_preserve_tokens_and_notify_only_for_actual_property_changes
             live.color !== 'rgb(0, 0, 255)') throw Error('stylesheet edit lost tokens');
     "#, "declarations.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn declaration_lists_and_pseudo_styles_track_live_cascade_changes() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<style>div::before { color: red; --pseudo: yes }</style><main><div></div></main>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    page.evaluate(r#"
+        const d = document.querySelector('div'), parent = d.parentElement;
+        const plain = getComputedStyle(d), before = getComputedStyle(d, '::before');
+        const rule = document.styleSheets[0].cssRules[0];
+        if (!(d.style instanceof CSSStyleDeclaration) || rule.style.parentRule !== rule || plain.parentRule !== null)
+            throw Error('declaration identity');
+        const original = plain.length;
+        parent.style.setProperty('--ancestor', 'x');
+        if (plain.length !== original+1 || plain.item(original) !== '--ancestor' ||
+            plain[original] !== '--ancestor' || !(original in plain)) throw Error('custom property not listed live');
+        if (plain.color === before.color || before.color !== 'rgb(255, 0, 0)' ||
+            ![...before].includes('--pseudo') || [...plain].includes('--pseudo')) throw Error('pseudo leaked into host');
+        rule.style.color = 'blue'; rule.style.removeProperty('--pseudo');
+        if (before.color !== 'rgb(0, 0, 255)' || [...before].includes('--pseudo')) throw Error('stale rule edit');
+        d.style.width = '30px'; d.style.height = '40px';
+        const iter = d.style[Symbol.iterator]();
+        if (iter.next().value !== 'width') throw Error('initial index');
+        d.style.removeProperty('height');
+        if (!iter.next().done || '1' in d.style || d.style[1] !== undefined || d.style.item(1) !== '') throw Error('stale index');
+        for (const write of [()=>plain.color='red', ()=>plain.cssText='', ()=>plain.removeProperty('width')]) {
+            try { write(); throw Error('accepted computed write'); }
+            catch (e) { if (e.name !== 'NoModificationAllowedError') throw e; }
+        }
+        d.remove();
+        if (plain.length || plain.width || before.length || before.color) throw Error('detached style');
+    "#, "declaration-list.js", Duration::from_secs(2)).unwrap();
+}

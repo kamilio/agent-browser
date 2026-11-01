@@ -6213,22 +6213,47 @@ pub fn install_dom_bindings<'js>(
             )?,
         )?;
     }
+    host.set(
+        "cssomPseudo",
+        Function::new(ctx.clone(), |s: String| agent_browser_dom::selectors::cssom_pseudo(&s))?,
+    )?;
+    host.set(
+        "stylePropertyNames",
+        Function::new(ctx.clone(), || rquickjs::convert::List((
+            agent_browser_layout::CSS_LONGHANDS.to_vec(), agent_browser_layout::CSS_SHORTHANDS.to_vec(),
+        )))?,
+    )?;
+    {
+        let st = state.clone();
+        host.set(
+            "computedCustomNames",
+            Function::new(ctx.clone(), move |id: u64, pseudo: Option<String>| {
+                let id = NodeId(id);
+                let mut dom = st.borrow_mut();
+                let (tree, layout) = dom.layout_for_node(id);
+                let computed = pseudo.as_ref().and_then(|p| layout.pseudo_style(tree, id, p));
+                let style = if pseudo.is_some() { computed.as_ref() } else { layout.style_of(id) };
+                style.map(|style| style.properties.custom().keys().cloned().collect::<Vec<_>>())
+            })?,
+        )?;
+    }
     {
         let st = state.clone();
         host.set(
             "getComputedProperty",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, raw_id: i64, prop: String| -> JsResult<String> {
+                move |ctx: Ctx<'_>, raw_id: i64, prop: String, pseudo: Option<String>| -> JsResult<Option<String>> {
                     let mut dom = st.borrow_mut();
                     if dom.is_closed() {
                         return Err(throw_dom_err(&ctx, DomError::Closed));
                     }
                     let id = NodeId(raw_id as u64);
-                    Ok(dom
-                        .layout_for_node(id).1
-                        .style_of(id)
-                        .map_or_else(String::new, |s| s.get_property_value(&prop)))
+                    let (tree, layout) = dom.layout_for_node(id);
+                    if let Some(pseudo) = pseudo {
+                        return Ok(layout.pseudo_style(tree, id, &pseudo).map(|s| s.get_property_value(&prop)));
+                    }
+                    Ok(layout.style_of(id).map(|s| s.get_property_value(&prop)))
                 },
             )?,
         )?;

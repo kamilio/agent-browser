@@ -137,7 +137,7 @@
             return s.style ??= host.createStyleDeclaration({
                 getAttribute: () => s.body,
                 setAttribute: (_, v) => updateField(this, 'body', v),
-            });
+            }, this);
         }
     }
     class CSSGroupingRule extends CSSRule {

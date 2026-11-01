@@ -191,6 +191,10 @@ impl LayoutTree {
         Some((style, (width, height)))
     }
 
+    pub fn pseudo_style(&self, tree: &DocumentTree, id: NodeId, pseudo: &str) -> Option<ComputedStyle> {
+        self.stylesheet.pseudo_style(tree, id, self.style_of(id)?, pseudo, self.viewport_width, self.viewport_height)
+    }
+
     pub fn style_of(&self, node_id: NodeId) -> Option<&ComputedStyle> {
         self.styles.get(&node_id)
     }

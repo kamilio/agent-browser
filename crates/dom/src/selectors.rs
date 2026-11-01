@@ -222,6 +222,19 @@ pub fn supports_selector(input: &str) -> bool {
         .is_ok_and(|list| list.len() == 1)
 }
 
+/// Parse the single pseudo-element accepted by getComputedStyle, without selector-list whitespace.
+pub fn cssom_pseudo(input: &str) -> Option<String> {
+    if utf16_code_units(input) > MAX_SELECTOR_CODE_UNITS {
+        return None;
+    }
+    let mut parser = SelectorParser::new(input);
+    parser.strict_support = true;
+    match parser.parse_pseudo().ok()? {
+        SimpleSelector::PseudoElement(name) if parser.peek().is_none() => Some(name),
+        _ => None,
+    }
+}
+
 /// Generate a selector for automation locators from a nonempty element ID.
 pub fn id_selector(id: &str) -> String {
     use std::fmt::Write;
@@ -722,6 +735,27 @@ impl<'a> SelectorParser<'a> {
             name.as_str(),
             "before" | "after" | "first-line" | "first-letter"
         );
+        if double_colon && self.nesting == 0 && self.peek() == Some('(')
+            && matches!(name.as_str(), "picker" | "highlight")
+        {
+            self.next_char();
+            self.skip_whitespace();
+            let arg = self.parse_identifier()?;
+            self.skip_whitespace();
+            if self.peek().is_some() && self.next_char() != Some(')') {
+                return Err(DomError::SyntaxError("Expected closing parenthesis".into()));
+            }
+            if name == "picker" {
+                if !arg.eq_ignore_ascii_case("select") {
+                    return Err(DomError::SyntaxError("Unsupported picker".into()));
+                }
+                return Ok(SimpleSelector::PseudoElement("picker(select)".into()));
+            }
+            if ["default", "initial", "inherit", "unset", "revert", "revert-layer"].iter().any(|kw| arg.eq_ignore_ascii_case(kw)) {
+                return Err(DomError::SyntaxError("Expected a custom highlight name".into()));
+            }
+            return Ok(SimpleSelector::PseudoElement(format!("highlight({arg})")));
+        }
         if double_colon || legacy_element {
             if self.nesting == 0
                 && self.peek() != Some('(')
@@ -732,7 +766,8 @@ impl<'a> SelectorParser<'a> {
                             | "selection"
                             | "backdrop"
                             | "placeholder"
-                            | "file-selector-button"
+                            | "file-selector-button" | "picker-icon" | "checkmark"
+                            | "spelling-error" | "grammar-error"
                     )
                     || !self.strict_support && name.starts_with("-webkit-"))
             {

@@ -2367,87 +2367,93 @@ pub fn supports_css_value(prop: &str, value: &str) -> bool {
     }
 }
 
+/// The supported longhands, in CSSOM enumeration order.
+pub const CSS_LONGHANDS: &[&str] = &[
+    "accent-color",
+    "align-items",
+    "background-color",
+    "background-image",
+    "block-size",
+    "border-collapse",
+    "bottom",
+    "box-sizing",
+    "caret-color",
+    "clear",
+    "color",
+    "content",
+    "cursor",
+    "display",
+    "flex-direction",
+    "float",
+    "font-family",
+    "font-size",
+    "font-weight",
+    "grid-template-columns",
+    "height",
+    "inline-size",
+    "justify-content",
+    "left",
+    "line-height",
+    "list-style-type",
+    "margin-bottom",
+    "margin-left",
+    "margin-right",
+    "margin-top",
+    "max-height",
+    "max-width",
+    "min-height",
+    "min-width",
+    "opacity",
+    "outline-color",
+    "outline-offset",
+    "outline-style",
+    "outline-width",
+    "overflow-wrap",
+    "overflow-x",
+    "overflow-y",
+    "padding-bottom",
+    "padding-left",
+    "padding-right",
+    "padding-top",
+    "pointer-events",
+    "position",
+    "right",
+    "text-align",
+    "text-decoration-color",
+    "text-decoration-line",
+    "text-decoration-thickness",
+    "text-indent",
+    "text-transform",
+    "text-underline-offset",
+    "top",
+    "visibility",
+    "width",
+    "word-spacing",
+    "z-index",
+];
+
+pub const CSS_SHORTHANDS: &[&str] = &[
+    "background",
+    "background-position",
+    "border",
+    "border-color",
+    "border-radius",
+    "border-style",
+    "border-width",
+    "flex",
+    "flex-flow",
+    "gap",
+    "list-style",
+    "margin",
+    "outline",
+    "overflow",
+    "padding",
+    "text-decoration",
+];
+
 fn supports_css_property(canonical: &str) -> bool {
-    matches!(
-        canonical,
-        "inline-size"
-            | "block-size"
-            | "flex-flow"
-            | "overflow-x"
-            | "overflow-y"
-            | "float"
-            | "clear"
-            | "z-index"
-            | "display"
-            | "visibility"
-            | "position"
-            | "top"
-            | "right"
-            | "bottom"
-            | "left"
-            | "width"
-            | "height"
-            | "min-width"
-            | "max-width"
-            | "min-height"
-            | "max-height"
-            | "margin"
-            | "margin-top"
-            | "margin-right"
-            | "margin-bottom"
-            | "margin-left"
-            | "padding"
-            | "padding-top"
-            | "padding-right"
-            | "padding-bottom"
-            | "padding-left"
-            | "border"
-            | "border-width"
-            | "border-style"
-            | "border-color"
-            | "border-radius"
-            | "border-collapse"
-            | "outline"
-            | "outline-width"
-            | "outline-style"
-            | "outline-color"
-            | "outline-offset"
-            | "color"
-            | "background"
-            | "background-color"
-            | "background-image"
-            | "background-position"
-            | "opacity"
-            | "font-size"
-            | "font-weight"
-            | "font-family"
-            | "line-height"
-            | "text-align"
-            | "text-transform"
-            | "text-indent"
-            | "text-decoration"
-            | "text-decoration-line"
-            | "text-decoration-color"
-            | "text-decoration-thickness"
-            | "text-underline-offset"
-            | "word-spacing"
-            | "overflow"
-            | "overflow-wrap"
-            | "flex"
-            | "flex-direction"
-            | "justify-content"
-            | "align-items"
-            | "gap"
-            | "grid-template-columns"
-            | "box-sizing"
-            | "pointer-events"
-            | "cursor"
-            | "accent-color"
-            | "caret-color"
-            | "list-style"
-            | "list-style-type"
-            | "content"
-    )
+    CSS_LONGHANDS.binary_search(&canonical).is_ok()
+        || CSS_SHORTHANDS.binary_search(&canonical).is_ok()
 }
 
 #[derive(Clone, Debug, PartialEq)]
