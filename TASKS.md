@@ -80,11 +80,21 @@
   socket listeners passed; reference Chrome still aborts before joining the room.
   Parser-owned controls now pass 13/13 assertions on eight table, template and
   fragment pages (six passed before, and one page aborted). Across 23 related
-  pages, 168/176 pass. Seven failures concern label.form; one parser script sees
-  a later input before reparenting its container. In 31 paired release runs,
+  pages, that build passed 168/176. One parser script still sees a later input
+  before reparenting its container. In 31 paired release runs,
   parsing 18,000 malformed-table inputs held at 13 ms and synthetic PCM at 27 ms.
   A separate comparison took 80 vs 79 ms for 150,000 ordinary attribute writes
   both before and after importing a large document. Keep the prototype off main.
+  Labels now use the control's form owner, including for upgraded custom controls.
+  At WPT `b05966edb`, 18 label, form and custom-element pages pass 180/186
+  assertions (133 before), including all seven previous label.form failures.
+  Five failures need child-window custom elements; one needs the built-in HTML
+  constructor check. On prototype `5a8fce3`, 31 paired release runs took
+  17→3 ms for 10,000 label.control reads, 23→6 ms for 7,000 labels.length
+  reads, and 55→42 ms for 100,000 data-attribute writes. Synthetic Zoom PCM
+  took 27→26 ms; 66 offline media tests passed. Sandboxed reference Chrome
+  aborts on about:blank before the live call. The performance gate stays open:
+  6,000 markup replacements after registration cost 1 ms more (paired median).
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
