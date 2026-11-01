@@ -72,8 +72,12 @@
   collections bring the 13 handler pages to 37/45 (34 before collections, 17 before
   handler compilation); listener ordering and DOM property exposure still fail.
   The 14 form and handler pages now pass 47/47 (16 before collections, 46 before
-  radio reassociation). The eight radio pages pass 33/36 (28 before); synthetic
-  MouseEvent activation, canceled selection, and input/change event trust still fail.
+  radio reassociation). The eight radio pages now pass 36/36. Across 19 radio,
+  checkbox, click dispatch and :indeterminate pages, 68/68 assertions pass (49 before
+  the activation and selector fixes). In 31 paired release runs, 3,500 checkbox
+  clicks fell from 95 to 77 ms, 24,000 ordinary dispatches held at 42 ms, and
+  synthetic Zoom PCM took 26 vs 27 ms. All 66 offline Zoom media tests without
+  socket listeners passed; reference Chrome still aborts before joining the room.
   Parser-assigned form owners in malformed tables remain open. In 31 paired release
   runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
