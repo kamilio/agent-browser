@@ -211,6 +211,13 @@
   84 ms. All 69 offline media checks passed; reference Chrome still aborts on
   about:blank with “No usable sandbox”. Live Zoom, full WPT and broad performance
   remain open.
+  Prototype `8f6696a` passes 82/82 static Window named-access assertions (from
+  40/82) and 13/13 WebIDL assertions. The cross-frame resize crashtest paints.
+  Adjacent resize and rAF stayed 47/58 and 16/16; 69 offline Zoom media tests
+  passed. In 31 paired runs, 500 markup replacements fell from 29 to 20 ms;
+  200,000 missing frame-property reads held near 26 ms. Top-window missing
+  globals cost 0.34 ms more for 50,000 reads. Keep performance, cross-origin
+  named access, full WPT and live Zoom open before promotion.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
