@@ -1,11 +1,14 @@
 {
     const data = new WeakMap(), sheets = new WeakMap(), key = Symbol();
     const error = name => new DOMException(name, name);
+    const wrapSheetOwner = globalThis.__agentBrowserWrapNode;
     const indices = /^(?:0|[1-9]\d*)$/;
-    function indexed(target, values) {
+    function indexed(target, values, sheetOwners = false) {
         const list = new Proxy(target, {
             get(t, p, receiver) {
-                return typeof p === 'string' && indices.test(p) ? values()[p] : Reflect.get(t, p, receiver);
+                if (typeof p !== 'string' || !indices.test(p)) return Reflect.get(t, p, receiver);
+                const item = values()[p];
+                return sheetOwners && item ? item.sheet : item;
             },
             has(t, p) {
                 return p in t || typeof p === 'string' && indices.test(p) && +p < values().length;
@@ -33,16 +36,18 @@
             return indexed(this, () => {
                 const current = host.treeRevision();
                 if (current !== revision) {
-                    entries = Array.from(root.querySelectorAll('style')).filter(el => el.getRootNode() === root)
-                        .map(el => el.sheet).filter(Boolean);
+                    const owners = root instanceof Document
+                        ? host.documentSheetOwners(host.rangeNodeId(root)).map(wrapSheetOwner)
+                        : Array.from(root.querySelectorAll('style, link')).filter(el => el.sheet);
+                    entries = owners.filter(el => el.getRootNode() === root);
                     revision = current;
                 }
                 return entries;
-            });
+            }, true);
         }
         get length() { return data.get(this)().length; }
-        item(index) { return data.get(this)()[index >>> 0] ?? null; }
-        [Symbol.iterator]() { return data.get(this)().values(); }
+        item(index) { return data.get(this)()[index >>> 0]?.sheet ?? null; }
+        *[Symbol.iterator]() { for (const owner of data.get(this)()) yield owner.sheet; }
     }
 
     class CSSRule {
@@ -103,8 +108,17 @@
     class CSSSupportsRule extends CSSConditionRule {}
     class CSSLayerBlockRule extends CSSGroupingRule { get name() { return data.get(this).condition; } }
 
-    function ruleList(owner) {
+    function ruleState(owner) {
         const s = data.get(owner);
+        if (s.opaque) throw error('SecurityError');
+        if (s.source !== undefined) {
+            s.children = parseRules(s.source, owner, null, false, 0);
+            s.source = undefined;
+        }
+        return s;
+    }
+    function ruleList(owner) {
+        const s = ruleState(owner);
         return s.list ??= new CSSRuleList(key, s.children);
     }
     function parseRules(text, sheet, parent, single, depth) {
@@ -152,7 +166,7 @@
     function publish(sheet) {
         if (!sheet) return;
         const s = data.get(sheet);
-        if (s.owner) host.editInlineSheet(s.id, s.generation, s.children.map(r => serializeRule(r, false)).join('\n'));
+        if (s.owner) host.editSheet(s.id, s.generation, s.children.map(r => serializeRule(r, false)).join('\n'));
     }
     function updateField(rule, name, value) {
         const s = data.get(rule), old = s[name];
@@ -162,7 +176,7 @@
     function insert(owner, text, index) {
         text = `${text}`;
         index >>>= 0;
-        const s = data.get(owner), group = owner instanceof CSSRule;
+        const s = ruleState(owner), group = owner instanceof CSSRule;
         if (index > s.children.length) throw error('IndexSizeError');
         const sheet = group ? owner.parentStyleSheet : owner;
         const [rule] = parseRules(text, sheet, group ? owner : null, true, 0);
@@ -172,7 +186,7 @@
     }
     function remove(owner, index) {
         index >>>= 0;
-        const s = data.get(owner);
+        const s = ruleState(owner);
         if (index >= s.children.length) throw error('IndexSizeError');
         const [rule] = s.children.splice(index, 1);
         try { publish(owner instanceof CSSRule ? owner.parentStyleSheet : owner); }
@@ -185,16 +199,16 @@
         set disabled(value) {
             const s = data.get(this);
             s.disabled = !!value;
-            if (s.owner) host.disableInlineSheet(s.id, s.generation, s.disabled);
+            if (s.owner) host.disableSheet(s.id, s.generation, s.disabled);
         }
         get ownerNode() {
             const s = data.get(this);
-            return s.owner && host.inlineSheetGeneration(s.id) === s.generation ? s.owner : null;
+            return s.owner && host.sheetGeneration(s.id) === s.generation ? s.owner : null;
         }
         get title() { return this.ownerNode?.getAttribute('title') || null; }
         get ownerRule() { return null; }
         get parentStyleSheet() { return null; }
-        get href() { return null; }
+        get href() { return data.get(this).href ?? null; }
         get type() { return 'text/css'; }
         get cssRules() { return ruleList(this); }
         get rules() { return this.cssRules; }
@@ -223,20 +237,23 @@
     }
     Object.assign(globalThis, {CSSRule, CSSStyleRule, CSSRuleList, CSSGroupingRule, CSSConditionRule,
         CSSMediaRule, CSSSupportsRule, CSSLayerBlockRule, CSSStyleSheet, StyleSheetList});
-    Object.defineProperty(HTMLStyleElement.prototype, 'sheet', {
-        configurable:true, get() {
-            const id = host.rangeNodeId(this), generation = host.inlineSheetGeneration(id);
-            if (generation == null) return null;
-            let sheet = sheets.get(this);
-            if (sheet && data.get(sheet).generation === generation) return sheet;
-            sheet = new CSSStyleSheet();
-            const s = data.get(sheet);
-            Object.assign(s, {owner:this, id, generation});
-            s.children = parseRules(host.getContent(id, 'getChildText'), sheet, null, false, 0);
-            sheets.set(this, sheet);
-            return sheet;
-        }
-    });
+    function associatedSheet() {
+        const id = host.rangeNodeId(this), generation = host.sheetGeneration(id);
+        if (generation == null) return null;
+        let sheet = sheets.get(this);
+        if (sheet && data.get(sheet).generation === generation) return sheet;
+        const info = host.sheetData(id, generation);
+        if (!info) return null;
+        sheet = new CSSStyleSheet();
+        Object.assign(data.get(sheet), {
+            owner:this, id, generation, href:info[0], opaque:info[1] == null, source:info[1],
+        });
+        sheets.set(this, sheet);
+        return sheet;
+    }
+    for (const proto of [HTMLStyleElement.prototype, HTMLLinkElement.prototype]) {
+        Object.defineProperty(proto, 'sheet', {configurable:true, get:associatedSheet});
+    }
     Object.defineProperty(HTMLStyleElement.prototype, 'disabled', {
         configurable:true, get() { return this.sheet?.disabled ?? false; },
         set(v) { const sheet = this.sheet; if (sheet) sheet.disabled = v; }

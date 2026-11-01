@@ -485,7 +485,14 @@ struct RadioOwnerChange {
     moved: bool,
 }
 
-struct InlineSheet {
+struct LinkedSheet {
+    document: NodeId,
+    href: Option<String>,
+    origin_clean: bool,
+    state: SheetState,
+}
+
+struct SheetState {
     generation: u64,
     source: Option<String>,
     disabled: bool,
@@ -528,9 +535,9 @@ pub struct DocumentTree {
     observed_attribute_lists: BTreeMap<NodeId, ObservedAttributes>,
     html_bases: Vec<NodeId>,
     style_nodes: Vec<NodeId>,
-    linked_styles: BTreeMap<NodeId, (NodeId, String)>,
+    linked_styles: BTreeMap<NodeId, LinkedSheet>,
     // Only inline sheets observed by CSSOM need an identity and optional edited source.
-    inline_sheets: BTreeMap<NodeId, InlineSheet>,
+    inline_sheets: BTreeMap<NodeId, SheetState>,
     text_code_units: usize,
     revision: u64,
     active_element: Option<NodeId>,
@@ -704,7 +711,31 @@ impl DocumentTree {
         self.stylesheet_nodes(document, true)
     }
 
-    pub fn observe_inline_sheet(&mut self, id: NodeId) -> Option<u64> {
+    pub fn script_stylesheet_owners_in(&self, document: NodeId) -> Vec<NodeId> {
+        let mut owners = self.stylesheet_owners_in(document);
+        owners.retain(|id| {
+            self.get(*id).is_ok_and(|node| {
+                node.is_html_element()
+                    && if node.tag_name == "link" {
+                        self.linked_styles
+                            .get(id)
+                            .is_some_and(|link| link.href.is_some())
+                    } else {
+                        node.get_attribute("type")
+                            .is_none_or(|ty| ty.is_empty() || ty.eq_ignore_ascii_case("text/css"))
+                    }
+            })
+        });
+        owners
+    }
+
+    pub fn observe_stylesheet(&mut self, id: NodeId) -> Option<u64> {
+        if let Some(linked) = self.linked_styles.get(&id) {
+            return (linked.href.is_some()
+                && linked.document == self.node_document(id)
+                && self.contains(linked.document, id))
+            .then_some(linked.state.generation);
+        }
         let node = self.get(id).ok()?;
         if node.tag_name != "style"
             || !self.contains(self.node_document(id), id)
@@ -717,7 +748,7 @@ impl DocumentTree {
         Some(
             self.inline_sheets
                 .entry(id)
-                .or_insert(InlineSheet {
+                .or_insert(SheetState {
                     generation: self.revision,
                     source: None,
                     disabled: false,
@@ -735,13 +766,24 @@ impl DocumentTree {
         }
     }
 
-    pub fn edit_inline_sheet(
+    pub fn edit_stylesheet(
         &mut self,
         id: NodeId,
         generation: u64,
         text: String,
     ) -> Result<(), DomError> {
-        let Some(sheet) = self.inline_sheets.get_mut(&id) else {
+        let state = if let Some(linked) = self.linked_styles.get_mut(&id) {
+            if linked.state.generation != generation {
+                return Ok(());
+            }
+            if !linked.origin_clean {
+                return Err(DomError::InvalidState("Opaque stylesheet".into()));
+            }
+            Some(&mut linked.state)
+        } else {
+            self.inline_sheets.get_mut(&id)
+        };
+        let Some(sheet) = state else {
             return Ok(());
         };
         if sheet.generation != generation {
@@ -760,8 +802,13 @@ impl DocumentTree {
         Ok(())
     }
 
-    pub fn disable_inline_sheet(&mut self, id: NodeId, generation: u64, disabled: bool) {
-        if let Some(sheet) = self.inline_sheets.get_mut(&id)
+    pub fn disable_stylesheet(&mut self, id: NodeId, generation: u64, disabled: bool) {
+        let state = self
+            .linked_styles
+            .get_mut(&id)
+            .map(|link| &mut link.state)
+            .or_else(|| self.inline_sheets.get_mut(&id));
+        if let Some(sheet) = state
             && sheet.generation == generation
             && sheet.disabled != disabled
         {
@@ -771,7 +818,7 @@ impl DocumentTree {
     }
 
     fn forget_inline_sheet(&mut self, id: NodeId) {
-        if let Some(InlineSheet {
+        if let Some(SheetState {
             source: Some(text), ..
         }) = self.inline_sheets.remove(&id)
         {
@@ -799,21 +846,82 @@ impl DocumentTree {
     }
 
     pub fn linked_stylesheet(&self, id: NodeId) -> Option<&str> {
-        self.linked_styles.get(&id).map(|(_, text)| text.as_str())
+        let state = &self.linked_styles.get(&id)?.state;
+        if state.disabled {
+            Some("")
+        } else {
+            state.source.as_deref()
+        }
+    }
+
+    /// Only this view of a fetched sheet may cross into page script. The href
+    /// identifies the request; a no-CORS redirect must not reveal its target.
+    pub fn linked_sheet_for_script(
+        &self,
+        id: NodeId,
+        generation: u64,
+    ) -> Option<(&str, Option<&str>)> {
+        let sheet = self.linked_styles.get(&id)?;
+        if sheet.state.generation != generation
+            || sheet.document != self.node_document(id)
+            || !self.contains(sheet.document, id)
+        {
+            return None;
+        }
+        Some((
+            sheet.href.as_deref()?,
+            if sheet.origin_clean {
+                sheet.state.source.as_deref()
+            } else {
+                None
+            },
+        ))
     }
 
     pub fn set_linked_stylesheet(&mut self, id: NodeId, text: Option<String>) {
-        if let Some((_, old)) = self.linked_styles.remove(&id) {
-            self.text_code_units -= utf16_code_units(&old);
+        self.store_linked_style(id, text, None, false);
+    }
+
+    pub fn set_fetched_stylesheet(
+        &mut self,
+        id: NodeId,
+        text: String,
+        href: String,
+        origin_clean: bool,
+    ) {
+        self.store_linked_style(id, Some(text), Some(href), origin_clean);
+    }
+
+    fn store_linked_style(
+        &mut self,
+        id: NodeId,
+        text: Option<String>,
+        href: Option<String>,
+        origin_clean: bool,
+    ) {
+        if let Some(old) = self.linked_styles.remove(&id) {
+            self.text_code_units -= old.state.source.as_deref().map_or(0, utf16_code_units)
+                + old.href.as_deref().map_or(0, utf16_code_units);
             self.revision += 1;
         }
         if let Some(text) = text {
-            let units = utf16_code_units(&text);
+            let units = utf16_code_units(&text) + href.as_deref().map_or(0, utf16_code_units);
             if units <= self.limits.max_text_code_units - self.text_code_units {
-                self.linked_styles
-                    .insert(id, (self.node_document(id), text));
-                self.text_code_units += units;
                 self.revision += 1;
+                self.linked_styles.insert(
+                    id,
+                    LinkedSheet {
+                        document: self.node_document(id),
+                        href,
+                        origin_clean,
+                        state: SheetState {
+                            generation: self.revision,
+                            source: Some(text),
+                            disabled: false,
+                        },
+                    },
+                );
+                self.text_code_units += units;
             }
         }
     }
@@ -830,7 +938,7 @@ impl DocumentTree {
                         && self
                             .linked_styles
                             .get(&id)
-                            .is_some_and(|(doc, _)| *doc == document))
+                            .is_some_and(|link| link.document == document))
                     && self.contains(document, id)
             })
             .collect();

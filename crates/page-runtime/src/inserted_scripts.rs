@@ -57,7 +57,7 @@ struct TextRequest {
     charset: &'static encoding_rs::Encoding,
     opaque: bool,
     redirects: usize,
-    requested_module_url: Option<String>,
+    requested_url: Option<String>,
     state: State,
 }
 
@@ -101,7 +101,7 @@ impl DomState {
             charset: encoding_rs::UTF_8,
             opaque: false,
             redirects: 0,
-            requested_module_url: None,
+            requested_url: None,
             state: State::Waiting,
         };
         self.fetch_text_sync(request, limit, timeout, dependency)
@@ -252,7 +252,11 @@ impl DomState {
         if self.tree.node_document(id) != doc || !self.tree.contains(doc, id) {
             return;
         }
-        self.tree.set_linked_stylesheet(id, loaded.map(|s| s.code));
+        if let Some(sheet) = loaded {
+            self.tree.set_fetched_stylesheet(id, sheet.code, sheet.url, !sheet.muted);
+        } else {
+            self.tree.set_linked_stylesheet(id, None);
+        }
         if self.style_events.len() < self.max_timers {
             self.style_events
                 .push_back((id, doc, self.tree.linked_stylesheet(id).is_some()));
@@ -412,7 +416,7 @@ impl TextRequest {
             integrity: integrity.ok().flatten(),
             opaque: false,
             redirects: 0,
-            requested_module_url: None,
+            requested_url: None,
             state,
         }
     }
@@ -661,8 +665,8 @@ impl TextRequest {
                 self.origin = "null".into();
             }
             let previous = std::mem::replace(&mut self.url, next.href().to_owned());
-            if self.kind.is_module() && self.redirects == 1 {
-                self.requested_module_url = Some(previous);
+            if (self.kind.is_module() || self.kind == PreparedKind::Stylesheet) && self.redirects == 1 {
+                self.requested_url = Some(previous);
             }
             self.state = State::Waiting;
             return;
@@ -677,9 +681,9 @@ impl TextRequest {
                 .is_some_and(|v| v.trim().eq_ignore_ascii_case("nosniff")),
             limit,
         ) {
-            if let Some(requested) = self.requested_module_url.take() {
+            if let Some(requested) = self.requested_url.take() {
                 let final_url = std::mem::replace(&mut self.url, requested.clone());
-                dom.module_bases.insert(requested, final_url);
+                if self.kind.is_module() { dom.module_bases.insert(requested, final_url); }
             }
             self.ready(code, when);
         }

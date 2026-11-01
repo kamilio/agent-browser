@@ -2559,32 +2559,67 @@ pub fn install_dom_bindings<'js>(
     )?;
     let st = state.clone();
     host.set(
-        "inlineSheetGeneration",
+        "sheetGeneration",
         Function::new(ctx.clone(), move |id: u64| {
-            st.borrow_mut().tree.observe_inline_sheet(NodeId(id))
+            st.borrow_mut().tree.observe_stylesheet(NodeId(id))
         })?,
     )?;
     let st = state.clone();
     host.set(
-        "disableInlineSheet",
+        "documentSheetOwners",
+        Function::new(ctx.clone(), move |id: u64| {
+            st.borrow()
+                .tree
+                .script_stylesheet_owners_in(NodeId(id))
+                .into_iter()
+                .map(|id| id.0)
+                .collect::<Vec<_>>()
+        })?,
+    )?;
+    let st = state.clone();
+    host.set(
+        "sheetData",
         Function::new(
             ctx.clone(),
-            move |id: u64, generation: u64, disabled: bool| {
-                st.borrow_mut()
-                    .tree
-                    .disable_inline_sheet(NodeId(id), generation, disabled);
+            move |ctx: Ctx<'js>, id: u64, generation: u64| {
+                let dom = st.borrow();
+                let tree = &dom.tree;
+                let id = NodeId(id);
+                if tree.get(id).is_ok_and(|node| node.tag_name == "style") {
+                    let source = tree
+                        .child_text_content(id)
+                        .map_err(|e| throw_dom_err(&ctx, e))?;
+                    return Ok(Some(rquickjs::convert::List((None, Some(source)))));
+                }
+                Ok::<_, JsError>(tree.linked_sheet_for_script(id, generation).map(
+                    |(url, source)| {
+                        rquickjs::convert::List((Some(url.to_owned()), source.map(str::to_owned)))
+                    },
+                ))
             },
         )?,
     )?;
     let st = state.clone();
     host.set(
-        "editInlineSheet",
+        "disableSheet",
+        Function::new(
+            ctx.clone(),
+            move |id: u64, generation: u64, disabled: bool| {
+                st.borrow_mut()
+                    .tree
+                    .disable_stylesheet(NodeId(id), generation, disabled);
+            },
+        )?,
+    )?;
+    let st = state.clone();
+    host.set(
+        "editSheet",
         Function::new(
             ctx.clone(),
             move |ctx: Ctx<'js>, id: u64, generation: u64, text: String| {
                 st.borrow_mut()
                     .tree
-                    .edit_inline_sheet(NodeId(id), generation, text)
+                    .edit_stylesheet(NodeId(id), generation, text)
                     .map_err(|e| throw_dom_err(&ctx, e))
             },
         )?,

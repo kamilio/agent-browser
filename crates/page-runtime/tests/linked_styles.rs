@@ -79,3 +79,100 @@ fn frames_load_their_own_sheets_and_reject_invalid_responses() {
         "const fs=document.querySelectorAll('iframe'); [document.querySelector('main').offsetWidth,fs[0].contentDocument.querySelector('main').offsetWidth,fs[1].contentWindow.w].join()",
         "frames.js", TIMEOUT).unwrap(), "7,60,70");
 }
+
+#[test]
+fn cssom_uses_fetch_origin_across_redirects_and_reloads() {
+    let mut page = PageRuntime::load_html_with_setup(
+        LIMITS,
+        r#"
+        <style>main {width:5px}</style>
+        <link id="opaque" rel="stylesheet" href="/through-other">
+        <link id="cors" rel="stylesheet" crossorigin href="https://cdn.test/public.css">
+        <link id="denied" rel="stylesheet" crossorigin href="https://cdn.test/denied.css">
+        <link id="dataLink" rel="stylesheet" href="data:text/css,b%7Bwidth:42px%7D">
+        <main></main><b></b>
+    "#,
+        "https://page.test/start",
+        None,
+        TIMEOUT,
+        |p| {
+            p.register_virtual_response_with_headers(
+                "/through-other",
+                302,
+                vec![("location".into(), "https://cdn.test/redirect".into())],
+                "",
+            )?;
+            p.register_virtual_response_with_headers(
+                "https://cdn.test/redirect",
+                302,
+                vec![("location".into(), "https://page.test/private.css".into())],
+                "",
+            )?;
+            p.register_virtual_response_with_headers(
+                "/private.css",
+                200,
+                vec![("Content-Type".into(), "text/css".into())],
+                "main {width:81px}",
+            )?;
+            p.register_virtual_response_with_headers(
+                "https://cdn.test/denied.css",
+                200,
+                vec![("Content-Type".into(), "text/css".into())],
+                "main {width:12px}",
+            )?;
+            p.register_virtual_response_with_headers(
+                "https://cdn.test/public.css",
+                200,
+                vec![
+                    ("Content-Type".into(), "text/css".into()),
+                    (
+                        "Access-Control-Allow-Origin".into(),
+                        "https://page.test".into(),
+                    ),
+                ],
+                "p {height:20px}",
+            )
+        },
+    )
+    .unwrap();
+    page.evaluate(r#"
+        const target = document.querySelector('main'), dirty = opaque.sheet, readable = cors.sheet;
+        const all = document.styleSheets;
+        if (!dirty || dirty !== all[1] || dirty.ownerNode !== opaque || dirty.href !== 'https://page.test/through-other' ||
+            target.offsetWidth !== 81 || denied.sheet !== null || all.length !== 4) throw Error('link load or identity');
+        function assertOpaque(sheet) {
+            for (const op of [() => sheet.cssRules, () => sheet.rules, () => sheet.insertRule('x {}', 8),
+                    () => sheet.deleteRule(0), () => sheet.addRule('x','color:red'), () => sheet.removeRule()]) {
+                let err; try { op() } catch (e) { err=e }
+                if (err?.name !== 'SecurityError') throw Error('read or mutation of opaque sheet: '+err);
+            }
+        }
+        assertOpaque(dirty);
+        dirty.disabled = true;
+        if (target.offsetWidth !== 5) throw Error('disabled opaque sheet still applied');
+        dirty.disabled = false;
+        if (target.offsetWidth !== 81) throw Error('reenabled sheet lost source');
+        const unread = dataLink.sheet;
+        dataLink.href = 'data:text/css,i%7Bwidth:15px%7D';
+        if (readable.cssRules[0].selectorText !== 'p') throw Error('CORS sheet inaccessible');
+        readable.insertRule('main {width:96px}', 1);
+        if (target.offsetWidth !== 96) throw Error('CORS sheet mutation lost');
+        cors.href='/through-other';
+        if (cors.sheet !== null || readable.ownerNode !== null || target.offsetWidth !== 81) throw Error('stale owner');
+        cors.removeAttribute('crossorigin');
+    "#, "check.js", TIMEOUT).unwrap();
+    for _ in 0..4 {
+        page.advance_timers(Duration::ZERO, TIMEOUT).unwrap();
+    }
+    page.evaluate(r#"
+        if (unread.ownerNode !== null || unread.cssRules[0].selectorText !== 'b' ||
+            dataLink.sheet.cssRules[0].selectorText !== 'i') throw Error('retained sheet read replacement source');
+        const replacement=cors.sheet;
+        if (!replacement || replacement===readable || replacement!==all[2]) throw Error('reload identity');
+        assertOpaque(replacement);
+        readable.cssRules[1].style.width='101px';
+        if (target.offsetWidth!==81) throw Error('old sheet changed replacement');
+        opaque.remove(); assertOpaque(dirty);
+        if (dirty.ownerNode !== null || all.length!==3) throw Error('removed sheet still associated');
+    "#, "reload.js", TIMEOUT).unwrap();
+}
