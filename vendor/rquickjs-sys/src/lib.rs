@@ -40,6 +40,7 @@ extern "C" {
     pub fn JS_GetCallbackGlobal(ctx: *mut JSContext, func: JSValue) -> JSValue;
     pub fn JS_SetEvalReporter(ctx: *mut JSContext, reporter: JSValue);
     pub fn JS_GetBindingCallerLocationOutside(ctx: *mut JSContext, module: *const ::core::ffi::c_char, line: *mut ::core::ffi::c_int, column: *mut ::core::ffi::c_int) -> JSValue;
+    pub fn JS_GetBindingCallerGlobal(ctx: *mut JSContext) -> JSValue;
     pub fn JS_GetBindingCallerLocation(ctx: *mut JSContext, line: *mut ::core::ffi::c_int, column: *mut ::core::ffi::c_int) -> JSValue;
     pub fn JS_GetErrorLocation(ctx: *mut JSContext, error: JSValue, line: *mut ::core::ffi::c_int, column: *mut ::core::ffi::c_int) -> JSValue;
     pub fn JS_EnableWebModuleMap(ctx: *mut JSContext);

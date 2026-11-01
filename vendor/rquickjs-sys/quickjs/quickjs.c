@@ -8251,6 +8251,24 @@ static JSValue js_caller_location(JSContext *ctx, bool skip_binding, JSAtom othe
     return JS_UNDEFINED;
 }
 
+/* Called directly by a JS host method. Native call/apply/bind frames do
+   not change the realm of the script invoking the method. */
+JSValue JS_GetBindingCallerGlobal(JSContext *ctx)
+{
+    bool binding = true;
+    for (JSStackFrame *sf = ctx->rt->current_stack_frame; sf; sf = sf->prev_frame) {
+        if (!JS_IsObject(sf->cur_func))
+            continue;
+        JSObject *p = JS_VALUE_GET_OBJ(sf->cur_func);
+        if (!js_class_has_bytecode(p->class_id))
+            continue;
+        if (!binding)
+            return JS_GetGlobalObject(p->u.func.function_bytecode->realm);
+        binding = false;
+    }
+    return JS_GetGlobalObject(ctx);
+}
+
 JSValue JS_GetBindingCallerLocation(JSContext *ctx, int *line, int *column)
 {
     return js_caller_location(ctx, true, JS_ATOM_NULL, line, column);
@@ -21237,6 +21255,10 @@ JSValue JS_NewWindowIntrinsics(JSContext *parent, JSValueConst window, uint64_t 
     JSContext *child = JS_NewContext(parent->rt);
     if (!child)
         return JS_EXCEPTION;
+    if (JS_AddIntrinsicDOMException(child) < 0) {
+        JS_FreeContext(child);
+        return JS_EXCEPTION;
+    }
     child->window_document = document;
     JS_SetEvalReporter(child, reporter);
     JSValue builtins = child->global_obj;

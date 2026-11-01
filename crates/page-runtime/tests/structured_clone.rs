@@ -19,8 +19,9 @@ fn structured_messages_preserve_graphs_and_validate_ownership() {
     page.evaluate(r#"
         const buffer = new ArrayBuffer(4), view = new Uint8Array(buffer);
         const channel = new MessageChannel();
-        let delivered = 0;
+        let delivered = 0, checkpoint = false;
         onmessage = e => {
+            if (!checkpoint || !e.isTrusted || !(e instanceof MessageEvent)) throw Error('incorrect message task');
             delivered++;
             const copy = e.data;
             if (copy.self !== copy || copy.map.get(copy) !== copy.view ||
@@ -36,10 +37,11 @@ fn structured_messages_preserve_graphs_and_validate_ownership() {
         data.map = new Map([[data, view]]);
         Object.defineProperty(data, '__proto__', {value:view, enumerable:true});
         postMessage(data, {targetOrigin:'https://messages.test/path', transfer:[buffer, channel.port1]});
-        if (!buffer.detached || delivered !== 1) throw Error('transfer failed: '+buffer.detached+' '+delivered);
+        if (!buffer.detached || delivered !== 0) throw Error('transfer failed: '+buffer.detached+' '+delivered);
+        Promise.resolve().then(() => { checkpoint = true; });
         const discarded = new ArrayBuffer(1);
         postMessage(0, 'https://elsewhere.test', [discarded]);
-        if (!discarded.detached || delivered !== 1) throw Error('origin filter');
+        if (!discarded.detached || delivered !== 0) throw Error('origin filter');
         const kept = new ArrayBuffer(1);
         try { postMessage(0, 'https://[', [kept]); throw Error('accepted URL'); }
         catch (e) { if (e.name !== 'SyntaxError') throw e; }
@@ -64,8 +66,17 @@ fn structured_messages_preserve_graphs_and_validate_ownership() {
         const proxy = new Proxy({}, {getPrototypeOf() {throw marker}, ownKeys() {throw marker}});
         try { structuredClone(proxy); throw Error('accepted proxy'); }
         catch (e) { if (e.name !== 'DataCloneError') throw e; }
-        Promise.resolve().then(() => { if (received !== 'moved' || queued !== 'queued') throw Error('lost entanglement'); })
     "#, "structured-clone.js", timeout).unwrap();
+    page.advance_timers(Duration::ZERO, timeout).unwrap();
+    assert_eq!(
+        page.evaluate_to_string(
+            "delivered === 1 && received === 'moved' && queued === 'queued'",
+            "check.js",
+            timeout
+        )
+        .unwrap(),
+        "true"
+    );
 }
 
 #[test]

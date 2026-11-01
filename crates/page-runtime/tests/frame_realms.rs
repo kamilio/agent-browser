@@ -186,3 +186,65 @@ fn fetched_child_uses_its_response_policy_for_dynamic_code() {
         "true,19,23"
     );
 }
+
+#[test]
+fn borrowed_window_messages_keep_the_invoker_and_skip_detached_targets() {
+    let mut page =
+        page("<body><iframe srcdoc='<iframe></iframe>'></iframe><iframe></iframe></body>");
+    page.evaluate(r#"
+        const outer = frames[0], inner = outer.document.querySelector('iframe').contentWindow;
+        const receiver = frames[1], results = [];
+        receiver.onmessage = e => results.push(e.data, e.source === inner, e.origin);
+        inner.Function('receiver', 'post', 'post.call(receiver, "borrowed", "/")')(receiver, outer.postMessage);
+        const send = receiver.postMessage;
+        send('detached method', '/');
+        const marker = {};
+        try { send({ get payload() { throw marker } }); throw Error('missing exception'); }
+        catch(e) { if (e !== marker) throw e; }
+        outer.onmessage = () => results.push('removed target');
+        outer.postMessage(42, '*');
+        document.querySelector('iframe').remove();
+    "#, "routing.js", TIMEOUT).unwrap();
+    page.advance_timers(Duration::from_millis(10), TIMEOUT)
+        .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("results.join()", "routing.js", TIMEOUT)
+            .unwrap(),
+        "borrowed,true,https://frames.test,detached method,false,https://frames.test"
+    );
+}
+
+#[test]
+fn slash_matches_an_inherited_opaque_origin_but_an_explicit_data_url_does_not() {
+    let mut page = PageRuntime::load_html(
+        Limits {
+            memory_bytes: 24 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<iframe></iframe>",
+        "data:text/html,opaque",
+        None,
+        TIMEOUT,
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
+        const inherited = frames[0], got = [];
+        inherited.onmessage = e => got.push(e.data + ':' + e.origin);
+        inherited.postMessage('default', '/');
+        inherited.postMessage('wildcard', '*');
+        inherited.postMessage('explicit opaque', 'data:text/html,opaque');
+    "#,
+        "opaque.js",
+        TIMEOUT,
+    )
+    .unwrap();
+    page.advance_timers(Duration::from_millis(10), TIMEOUT)
+        .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("got.join()", "result.js", TIMEOUT)
+            .unwrap(),
+        "default:null,wildcard:null"
+    );
+}

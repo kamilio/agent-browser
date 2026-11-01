@@ -1855,6 +1855,10 @@ pub fn install_dom_bindings<'js>(
         use rquickjs::qjs::*;
         let child = JS_NewContext(JS_GetRuntime(ctx.as_raw().as_ptr()));
         if child.is_null() { return Err(JsError::Exception); }
+        if JS_AddIntrinsicDOMException(child) < 0 {
+            JS_FreeContext(child);
+            return Err(JsError::Exception);
+        }
         let global = JS_GetGlobalObject(child);
         JS_FreeContext(child);
         Ok(rquickjs::Value::from_raw(ctx, global))
@@ -1868,6 +1872,10 @@ pub fn install_dom_bindings<'js>(
             reporter.as_ref().map_or(rquickjs::qjs::JS_UNDEFINED, |f| f.as_raw()));
         if rquickjs::qjs::JS_IsException(builtins) { return Err(JsError::Exception); }
         Ok(rquickjs::Value::from_raw(ctx, builtins))
+    })?)?;
+    host.set("bindingCallerWindow", Function::new(ctx.clone(), |ctx: Ctx<'js>| unsafe {
+        let global = rquickjs::qjs::JS_GetBindingCallerGlobal(ctx.as_raw().as_ptr());
+        rquickjs::Value::from_raw(ctx, global)
     })?)?;
     host.set("callbackWindow", Function::new(ctx.clone(), |ctx: Ctx<'js>, func: Function<'js>| unsafe {
         let global = rquickjs::qjs::JS_GetCallbackGlobal(ctx.as_raw().as_ptr(), func.as_raw());
@@ -4334,6 +4342,12 @@ pub fn install_dom_bindings<'js>(
             )?,
         )?;
     }
+    {
+        let st = state.clone();
+        host.set("scheduleMessageTask", Function::new(ctx.clone(), move || {
+            st.borrow_mut().enqueue_task(0, None, false).1 as i64
+        })?)?;
+    }
     for (name, repeat, is_raf) in [
         ("scheduleTimeout", false, false),
         ("scheduleInterval", true, false),
@@ -5793,7 +5807,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
             return;
         }
-        if (timerCallbacks[num]) { delete timerCallbacks[num]; cancelTimer(num); }
+        if (timerCallbacks[num] && typeof timerCallbacks[num] !== 'function') { delete timerCallbacks[num]; cancelTimer(num); }
     };
 
     globalThis.setInterval = function(callback, delay = 0) {
@@ -5898,17 +5912,20 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 if (violation) host.dispatchScriptViolation(...violation);
                 return;
             }
-            if (!entry.repeat) {
+            const posted = typeof entry === 'function';
+            if (posted || !entry.repeat) {
                 delete callbacks[id];
             }
             try {
-                if (entry.isRaf) {
+                if (posted) {
+                    entry();
+                } else if (entry.isRaf) {
                     entry.fn.call(globalThis, timestampMs);
                 } else {
                     invokeTimer(entry.fn, callbacks === timerCallbacks ? timerWindow : entry.frame.window, entry.args);
                 }
             } catch (err) {
-                const report = !entry.isRaf && !(err && err.__cdpSuspendForDialog);
+                const report = !posted && !entry.isRaf && !(err && err.__cdpSuspendForDialog);
                 if (report) host.reportCallbackError(entry.fn, err);
                 if (globalThis.__cdpRuntimeEnabled) {
                     const msg = String(err && err.stack ? ((err.message && !String(err.stack).includes(String(err.message)) ? (err.name || "Error") + ": " + err.message + "\n" : "") + err.stack) : (err && err.message ? err.message : err));
@@ -11136,38 +11153,66 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         return lastMessageOrigin;
     }
-    function postToWindow(data, options, transfer, sourceWin, senderURL) {
-        const origin = originOf(senderURL);
-        const dictionary = options == null || typeof options === 'object' || typeof options === 'function';
-        const requested = dictionary ? options?.targetOrigin : options;
-        const target = requested === undefined ? '/' : String(requested);
-        let match;
-        if (target === '/') match = origin;
-        else if (target !== '*') {
-            const parsed = host.parseURL(target, senderURL);
-            if (!parsed) throw new DOMException('Invalid target origin', 'SyntaxError');
-            match = parsed.origin;
-        }
-        const ports = [];
-        const cloned = cloneForMessage(data, dictionary ? options?.transfer : transfer, ports);
-        if (match !== undefined && (match !== originOf(host.docStr('url')) ||
-            match === 'null' && !(target === '/' && sourceWin === globalThis))) return;
-        const ev = new globalThis.Event('message');
-        ev.data = cloned;
-        ev.ports = ports;
-        ev.origin = origin;
-        ev.source = sourceWin;
-        globalThis.dispatchEvent(ev);
+    const PageMessageEvent = globalThis.MessageEvent;
+    const dispatchMessage = EventTarget.prototype.dispatchEvent;
+    const listen = EventTarget.prototype.addEventListener, unlisten = EventTarget.prototype.removeEventListener;
+    let hasFrameRealm = false;
+    const postErrors = {DOMException, TypeError};
+    function messageErrors(frame) {
+        if (!frame || !frame.html) return postErrors;
+        if (!frame.realmEval) activateFrame(frame);
+        return frame;
     }
-    globalThis.postMessage = function(data, options, transfer) {
-        postToWindow(data, options, transfer, globalThis, host.docStr('url'));
-    };
+    function originOwner(frame) {
+        while (frame && (frame.url === 'about:blank' || frame.url === 'about:srcdoc' ||
+            /^about:(?:blank|srcdoc)[?#]/.test(frame.url))) frame = frame.parent;
+        return frame ?? null;
+    }
+    function messageMethod(ownFrame) {
+        return function postMessage(data, options, transfer) {
+            'use strict';
+            const dest = this ?? ownFrame?.window ?? timerWindow;
+            const receiver = dest === timerWindow ? null : host.frameWindows.get(dest);
+            if (dest !== timerWindow && !receiver) throw new (messageErrors(ownFrame).TypeError)('Expected a Window');
+            if (!arguments.length) throw new (messageErrors(ownFrame).TypeError)('Missing message');
+            const source = hasFrameRealm ? host.bindingCallerWindow() : timerWindow;
+            const owner = originOwner(source === timerWindow ? null : host.frameWindows.get(source));
+            const origin = originOf(owner ? owner.url : host.docStr('url'));
+            const dictionary = options == null || typeof options === 'object' || typeof options === 'function';
+            const requested = dictionary ? options?.targetOrigin : options;
+            const target = requested === undefined ? '/' : String(requested);
+            let match;
+            if (target === '/') match = origin;
+            else if (target !== '*') {
+                const parsed = host.parseURL(target, null);
+                if (!parsed) throw new (messageErrors(ownFrame).DOMException)('Invalid target origin', 'SyntaxError');
+                match = parsed.origin;
+            }
+            const ports = [];
+            const cloned = cloneForMessage(data, dictionary ? options?.transfer : transfer, ports, null, ownFrame);
+            timerCallbacks[host.scheduleMessageTask()] = () => {
+                if (receiver && (!currentFrame(receiver) || !connectedFrame(receiver))) return;
+                if (match !== undefined) {
+                    const destOwner = originOwner(receiver);
+                    if (match !== originOf(destOwner ? destOwner.url : host.docStr('url')) ||
+                        (match === 'null' && (target !== '/' || owner !== destOwner))) return;
+                }
+                invokeTimer(dispatchMessage, dest, [new PageMessageEvent('message', {
+                    __proto__: null, data:cloned, ports, origin, source, __trusted:true
+                })]);
+            };
+        };
+    }
+    globalThis.postMessage = messageMethod(null);
 
     function activateFrame(frame) {
         if (!frame.realmEval) {
             const win = frame.window;
             const builtins = host.windowBuiltins(win, rangeNodeId(frame.document));
+            frame.DOMException = builtins.DOMException;
+            frame.TypeError = builtins.TypeError;
             frame.realmEval = builtins.eval;
+            hasFrameRealm = true;
             for (const name of Object.getOwnPropertyNames(builtins)) {
                 if (!Object.hasOwn(win,name)) Object.defineProperty(win,name,
                     Object.getOwnPropertyDescriptor(builtins,name));
@@ -11179,6 +11224,22 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     function lazyFramePrototype() {
         if (framePrototype) return framePrototype;
         framePrototype = Object.create(EventTarget.prototype);
+        Object.defineProperty(framePrototype, 'onmessage', {
+            configurable:true, enumerable:true,
+            get() { return host.frameWindows.get(this)?.onmessage ?? null; },
+            set(fn) {
+                const frame = host.frameWindows.get(this);
+                if (!frame) throw new TypeError('Expected a Window');
+                frame.onmessage = typeof fn === 'function' ? fn : null;
+                if (!frame.onmessage && frame.messageListener) {
+                    invokeTimer(unlisten,this,['message',frame.messageListener]);
+                    frame.messageListener = null;
+                } else if (frame.onmessage && !frame.messageListener) {
+                    frame.messageListener = event => invokeTimer(frame.onmessage, this, [event]);
+                    invokeTimer(listen,this,['message',frame.messageListener]);
+                }
+            }
+        });
         const template = host.newWindow();
         for (const key of Object.getOwnPropertyNames(template)) {
             if (key === 'queueMicrotask' || key === 'globalThis') continue;
@@ -11279,9 +11340,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         function commit(state) {
             state.owner = owner;
             const win = state.window;
-            const frame = {__proto__: null, window: win, document: state.document, element: iframeEl, state, schedule: null, parent: owner === document ? null : host.frameWindows.get(owner.defaultView)};
+            const frame = {__proto__: null, window: win, document: state.document, html: !xmlType, url: responseUrl, element: iframeEl, state, schedule: null, parent: owner === document ? null : host.frameWindows.get(owner.defaultView)};
             host.frameWindows.set(win, frame);
             host.installReportError(frame);
+            win.postMessage = messageMethod(frame);
             frame.setTimeout = win.setTimeout = frameTimerMethod(frame, false, windowTimeout);
             frame.setInterval = win.setInterval = frameTimerMethod(frame, true, windowInterval);
             win.clearTimeout = win.clearInterval = function(id) {
