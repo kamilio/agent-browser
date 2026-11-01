@@ -1456,6 +1456,8 @@
         });
     }
 
+    host.createStyleDeclaration = createStyleDeclaration;
+
     function createDataset(element) {
         const toAttr = prop => 'data-' + String(prop).replace(/[A-Z]/g, m => '-' + m.toLowerCase());
         const toCamel = attr => attr.slice(5).replace(/-([a-z])/g, (_, l) => l.toUpperCase());
@@ -1948,7 +1950,7 @@
                 configurable: true,
             });
             Object.defineProperty(frag, 'styleSheets', {
-                get() { return []; },
+                get() { return host.styleSheetList(frag); },
                 configurable: true,
             });
             this._attachedShadow = frag;

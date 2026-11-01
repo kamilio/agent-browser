@@ -808,6 +808,8 @@ fn stylesheet_texts(tree: &DocumentTree, document: NodeId, width: f32, height: f
             }
             p = node.parent;
         }
+        if !linked && style.get_attribute("type").is_some_and(|v| !v.is_empty() && !v.eq_ignore_ascii_case("text/css")) { return None }
+        if let Some(edited) = tree.inline_sheet_source(id) { return Some(std::borrow::Cow::Borrowed(edited)) }
         if linked {
             return tree.linked_stylesheet(id).map(std::borrow::Cow::Borrowed);
         }
@@ -817,7 +819,7 @@ fn stylesheet_texts(tree: &DocumentTree, document: NodeId, width: f32, height: f
         {
             return Some(std::borrow::Cow::Borrowed(text.data.as_str()));
         }
-        tree.text_content(id).ok().map(std::borrow::Cow::Owned)
+        tree.child_text_content(id).ok().map(std::borrow::Cow::Owned)
     })
 }
 
@@ -989,52 +991,15 @@ fn parse_stylesheet_with_pointer(
         return;
     }
     let stripped = strip_css_comments(css);
-    let mut pos = 0usize;
-    let bytes = stripped.as_bytes();
-    while pos < bytes.len() {
-        while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
-            pos += 1;
-        }
-        if pos >= bytes.len() {
-            break;
-        }
-        let Some((open_idx, delimiter)) = css_rule_boundary(&stripped, pos) else {
-            break;
-        };
-        let header = stripped[pos..open_idx].trim();
-        if delimiter == b';' {
+    for (header, body) in sheet_rule_blocks(&stripped) {
+        let Some(body) = body else {
             if let Some(names) = layer_prelude(header) {
                 for name in names.split(',').filter(|name| !name.trim().is_empty()) {
                     order.register_layer(layer, name);
                 }
             }
-            pos = open_idx + 1;
             continue;
-        }
-        let mut depth = 1usize;
-        let mut idx = open_idx + 1;
-        let mut quote = None;
-        while idx < bytes.len() && depth > 0 {
-            if bytes[idx] == b'\\' {
-                idx = (idx + 2).min(bytes.len());
-                continue;
-            }
-            if let Some(delimiter) = quote {
-                if bytes[idx] == delimiter {
-                    quote = None;
-                }
-            } else if matches!(bytes[idx], b'\'' | b'"') {
-                quote = Some(bytes[idx]);
-            } else if bytes[idx] == b'{' {
-                depth += 1;
-            } else if bytes[idx] == b'}' {
-                depth -= 1;
-            }
-            idx += 1;
-        }
-        let body_end = if depth == 0 { idx - 1 } else { idx };
-        let body = &stripped[open_idx + 1..body_end];
-        pos = idx;
+        };
 
         let matches_group = if let Some(media) = header.strip_prefix("@media") {
             Some(evaluate_media_query_with_pointer(
@@ -1115,6 +1080,69 @@ fn layer_prelude(header: &str) -> Option<&str> {
     Some(rest.trim())
 }
 
+// A missing body represents an at-rule statement or a malformed trailing prelude.
+fn sheet_rule_blocks(stripped: &str) -> impl Iterator<Item = (&str, Option<&str>)> {
+    let mut pos = 0usize;
+    let bytes = stripped.as_bytes();
+    std::iter::from_fn(move || {
+        while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
+            pos += 1;
+        }
+        if pos >= bytes.len() {
+            return None;
+        }
+        let Some((open_idx, delimiter)) = css_rule_boundary(stripped, pos) else {
+            let tail = stripped[pos..].trim();
+            pos = bytes.len();
+            return Some((tail, None));
+        };
+        let header = stripped[pos..open_idx].trim();
+        if delimiter == b';' {
+            pos = open_idx + 1;
+            return Some((header, None));
+        }
+        let mut depth = 1usize;
+        let mut idx = open_idx + 1;
+        let mut quote = None;
+        while idx < bytes.len() && depth > 0 {
+            if bytes[idx] == b'\\' {
+                idx = (idx + 2).min(bytes.len());
+                continue;
+            }
+            if let Some(delimiter) = quote {
+                if bytes[idx] == delimiter {
+                    quote = None;
+                }
+            } else if matches!(bytes[idx], b'\'' | b'"') {
+                quote = Some(bytes[idx]);
+            } else if bytes[idx] == b'{' {
+                depth += 1;
+            } else if bytes[idx] == b'}' {
+                depth -= 1;
+            }
+            idx += 1;
+        }
+        let body_end = if depth == 0 { idx - 1 } else { idx };
+        let body = &stripped[open_idx + 1..body_end];
+        pos = idx;
+
+        Some((header, Some(body)))
+    })
+}
+
+pub fn cssom_rule_blocks(css: &str) -> Vec<Vec<String>> {
+    let stripped = strip_css_comments(css);
+    sheet_rule_blocks(&stripped)
+        .map(|(head, body)| {
+            let mut parts = vec![head.to_owned()];
+            if let Some(body) = body {
+                parts.push(body.to_owned());
+            }
+            parts
+        })
+        .collect()
+}
+
 fn css_rule_boundary(css: &str, start: usize) -> Option<(usize, u8)> {
     let bytes = css.as_bytes();
     let mut index = start;
@@ -1144,11 +1172,23 @@ fn css_rule_boundary(css: &str, start: usize) -> Option<(usize, u8)> {
     None
 }
 
-fn strip_css_comments(css: &str) -> String {
+fn strip_css_comments(css: &str) -> std::borrow::Cow<'_, str> {
+    if !css.contains("/*") {
+        return std::borrow::Cow::Borrowed(css);
+    }
     let mut out = String::with_capacity(css.len());
     let mut chars = css.chars().peekable();
+    let mut quote = None;
     while let Some(c) = chars.next() {
-        if c == '/' && chars.peek() == Some(&'*') {
+        if c == '\\' {
+            out.push(c);
+            out.extend(chars.next());
+        } else if let Some(delim) = quote {
+            out.push(c);
+            if c == delim {
+                quote = None;
+            }
+        } else if c == '/' && chars.peek() == Some(&'*') {
             chars.next();
             while let Some(nc) = chars.next() {
                 if nc == '*' && chars.peek() == Some(&'/') {
@@ -1157,15 +1197,40 @@ fn strip_css_comments(css: &str) -> String {
                 }
             }
         } else {
+            if matches!(c, '\'' | '"') {
+                quote = Some(c);
+            }
             out.push(c);
         }
     }
-    out
+    out.into()
 }
 
 pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
     let mut out = Vec::new();
-    for item in decl_text.split(';') {
+    let mut quote = None;
+    let mut depth = 0usize;
+    let mut escaped = false;
+    for item in decl_text.split(|c| {
+        if escaped {
+            escaped = false;
+        } else if c == '\\' {
+            escaped = true;
+        } else if let Some(end) = quote {
+            if c == end {
+                quote = None;
+            }
+        } else {
+            match c {
+                '\'' | '"' => quote = Some(c),
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => depth = depth.saturating_sub(1),
+                ';' if depth == 0 => return true,
+                _ => (),
+            }
+        }
+        false
+    }) {
         let Some((name, raw_val)) = item.split_once(':') else {
             continue;
         };
@@ -1185,6 +1250,32 @@ pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
             (val_trimmed.to_owned(), false)
         };
         out.push((prop, val, important));
+    }
+    out
+}
+
+pub fn serialize_declaration_block(css: &str) -> String {
+    let mut out = String::new();
+    for (name, value, important) in parse_declarations(css) {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(&name);
+        out.push_str(": ");
+        if value == "0"
+            && matches!(
+                name.as_str(),
+                "width" | "height" | "top" | "right" | "bottom" | "left"
+            )
+        {
+            out.push_str("0px");
+        } else {
+            out.push_str(&value);
+        }
+        if important {
+            out.push_str(" !important");
+        }
+        out.push(';');
     }
     out
 }

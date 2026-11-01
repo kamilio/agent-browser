@@ -1002,39 +1002,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         get() { return (this._visibilityState || 'visible') !== 'visible'; },
         configurable: true,
     });
-    Object.defineProperty(Document.prototype, 'styleSheets', {
-        get() {
-            const styleEls = this.querySelectorAll('style');
-            return styleEls.map(styleEl => {
-                const parseRules = () => {
-                    const text = styleEl.textContent || '';
-                    return text
-                        .split('}')
-                        .map(s => s.trim())
-                        .filter(Boolean)
-                        .map(s => ({ cssText: s + '}' }));
-                };
-                return {
-                    ownerNode: styleEl,
-                    get cssRules() { return parseRules(); },
-                    insertRule(rule, index = 0) {
-                        const rules = parseRules().map(r => r.cssText);
-                        const idx = Math.max(0, Math.min(rules.length, Number(index) || 0));
-                        rules.splice(idx, 0, String(rule));
-                        styleEl.textContent = rules.join('\n');
-                        return idx;
-                    },
-                    deleteRule(index) {
-                        const rules = parseRules().map(r => r.cssText);
-                        rules.splice(Number(index) || 0, 1);
-                        styleEl.textContent = rules.join('\n');
-                    },
-                };
-            });
-        },
-        configurable: true,
-    });
-
+"#, include_str!("stylesheets.js"), r#"
     globalThis.__zoomPushCaption = function(userId, displayName, startMs, endMs, text) {
         host.pushTranscriptCaption(
             String(userId || 'speaker-1'),

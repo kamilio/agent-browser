@@ -2534,6 +2534,62 @@ pub fn install_dom_bindings<'js>(
         )?,
     )?;
     host.set(
+        "serializeDeclarationBlock",
+        Function::new(ctx.clone(), |css: String| {
+            agent_browser_layout::style::serialize_declaration_block(&css)
+        })?,
+    )?;
+    host.set(
+        "validStyleSelector",
+        Function::new(ctx.clone(), |s: String| {
+            agent_browser_dom::parse_selector_list(&s).is_ok()
+        })?,
+    )?;
+    host.set(
+        "cssRuleBlocks",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>, css: String| {
+            if css.len() > source_limit {
+                return Err(throw_dom_err(
+                    &ctx,
+                    DomError::ResourceLimit("Stylesheet source limit exceeded".into()),
+                ));
+            }
+            Ok(agent_browser_layout::style::cssom_rule_blocks(&css))
+        })?,
+    )?;
+    let st = state.clone();
+    host.set(
+        "inlineSheetGeneration",
+        Function::new(ctx.clone(), move |id: u64| {
+            st.borrow_mut().tree.observe_inline_sheet(NodeId(id))
+        })?,
+    )?;
+    let st = state.clone();
+    host.set(
+        "disableInlineSheet",
+        Function::new(
+            ctx.clone(),
+            move |id: u64, generation: u64, disabled: bool| {
+                st.borrow_mut()
+                    .tree
+                    .disable_inline_sheet(NodeId(id), generation, disabled);
+            },
+        )?,
+    )?;
+    let st = state.clone();
+    host.set(
+        "editInlineSheet",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, id: u64, generation: u64, text: String| {
+                st.borrow_mut()
+                    .tree
+                    .edit_inline_sheet(NodeId(id), generation, text)
+                    .map_err(|e| throw_dom_err(&ctx, e))
+            },
+        )?,
+    )?;
+    host.set(
         "cssSupports",
         Function::new(
             ctx.clone(),

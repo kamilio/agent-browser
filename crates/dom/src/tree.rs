@@ -485,6 +485,12 @@ struct RadioOwnerChange {
     moved: bool,
 }
 
+struct InlineSheet {
+    generation: u64,
+    source: Option<String>,
+    disabled: bool,
+}
+
 pub struct DocumentTree {
     pub(crate) script_starts: Vec<(NodeId, (usize, usize))>,
     pub(crate) iterators: Vec<std::rc::Weak<crate::node_iterator::NodeIterator>>,
@@ -523,6 +529,8 @@ pub struct DocumentTree {
     html_bases: Vec<NodeId>,
     style_nodes: Vec<NodeId>,
     linked_styles: BTreeMap<NodeId, (NodeId, String)>,
+    // Only inline sheets observed by CSSOM need an identity and optional edited source.
+    inline_sheets: BTreeMap<NodeId, InlineSheet>,
     text_code_units: usize,
     revision: u64,
     active_element: Option<NodeId>,
@@ -638,6 +646,7 @@ impl DocumentTree {
             html_bases: Vec::new(),
             style_nodes: Vec::new(),
             linked_styles: BTreeMap::new(),
+            inline_sheets: BTreeMap::new(),
             text_code_units: 0,
             revision: 0,
             active_element: None,
@@ -693,6 +702,100 @@ impl DocumentTree {
 
     pub fn stylesheet_owners_in(&self, document: NodeId) -> Vec<NodeId> {
         self.stylesheet_nodes(document, true)
+    }
+
+    pub fn observe_inline_sheet(&mut self, id: NodeId) -> Option<u64> {
+        let node = self.get(id).ok()?;
+        if node.tag_name != "style"
+            || !self.contains(self.node_document(id), id)
+            || node
+                .get_attribute("type")
+                .is_some_and(|v| !v.is_empty() && !v.eq_ignore_ascii_case("text/css"))
+        {
+            return None;
+        }
+        Some(
+            self.inline_sheets
+                .entry(id)
+                .or_insert(InlineSheet {
+                    generation: self.revision,
+                    source: None,
+                    disabled: false,
+                })
+                .generation,
+        )
+    }
+
+    pub fn inline_sheet_source(&self, id: NodeId) -> Option<&str> {
+        let sheet = self.inline_sheets.get(&id)?;
+        if sheet.disabled {
+            Some("")
+        } else {
+            sheet.source.as_deref()
+        }
+    }
+
+    pub fn edit_inline_sheet(
+        &mut self,
+        id: NodeId,
+        generation: u64,
+        text: String,
+    ) -> Result<(), DomError> {
+        let Some(sheet) = self.inline_sheets.get_mut(&id) else {
+            return Ok(());
+        };
+        if sheet.generation != generation {
+            return Ok(());
+        }
+        let old = sheet.source.as_deref().map_or(0, utf16_code_units);
+        let new = utf16_code_units(&text);
+        if new > self.limits.max_text_code_units - self.text_code_units + old {
+            return Err(DomError::ResourceLimit(
+                "Stylesheet text limit exceeded".into(),
+            ));
+        }
+        self.text_code_units = self.text_code_units - old + new;
+        sheet.source = Some(text);
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn disable_inline_sheet(&mut self, id: NodeId, generation: u64, disabled: bool) {
+        if let Some(sheet) = self.inline_sheets.get_mut(&id)
+            && sheet.generation == generation
+            && sheet.disabled != disabled
+        {
+            sheet.disabled = disabled;
+            self.revision += 1;
+        }
+    }
+
+    fn forget_inline_sheet(&mut self, id: NodeId) {
+        if let Some(InlineSheet {
+            source: Some(text), ..
+        }) = self.inline_sheets.remove(&id)
+        {
+            self.text_code_units -= utf16_code_units(&text);
+        }
+    }
+
+    fn forget_moved_sheets(&mut self, subtree: NodeId) {
+        if self.inline_sheets.is_empty() {
+            return;
+        }
+        if self.get(subtree).is_ok_and(|node| node.children.is_empty()) {
+            self.forget_inline_sheet(subtree);
+        } else {
+            let moved: Vec<_> = self
+                .inline_sheets
+                .keys()
+                .copied()
+                .filter(|id| self.contains(subtree, *id))
+                .collect();
+            for id in moved {
+                self.forget_inline_sheet(id);
+            }
+        }
     }
 
     pub fn linked_stylesheet(&self, id: NodeId) -> Option<&str> {
@@ -844,6 +947,7 @@ impl DocumentTree {
         self.html_bases.clear();
         self.style_nodes.clear();
         self.linked_styles.clear();
+        self.inline_sheets.clear();
         self.text_code_units = 0;
         self.active_element = None;
         self.hovered_element = None;
@@ -2285,6 +2389,9 @@ impl DocumentTree {
         if !affected.is_empty() {
             self.finish_radio_move(affected)?;
         }
+        if normalized_name == "type" && !self.inline_sheets.is_empty() {
+            self.forget_inline_sheet(element);
+        }
         if let Some(raw) = reflected_value {
             self.set_attribute_ns(element, None, "value", &raw)?;
         }
@@ -2518,6 +2625,9 @@ impl DocumentTree {
             self.select_radio(element);
         }
         self.finish_radio_move(affected)?;
+        if name == "type" && !self.inline_sheets.is_empty() {
+            self.forget_inline_sheet(element);
+        }
         self.revision += 1;
         Ok(true)
     }
@@ -2576,6 +2686,7 @@ impl DocumentTree {
             if let Some(units) = self.unpaired_data.get_mut(&id) {
                 units.extend(data.encode_utf16());
             }
+            self.forget_inline_sheet(parent);
             self.get_mut(id)?.data.push_str(&data);
             self.text_code_units += added;
             self.revision += 1;
@@ -2617,6 +2728,9 @@ impl DocumentTree {
         self.text_code_units = self.text_code_units + new_units - old_units;
         self.unpaired_data.remove(&node_id);
         data.clone_into(&mut node.data);
+        if let Some(parent) = node.parent {
+            self.forget_inline_sheet(parent);
+        }
         self.revision += 1;
         Ok(())
     }
@@ -2933,6 +3047,8 @@ impl DocumentTree {
                 .parent
                 .replace(parent_id)
             {
+                self.forget_moved_sheets(inc_id);
+                self.forget_inline_sheet(old_parent);
                 self.clear_focus_in(inc_id);
                 if !self.parser_form_owners.is_empty() {
                     self.reset_separated_form_owners(inc_id);
@@ -2943,6 +3059,7 @@ impl DocumentTree {
                     .children
                     .retain(|&c| c != inc_id);
             }
+            self.forget_inline_sheet(parent_id);
             let parent_node = self.nodes.get_mut(&parent_id).unwrap();
             if let Some(before) = reference {
                 // Foster-parented nodes usually precede the last child (the open table).
@@ -2978,6 +3095,10 @@ impl DocumentTree {
     // Return the following sibling while the removal index is known.
     fn detach(&mut self, child_id: NodeId) -> Result<Option<NodeId>, DomError> {
         let parent = self.get(child_id)?.parent;
+        if let Some(parent) = parent {
+            self.forget_inline_sheet(parent);
+            self.forget_moved_sheets(child_id);
+        }
         let radio_states = self.radio_move_states(child_id, None)?;
         self.clear_focus_in(child_id);
         let mut next = None;
