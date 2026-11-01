@@ -307,6 +307,14 @@
   2,000 rule reads fell from 26 to 2 ms and 500 edit/relayout cycles from 8 to
   7 ms. Sheet adoption, linked-sheet CSSOM access, container queries, broader
   performance coverage and live Zoom remain open.
+  Prototype `7e80e12` exposes loaded links in document.styleSheets. Same-origin
+  and CORS-approved rules are editable; opaque sheets apply but protect their
+  rules across redirects and reloads. At WPT `b05966edb`, passes rose from
+  3,939 to 3,952 of 7,066 on the same 646 reporting CSS pages (797 attempted),
+  with no new failures. All 303 selected Rust tests and 69 offline Zoom checks
+  passed. In 19 paired runs, 250 sheet counts after DOM changes fell from 8 to
+  2 ms, gallery relayout took 42→41 ms, and PCM held at 8 ms. Media lists,
+  imported and adopted sheets, container queries and live Zoom remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
