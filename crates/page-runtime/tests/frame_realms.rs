@@ -248,3 +248,36 @@ fn slash_matches_an_inherited_opaque_origin_but_an_explicit_data_url_does_not() 
         "default:null,wildcard:null"
     );
 }
+
+#[test]
+fn promise_jobs_remember_the_registering_window_even_when_another_window_settles() {
+    let mut page = page("<iframe></iframe><iframe></iframe>");
+    page.evaluate(r#"
+        const registrar = frames[0], resolver = frames[1], results = [];
+        onmessage = e => results.push(e.data + ':' + (e.source === registrar ? 'registrar' :
+            e.source === resolver ? 'resolver' : e.source === window ? 'top' : 'unknown'));
+        const register = registrar.Function('p', 'method', 'tag',
+            'p[method](parent.postMessage.bind(parent,tag,"*"))');
+        const settle = resolver.Function('f', 'f()');
+        register(Promise.resolve(), 'then', 'fulfilled');
+        register(Promise.reject(), 'catch', 'rejected');
+        for (const reject of [false, true]) {
+            let complete;
+            const p = new Promise((yes,no) => { complete = reject ? no : yes; });
+            register(p, reject ? 'catch' : 'then', reject ? 'pending-reject' : 'pending-fulfill');
+            // An author function in a different realm takes precedence over the backup.
+            registrar.Function('p', 'fn', 'p.then(fn,fn)')(p,
+                resolver.Function('parent.postMessage("explicit","*")'));
+            settle(complete);
+        }
+        registrar.Function('Promise.resolve({then:parent.postMessage.bind(parent,"thenable","*",[])})')();
+        Promise.resolve().then(postMessage.bind(window, 'last', '*'));
+    "#, "promise-jobs.js", TIMEOUT).unwrap();
+    page.advance_timers(Duration::from_millis(10), TIMEOUT)
+        .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("results.join()", "results.js", TIMEOUT)
+            .unwrap(),
+        "fulfilled:registrar,rejected:registrar,pending-fulfill:registrar,explicit:resolver,pending-reject:registrar,explicit:resolver,thenable:registrar,last:top"
+    );
+}
