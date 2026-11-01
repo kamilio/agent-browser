@@ -5756,6 +5756,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         function queueLoad(state) {
             if (fetchOk && !initialBlank) timerCallbacks[host.scheduleWindowTask()] = () => {
+                if (iframeEl._frameState !== state || !owner.contains(iframeEl) || host.writtenDocuments.has(state.document)) return;
+                host.fireChildLoad(state.window, state.document);
                 if (iframeEl._frameState === state && owner.contains(iframeEl) && !host.writtenDocuments.has(state.document))
                     fireFrameLoad(iframeEl);
             };

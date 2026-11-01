@@ -94,3 +94,19 @@ fn parser_form_links_follow_removal_between_writes() {
         if (first.form || controls.length) throw Error('revived old parser association');
     "#);
 }
+
+#[test]
+fn replacing_a_frame_document_clears_the_old_window_load_handler() {
+    run(r#"
+        const f = document.createElement('iframe');
+        document.body.append(f);
+        const w = f.contentWindow, d = w.document, seen = [];
+        w.onload = () => seen.push('old');
+        d.open();
+        if (w.onload !== null) throw Error('retained the old handler');
+        w.onload = e => seen.push(e.target === d && e.currentTarget === w && e.isTrusted);
+        d.write('<p>replacement</p>');
+        d.close();
+        if (seen.join() !== 'true') throw Error('replacement load: ' + seen);
+    "#);
+}

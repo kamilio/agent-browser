@@ -663,7 +663,7 @@
         if (capture && !captureTargets.has(win)) return;
         st.currentTarget = win;
         st.eventPhase = capture ? 1 : 3;
-        if (!capture) {
+        if (!capture && st.type !== 'load') {
             const handler = win['on' + st.type];
             if (typeof handler === 'function' && activeEventHandler(frameWindows.get(win).documentId, handler)) {
                 try {
@@ -3748,6 +3748,7 @@
         if (frame) {
             frame.state.activeElement = null;
             frame.state.window[JS_LISTENERS]?.clear();
+            setHandlerValue(handlerValues.get('onload'), frame.state.window, 'onload', null);
             for (const name of Object.keys(doc.defaultView)) {
                 if (handlerValues.has(name)) doc.defaultView[name] = null;
             }
@@ -3973,12 +3974,7 @@
             else if (frame) {
                 const active = () => frame.element._frameState === frame.state && frame.element.isConnected;
                 if (!active()) return;
-                const win = this.defaultView, event = new Event('load', {__trusted: true});
-                win.dispatchEvent(event);
-                const onload = win.onload;
-                if (typeof onload === 'function' && activeEventHandler(this[ID], onload)) {
-                    try { onload.call(win, event); } catch (err) { reportListenerError(err); }
-                }
+                fireChildLoad(this.defaultView, this);
                 if (streams.get(this) === stream && active()) frame.element.dispatchEvent(new Event('load', {__trusted: true}));
             }
         }
@@ -5334,6 +5330,19 @@
         return view && frameForWindow(view)?.document === doc ? view : null;
     }
     const handlerValues = new Map();
+    function fireChildLoad(win, doc) {
+        const listeners = win[JS_LISTENERS], list = listeners?.get('load');
+        if (!list?.length) return;
+        const frame = frameForWindow(win);
+        const EventClass = frame.html ? host.frameEvents(frame).Event : Event;
+        const event = new EventClass('load'), st = event[EV_STATE];
+        // Window load uses the document as its legacy target; only the Window is on its path.
+        st.target = doc;
+        st.path = [win];
+        st.isTrusted = true;
+        dispatchJsListeners(win, event, st, listeners, list);
+    }
+    host.fireChildLoad = fireChildLoad;
     host.fireFrameLoad = frame => {
         // load does not bubble. Without a capture listener, only the element can observe it.
         if (!capturesLoad && !bubbleTargets.has(frame) && !handlerValues.get('onload').get(frame) &&
@@ -5365,8 +5374,26 @@
         }
     };
 
+    const addHandler = EventTarget.prototype.addEventListener;
+    const removeHandler = EventTarget.prototype.removeEventListener;
     function setHandlerValue(values, target, prop, value) {
         values.set(target, value);
+        if (prop === 'onload') {
+            const frame = frameForWindow(target);
+            if (!frame) return;
+            if (value != null && !frame.loadHandler) {
+                frame.loadHandler = event => {
+                    const fn = target.onload;
+                    if (typeof fn === 'function' && activeEventHandler(frame.documentId, fn) &&
+                        fn.call(target, event) === false) event.preventDefault();
+                };
+                addHandler.call(target, 'load', frame.loadHandler);
+            } else if (value == null && frame.loadHandler) {
+                removeHandler.call(target, 'load', frame.loadHandler);
+                frame.loadHandler = null;
+            }
+            return;
+        }
         if (prop !== 'onmessage') return;
         const frame = frameWindows.get(target);
         if (frame) host.setFrameMessage(frame, typeof value === 'string' ? event => {

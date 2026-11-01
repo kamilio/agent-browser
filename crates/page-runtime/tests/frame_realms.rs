@@ -997,3 +997,31 @@ fn atomic_move_preserves_frame_realm_and_pending_work() {
     page.evaluate("if (w.kept !== 42 || loads !== 1) throw Error('timer=' + w.kept + ' loads=' + loads + ' sameWindow=' + (f.contentWindow === w))",
         "after-move.js", TIMEOUT).unwrap();
 }
+
+#[test]
+fn child_load_targets_document_before_iframe_and_can_remove_container() {
+    let mut page = page("<body></body>");
+    page.evaluate(r#"
+        const seen = [];
+        for (const remove of [false, true]) {
+            const f = document.createElement('iframe');
+            f.srcdoc = '<p>ready</p>';
+            document.body.append(f);
+            const w = f.contentWindow;
+            w.addEventListener('load', () => seen.push('capture'), true);
+            w.addEventListener('load', () => seen.push('first'));
+            w.onload = () => seen.push('obsolete');
+            w.addEventListener('load', () => seen.push('last'));
+            w.onload = function(e) {
+                seen.push(this === w && e instanceof w.Event && e.target === w.document &&
+                    e.currentTarget === w && e.composedPath()[0] === w && e.eventPhase === 2 &&
+                    e.isTrusted && !e.cancelable && !e.bubbles);
+                if (remove) f.remove();
+            };
+            f.onload = () => seen.push('container');
+        }
+    "#, "child-load.js", TIMEOUT).unwrap();
+    page.advance_timers(Duration::ZERO, TIMEOUT).unwrap();
+    assert_eq!(page.evaluate_to_string("seen.join()", "seen.js", TIMEOUT).unwrap(),
+        "capture,first,true,last,container,capture,first,true");
+}
