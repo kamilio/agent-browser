@@ -195,10 +195,13 @@ impl DocumentTree {
             if node.attributes[target].1.is_empty() {
                 return Ok(None);
             }
-            let found = self.walk_form_tree(self.form_tree_scope(id)?, |n, _| {
-                n.attribute_index_ns(None, "id")
-                    .is_some_and(|i| self.same_attribute_value(node, target, n, i))
-            })?;
+            let (root, shadow) = self.form_tree_scope(id)?;
+            let found = self.element_by_id_in(
+                root,
+                shadow,
+                &node.attributes[target].1,
+                self.attribute_unpaired_units(id, target),
+            )?;
             return Ok(found.filter(|&id| {
                 self.get(id)
                     .is_ok_and(|n| n.is_html_element() && n.tag_name == "form")
@@ -226,53 +229,131 @@ impl DocumentTree {
     }
 
     pub fn listed_controls(&self, owner: NodeId) -> Result<Vec<NodeId>, DomError> {
+        self.associated_controls(owner, false)
+    }
+
+    pub fn validation_candidates(&self, form: NodeId) -> Result<Vec<NodeId>, DomError> {
+        let mut controls = self.associated_controls(form, true)?;
+        controls.retain(|id| self.will_validate(*id));
+        Ok(controls)
+    }
+
+    pub fn in_same_tree(&self, a: NodeId, b: NodeId) -> Result<bool, DomError> {
+        Ok(self.form_tree_scope(a)? == self.form_tree_scope(b)?)
+    }
+
+    fn associated_controls(
+        &self,
+        owner: NodeId,
+        include_images: bool,
+    ) -> Result<Vec<NodeId>, DomError> {
         let container = self.get(owner)?;
         let is_form = container.tag_name == "form";
-        let name = container
-            .attribute_index_ns(None, "id")
-            .filter(|&i| !container.attributes[i].1.is_empty());
         let connected = is_form && self.contains(self.node_document(owner), owner);
-        let scope = if (connected && name.is_some())
-            || (is_form && self.parser_form_owners.values().any(|&form| form == owner))
-        {
+        let name = container.attribute_index_ns(None, "id").filter(|&i| {
+            connected
+                && !container.attributes[i].1.is_empty()
+                && !self.explicit_form_controls.is_empty()
+        });
+        let parser = is_form && !self.parser_form_owners.is_empty();
+        let scope = if name.is_some() || parser {
             self.form_tree_scope(owner)?
         } else {
             (owner, false)
         };
-        let mut first_id = None;
-        let mut controls = Vec::new();
-        self.walk_form_tree(scope, |n, nearest| {
-            if first_id.is_none()
-                && let Some(i) = name
-                && n.attribute_index_ns(None, "id")
-                    .is_some_and(|j| self.same_attribute_value(container, i, n, j))
-            {
-                first_id = Some(n.id);
-            }
+        let target = if let Some(i) = name {
+            let first = self.element_by_id_in(
+                scope.0,
+                scope.1,
+                &container.attributes[i].1,
+                self.attribute_unpaired_units(owner, i),
+            )?;
+            (first == Some(owner)).then_some(i)
+        } else {
+            None
+        };
+        let belongs = |n: &DocumentNode, nearest: Option<NodeId>| {
             let tag = n.tag_name.as_str();
-            if n.id != owner
-                && n.is_html_element()
-                && (crate::is_form_associated_tag(tag) || self.custom_controls.contains(&n.id))
-                && !(is_form
+            if n.id == owner
+                || !n.is_html_element()
+                || !(crate::is_form_associated_tag(tag) || self.custom_controls.contains(&n.id))
+                || (!include_images
+                    && is_form
                     && tag == "input"
                     && n.input_attribute("type")
                         .is_some_and(|t| t.eq_ignore_ascii_case("image")))
             {
-                if connected && let Some(target) = n.attribute_index_ns(None, "form") {
-                    if name.is_some_and(|i| self.same_attribute_value(container, i, n, target)) {
-                        controls.push((n.id, true));
-                    }
-                } else if !is_form
-                    || self.parser_form_owners.get(&n.id).copied().or(nearest) == Some(owner)
-                {
-                    controls.push((n.id, false));
-                }
+                return false;
+            }
+            if !is_form {
+                return true;
+            }
+            if connected && let Some(j) = n.attribute_index_ns(None, "form") {
+                return target.is_some_and(|i| self.same_attribute_value(container, i, n, j));
+            }
+            self.parser_form_owners.get(&n.id).copied().or(nearest) == Some(owner)
+        };
+        // Walk once in tree order when sorting externally owned controls would cost
+        // more than visiting the tree. Sparse associations need only the form subtree.
+        let links = if target.is_some() {
+            self.explicit_form_controls.len()
+        } else {
+            0
+        } + if parser {
+            self.parser_form_owners.len()
+        } else {
+            0
+        };
+        let wide = links.saturating_mul(links.max(1).ilog2() as usize + 1) >= self.node_count();
+        let mut controls = Vec::new();
+        self.walk_form_tree(if wide { scope } else { (owner, false) }, |n, nearest| {
+            if belongs(n, nearest) {
+                controls.push(n.id);
             }
             false
         })?;
-        Ok(controls
-            .into_iter()
-            .filter_map(|(id, explicit)| (!explicit || first_id == Some(owner)).then_some(id))
-            .collect())
+        if wide || links == 0 {
+            return Ok(controls);
+        }
+        let local = controls.len();
+        if target.is_some() {
+            for &id in &self.explicit_form_controls {
+                let n = &self.nodes[&id];
+                if belongs(n, None)
+                    && !self.contains(owner, id)
+                    && self.form_tree_scope(id)? == scope
+                {
+                    controls.push(id);
+                }
+            }
+        }
+        if parser {
+            for (&id, &form) in &self.parser_form_owners {
+                let n = &self.nodes[&id];
+                if form == owner
+                    && !(connected && n.input_attribute("form").is_some())
+                    && belongs(n, None)
+                    && !self.contains(owner, id)
+                    && self.form_tree_scope(id)? == scope
+                {
+                    controls.push(id);
+                }
+            }
+        }
+        if controls.len() > local {
+            controls.sort_unstable_by(|&a, &b| {
+                if a == b {
+                    std::cmp::Ordering::Equal
+                } else if crate::compare_document_position(self, a, b)
+                    & crate::DOCUMENT_POSITION_FOLLOWING
+                    != 0
+                {
+                    std::cmp::Ordering::Less
+                } else {
+                    std::cmp::Ordering::Greater
+                }
+            });
+        }
+        Ok(controls)
     }
 }

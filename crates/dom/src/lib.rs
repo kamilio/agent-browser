@@ -3897,10 +3897,9 @@ pub fn html_text_alignment(
 
 /// Checks whether a tag is an HTML form-associated element (`src/html-form-association.ts`).
 pub fn is_form_associated_tag(tag_name: &str) -> bool {
-    matches!(
-        tag_name.to_ascii_lowercase().as_str(),
-        "button" | "fieldset" | "input" | "object" | "output" | "select" | "textarea"
-    )
+    ["input", "button", "select", "textarea", "fieldset", "object", "output"]
+        .iter()
+        .any(|tag| tag_name.eq_ignore_ascii_case(tag))
 }
 
 /// Extracted GitHub React source code viewer block (`src/github-source-lines.ts`).

@@ -2711,19 +2711,23 @@
             return !this.willValidate || this.validity.valid ? '' : (host.customValidity(this[ID]) || 'Constraints not satisfied');
         }
         checkValidity() {
-            if (this.localName === 'form') {
-                const controls = this.querySelectorAll('input, select, textarea');
-                let allValid = true;
-                for (const c of controls) {
-                    if (!c.checkValidity()) allValid = false;
+            if (this instanceof HTMLFormElement) {
+                const form = this[ID], fields = host.validationCandidates(form);
+                // Collect failures before any invalid listener can change another control.
+                let count = 0;
+                for (let i = 0; i < fields.length; i++) {
+                    const id = fields[i];
+                    if (!mutationNode(id)[validityFlags]().valid) fields[count++] = id;
                 }
-                return allValid;
+                for (let i = 0; i < count; i++)
+                    if (host.inSameTree(form, fields[i]))
+                        dispatchOnTarget(fields[i], new Event('invalid', {__proto__:null, cancelable:true, __trusted:true}));
+                return count === 0;
             }
             if (!this.willValidate) return true;
             const isValid = this.validity.valid;
-            if (!isValid) {
-                this.dispatchEvent(new Event('invalid', { bubbles: false, cancelable: true }));
-            }
+            if (!isValid)
+                dispatchOnTarget(this[ID], new Event('invalid', {__proto__:null, cancelable:true, __trusted:true}));
             return isValid;
         }
         reportValidity() {

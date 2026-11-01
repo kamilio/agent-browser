@@ -467,6 +467,7 @@ pub struct DocumentTree {
     active_radios: BTreeSet<NodeId>,
     custom_controls: HashSet<NodeId>,
     custom_elements: HashMap<NodeId, CustomElement>,
+    explicit_form_controls: HashSet<NodeId>,
     pub(crate) parser_form_owners: HashMap<NodeId, NodeId>,
     // Shadow children have a native parent edge to their host but their own form tree.
     shadow_edges: HashMap<NodeId, NodeId>,
@@ -581,6 +582,7 @@ impl DocumentTree {
             custom_controls: Default::default(),
             custom_elements: Default::default(),
             parser_form_owners: Default::default(),
+            explicit_form_controls: Default::default(),
             shadow_edges: Default::default(),
             secondary_owners: BTreeMap::new(),
             parsed_documents: BTreeMap::new(),
@@ -748,6 +750,7 @@ impl DocumentTree {
         self.custom_controls.clear();
         self.custom_elements.clear();
         self.parser_form_owners.clear();
+        self.explicit_form_controls.clear();
         self.shadow_edges.clear();
         self.secondary_owners.clear();
         self.parsed_documents.clear();
@@ -1159,6 +1162,7 @@ impl DocumentTree {
                 .insert(id, parsed.secondary_owners.get(&id).copied().unwrap_or(doc));
         }
         self.active_radios.append(&mut parsed.active_radios);
+        self.explicit_form_controls.extend(parsed.explicit_form_controls);
         self.custom_controls.extend(parsed.custom_controls);
         self.custom_elements.extend(parsed.custom_elements);
         if self.parser_form_owners.is_empty() {
@@ -1304,6 +1308,7 @@ impl DocumentTree {
         for (name, value) in attributes {
             if let Err(err) = self.set_initial_attribute(id, name, value) {
                 self.active_radios.remove(&id);
+                self.explicit_form_controls.remove(&id);
                 self.ids.take();
                 self.nodes.remove(&id);
                 return Err(err);
@@ -1720,8 +1725,12 @@ impl DocumentTree {
             node.control.checked = Some(true);
         }
         node.reset_input_value();
+        let explicit = node.input_attribute("form").is_some_and(|s| !s.is_empty());
         if node.affects_radio_group() {
             self.active_radios.insert(id);
+        }
+        if explicit {
+            self.explicit_form_controls.insert(id);
         }
         if let Some(ids) = self.ids.get_mut()
             && let Some(key) = self.nodes[&id].input_attribute("id").filter(|s| !s.is_empty())
@@ -1901,6 +1910,13 @@ impl DocumentTree {
                 if !value.is_empty() {
                     ids.entry(value.to_owned()).or_default().insert(element);
                 }
+            }
+        }
+        if is_html && stored_name == "form" {
+            if value.is_empty() {
+                self.explicit_form_controls.remove(&element);
+            } else {
+                self.explicit_form_controls.insert(element);
             }
         }
         if script
@@ -2180,6 +2196,9 @@ impl DocumentTree {
         if namespace.is_none() && name == "id" && let Some(ids) = self.ids.get_mut()
         {
             remove_indexed_id(ids, &value, element);
+        }
+        if is_html && name == "form" {
+            self.explicit_form_controls.remove(&element);
         }
         let units = utf16_code_units(&name)
             + utf16_code_units(&value)

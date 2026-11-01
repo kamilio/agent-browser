@@ -16,6 +16,29 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn form_validation_snapshots_owned_controls_before_dispatching_invalid() {
+    let mut page = PageRuntime::from_html(default_limits(), r#"<input required form=f>
+        <form id=f><input required><input required form=other><input type=image></form>
+        <input required form=f><form id=other></form>"#, "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const [first, second, foreign, image, removed] = document.querySelectorAll('input');
+        const form = first.form, fired = [];
+        image.setCustomValidity('image error');
+        for (const el of [first, second, foreign, image, removed])
+            el.addEventListener('invalid', e => {
+                if (!e.isTrusted || !e.cancelable || e.bubbles) throw Error('invalid event flags');
+                e.preventDefault();
+                fired.push(el);
+            });
+        first.addEventListener('invalid', () => { second.value = 'fixed'; removed.remove(); });
+        if (form.checkValidity() || fired.length !== 3 || fired[0] !== first ||
+            fired[1] !== second || fired[2] !== image) throw Error('wrong invalid controls');
+        first.value = 'ok'; image.setCustomValidity('');
+        if (!form.reportValidity()) throw Error('included a control owned by another form');
+    "#).unwrap();
+}
+
+#[test]
 fn id_lookup_follows_shadow_boundaries_namespaces_and_exact_dom_strings() {
     let mut page =
         PageRuntime::from_html(default_limits(), "<body><div></div>", "about:blank", None).unwrap();

@@ -2329,6 +2329,15 @@ pub fn install_dom_bindings<'js>(
         let ids = st.borrow().tree.listed_controls(NodeId(owner)).map_err(|e| throw_dom_err(&ctx, e))?;
         event_array(ctx, ids.into_iter().map(|id| id.0 as i64))
     })?)?;
+    let st = state.clone();
+    host.set("validationCandidates", Function::new(ctx.clone(), move |ctx: Ctx<'js>, form: u64| {
+        let ids = st.borrow().tree.validation_candidates(NodeId(form)).map_err(|e| throw_dom_err(&ctx, e))?;
+        event_array(ctx, ids.into_iter().map(|id| id.0 as i64))
+    })?)?;
+    let st = state.clone();
+    host.set("inSameTree", Function::new(ctx.clone(), move |ctx: Ctx<'js>, a: u64, b: u64| {
+        st.borrow().tree.in_same_tree(NodeId(a), NodeId(b)).map_err(|e| throw_dom_err(&ctx, e))
+    })?)?;
     let handler_state = state.clone();
     host.set("compileEventHandler", Function::new(ctx.clone(), move |ctx: Ctx<'js>, win: Option<Object<'js>>, doc_id: u64,
         source: rquickjs::String<'js>, doc: rquickjs::Value<'js>, form: rquickjs::Value<'js>, element: rquickjs::Value<'js>| {
