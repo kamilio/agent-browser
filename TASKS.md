@@ -128,10 +128,17 @@
   preserve their original stack across realms. Six Window WPTs pass 124/125
   (120 before). The remaining assertion conflicts with Test262: setting stack
   on Error.prototype must throw. All 94 selected Test262 runs passed; structured
-  clone stayed at 154/156 with one further harness incomplete. In 31 paired runs,
+  clone stayed at 154/156 (the detached-window file is a crashtest). In 31 paired runs,
   cloning 18,000 errors improved by 8 ms; constructing and reading 30,000
   DOMExceptions cost 1 ms more. Synthetic PCM held steady and all 69 offline
   media checks passed. Keep off main pending performance and live Zoom.
+  Prototype `a912290` runs static HTML crashtests through WPT's load/paint wait.
+  At `b05966edb`, 32/42 completed a native top-level paint, including detached
+  window cloning. Six need HTTPS or testdriver; four error or time out. The core
+  moveBefore assertion page passes only 3/32. Eight ordinary WPTs held at
+  278/281. In 31 paired runs from matching builds, six harness pages took
+  63.9→64.1 ms; synthetic Zoom PCM had a 0 ms paired difference (+1 ms against
+  the saved binary). All 69 offline media checks passed; live Zoom remains open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
