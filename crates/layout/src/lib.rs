@@ -1648,8 +1648,7 @@ pub fn parse_css_gradient(raw: &str) -> Option<CssGradient> {
     let denom = (stop_parts.len() - 1) as f32;
     for (idx, &sp) in stop_parts.iter().enumerate() {
         let tok = sp.split_whitespace().next().unwrap_or(sp);
-        let norm = crate::style::normalize_css_color(tok);
-        let rgba = crate::raster::parse_rgba(&norm);
+        let rgba = crate::raster::parse_rgba(tok);
         stops.push(((idx as f32) / denom, rgba));
     }
     Some(CssGradient { angle_deg, stops })
@@ -3179,29 +3178,7 @@ pub fn parse_grid_declarations(property: &str, value: &str) -> Option<Vec<(&'sta
 }
 
 fn is_valid_css_color(lower: &str) -> bool {
-    if let Some(hex) = lower.strip_prefix('#') {
-        return matches!(hex.len(), 3 | 4 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit());
-    }
-    if lower.starts_with("rgb(") || lower.starts_with("rgba(") {
-        return lower.ends_with(')');
-    }
-    matches!(
-        lower,
-        "transparent"
-            | "black"
-            | "white"
-            | "red"
-            | "green"
-            | "blue"
-            | "yellow"
-            | "cyan"
-            | "magenta"
-            | "gray"
-            | "grey"
-            | "orange"
-            | "purple"
-            | "rebeccapurple"
-    )
+    style::parse_absolute_color(lower).is_some()
 }
 
 /// Normalizes a CSS border width value (`src/css-border.ts` `normalizeBorderWidth`).

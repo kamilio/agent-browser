@@ -245,6 +245,47 @@ fn computes_css_grid_tracks_math_functions_and_hex_color_normalization() {
 }
 
 #[test]
+fn absolute_colors_agree_in_supports_computed_style_and_paint() {
+    use agent_browser_dom::{DocumentQueries, parse_html_document};
+    use agent_browser_layout::{LayoutTree, render_page_to_framebuffer, supports_css_value};
+
+    for (css, computed, rgb) in [
+        ("hwb(120 30% 50%)", "rgb(77, 128, 77)", [77, 128, 77]),
+        ("hsl(90, 25%, 50%)", "rgb(128, 159, 96)", [128, 159, 96]),
+        (
+            "color(display-p3 1 0 0)",
+            "color(display-p3 1 0 0)",
+            [255, 0, 0],
+        ),
+        ("lightgrey", "rgb(211, 211, 211)", [211, 211, 211]),
+    ] {
+        assert!(supports_css_value("background-color", css));
+        let html = format!(
+            "<body style='margin:0'><div style='width:8px;height:8px;background-color:{css}'></div>"
+        );
+        let tree = parse_html_document(&html, "about:blank", None).unwrap();
+        let layout = LayoutTree::compute(&tree, 8.0, 8.0);
+        let id = DocumentQueries::query_selector(&tree, tree.root(), "div")
+            .unwrap()
+            .unwrap();
+        assert_eq!(layout.style_of(id).unwrap().background_color, computed);
+        let [r, g, b] = rgb;
+        assert_eq!(
+            render_page_to_framebuffer(&tree, &layout).get_pixel(4, 4),
+            Some([r, g, b, 255])
+        );
+    }
+    for invalid in [
+        "#ggg",
+        "rgb(1, 2%, 3)",
+        "hsl(0, none, 0%)",
+        "hsl(0 50% 50%)junk",
+    ] {
+        assert!(!supports_css_value("color", invalid));
+    }
+}
+
+#[test]
 fn rasterizes_layout_boxes_backgrounds_and_text_to_bmp_framebuffer() {
     use agent_browser_dom::{DocumentLimits, DocumentQueries, parse_html_document};
     use agent_browser_layout::{LayoutTree, render_page_to_framebuffer};

@@ -1789,6 +1789,25 @@ fn apply_declaration_with_viewport(
     } else {
         raw_val.trim()
     };
+    // Store the computed color once; only the background shorthand also needs
+    // its original value under a different property name.
+    if prop == "color" {
+        style.color = if val.eq_ignore_ascii_case("inherit") || val.eq_ignore_ascii_case("currentcolor") {
+            parent_style.map_or_else(|| "rgb(0, 0, 0)".to_owned(), |p| p.color.clone())
+        } else {
+            normalize_css_color(val)
+        };
+        style.properties.insert(prop.to_owned(), style.color.clone());
+        return;
+    }
+    if matches!(prop, "background-color" | "background") {
+        if prop == "background" {
+            style.properties.insert(prop.to_owned(), val.to_owned());
+        }
+        style.background_color = normalize_css_color(val);
+        style.properties.insert("background-color".to_owned(), style.background_color.clone());
+        return;
+    }
     style.properties.insert(prop.to_owned(), val.to_owned());
     match prop {
         "display" => {
@@ -1924,18 +1943,6 @@ fn apply_declaration_with_viewport(
         }
         "grid-template-columns" => {
             style.grid_columns = parse_grid_columns_count(val);
-        }
-        "color" => {
-            if val.eq_ignore_ascii_case("inherit") || val.eq_ignore_ascii_case("currentcolor") {
-                style.color = parent_style.map_or_else(|| "rgb(0, 0, 0)".to_owned(), |p| p.color.clone());
-            } else {
-                style.color = normalize_css_color(val);
-            }
-            style.properties.insert("color".to_owned(), style.color.clone());
-        }
-        "background" | "background-color" => {
-            style.background_color = normalize_css_color(val);
-            style.properties.insert("background-color".to_owned(), style.background_color.clone());
         }
         "opacity" => {
             if let Ok(op) = val.trim().parse::<f32>() {
@@ -2169,33 +2176,157 @@ pub fn parse_grid_columns_count(raw: &str) -> usize {
     count.max(1)
 }
 
-pub fn normalize_css_color(raw: &str) -> String {
-    let s = raw.trim().to_ascii_lowercase();
-    if let Some(hex) = s.strip_prefix('#').filter(|hex| hex.is_ascii()) {
-        match hex.len() {
-            3 => {
-                let r = u8::from_str_radix(&hex[0..1], 16).unwrap_or(0) * 17;
-                let g = u8::from_str_radix(&hex[1..2], 16).unwrap_or(0) * 17;
-                let b = u8::from_str_radix(&hex[2..3], 16).unwrap_or(0) * 17;
-                return format!("rgb({r}, {g}, {b})");
+pub fn parse_absolute_color(raw: &str) -> Option<color::DynamicColor> {
+    let ws = [' ', '\t', '\n', '\r', '\x0c'];
+    let mut raw = raw.trim_matches(ws);
+    while let Some(comment) = raw.strip_prefix("/*") {
+        raw = comment.split_once("*/")?.1.trim_start_matches(ws);
+    }
+    let normalized;
+    if let Some((name, args)) = raw.split_once('(') {
+        let args = args.strip_suffix(')').unwrap_or(args);
+        if args.contains(',') {
+            // Legacy RGB channels must use the same units; HSL saturation and
+            // lightness require percentages. Neither accepts missing components.
+            let mut fields = args.split(',').map(|s| s.trim_matches(ws));
+            let channels = [fields.next()?, fields.next()?, fields.next()?];
+            if channels
+                .iter()
+                .copied()
+                .chain(fields.next())
+                .any(|c| c.eq_ignore_ascii_case("none"))
+                || fields.next().is_some()
+                || (name.eq_ignore_ascii_case("rgb") || name.eq_ignore_ascii_case("rgba"))
+                    && channels[1..]
+                        .iter()
+                        .any(|c| c.ends_with('%') != channels[0].ends_with('%'))
+                || (name.eq_ignore_ascii_case("hsl") || name.eq_ignore_ascii_case("hsla"))
+                    && (!channels[1].ends_with('%') || !channels[2].ends_with('%'))
+            {
+                return None;
             }
-            6 => {
-                let r = u8::from_str_radix(&hex[0..2], 16).unwrap_or(0);
-                let g = u8::from_str_radix(&hex[2..4], 16).unwrap_or(0);
-                let b = u8::from_str_radix(&hex[4..6], 16).unwrap_or(0);
-                return format!("rgb({r}, {g}, {b})");
-            }
-            _ => {}
+        }
+        // The color parser requires the first HSL comma immediately after
+        // the hue. CSS also closes an unterminated function at end of input.
+        if args.contains(',') && args.split(',').any(|s| s.ends_with(ws)) {
+            normalized = format!(
+                "{name}({})",
+                args.split(',')
+                    .map(|s| s.trim_matches(ws))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            );
+            raw = &normalized;
+        } else if !raw.ends_with(')') {
+            normalized = format!("{raw})");
+            raw = &normalized;
         }
     }
-    match s.as_str() {
-        "black" => "rgb(0, 0, 0)".to_owned(),
-        "white" => "rgb(255, 255, 255)".to_owned(),
-        "red" => "rgb(255, 0, 0)".to_owned(),
-        "green" => "rgb(0, 128, 0)".to_owned(),
-        "blue" => "rgb(0, 0, 255)".to_owned(),
-        "transparent" => "rgba(0, 0, 0, 0)".to_owned(),
-        _ => raw.trim().to_owned(),
+    let (end, color) = color::parse_color_prefix(raw).ok().or_else(|| {
+        let name = raw.to_ascii_lowercase();
+        if name.contains("grey") {
+            color::parse_color_prefix(&name.replace("grey", "gray")).ok()
+        } else {
+            None
+        }
+    })?;
+    if end != raw.len() {
+        return None;
+    }
+    Some(color)
+}
+
+// Convert polar sRGB directly in double precision before rounding to bytes:
+// e.g. HWB whiteness of 30% is 76.5 and rounds to 77.
+pub fn srgb_pixel(color: color::DynamicColor) -> color::Rgba8 {
+    use color::ColorSpaceTag::{Hsl, Hwb};
+    if !matches!(color.cs, Hsl | Hwb) {
+        return color.to_alpha_color::<color::Srgb>().to_rgba8();
+    }
+    let [h, s, l, alpha] = color.components.map(f64::from);
+    let h = h.rem_euclid(360.0) / 30.0;
+    let [r, g, b] = [0.0, 8.0, 4.0].map(|n| {
+        let k = (n + h) % 12.0;
+        let f = (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0);
+        let v = if color.cs == Hsl {
+            let light = l / 100.0;
+            light - (s / 100.0) * light.min(1.0 - light) * f
+        } else if s + l >= 100.0 {
+            s / (s + l)
+        } else {
+            (s + (0.5 - 0.5 * f) * (100.0 - s - l)) / 100.0
+        };
+        (v * 255.0).round() as u8
+    });
+    color::Rgba8 {
+        r,
+        g,
+        b,
+        a: (alpha * 255.0).round() as u8,
+    }
+}
+
+pub fn normalize_css_color(raw: &str) -> String {
+    use color::ColorSpaceTag::{Hsl, Hwb, Srgb};
+    match raw {
+        "white" => return "rgb(255, 255, 255)".into(),
+        "black" => return "rgb(0, 0, 0)".into(),
+        "transparent" => return "rgba(0, 0, 0, 0)".into(),
+        _ => {}
+    }
+    let Some(mut color) = parse_absolute_color(raw) else {
+        return raw.trim().to_owned();
+    };
+    if !color.flags.named() || !matches!(color.cs, Srgb | Hsl | Hwb) {
+        return color.to_string();
+    }
+    let missing = color.flags.missing();
+    if !missing.is_empty() {
+        if color.cs == Srgb {
+            color.flags.discard_name();
+            return color.to_string();
+        }
+        let mut css = if color.cs == Hsl {
+            String::from("hsl(")
+        } else {
+            String::from("hwb(")
+        };
+        for (i, v) in color.components.into_iter().enumerate() {
+            if i == 3 {
+                if v == 1.0 && !missing.contains(i) {
+                    break;
+                }
+                css.push_str(" / ");
+            } else if i != 0 {
+                css.push(' ');
+            }
+            if missing.contains(i) {
+                css.push_str("none");
+            } else {
+                css.push_str(&v.to_string());
+                if i == 1 || i == 2 {
+                    css.push('%');
+                }
+            }
+        }
+        css.push(')');
+        return css;
+    }
+    let rgb = srgb_pixel(color);
+    let (r, g, b) = (rgb.r, rgb.g, rgb.b);
+    let mut a = color.components[3];
+    if a == 1.0 {
+        format!("rgb({r}, {g}, {b})")
+    } else {
+        if raw.trim_start().starts_with('#') {
+            let percent = (a * 100.0).round() / 100.0;
+            a = if (percent * 255.0).round() as u8 == rgb.a {
+                percent
+            } else {
+                (a * 1000.0).round() / 1000.0
+            };
+        }
+        format!("rgba({r}, {g}, {b}, {a})")
     }
 }
 

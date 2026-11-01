@@ -501,9 +501,9 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
             let border_color_str = style
                 .properties
                 .get("border-color")
-                .map(|c| crate::style::normalize_css_color(c))
-                .unwrap_or_else(|| style.color.clone());
-            let border_rgba = parse_rgba(&border_color_str);
+                .map(String::as_str)
+                .unwrap_or(&style.color);
+            let border_rgba = parse_rgba(border_color_str);
             if border_rgba[3] > 0 {
                 if style.border.top > 0.0 {
                     fb.fill_rect(
@@ -616,7 +616,7 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                         let cy = parts[2].parse::<f32>().unwrap_or(0.0) * scale_y;
                         let cw = parts[3].parse::<f32>().unwrap_or(0.0) * scale_x;
                         let ch = parts[4].parse::<f32>().unwrap_or(0.0) * scale_y;
-                        let rgba = parse_rgba(&crate::style::normalize_css_color(parts[5]));
+                        let rgba = parse_rgba(parts[5]);
                         let target_rect = Rect {
                             x: rect.x + cx,
                             y: rect.y + cy,
@@ -707,7 +707,7 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                     let accent_rgba = style
                         .properties
                         .get("accent-color")
-                        .map(|c| parse_rgba(&crate::style::normalize_css_color(c)))
+                        .map(|c| parse_rgba(c))
                         .unwrap_or([0, 102, 204, 255]);
                     fb.fill_rect(
                         Rect {
@@ -771,7 +771,7 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                         .properties
                         .get("text-decoration-color")
                         .filter(|c| !c.eq_ignore_ascii_case("currentcolor"))
-                        .map(|c| parse_rgba(&crate::style::normalize_css_color(c)))
+                        .map(|c| parse_rgba(c))
                         .unwrap_or(fg);
                     let thickness = p_style
                         .properties
@@ -825,27 +825,8 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
 }
 
 pub fn parse_rgba(raw: &str) -> [u8; 4] {
-    let s = raw.trim().to_ascii_lowercase();
-    if let Some(inner) = s.strip_prefix("rgb(").and_then(|r| r.strip_suffix(')')) {
-        let nums: Vec<u8> = inner
-            .split(',')
-            .filter_map(|p| p.trim().parse::<u8>().ok())
-            .collect();
-        if nums.len() == 3 {
-            return [nums[0], nums[1], nums[2], 255];
-        }
-    }
-    if let Some(inner) = s.strip_prefix("rgba(").and_then(|r| r.strip_suffix(')')) {
-        let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
-        if parts.len() == 4 {
-            let r = parts[0].parse::<u8>().unwrap_or(0);
-            let g = parts[1].parse::<u8>().unwrap_or(0);
-            let b = parts[2].parse::<u8>().unwrap_or(0);
-            let a_float = parts[3].parse::<f32>().unwrap_or(1.0).clamp(0.0, 1.0);
-            return [r, g, b, (a_float * 255.0).round() as u8];
-        }
-    }
-    [0, 0, 0, 0]
+    crate::style::parse_absolute_color(raw)
+        .map_or([0; 4], |c| crate::style::srgb_pixel(c).to_u8_array())
 }
 
 /// Returns the 5x8 bitmap font rows for `ch` (mirroring `src/bitmap-font.ts`).

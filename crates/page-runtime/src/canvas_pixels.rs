@@ -2,55 +2,9 @@
 use rquickjs::{TypedArray, convert::List};
 
 pub(crate) fn style(raw: String, p3: bool) -> Option<List<(String, u32, u32)>> {
-    use color::{ColorSpaceTag, DisplayP3, Srgb, parse_color_prefix};
-    let raw = raw.trim_matches([' ', '\t', '\n', '\r', '\x0c']);
-    // The color crate also accepts mixed units in comma-separated legacy
-    // functions. CSS requires uniform RGB units and percentages for S and L.
-    let normalized;
-    let raw = if let Some((name, args)) = raw.split_once('(') {
-        let args = args.strip_suffix(')').unwrap_or(args);
-        if args.contains(',') {
-            let fields: Vec<_> = args
-                .split(',')
-                .map(|s| s.trim_matches([' ', '\t', '\n', '\r', '\x0c']))
-                .collect();
-            if !(3..=4).contains(&fields.len())
-                || fields.iter().any(|s| s.eq_ignore_ascii_case("none"))
-            {
-                return None;
-            }
-            if name.eq_ignore_ascii_case("rgb") || name.eq_ignore_ascii_case("rgba") {
-                if fields[1..3]
-                    .iter()
-                    .any(|s| s.ends_with('%') != fields[0].ends_with('%'))
-                {
-                    return None;
-                }
-            } else if name.eq_ignore_ascii_case("hsl") || name.eq_ignore_ascii_case("hsla") {
-                if !fields[1].ends_with('%') || !fields[2].ends_with('%') {
-                    return None;
-                }
-            }
-            normalized = format!("{name}({})", fields.join(","));
-            &normalized
-        } else if !raw.ends_with(')') {
-            // CSS closes open functions at EOF.
-            normalized = format!("{raw})");
-            &normalized
-        } else {
-            raw
-        }
-    } else if raw.to_ascii_lowercase().contains("grey") {
-        normalized = raw.to_ascii_lowercase().replace("grey", "gray");
-        &normalized
-    } else {
-        raw
-    };
-    let (end, color) = parse_color_prefix(raw).ok()?;
-    if end != raw.len() {
-        return None;
-    }
-    let srgb = color.to_alpha_color::<Srgb>().to_rgba8();
+    use color::{ColorSpaceTag, DisplayP3};
+    let color = agent_browser_layout::style::parse_absolute_color(&raw)?;
+    let srgb = agent_browser_layout::style::srgb_pixel(color);
     let rgba = [srgb.r, srgb.g, srgb.b, srgb.a];
     let css = if color.flags.named()
         && matches!(
