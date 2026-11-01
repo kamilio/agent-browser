@@ -29,6 +29,24 @@ use std::{
     rc::Rc,
 };
 
+#[derive(Debug)]
+struct FrameTimerScope {
+    containers: Vec<(NodeId, NodeId)>,
+    checked: std::cell::Cell<Option<(u64, bool)>>,
+}
+
+impl FrameTimerScope {
+    fn connected(&self, tree: &DocumentTree) -> bool {
+        let revision = tree.revision();
+        if let Some((previous, active)) = self.checked.get() && previous == revision {
+            return active;
+        }
+        let active = self.containers.iter().all(|&(owner, element)| tree.contains(owner, element));
+        self.checked.set(Some((revision, active)));
+        active
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ScheduledTimer {
     pub id: u64,
@@ -766,14 +784,19 @@ impl DomState {
         Ok(())
     }
 
+    fn allocate_task_id(&mut self) -> u64 {
+        let id = self.next_timer_id;
+        self.next_timer_id += 1;
+        id
+    }
+
     fn enqueue_task(
         &mut self,
         delay_ms: u64,
         interval_ms: Option<u64>,
         is_raf: bool,
     ) -> (u64, u64) {
-        let id = self.next_timer_id;
-        self.next_timer_id += 1;
+        let id = self.allocate_task_id();
         let due_ms = self.now_ms.saturating_add(delay_ms);
         let key = (due_ms, id);
         self.timer_queue.insert(
@@ -798,11 +821,11 @@ impl DomState {
     }
 
     pub fn pop_next_due_timer(&mut self, target_ms: u64) -> Option<ScheduledTimer> {
-        let (&first_key, _) = self.timer_queue.iter().next()?;
-        if first_key.0 > target_ms {
+        let first = self.timer_queue.first_entry()?;
+        if first.key().0 > target_ms {
             return None;
         }
-        let timer = self.timer_queue.remove(&first_key)?;
+        let timer = first.remove();
         self.timer_index.remove(&timer.id);
         self.now_ms = timer.due_ms;
         if let Some(interval) = timer.interval_ms {
@@ -3541,9 +3564,22 @@ pub fn install_dom_bindings<'js>(
                       op: String,
                       arg1: rquickjs::String<'js>,
                       arg2: String|
-                      -> JsResult<bool> {
+                      -> JsResult<u8> {
                     let mut dom = st.borrow_mut();
                     let nid = NodeId(id as u64);
+                    // A text-only replacement cannot discard a browsing context.
+                    let old_elements = match op.as_str() {
+                        "setInnerHTML" | "setText" | "setOuterHTML" => {
+                            let node = dom.tree.get(nid).map_err(|e| throw_dom_err(&ctx, e))?;
+                            (op == "setOuterHTML" && node.tag_name == "iframe") ||
+                                match node.children.as_slice() {
+                                    [] => false,
+                                    [only] => dom.tree.get(*only).is_ok_and(|n| n.kind == agent_browser_dom::NodeKind::Element),
+                                    _ => true,
+                                }
+                        }
+                        _ => false,
+                    };
                     let arg1 = match arg1.to_string() {
                         Ok(text) => text,
                         Err(JsError::Utf8(_)) if op == "setText" => {
@@ -3560,7 +3596,7 @@ pub fn install_dom_bindings<'js>(
                                     .set_data_utf16(child, units)
                                     .map_err(|e| throw_dom_err(&ctx, e))?;
                             }
-                            return Ok(dom.unstarted_scripts.contains(&nid));
+                            return Ok(u8::from(dom.unstarted_scripts.contains(&nid)) | (u8::from(old_elements) << 1));
                         }
                         Err(err) => return Err(err),
                     };
@@ -3574,7 +3610,7 @@ pub fn install_dom_bindings<'js>(
                         _ => return Err(Exception::throw_type(&ctx, "Unknown setContent op")),
                     }
                     .map_err(|e| throw_dom_err(&ctx, e))?;
-                    Ok(op == "setText" && dom.unstarted_scripts.contains(&nid))
+                    Ok(u8::from(op == "setText" && dom.unstarted_scripts.contains(&nid)) | (u8::from(old_elements) << 1))
                 },
             )?,
         )?;
@@ -4130,6 +4166,32 @@ pub fn install_dom_bindings<'js>(
     // 11. Timers & Animation Frames
     {
         let st = state.clone();
+        host.set("frameTimerScheduler", Function::new(ctx.clone(), move |ctx: Ctx<'js>, ids: Vec<u64>| {
+            let path = FrameTimerScope {
+                containers: ids.chunks_exact(2).map(|pair| (NodeId(pair[0]), NodeId(pair[1]))).collect(),
+                checked: Default::default(),
+            };
+            let st = st.clone();
+            Function::new(ctx, move |ctx: Ctx<'_>, delay: i32, repeat: bool| -> JsResult<i64> {
+                let mut dom = st.borrow_mut();
+                if !path.connected(&dom.tree) {
+                    return Ok(-(dom.allocate_task_id() as i64));
+                }
+                let ms = delay.max(i32::from(repeat)) as u64;
+                let id = dom.schedule_timer(ms, repeat.then_some(ms), false)
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                Ok(id as i64)
+            })
+        })?)?;
+    }
+    {
+        let st = state.clone();
+        host.set("inactiveTimerId", Function::new(ctx.clone(), move || {
+            st.borrow_mut().allocate_task_id() as i64
+        })?)?;
+    }
+    {
+        let st = state.clone();
         host.set(
             "prepareStringTimer",
             Function::new(
@@ -4179,23 +4241,17 @@ pub fn install_dom_bindings<'js>(
             )?,
         )?;
     }
-    {
+    for (name, repeat, is_raf) in [
+        ("scheduleTimeout", false, false),
+        ("scheduleInterval", true, false),
+        ("scheduleAnimationFrame", false, true),
+    ] {
         let st = state.clone();
-        host.set(
-            "scheduleTimer",
-            Function::new(
-                ctx.clone(),
-                move |ctx: Ctx<'_>, delay_ms: i64, repeat: bool, is_raf: bool| -> JsResult<i64> {
-                    let clamped = delay_ms.max(0) as u64;
-                    let interval = if repeat { Some(clamped.max(1)) } else { None };
-                    let id = st
-                        .borrow_mut()
-                        .schedule_timer(clamped, interval, is_raf)
-                        .map_err(|e| throw_dom_err(&ctx, e))?;
-                    Ok(id as i64)
-                },
-            )?,
-        )?;
+        host.set(name, Function::new(ctx.clone(), move |ctx: Ctx<'_>, delay: i32| {
+            let ms = delay.max(i32::from(repeat)) as u64;
+            st.borrow_mut().schedule_timer(ms, repeat.then_some(ms), is_raf)
+                .map(|id| id as i64).map_err(|e| throw_dom_err(&ctx, e))
+        })?)?;
     }
 
     {
@@ -5527,7 +5583,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     delete globalThis.__agentBrowserHostRef;
 
     // 1. Timers, queueMicrotask, requestAnimationFrame, performance.now
-    const timerCallbacks = new Map();
+    const timerCallbacks = Object.create(null);
 
     globalThis.queueMicrotask = function(callback) {
         if (typeof callback !== 'function') {
@@ -5537,6 +5593,62 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
 
     const timerWindow = globalThis;
+    const scheduleTimeout = host.scheduleTimeout, scheduleInterval = host.scheduleInterval, cancelTimer = host.cancelTimer;
+    const frameTimers = Object.create(null);
+    const noTimerArgs = [], timerArgs = Function.prototype.call.bind(Array.prototype.slice);
+    const invokeTimer = Reflect.apply;
+
+    function currentFrame(frame) {
+        do {
+            if (frame.element._frameState !== frame.state) return false;
+            frame = frame.parent;
+        } while (frame);
+        return true;
+    }
+    function connectedFrame(frame) {
+        do {
+            if (!host.contains(host.rangeNodeId(frame.state.owner), host.rangeNodeId(frame.element))) return false;
+            frame = frame.parent;
+        } while (frame);
+        return true;
+    }
+    const scheduledFrames = new Set();
+    function pruneFrameTimers() {
+        let discarded = false;
+        for (const frame of scheduledFrames) {
+            if (!currentFrame(frame) || !connectedFrame(frame)) {
+                scheduledFrames.delete(frame);
+                discarded = true;
+            }
+        }
+        if (!discarded) return;
+        for (const id in frameTimers) {
+            if (!scheduledFrames.has(frameTimers[id].frame)) {
+                delete frameTimers[id];
+                cancelTimer(+id);
+            }
+        }
+    }
+    function frameTimerMethod(frame, repeat, other) {
+        return function(callback, delay = 0) {
+            if (this != null && this !== frame.window) return invokeTimer(other, this, arguments);
+            if (typeof callback !== 'function') return scheduleStringTimer(frame.window, arguments.length, callback, delay, repeat);
+            const ms = delay | 0;
+            if (frame.element._frameState !== frame.state || (frame.parent && !currentFrame(frame.parent))) return host.inactiveTimerId();
+            if (!frame.schedule) {
+                const path = [];
+                for (let f = frame; f; f = f.parent)
+                    path.push(host.rangeNodeId(f.state.owner), host.rangeNodeId(f.element));
+                frame.schedule = host.frameTimerScheduler(path);
+                scheduledFrames.add(frame);
+                host.pruneFrameTimers = pruneFrameTimers;
+            }
+            const id = frame.schedule(ms, repeat);
+            if (id < 0) return -id;
+            frameTimers[id] = {frame, fn: callback, args: arguments.length > 2 ? timerArgs(arguments, 2) : noTimerArgs, repeat};
+            return id;
+        };
+    }
     // Frame and worker globals currently share this QuickJS context. A detached
     // timer method must not accidentally compile their source in the top window.
     function secondaryTimerMethod(timer, owner) {
@@ -5558,43 +5670,54 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         const fn = host.prepareStringTimer(source, frame);
         if (fn === null) return 0;
-        const id = host.scheduleTimer(ms, repeat, false);
-        timerCallbacks.set(id, { fn, args: [], repeat, isRaf: false });
+        const id = (repeat ? host.scheduleInterval : host.scheduleTimeout)(ms);
+        timerCallbacks[id] = { fn, args: [], repeat, isRaf: false };
         return id;
     }
 
-    globalThis.setTimeout = function(callback, delay = 0, ...args) {
+    globalThis.setTimeout = function(callback, delay = 0) {
         if (typeof callback !== 'function') {
             return scheduleStringTimer(this, arguments.length, callback, delay, false);
         }
-        const id = host.scheduleTimer(Math.max(0, delay | 0), false, false);
-        timerCallbacks.set(id, { fn: callback, args, repeat: false, isRaf: false });
+        const frame = this && this !== timerWindow && host.frameWindows.get(this);
+        if (frame) return invokeTimer(frame.setTimeout, this, arguments);
+        const id = scheduleTimeout(delay | 0);
+        timerCallbacks[id] = { fn: callback, args: arguments.length > 2 ? timerArgs(arguments, 2) : noTimerArgs, repeat: false, isRaf: false };
         return id;
     };
 
     globalThis.clearTimeout = function(id) {
-        const num = Number(id) || 0;
-        timerCallbacks.delete(num);
-        host.cancelTimer(num);
+        const num = typeof id === 'number' ? id : Number(id) || 0;
+        if (this != null && this !== timerWindow && host.frameWindows.has(this)) {
+            if (frameTimers[num]?.frame.window === this) {
+                delete frameTimers[num];
+                cancelTimer(num);
+            }
+            return;
+        }
+        if (timerCallbacks[num]) { delete timerCallbacks[num]; cancelTimer(num); }
     };
 
-    globalThis.setInterval = function(callback, delay = 0, ...args) {
+    globalThis.setInterval = function(callback, delay = 0) {
         if (typeof callback !== 'function') {
             return scheduleStringTimer(this, arguments.length, callback, delay, true);
         }
-        const id = host.scheduleTimer(Math.max(1, delay | 0), true, false);
-        timerCallbacks.set(id, { fn: callback, args, repeat: true, isRaf: false });
+        const frame = this && this !== timerWindow && host.frameWindows.get(this);
+        if (frame) return invokeTimer(frame.setInterval, this, arguments);
+        const id = scheduleInterval(delay | 0);
+        timerCallbacks[id] = { fn: callback, args: arguments.length > 2 ? timerArgs(arguments, 2) : noTimerArgs, repeat: true, isRaf: false };
         return id;
     };
 
     globalThis.clearInterval = globalThis.clearTimeout;
+    const windowTimeout = globalThis.setTimeout, windowInterval = globalThis.setInterval, windowClear = globalThis.clearTimeout;
 
     globalThis.requestAnimationFrame = function(callback) {
         if (typeof callback !== 'function') {
             throw new TypeError('requestAnimationFrame requires a function callback');
         }
-        const id = host.scheduleTimer(16, false, true);
-        timerCallbacks.set(id, { fn: callback, args: [], repeat: false, isRaf: true });
+        const id = host.scheduleAnimationFrame(16);
+        timerCallbacks[id] = { fn: callback, args: [], repeat: false, isRaf: true };
         return id;
     };
 
@@ -5654,21 +5777,37 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
 
     Object.defineProperty(globalThis, '__agentBrowserRunTimer', {
-        value(id, timestampMs) {
-            const entry = timerCallbacks.get(id);
+        value(id, timestampMs, revision) {
+            let callbacks = timerCallbacks, entry = callbacks[id];
+            if (!entry) {
+                callbacks = frameTimers;
+                entry = callbacks[id];
+                if (entry) {
+                    const frame = entry.frame;
+                    if (frame.revision !== revision) {
+                        frame.active = connectedFrame(frame);
+                        frame.revision = revision;
+                    }
+                    if (!frame.active || frame.element._frameState !== frame.state || (frame.parent && !currentFrame(frame.parent))) {
+                        delete callbacks[id];
+                        cancelTimer(id);
+                        return;
+                    }
+                }
+            }
             if (!entry) {
                 const violation = host.takeScriptViolation(id);
                 if (violation) host.dispatchScriptViolation(...violation);
                 return;
             }
             if (!entry.repeat) {
-                timerCallbacks.delete(id);
+                delete callbacks[id];
             }
             try {
                 if (entry.isRaf) {
                     entry.fn.call(globalThis, timestampMs);
                 } else {
-                    entry.fn.apply(globalThis, entry.args);
+                    invokeTimer(entry.fn, callbacks === timerCallbacks ? timerWindow : entry.frame.window, entry.args);
                 }
             } catch (err) {
                 const report = !entry.isRaf && !(err && err.__cdpSuspendForDialog);
@@ -10926,11 +11065,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         postToWindow(data, options, transfer, globalThis, host.docStr('url'));
     };
 
-    globalThis.__ensureIframeLoaded = function(iframeEl, parentBaseUrl) {
+    host.loadFrame = function(iframeEl, parentBaseUrl) {
         if (!iframeEl || typeof iframeEl.getAttribute !== 'function') return null;
         const cached = iframeEl._frameState;
-        if (cached?.fetchOk && cached.owner === document && cached.mockHtml === iframeEl._mockHtml &&
-            host.canReuseFrame(iframeEl)) return cached;
         const owner = iframeEl.ownerDocument;
         // Nested browsing contexts need the written document's realm and policy container.
         if (host.writtenDocuments.has(owner)) return null;
@@ -11011,6 +11148,19 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         function commit(state) {
             state.owner = owner;
+            const win = state.window;
+            const frame = {window: win, element: iframeEl, state, schedule: null, parent: owner === document ? null : host.frameWindows.get(owner.defaultView)};
+            host.frameWindows.set(win, frame);
+            frame.setTimeout = win.setTimeout = frameTimerMethod(frame, false, windowTimeout);
+            frame.setInterval = win.setInterval = frameTimerMethod(frame, true, windowInterval);
+            win.clearTimeout = win.clearInterval = function(id) {
+                if (this != null && this !== win) return windowClear.call(this, id);
+                const num = typeof id === 'number' ? id : Number(id) || 0;
+                if (frameTimers[num]?.frame === frame) {
+                    delete frameTimers[num];
+                    cancelTimer(num);
+                }
+            };
             iframeEl._frameState = state;
             if (fetchOk) setTimeout(() => {
                 if (iframeEl._frameState === state && owner.contains(iframeEl) && !host.writtenDocuments.has(state.document))
@@ -11023,7 +11173,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const win = {document: doc, location: parsedLoc, Node, Element, DOMException, Document, XMLDocument};
             win.window = win.self = win;
             Object.defineProperties(doc, {defaultView: {value: win}, location: {value: parsedLoc}});
-            host.frameWindows.add(win);
             return commit({url: resolvedUrl, fetchOk, mockHtml: iframeEl._mockHtml,
                 window: win, document: doc, container: doc, activeElement: null});
         }
@@ -11079,12 +11228,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 return globalThis.fetch(target, init);
             },
         };
-        host.frameWindows.add(frameWin);
         frameWin.window = frameWin;
         frameWin.self = frameWin;
-        frameWin.setTimeout = secondaryTimerMethod(globalThis.setTimeout, frameWin);
-        frameWin.setInterval = secondaryTimerMethod(globalThis.setInterval, frameWin);
-        frameWin.clearTimeout = frameWin.clearInterval = globalThis.clearTimeout;
 
         Object.defineProperties(frameDoc, {defaultView: {value: frameWin}, location: {value: frameWin.location}});
         const autoEl = (wideEncoding || /autofocus/i.test(htmlText)) ? frameDoc.querySelector('[autofocus]') : null;
@@ -11133,22 +11278,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             try { globalThis.__ensureIframeLoaded(f); } catch (_) {}
         }
     };
-    // Iframes are loaded by PageRuntime::load_html_with_setup after live_socket_enabled is configured
-    Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
-        configurable: true,
-        get() {
-            const st = globalThis.__ensureIframeLoaded(this);
-            return st ? st.window : null;
-        },
-    });
-    Object.defineProperty(HTMLIFrameElement.prototype, 'contentDocument', {
-        configurable: true,
-        get() {
-            const st = globalThis.__ensureIframeLoaded(this);
-            return st ? st.document : null;
-        },
-    });
-
     const parsePx = (styleStr, prop, fallback) => {
         const re = new RegExp('(?:^|;)\\s*' + prop + '\\s*:\\s*(-?\\d+(?:\\.\\d+)?)px', 'i');
         const m = String(styleStr || '').match(re);

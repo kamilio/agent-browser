@@ -424,6 +424,66 @@ fn blocked_scripts_queue_one_violation_per_policy_in_the_originating_document() 
 }
 
 #[test]
+fn callable_timers_belong_to_the_active_frame_window() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 24 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<body><iframe></iframe><iframe></iframe>",
+        "https://example.test/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(r#"
+        const [first, second] = document.querySelectorAll('iframe');
+        const a = first.contentWindow, b = second.contentWindow, log = [];
+        const nested = a.document.createElement('iframe');
+        a.document.body.appendChild(nested);
+        const child = nested.contentWindow, fail = () => log.push('discarded');
+        if (typeof window.__agentBrowserRunTimer !== 'undefined') throw Error('timer dispatch exposed');
+        const wait = b.setTimeout;
+        const handle = wait(function (arg) { log.push(this === b ? arg : 'wrong receiver'); }, 0, 'kept');
+        a.clearInterval(handle); clearTimeout(handle);
+        const topHandle = setTimeout(() => log.push('top'), 0);
+        b.clearTimeout(topHandle);
+        const interval = b.setInterval(function () { log.push(this === b ? 'interval' : 'wrong receiver'); b.clearTimeout(interval); }, 1);
+        const canceled = b.setInterval(fail, 1);
+        const cancel = b.clearTimeout;
+        cancel(canceled);
+        a.setTimeout(fail, 1); child.setInterval(fail, 1);
+        first.remove();
+        for (let i = 0; i < 1200; i++) {
+            if (!(a.setTimeout(fail, 0) > 0) || !(child.setInterval(fail, 1) > 0)) throw Error('missing handle');
+        }
+        document.body.appendChild(first);
+        const fresh = first.contentWindow;
+        if (fresh === a) throw Error('reused discarded window');
+        fresh.setTimeout(fail, 1);
+        const box = document.body.appendChild(document.createElement('div'));
+        box.appendChild(first);
+        if (first.contentWindow === fresh) throw Error('moved iframe retained a timer owner');
+        first.contentWindow.setTimeout(fail, 1);
+        for (let i = 0; i < 700; i++) first.contentWindow.setTimeout(fail, 60000);
+        box.textContent = 'removed';
+        for (let i = 0; i < 700; i++) b.setTimeout(() => {}, 60000);
+        box.appendChild(first);
+        first.srcdoc = '<body>replacement';
+        first.contentWindow.setTimeout(function(){ log.push(this === first.contentWindow ? 'fresh' : 'wrong receiver'); }, 2);
+    "#, "timer-owners.js", timeout).unwrap();
+    page.advance_timers(Duration::from_millis(20), timeout)
+        .unwrap();
+    page.evaluate(
+        "if(log.join() !== 'kept,top,interval,fresh') throw Error(log)",
+        "check.js",
+        timeout,
+    )
+    .unwrap();
+}
+
+#[test]
 fn current_window_javascript_urls_run_as_tasks_with_the_active_policy() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::from_html(

@@ -122,6 +122,7 @@ impl fmt::Display for RuntimeError {
 impl std::error::Error for RuntimeError {}
 
 struct Engine {
+    run_timer: Option<Persistent<Function<'static>>>,
     // Release the context before its owning runtime.
     context: Context,
     runtime: Runtime,
@@ -277,7 +278,7 @@ impl PageRuntime {
                     .is_some_and(|end| Instant::now() >= end)
         })));
         Ok(Self {
-            engine: Some(Engine { context, runtime }),
+            engine: Some(Engine { run_timer: None, context, runtime }),
             dom: None,
             module_slot,
             limits,
@@ -294,12 +295,20 @@ impl PageRuntime {
         let mut page = Self::new(limits)?;
         let dom_state = Rc::new(RefCell::new(DomState::new(tree)));
         *page.module_slot.borrow_mut() = Some(dom_state.clone());
-        let engine = page.engine.as_ref().ok_or(RuntimeError::Closed)?;
-        engine.context.with(|ctx| {
+        let engine = page.engine.as_mut().ok_or(RuntimeError::Closed)?;
+        engine.run_timer = Some(engine.context.with(|ctx| {
             install_dom_bindings(&ctx, dom_state.clone(), limits.source_bytes)
                 .catch(&ctx)
-                .map_err(|err| RuntimeError::Engine(err.to_string()))
-        })?;
+                .map_err(|err| RuntimeError::Engine(err.to_string()))?;
+            let globals = ctx.globals();
+            let run: Function = globals.get("__agentBrowserRunTimer")
+                .catch(&ctx)
+                .map_err(|err| RuntimeError::Engine(err.to_string()))?;
+            globals.remove("__agentBrowserRunTimer")
+                .catch(&ctx)
+                .map_err(|err| RuntimeError::Engine(err.to_string()))?;
+            Ok::<_, RuntimeError>(Persistent::save(&ctx, run))
+        })?);
         page.dom = Some(dom_state);
         Ok(page)
     }
@@ -1936,6 +1945,7 @@ impl PageRuntime {
 
     fn execute_timers_until(&self, by: Duration) -> Result<usize, RuntimeError> {
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
+        let run_timer = engine.run_timer.as_ref().ok_or(RuntimeError::Closed)?;
         let dom = self.dom.as_ref().ok_or(RuntimeError::Closed)?;
         let target_ms = {
             let borrow = dom.borrow();
@@ -2026,13 +2036,10 @@ impl PageRuntime {
                 continue;
             }
             engine.context.with(|ctx| {
-                let run_fn: Function = ctx
-                    .globals()
-                    .get("__agentBrowserRunTimer")
-                    .catch(&ctx)
-                    .map_err(|e| RuntimeError::JavaScript(e.to_string()))?;
-                run_fn
-                    .call::<_, ()>((timer.id as i64, timer.due_ms as f64))
+                let run_fn = run_timer.clone().restore(&ctx)
+                    .map_err(|e| RuntimeError::Engine(e.to_string()))?;
+                let revision = dom.borrow().tree.revision() as f64;
+                run_fn.call::<_, ()>((timer.id as i64, timer.due_ms as f64, revision))
                     .catch(&ctx)
                     .map_err(|e| {
                         self.stop_reason()

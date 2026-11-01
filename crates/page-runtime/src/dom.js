@@ -10,7 +10,6 @@
 
     const xmlName = /^[:A-Z_a-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}][:A-Z_a-z0-9.\-\u00B7\u0300-\u036F\u203F-\u2040\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}]*$/u;
     const ID = Symbol('nodeId');
-    host.canReuseFrame = el => host.canReuseMainFrame(el[ID]);
     globalThis.__setHoveredElement = function(el) {
         host.setHoveredNode(el && (ID in el) ? el[ID] : 0);
     };
@@ -171,7 +170,7 @@
         }
     }
 
-    const frameWindows = new WeakSet();
+    const frameWindows = new WeakMap();
     host.frameWindows = frameWindows;
     function eventView(view) {
         if (view == null) return null;
@@ -852,6 +851,7 @@
                 url: '',
             });
         }
+        if (frames.length) host.pruneFrameTimers?.();
     }
     function insertNode(parent, child, op, ref) {
         const childId = child[ID], refId = ref == null ? 0 : ref[ID];
@@ -878,7 +878,12 @@
     }
     function finishInsertion(work) {
         if (work[0].length) host.prepareScripts(work[0]);
-        for (const id of work[1]) globalThis.__ensureIframeLoaded?.(nodeCache.get(id) ?? wrapNode(id));
+        for (const id of work[1]) {
+            const frame = nodeCache.get(id) ?? wrapNode(id);
+            // Ordinary DOM insertion removes a connected subtree before inserting it.
+            if (frame._frameState !== undefined) detachFrames([id]);
+            globalThis.__ensureIframeLoaded?.(frame);
+        }
     }
 
     // Native wrappers remain canonical for the lifetime of their document.
@@ -930,14 +935,15 @@
             }
             const removedNodes = host.childListObservers ? this.childNodes : null;
             if (host.rangeTextCheck?.id === this[ID]) host.rangeTextCheck.length = -1;
-            const prepare = host.setContent(this[ID], 'setText', text, '');
+            const effects = host.setContent(this[ID], 'setText', text, '');
+            if (effects & 2) host.pruneFrameTimers?.();
             if (removedNodes && (removedNodes.length || text.length)) {
                 globalThis.__notifyMutation('childList', this, {
                     addedNodes: this.childNodes,
                     removedNodes,
                 });
             }
-            if (prepare) host.prepareScripts([this[ID]]);
+            if (effects & 1) host.prepareScripts([this[ID]]);
         }
         get nodeValue() {
             const nt = this.nodeType;
@@ -990,6 +996,7 @@
         replaceChild(newChild, oldChild) {
             if (oldChild == null) throw new TypeError('Expected a DOM Node');
             insertNode(this, newChild, host.replaceChild, oldChild);
+            host.pruneFrameTimers?.();
             return oldChild;
         }
         cloneNode(deep = false) {
@@ -1776,6 +1783,7 @@
             globalThis.__iframeFocusedElement = null;
         }
         if (previous) {
+            host.pruneFrameTimers?.();
             globalThis.__cdpFrameEventsQueue = globalThis.__cdpFrameEventsQueue || [];
             globalThis.__cdpFrameEventsQueue.push({
                 type: 'frameNavigated',
@@ -1946,7 +1954,7 @@
             const markup = typeof v === 'string' ? v : v === null ? '' : `${v}`;
             const target = host.childListObservers ? (wrapNode(host.navOne(this[ID], 'templateContent')) ?? this) : null;
             const removedNodes = target?.childNodes;
-            host.setContent(this[ID], 'setInnerHTML', markup, '');
+            if (host.setContent(this[ID], 'setInnerHTML', markup, '') & 2) host.pruneFrameTimers?.();
             if (typeof globalThis.__syncNamedWindowIds === 'function') {
                 globalThis.__syncNamedWindowIds();
             }
@@ -1958,7 +1966,10 @@
             }
         }
         get outerHTML() { return host.serializeHTML(this[ID], true); }
-        set outerHTML(v) { host.setContent(this[ID], 'setOuterHTML', typeof v === 'string' ? v : v === null ? '' : `${v}`, ''); }
+        set outerHTML(v) {
+            if (host.setContent(this[ID], 'setOuterHTML', typeof v === 'string' ? v : v === null ? '' : `${v}`, '') & 2)
+                host.pruneFrameTimers?.();
+        }
         insertAdjacentHTML(pos, html) {
             host.setContent(this[ID], 'insertAdjacentHTML', String(pos), String(html ?? ''));
             if (typeof globalThis.__notifyMutation === 'function') {
@@ -4642,7 +4653,16 @@
         get height() { return host.canvasSize(this[ID])[1]; }
         set height(value) { super.height = value; }
     }
+    function frameState(el, parentBaseUrl) {
+        const cached = el?._frameState;
+        if (cached?.fetchOk && cached.owner === docObj && cached.mockHtml === el._mockHtml &&
+            host.canReuseMainFrame(el[ID])) return cached;
+        return host.loadFrame(el, parentBaseUrl);
+    }
+    globalThis.__ensureIframeLoaded = frameState;
     class HTMLIFrameElement extends HTMLElement {
+        get contentWindow() { return frameState(this)?.window ?? null; }
+        get contentDocument() { return frameState(this)?.document ?? null; }
         get srcdoc() { return this.getAttribute('srcdoc') ?? ''; }
         set srcdoc(value) { this.setAttribute('srcdoc', value); }
     }
