@@ -59,17 +59,22 @@
   assertion still needs a live harness. In 31 paired release runs, 500 simulated
   PCM capture blocks fell from 107 to 46 ms; port and frame medians held or improved.
   Child HTML windows now have their own EventTarget and MessagePort inherits from it.
-  Across the four inactive-listener WPT pages, 22/28 pass (4/28 before), including
-  all three nested/removal/navigation cases. The six failures cover callbacks from
-  inactive frames, child AbortSignal/AbortController and adopted element prototypes.
+  Across the four inactive-listener WPT pages, 24/28 pass (22/28 before child abort
+  signals). Three callback-realm assertions and one adopted element prototype still fail.
   Child Window prototype inheritance and initial constructor descriptors remain open.
   Native and scripted dispatch now tolerate indexed setters on Array.prototype.
   In 31 paired release runs after 500 frame creations/removals, 20,000 dispatches
   took 42 ms on a detached node and 55 ms on a connected node (46/70 ms before;
   45/63 ms before child EventTarget). Creating/removing the frames took 14 ms
   versus the original 13 ms. PCM capture and child-port delivery held or improved.
-  Keep the prototype off main pending overall performance and live Zoom; reference
-  Chrome lacks a usable sandbox. AbortSignal.any is still 0/14 in the Window WPT.
+  Window abort and listener WPTs pass 64/64 (44/64 before), including all 14
+  AbortSignal.any assertions. Request body cancellation holds at 18/18. In 31 paired
+  release runs, 4,000 sourced Requests with abort handlers fell from 39 to 34 ms;
+  without reading the signal they rose from 20 to 22 ms. For 10,000 plain aborts,
+  medians fell from 16 to 8 ms, or rose from 31 to 32 ms with a listener. Blank
+  frame churn took 15 ms versus 14 ms; 500 synthetic PCM blocks held at 44 ms.
+  Keep the prototype off main pending performance and live Zoom; reference Chrome
+  lacks a usable sandbox.
 
 - Window `queueMicrotask` reports callback exceptions in queue order and ignores
   callback return values. At WPT `b05966edb580`, 8/9 Window microtask assertions
