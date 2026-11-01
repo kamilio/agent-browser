@@ -698,7 +698,7 @@ pub fn parse_html_document_with_scripts(
     Ok((tree, scripts))
 }
 
-/// Collect script completions and head CSP directives at their parser positions.
+/// Collect script completions, stylesheet links and head CSP directives at their parser positions.
 pub fn parse_html_document_with_policy_steps(
     source: &str,
     url: &str,
@@ -825,6 +825,7 @@ struct Checkpoint {
 
 /// Continues parsing into the same document after each blocking script.
 pub struct FrameParser {
+    scripting: bool,
     source: String,
     doc: NodeId,
     checkpoint: Option<Checkpoint>,
@@ -837,6 +838,15 @@ impl DocumentTree {
         &mut self,
         source: String,
         url: &str,
+    ) -> Result<(NodeId, Option<FrameParser>), DomError> {
+        self.start_frame_parser_with_scripting(source, url, true)
+    }
+
+    pub fn start_frame_parser_with_scripting(
+        &mut self,
+        source: String,
+        url: &str,
+        scripting: bool,
     ) -> Result<(NodeId, Option<FrameParser>), DomError> {
         let mut frame = DocumentTree::new(url, Some(self.limits()))?;
         if utf16_code_units(&source) > self.limits().max_text_code_units {
@@ -857,7 +867,7 @@ impl DocumentTree {
             tokens,
             None,
             None,
-            true,
+            scripting,
             true,
             Some((doc, &mut checkpoint)),
         )?;
@@ -865,6 +875,7 @@ impl DocumentTree {
         Ok((
             doc,
             step.map(|first| FrameParser {
+                scripting,
                 source,
                 doc,
                 checkpoint,
@@ -876,7 +887,7 @@ impl DocumentTree {
 }
 
 impl FrameParser {
-    /// Return a completed script or head CSP directive, stopping before the next token.
+    /// Return a completed script, stylesheet link or head CSP directive, stopping before the next token.
     pub fn advance(&mut self, tree: &mut DocumentTree) -> Result<Option<NodeId>, DomError> {
         if let Some(id) = self.first.take() {
             return Ok(Some(id));
@@ -895,7 +906,7 @@ impl FrameParser {
             tokens,
             None,
             None,
-            true,
+            self.scripting,
             true,
             Some((self.doc, &mut self.checkpoint)),
         )
@@ -1678,6 +1689,7 @@ fn build_tree(
                             || !attributes.iter().any(|(name, _)| name == "form"))
                 });
                 let is_script = adjusted_tag == "script";
+                let style_link = collect_csp && adjusted_tag == "link" && templates.is_empty();
                 let policy_meta =
                     collect_csp && element_ns == ParserNamespace::Html && adjusted_tag == "meta";
                 if element_ns == ParserNamespace::Html
@@ -1755,6 +1767,9 @@ fn build_tree(
                     }
                 }
                 insert_parser_element(tree, parent_id, el_id, before_id)?;
+                if style_link && tree.get(el_id)?.stylesheet_href().is_some() {
+                    step = Some(el_id);
+                }
                 if policy_meta
                     && head_id.is_some_and(|head| tree.contains(head, el_id))
                     && tree

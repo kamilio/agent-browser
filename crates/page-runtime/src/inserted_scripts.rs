@@ -1,4 +1,4 @@
-//! Classic and module scripts prepared by DOM insertion. Only HTTP I/O leaves
+//! Fetch classic scripts, modules and linked stylesheets. Only HTTP I/O leaves
 //! the page thread; QuickJS, cookies, redirects and events stay on that thread.
 use super::DomState;
 use agent_browser_dom::NodeId;
@@ -29,17 +29,24 @@ pub(crate) enum PreparedKind {
     Classic,
     ExternalModule,
     InlineModule,
+    Stylesheet,
+    CancelledStylesheet,
 }
 
-pub(crate) struct PendingScript {
-    kind: PreparedKind,
+impl PreparedKind {
+    fn is_module(self) -> bool {
+        matches!(self, Self::ExternalModule | Self::InlineModule)
+    }
+}
+
+pub(crate) struct PendingResource {
     id: NodeId,
     ordered: bool,
-    request: ScriptRequest,
+    request: TextRequest,
 }
 
-struct ScriptRequest {
-    module: bool,
+struct TextRequest {
+    kind: PreparedKind,
     url: String,
     document: ParsedUrl,
     document_id: NodeId,
@@ -82,8 +89,8 @@ impl DomState {
             return Ok(code.clone());
         }
         let document = self.document_parsed_url()?;
-        let request = ScriptRequest {
-            module: true,
+        let request = TextRequest {
+            kind: PreparedKind::ExternalModule,
             url: href.to_owned(),
             document_id: self.tree.root(),
             origin: document.origin(),
@@ -97,7 +104,7 @@ impl DomState {
             requested_module_url: None,
             state: State::Waiting,
         };
-        self.fetch_script_sync(request, limit, timeout, dependency)
+        self.fetch_text_sync(request, limit, timeout, dependency)
             .map(|loaded| loaded.code)
     }
 
@@ -114,13 +121,19 @@ impl DomState {
             .tree
             .get(id)
             .map_err(|e| NetError::InvalidUrl(e.to_string()))?;
-        let request = ScriptRequest::for_element(node, self.tree.node_document(id), document, url, false);
-        self.fetch_script_sync(request, limit, timeout, false)
+        let request = TextRequest::for_element(
+            node,
+            self.tree.node_document(id),
+            document,
+            url,
+            PreparedKind::Classic,
+        );
+        self.fetch_text_sync(request, limit, timeout, false)
     }
 
-    fn fetch_script_sync(
+    fn fetch_text_sync(
         &mut self,
-        mut request: ScriptRequest,
+        mut request: TextRequest,
         limit: usize,
         timeout: Duration,
         dependency: bool,
@@ -165,6 +178,87 @@ impl DomState {
         }
     }
 
+    pub(super) fn style_attribute_changed(&mut self, id: NodeId, name: &str, limit: usize) {
+        if self.tree.has_stylesheet_nodes()
+            && self.tree.get(id).is_ok_and(|n| n.tag_name == "link" && n.is_html_element())
+            && ["href", "rel", "type", "disabled", "crossorigin", "integrity", "nonce"]
+                .iter().any(|k| name.eq_ignore_ascii_case(k))
+        {
+            self.load_linked_style(id, limit, None);
+        }
+    }
+
+    pub(crate) fn load_linked_style(
+        &mut self,
+        id: NodeId,
+        limit: usize,
+        parser_wait: Option<Duration>,
+    ) {
+        // Discard superseded results. A live read still occupies its fetch slot until it finishes.
+        self.pending_resources.retain_mut(|p| {
+            if p.request.kind != PreparedKind::Stylesheet || p.id != id {
+                return true;
+            }
+            p.request.kind = PreparedKind::CancelledStylesheet;
+            matches!(p.request.state, State::Reading(_))
+        });
+        self.style_events.retain(|&(node, _, _)| node != id);
+        self.tree.set_linked_stylesheet(id, None);
+        let doc = self.tree.node_document(id);
+        let Ok(node) = self.tree.get(id) else { return };
+        let Some(href) = node.stylesheet_href() else {
+            return;
+        };
+        if !self.tree.contains(doc, id)
+            || (doc != self.tree.root() && !self.frame_containers.contains_key(&doc))
+        {
+            return;
+        }
+        let Some(document) = self
+            .script_client_url(doc)
+            .ok()
+            .and_then(|s| ParsedUrl::parse(s).ok())
+        else {
+            return;
+        };
+        let url = self
+            .base_for_document(doc)
+            .ok()
+            .and_then(|base| ada_url::Url::parse(href, Some(&base)).ok());
+        let mut request = TextRequest::for_element(
+            node,
+            doc,
+            document,
+            url.map(|u| u.href().to_owned()).unwrap_or_default(),
+            PreparedKind::Stylesheet,
+        );
+        request.charset = encoding_rs::Encoding::for_label(self.tree.encoding.as_bytes())
+            .unwrap_or(encoding_rs::UTF_8);
+        if let Some(timeout) = parser_wait {
+            let sheet = self.fetch_text_sync(request, limit, timeout, false).ok();
+            self.finish_linked_style(id, doc, sheet);
+        } else if self.pending_resources.len() < crate::PAGE_NETWORK_MODULE_MAX_FETCHES {
+            self.pending_resources.push(PendingResource {
+                id,
+                ordered: false,
+                request,
+            });
+        } else {
+            self.finish_linked_style(id, doc, None);
+        }
+    }
+
+    pub(crate) fn finish_linked_style(&mut self, id: NodeId, doc: NodeId, loaded: Option<Loaded>) {
+        if self.tree.node_document(id) != doc || !self.tree.contains(doc, id) {
+            return;
+        }
+        self.tree.set_linked_stylesheet(id, loaded.map(|s| s.code));
+        if self.style_events.len() < self.max_timers {
+            self.style_events
+                .push_back((id, doc, self.tree.linked_stylesheet(id).is_some()));
+        }
+    }
+
     pub(super) fn queue_script(
         &mut self,
         id: NodeId,
@@ -172,7 +266,7 @@ impl DomState {
         inline_code: Option<String>,
         limit: usize,
     ) -> Result<(), agent_browser_dom::DomError> {
-        if self.pending_scripts.len() >= crate::PAGE_NETWORK_MODULE_MAX_FETCHES {
+        if self.pending_resources.len() >= crate::PAGE_NETWORK_MODULE_MAX_FETCHES {
             return Err(agent_browser_dom::DomError::ResourceLimit(
                 "Pending script limit exceeded".into(),
             ));
@@ -194,13 +288,13 @@ impl DomState {
             PreparedKind::ExternalModule
         };
         let ordered = !node.force_async && attr("async").is_none();
-        let mut script = ScriptRequest::for_element(
+        let mut script = TextRequest::for_element(
             node,
             self.tree.node_document(id),
             document,
             url.as_ref()
                 .map_or_else(String::new, |url| url.href().to_owned()),
-            module,
+            kind,
         );
         if let Some(code) = inline_code {
             script.url = format!("<inserted-module-{}>", id.0);
@@ -211,27 +305,26 @@ impl DomState {
             script.state = State::Ready(Instant::now(), None);
         } else if matches!(script.state, State::Waiting) {
             let capacity = self
-                .pending_scripts
+                .pending_resources
                 .iter()
                 .filter(|s| matches!(s.request.state, State::Reading(_)))
                 .count()
                 < crate::PAGE_NETWORK_MODULE_MAX_ACTIVE_FETCHES;
             script.start(self, limit, capacity);
         }
-        self.pending_scripts.push(PendingScript {
+        self.pending_resources.push(PendingResource {
             id,
             ordered,
-            kind,
             request: script,
         });
         Ok(())
     }
 
-    pub(crate) fn next_script(
+    pub(crate) fn next_resource(
         &mut self,
         limit: usize,
-    ) -> Option<(NodeId, PreparedKind, Option<Loaded>)> {
-        let mut scripts = std::mem::take(&mut self.pending_scripts);
+    ) -> Option<(NodeId, NodeId, PreparedKind, Option<Loaded>)> {
+        let mut scripts = std::mem::take(&mut self.pending_resources);
         let mut active = scripts
             .iter()
             .filter(|s| matches!(s.request.state, State::Reading(_)))
@@ -243,7 +336,11 @@ impl DomState {
                 match rx.try_recv() {
                     Ok((when, url, response)) => {
                         active -= 1;
-                        s.request.finish(self, &url, limit, response, when);
+                        if s.request.kind == PreparedKind::CancelledStylesheet {
+                            s.request.state = State::Ready(when, None);
+                        } else {
+                            s.request.finish(self, &url, limit, response, when);
+                        }
                     }
                     Err(TryRecvError::Disconnected) => {
                         active -= 1;
@@ -271,20 +368,20 @@ impl DomState {
             let State::Ready(_, result) = s.request.state else {
                 unreachable!()
             };
-            (s.id, s.kind, result)
+            (s.id, s.request.document_id, s.request.kind, result)
         });
-        self.pending_scripts = scripts;
+        self.pending_resources = scripts;
         result
     }
 }
 
-impl ScriptRequest {
+impl TextRequest {
     fn for_element(
         node: &agent_browser_dom::DocumentNode,
         document_id: NodeId,
         document: ParsedUrl,
         url: String,
-        module: bool,
+        kind: PreparedKind,
     ) -> Self {
         let attr = |name| script_attribute(node, name);
         let integrity = parse_integrity_metadata(attr("integrity").unwrap_or(""));
@@ -294,7 +391,7 @@ impl ScriptRequest {
             State::Waiting
         };
         Self {
-            module,
+            kind,
             url,
             document_id,
             origin: document.origin(),
@@ -307,7 +404,7 @@ impl ScriptRequest {
                         FetchCredentials::SameOrigin
                     }
                 })
-                .or(module.then_some(FetchCredentials::SameOrigin)),
+                .or(kind.is_module().then_some(FetchCredentials::SameOrigin)),
             nonce: attr("nonce").map(str::to_owned),
             charset: attr("charset")
                 .and_then(|s| encoding_rs::Encoding::for_label(s.as_bytes()))
@@ -331,7 +428,9 @@ impl ScriptRequest {
             return None;
         };
         if dom.script_policy(self.document_id).is_some_and(|policy|
-            policy.allows_script_url(&self.document, &url, self.nonce.as_deref()).is_err())
+            if self.kind == PreparedKind::Stylesheet {
+                !policy.allows_stylesheet(&self.document, &url, self.nonce.as_deref())
+            } else { policy.allows_script_url(&self.document, &url, self.nonce.as_deref()).is_err() })
         {
             return None;
         }
@@ -345,9 +444,29 @@ impl ScriptRequest {
             return None;
         }
         if url.scheme == "data" {
+            if self.kind == PreparedKind::Stylesheet {
+                let data = data_url::DataUrl::process(&self.url).ok()?;
+                if !data.mime_type().matches("text", "css") {
+                    return None;
+                }
+                let mut bytes = Vec::new();
+                data.decode(|part| {
+                    if part.len() > limit - bytes.len() {
+                        return Err(());
+                    }
+                    bytes.extend_from_slice(part);
+                    Ok(())
+                })
+                .ok()?;
+                if let Some(code) = self.decode(&bytes, &data.mime_type().to_string(), false, limit)
+                {
+                    self.ready(code, Instant::now());
+                }
+                return None;
+            }
             if let Ok(code) = crate::data_script_source(
                 &self.url,
-                self.module,
+                self.kind.is_module(),
                 limit,
                 self.integrity.as_ref(),
                 self.charset,
@@ -357,6 +476,12 @@ impl ScriptRequest {
             return None;
         }
         if url.scheme == "blob" {
+            if self.kind == PreparedKind::Stylesheet
+                && ada_url::Url::parse(&self.url, None).ok()?.origin().as_str()
+                    != self.document.origin()
+            {
+                return None;
+            }
             if let Some(blob) = dom.blob_urls.get(self.url.split('#').next().unwrap())
                 && let Some(code) = self.decode(&blob.bytes, &blob.mime, false, limit)
             {
@@ -375,10 +500,11 @@ impl ScriptRequest {
             self.finish(dom, &url, limit, response, Instant::now());
             return None;
         }
-        if !dom.live_socket_enabled
+        if self.kind != PreparedKind::Stylesheet
+            && !dom.live_socket_enabled
             && !dom.cross_origin_redirects.contains(fetch_url)
             && let Some(code) = dom.modules.get(fetch_url).or_else(|| {
-                if self.module {
+                if self.kind.is_module() {
                     None
                 } else {
                     dom.classic_sources.get(fetch_url)
@@ -403,8 +529,24 @@ impl ScriptRequest {
             return None;
         }
         let mut headers = vec![
-            ("Accept".into(), "*/*".into()),
-            ("Sec-Fetch-Dest".into(), "script".into()),
+            (
+                "Accept".into(),
+                if self.kind == PreparedKind::Stylesheet {
+                    "text/css,*/*;q=0.1"
+                } else {
+                    "*/*"
+                }
+                .into(),
+            ),
+            (
+                "Sec-Fetch-Dest".into(),
+                if self.kind == PreparedKind::Stylesheet {
+                    "style"
+                } else {
+                    "script"
+                }
+                .into(),
+            ),
             (
                 "Sec-Fetch-Mode".into(),
                 if self.cors.is_some() {
@@ -519,7 +661,7 @@ impl ScriptRequest {
                 self.origin = "null".into();
             }
             let previous = std::mem::replace(&mut self.url, next.href().to_owned());
-            if self.module && self.redirects == 1 {
+            if self.kind.is_module() && self.redirects == 1 {
                 self.requested_module_url = Some(previous);
             }
             self.state = State::Waiting;
@@ -552,7 +694,7 @@ impl ScriptRequest {
         {
             return None;
         }
-        let code = if self.module {
+        let code = if self.kind.is_module() {
             if !crate::javascript_mime_essence(mime) {
                 let parsed = mime.parse::<data_url::mime::Mime>().ok()?;
                 if !crate::javascript_mime_essence(&format!("{}/{}", parsed.type_, parsed.subtype)) {
@@ -562,7 +704,11 @@ impl ScriptRequest {
             encoding_rs::UTF_8.decode_with_bom_removal(bytes).0
         } else {
             let mime = mime.parse::<data_url::mime::Mime>().ok();
-            if mime.as_ref().is_some_and(|m| {
+            if self.kind == PreparedKind::Stylesheet {
+                if !mime.as_ref().is_some_and(|m| m.matches("text", "css")) {
+                    return None;
+                }
+            } else if mime.as_ref().is_some_and(|m| {
                 matches!(m.type_.as_str(), "audio" | "image" | "video") || m.matches("text", "csv")
             }) || nosniff && !mime.as_ref().is_some_and(|m| {
                 crate::javascript_mime_essence(&format!("{}/{}", m.type_, m.subtype))
@@ -633,8 +779,8 @@ mod tests {
             // channel boundary used by the socket worker. No clock or server needed.
             let (tx, rx) = sync_channel(1);
             page.with_dom_mut(|dom| {
-                assert_eq!(dom.pending_scripts.len(), 2);
-                let first = &mut dom.pending_scripts[0];
+                assert_eq!(dom.pending_resources.len(), 2);
+                let first = &mut dom.pending_resources[0];
                 let State::Ready(_, Some(loaded)) =
                     std::mem::replace(&mut first.request.state, State::Reading(rx))
                 else {

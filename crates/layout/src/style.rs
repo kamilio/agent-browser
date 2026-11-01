@@ -643,7 +643,7 @@ pub(crate) fn compute_layout_styles(
     viewport_w: f32,
     viewport_h: f32,
 ) -> (BTreeMap<NodeId, ComputedStyle>, BTreeSet<String>, StylesheetIndex) {
-    let rules = parse_document_sheets(stylesheet_texts(tree, root), viewport_w, viewport_h, coarse_pointer(tree));
+    let rules = parse_document_sheets(stylesheet_texts(tree, root, viewport_w, viewport_h), viewport_w, viewport_h, coarse_pointer(tree));
     let mut metadata = BTreeSet::new();
     for rule in &rules {
         if rule.selector.contains('[')
@@ -716,7 +716,7 @@ impl FocusStyles {
         height: f32,
     ) -> bool {
         let media = (width.to_bits(), height.to_bits(), coarse_pointer(tree));
-        let sheets: Vec<_> = stylesheet_texts(tree, tree.root()).collect();
+        let sheets: Vec<_> = stylesheet_texts(tree, tree.root(), width, height).collect();
         if self.media != media
             || !sheets
                 .iter()
@@ -811,16 +811,26 @@ fn rendered_for_focus(
     inherited.is_some_and(|style| style.visibility == Visibility::Visible)
 }
 
-fn stylesheet_texts(tree: &DocumentTree, document: NodeId) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
-    tree.style_elements_in(document).into_iter().filter_map(|id| {
+fn stylesheet_texts(tree: &DocumentTree, document: NodeId, width: f32, height: f32) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
+    tree.stylesheet_owners_in(document).into_iter().filter_map(move |id| {
         let style = tree.get(id).ok()?;
+        if style.attribute_index_ns(None, "media").is_some_and(|i| {
+            let media = style.attributes[i].1.trim();
+            !media.is_empty() && !evaluate_media_query_with_pointer(media, width, height, coarse_pointer(tree))
+        }) { return None; }
+        let linked = style.tag_name == "link";
+        if linked && tree.is_shadow_child(id) { return None; }
         let mut p = style.parent;
         while let Some(parent) = p {
+            if linked && tree.is_shadow_child(parent) { return None; }
             let node = tree.get(parent).ok()?;
             if node.tag_name.eq_ignore_ascii_case("noscript") {
                 return None;
             }
             p = node.parent;
+        }
+        if linked {
+            return tree.linked_stylesheet(id).map(std::borrow::Cow::Borrowed);
         }
         if let [child] = style.children.as_slice()
             && let Ok(text) = tree.get(*child)

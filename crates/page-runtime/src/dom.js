@@ -1842,6 +1842,7 @@
         }
         return new (host.rectInterfaces(doc).DOMRect)(x, y, width, height);
     }
+    const writeAttribute = host.setAttr, toDOMString = String;
     class Element extends Node {
         get tagName() { return this.nodeName; }
         get prefix() { return host.getContent(this[ID], 'prefix') || null; }
@@ -2067,12 +2068,12 @@
             return val === undefined ? null : val;
         }
         setAttribute(name, value) {
-            const k = typeof name === 'string' ? name : String(name);
-            const v = typeof value === 'string' ? value : String(value);
+            const k = typeof name === 'string' ? name : toDOMString(name);
+            const v = typeof value === 'string' ? value : toDOMString(value);
             const observed = host.hasMutationObservers;
             const typeChange = k.length === 4 && this instanceof HTMLInputElement && k.toLowerCase() === 'type';
             const oldValue = typeChange || observed ? this.getAttribute(k) : null;
-            const hasPolicy = host.setAttr(this[ID], k, v);
+            const hasPolicy = writeAttribute(this[ID], k, v);
             if (typeChange) inputTypeChanged(this, oldValue, v);
             if (!observed && hasPolicy == null) return;
             const lower = k.toLowerCase();
@@ -4275,6 +4276,8 @@
     }
     class HTMLLinkElement extends HTMLElement {
         constructor() { return constructCustom(new.target, HTMLLinkElement); }
+        get media() { return this.getAttribute('media') ?? ''; }
+        set media(value) { this.setAttribute('media', value); }
     }
     function setShadowOwner(node, root) {
         if (!node || typeof node !== 'object') return;
@@ -4444,7 +4447,8 @@
         Object.defineProperty(proto, 'replaceChildren', {value: replaceChildren, writable: true, configurable: true, enumerable: true});
 
     function queueLinkLoad(link) {
-        if (link._linkLoaded) return;
+        // Stylesheets dispatch their own completion event after the response is checked.
+        if (link._linkLoaded || /(?:^|[ \t\r\n\f])stylesheet(?:$|[ \t\r\n\f])/i.test(host.getAttr(link[ID], 'rel') ?? '')) return;
         link._linkLoaded = true;
         Promise.resolve().then(() => link.dispatchEvent(new Event('load')));
     }

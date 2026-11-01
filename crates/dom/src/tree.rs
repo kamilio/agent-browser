@@ -324,6 +324,30 @@ impl DocumentNode {
             .map(|i| self.attributes[i].1.as_str())
     }
 
+    /// An HTML link that requests a persistent or preferred stylesheet.
+    pub fn stylesheet_href(&self) -> Option<&str> {
+        if self.tag_name != "link" || !self.is_html_element() {
+            return None;
+        }
+        let rel = self.input_attribute("rel")?;
+        if !rel
+            .split_ascii_whitespace()
+            .any(|t| t.eq_ignore_ascii_case("stylesheet"))
+            || rel
+                .split_ascii_whitespace()
+                .any(|t| t.eq_ignore_ascii_case("alternate"))
+            || self.input_attribute("disabled").is_some()
+            || self
+                .input_attribute("type")
+                .is_some_and(|t| !t.is_empty() && !t.eq_ignore_ascii_case("text/css"))
+        {
+            return None;
+        }
+        self.input_attribute("href")
+            .map(str::trim)
+            .filter(|href| !href.is_empty())
+    }
+
     /// HTML script src, or SVG href with the legacy XLink fallback.
     pub fn script_src(&self) -> Option<&str> {
         let index = match self.namespace_uri.as_deref() {
@@ -498,6 +522,7 @@ pub struct DocumentTree {
     observed_attribute_lists: BTreeMap<NodeId, ObservedAttributes>,
     html_bases: Vec<NodeId>,
     style_nodes: Vec<NodeId>,
+    linked_styles: BTreeMap<NodeId, (NodeId, String)>,
     text_code_units: usize,
     revision: u64,
     active_element: Option<NodeId>,
@@ -612,6 +637,7 @@ impl DocumentTree {
             observed_attribute_lists: BTreeMap::new(),
             html_bases: Vec::new(),
             style_nodes: Vec::new(),
+            linked_styles: BTreeMap::new(),
             text_code_units: 0,
             revision: 0,
             active_element: None,
@@ -657,12 +683,51 @@ impl DocumentTree {
     }
 
     pub fn style_elements_in(&self, document: NodeId) -> Vec<NodeId> {
+        self.stylesheet_nodes(document, false)
+    }
+
+    #[inline]
+    pub fn has_stylesheet_nodes(&self) -> bool {
+        !self.style_nodes.is_empty()
+    }
+
+    pub fn stylesheet_owners_in(&self, document: NodeId) -> Vec<NodeId> {
+        self.stylesheet_nodes(document, true)
+    }
+
+    pub fn linked_stylesheet(&self, id: NodeId) -> Option<&str> {
+        self.linked_styles.get(&id).map(|(_, text)| text.as_str())
+    }
+
+    pub fn set_linked_stylesheet(&mut self, id: NodeId, text: Option<String>) {
+        if let Some((_, old)) = self.linked_styles.remove(&id) {
+            self.text_code_units -= utf16_code_units(&old);
+            self.revision += 1;
+        }
+        if let Some(text) = text {
+            let units = utf16_code_units(&text);
+            if units <= self.limits.max_text_code_units - self.text_code_units {
+                self.linked_styles
+                    .insert(id, (self.node_document(id), text));
+                self.text_code_units += units;
+                self.revision += 1;
+            }
+        }
+    }
+
+    fn stylesheet_nodes(&self, document: NodeId, include_links: bool) -> Vec<NodeId> {
         let mut ids: Vec<_> = self
             .style_nodes
             .iter()
             .copied()
             .filter(|&id| {
-                self.get(id).is_ok_and(|n| n.qualified_name() == "style")
+                let inline = self.get(id).is_ok_and(|n| n.qualified_name() == "style");
+                (inline
+                    || include_links
+                        && self
+                            .linked_styles
+                            .get(&id)
+                            .is_some_and(|(doc, _)| *doc == document))
                     && self.contains(document, id)
             })
             .collect();
@@ -778,6 +843,7 @@ impl DocumentTree {
         self.script_starts.clear();
         self.html_bases.clear();
         self.style_nodes.clear();
+        self.linked_styles.clear();
         self.text_code_units = 0;
         self.active_element = None;
         self.hovered_element = None;
@@ -1160,7 +1226,10 @@ impl DocumentTree {
         };
         if tag_name == "base" && namespace_uri.as_deref() == Some(HTML_NAMESPACE) {
             self.html_bases.push(id);
-        } else if kind == NodeKind::Element && tag_name == "style" {
+        } else if kind == NodeKind::Element
+            && (tag_name == "style"
+                || tag_name == "link" && namespace_uri.as_deref() == Some(HTML_NAMESPACE))
+        {
             self.style_nodes.push(id);
         }
         let html = if doc == self.root {
@@ -1961,24 +2030,25 @@ impl DocumentTree {
                 "Invalid attribute name: {name:?}"
             )));
         }
+        // Normalize a name lookup once, whether the attribute already exists or not.
+        let lower;
+        let name = if lookup == AttributeMatch::Name && name.bytes().any(|b| b.is_ascii_uppercase())
+            && node.in_html_document && node.is_html_element()
+        {
+            lower = name.to_ascii_lowercase();
+            &lower
+        } else {
+            name
+        };
         let index = if lookup == AttributeMatch::Name {
-            node.attribute_index(name)
+            node.attributes.iter().position(|(key, _)| key == name)
         } else {
             node.attribute_index_ns(namespace, local_name)
         };
         let normalized;
         let stored_name = match (lookup, index) {
-            (AttributeMatch::ReplaceNode, _) => name,
-            (_, Some(i)) if node.attributes[i].0 != name => {
+            (AttributeMatch::Namespace, Some(i)) if node.attributes[i].0 != name => {
                 normalized = node.attributes[i].0.clone();
-                &normalized
-            }
-            (AttributeMatch::Name, None)
-                if node.in_html_document
-                    && node.is_html_element()
-                    && name.bytes().any(|b| b.is_ascii_uppercase()) =>
-            {
-                normalized = name.to_ascii_lowercase();
                 &normalized
             }
             _ => name,

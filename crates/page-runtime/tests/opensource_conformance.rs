@@ -581,6 +581,12 @@ fn vite_es_module_preload_css_link_onload_and_vue_router_hash_conformance() {
         None,
         Duration::from_secs(5),
         |p| {
+            for (name, css) in [("ui", "#app{width:311px}"), ("login", "#app{height:73px}")] {
+                p.register_virtual_response_with_headers(
+                    &format!("/fe-static/css/{name}.css"), 200,
+                    vec![("Content-Type".into(), "text/css".into())], css,
+                )?;
+            }
             p.register_module(
                 "https://zoom.example/fe-static/js/runtime-helpers.js",
                 r#"
@@ -599,7 +605,7 @@ fn vite_es_module_preload_css_link_onload_and_vue_router_hash_conformance() {
                             document.head.appendChild(link);
                             if (isCss) {
                                 return new Promise((resolve, reject) => {
-                                    link.addEventListener('load', resolve);
+                                    link.addEventListener('load', () => { link.dataset.loaded = 'yes'; resolve(); });
                                     link.addEventListener('error', () => reject(new Error('CSS load failed')));
                                 });
                             }
@@ -647,7 +653,8 @@ fn vite_es_module_preload_css_link_onload_and_vue_router_hash_conformance() {
                 route: document.querySelector('#app p')?.getAttribute('data-route'),
                 pageType: document.querySelector('#app p')?.getAttribute('data-page'),
                 hasEmailInput: !!document.getElementById('email'),
-                cssLinksLoaded: document.querySelectorAll('head link[rel="stylesheet"]').length,
+                cssLinksLoaded: document.querySelectorAll('head link[data-loaded=yes]').length,
+                appSize: [document.getElementById('app').offsetWidth, document.getElementById('app').offsetHeight],
                 visibleText: document.body.innerText
             })"#,
             "verify-vite-spa.js",
@@ -665,7 +672,8 @@ fn vite_es_module_preload_css_link_onload_and_vue_router_hash_conformance() {
             && res.contains(r##""route":"#/login""##)
             && res.contains(r#""pageType":"Login""#)
             && res.contains(r#""hasEmailInput":true"#)
-            && res.contains(r#""cssLinksLoaded":2"#),
+            && res.contains(r#""cssLinksLoaded":2"#)
+            && res.contains(r#""appSize":[311,73]"#),
         "Unexpected Vite SPA result: {res}"
     );
 }

@@ -437,8 +437,25 @@ impl PageRuntime {
             },
         }
 
-        let (scripts, mut pending_body, mut policies) = page.with_dom_mut(|dom| {
-            let mut policies = VecDeque::new();
+        enum ParserStep {
+            Policy(String),
+            Stylesheet(NodeId),
+        }
+        let style_deadline = Instant::now() + timeout.min(Duration::from_millis(900));
+        let apply_step = |page: &mut Self, step| -> Result<(), RuntimeError> {
+            match step {
+                ParserStep::Policy(value) => page.update_csp(|csp| csp.add_policy(&value)),
+                ParserStep::Stylesheet(id) => page.with_dom_mut(|dom| {
+                    dom.load_linked_style(
+                        id,
+                        limits.source_bytes,
+                        Some(style_deadline.saturating_duration_since(Instant::now())),
+                    )
+                }),
+            }
+        };
+        let (scripts, mut pending_body, mut steps) = page.with_dom_mut(|dom| {
+            let mut steps = VecDeque::new();
             let tree = &mut dom.tree;
             let mut sync_list = Vec::new();
             let mut defer_list = Vec::new();
@@ -458,8 +475,15 @@ impl PageRuntime {
                 if let Ok(node) = tree.get(id) {
                     if node.tag_name == "meta" {
                         if let Some(content) = node.get_attribute("content") {
-                            policies.push_back((sync_list.len(), content.to_owned()));
+                            steps.push_back((
+                                sync_list.len(),
+                                ParserStep::Policy(content.to_owned()),
+                            ));
                         }
+                        continue;
+                    }
+                    if node.tag_name == "link" {
+                        steps.push_back((sync_list.len(), ParserStep::Stylesheet(id)));
                         continue;
                     }
                     let attr = |name| {
@@ -510,7 +534,7 @@ impl PageRuntime {
             }
             let pending_body = body.map(|id| (body_at.unwrap_or(sync_list.len()), id));
             sync_list.extend(defer_list);
-            (sync_list, pending_body, policies)
+            (sync_list, pending_body, steps)
         })?;
 
         // Classic and deferred scripts run in different orders. Bind each debug
@@ -565,9 +589,8 @@ impl PageRuntime {
             )
         };
         for (idx, item) in scripts.into_iter().enumerate() {
-            while policies.front().is_some_and(|(at, _)| *at <= idx) {
-                let (_, value) = policies.pop_front().unwrap();
-                page.update_csp(|csp| csp.add_policy(&value))?;
+            while steps.front().is_some_and(|(at, _)| *at <= idx) {
+                apply_step(&mut page, steps.pop_front().unwrap().1)?;
             }
             if let Some((_, body)) = pending_body.take_if(|(at, _)| *at == idx) {
                 install_body_handlers(&mut page, body)?;
@@ -806,8 +829,8 @@ impl PageRuntime {
         }
 
         // Live script budgets may stop execution, but the document was still parsed.
-        for (_, value) in policies {
-            page.update_csp(|csp| csp.add_policy(&value))?;
+        for (_, step) in steps {
+            apply_step(&mut page, step)?;
         }
 
         if let Some((_, body)) = pending_body {
@@ -836,8 +859,9 @@ impl PageRuntime {
             return Err(err);
         }
         if page.with_dom_mut(|dom| {
-            dom.load_waiting_for_scripts = !dom.pending_scripts.is_empty();
-            !dom.load_waiting_for_scripts
+            dom.load_waiting_for_resources =
+                !dom.pending_resources.is_empty() || !dom.style_events.is_empty();
+            !dom.load_waiting_for_resources
         })? && let Err(err) = page.dispatch_event(EventTargetId::Window, "load", false, false, lifecycle_timeout)
             && !is_live_socket
         {
@@ -2036,51 +2060,73 @@ impl PageRuntime {
             }
             let script = {
                 let mut state = dom.borrow_mut();
-                if state.pending_scripts.is_empty() {
+                if state.pending_resources.is_empty() {
                     None
                 } else {
-                    state.next_script(self.limits.source_bytes)
+                    state.next_resource(self.limits.source_bytes)
                 }
             };
-            if let Some((id, kind, loaded)) = script {
+            if let Some((id, document, kind, loaded)) = script {
                 fired += 1;
-                let event = if let Some(script) = loaded {
-                    match kind {
-                        dom_bridge::PreparedKind::Classic => {
-                            let errors = if script.muted {
-                                ScriptErrors::Muted
-                            } else {
-                                ScriptErrors::Report
-                            };
-                            self.execute(
-                                &script.code,
-                                &script.url,
-                                errors,
-                                Some((id, &script.fetch_options)),
-                            )?;
+                use dom_bridge::PreparedKind::*;
+                let event = match (kind, loaded) {
+                    (CancelledStylesheet, _) => continue,
+                    (Stylesheet, sheet) => {
+                        dom.borrow_mut().finish_linked_style(id, document, sheet);
+                        continue;
+                    }
+                    (_, None) => "error",
+                    (Classic, Some(script)) => {
+                        let errors = if script.muted {
+                            ScriptErrors::Muted
+                        } else {
+                            ScriptErrors::Report
+                        };
+                        self.execute(
+                            &script.code,
+                            &script.url,
+                            errors,
+                            Some((id, &script.fetch_options)),
+                        )?;
+                        "load"
+                    }
+                    (ExternalModule | InlineModule, Some(script)) => {
+                        if !self.execute_module_internal(
+                            &script.code,
+                            &script.url,
+                            Some(script.fetch_options),
+                        )? {
+                            "error"
+                        } else if kind == InlineModule {
+                            continue;
+                        } else {
                             "load"
                         }
-                        dom_bridge::PreparedKind::ExternalModule | dom_bridge::PreparedKind::InlineModule => {
-                            if !self.execute_module_internal(&script.code, &script.url, Some(script.fetch_options))? {
-                                "error"
-                            } else if kind == dom_bridge::PreparedKind::InlineModule {
-                                continue;
-                            } else {
-                                "load"
-                            }
-                        }
                     }
-                } else {
-                    "error"
                 };
                 self.execute_host_dispatch(EventTargetId::Node(id), event, false, false)?;
                 self.drain_jobs(engine)?;
                 continue;
             }
+            let style = dom.borrow_mut().style_events.pop_front();
+            if let Some((id, doc, loaded)) = style {
+                fired += 1;
+                if dom.borrow().tree.contains(doc, id)
+                    && dom.borrow().active_event_target(EventTargetId::Node(id))
+                {
+                    self.execute_host_dispatch(
+                        EventTargetId::Node(id),
+                        if loaded { "load" } else { "error" },
+                        false,
+                        false,
+                    )?;
+                }
+                continue;
+            }
             let load = {
                 let mut state = dom.borrow_mut();
-                state.pending_scripts.is_empty()
-                    && std::mem::take(&mut state.load_waiting_for_scripts)
+                state.pending_resources.is_empty()
+                    && std::mem::take(&mut state.load_waiting_for_resources)
             };
             if load {
                 self.execute_host_dispatch(EventTargetId::Window, "load", false, false)?;

@@ -102,8 +102,8 @@ fn static_request(url: &str) -> Result<(&str, u16), Box<dyn Error>> {
     Ok((path, status))
 }
 
-// The native rasterizer consumes inline styles and data-URL images. Fetch
-// fixtures alone cannot make it paint a linked sheet or an external image.
+// A crash pass requires painting every dependency. Linked sheets may themselves
+// reference fonts or images that the offline rasterizer cannot load.
 fn check_paint_resources(tree: &agent_browser_dom::DocumentTree) -> Result<(), Box<dyn Error>> {
     if let Some(id) = DocumentQueries::query_selector(
         tree,
@@ -185,6 +185,34 @@ fn run(
             None
         };
         let mut page_resources = Vec::new();
+        for id in DocumentQueries::get_elements_by_tag_name(&tree, tree.root(), "link")? {
+            let Some(href) = tree.get(id)?.stylesheet_href() else {
+                continue;
+            };
+            let Ok(sheet) = ada_url::Url::parse(href, Some(base.href())) else {
+                continue;
+            };
+            if sheet.origin().as_str() != "http://web-platform.test" {
+                continue;
+            }
+            let address = sheet.href().split('#').next().unwrap();
+            if resources
+                .iter()
+                .chain(&page_resources)
+                .any(|(url, _, _)| url == address || address.strip_prefix("http://web-platform.test") == Some(url.as_str()))
+            {
+                continue;
+            }
+            let (_, status) = static_request(address)?;
+            let path = root.join(sheet.pathname().trim_start_matches('/'));
+            if path.is_file() {
+                page_resources.push((
+                    address.to_owned(),
+                    status,
+                    fs::read(static_file(root, &path)?)?,
+                ));
+            }
+        }
         let mut scripts = Vec::new();
         for id in script_ids {
             let Some(src) = tree.get(id)?.script_src() else {
@@ -539,7 +567,7 @@ fn status_pipeline_preserves_the_resource_and_rejects_other_transformations() {
 
 #[test]
 fn a_resource_inserted_at_the_last_crash_frame_cannot_be_skipped() {
-    let result = run_page(
+    let run = |resources: &[(String, u16, Vec<u8>)]| run_page(
         "late-style-crash.html",
         "<!doctype html><body></body>",
         Some(
@@ -553,9 +581,11 @@ fn a_resource_inserted_at_the_last_crash_frame_cannot_be_skipped() {
         ),
         "UTF-8",
         "",
-        [].iter(),
+        resources.iter(),
         &[],
         Duration::from_secs(1),
     );
-    assert!(result.unwrap_err().to_string().contains("/late.css"));
+    assert!(!run(&[]).unwrap());
+    let error = run(&[("/late.css".into(), 200, b"body{color:red}".to_vec())]).unwrap_err();
+    assert!(error.to_string().contains("/late.css"));
 }

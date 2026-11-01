@@ -204,6 +204,22 @@ impl ContentSecurityPolicy {
         Ok(())
     }
 
+    pub fn allows_stylesheet(
+        &self,
+        document: &ParsedUrl,
+        target: &ParsedUrl,
+        nonce: Option<&str>,
+    ) -> bool {
+        self.policies.iter().all(|p| {
+            p.effective_sources("style-src-elem").is_none_or(|sources| {
+                matches_nonce(sources, nonce)
+                    || sources
+                        .iter()
+                        .any(|expr| matches_single_source(expr, document, target))
+            })
+        })
+    }
+
     pub fn allows_connect_url(
         &self,
         document_url: &ParsedUrl,
@@ -272,6 +288,7 @@ impl SinglePolicy {
             .get(directive)
             .or_else(|| match directive {
                 "script-src-elem" | "script-src-attr" => self.directives.get("script-src"),
+                "style-src-elem" => self.directives.get("style-src"),
                 _ => None,
             })
             .or_else(|| self.directives.get("default-src"))

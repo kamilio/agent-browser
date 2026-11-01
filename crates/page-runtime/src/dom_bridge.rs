@@ -275,8 +275,9 @@ pub struct DomState {
     cross_origin_redirects: std::collections::HashSet<String>,
     pub(crate) unstarted_scripts: HashSet<NodeId>,
     upgrade_tags: HashSet<String>,
-    pub(crate) pending_scripts: Vec<inserted_scripts::PendingScript>,
-    pub(crate) load_waiting_for_scripts: bool,
+    pub(crate) style_events: std::collections::VecDeque<(NodeId, NodeId, bool)>,
+    pub(crate) pending_resources: Vec<inserted_scripts::PendingResource>,
+    pub(crate) load_waiting_for_resources: bool,
     pub(crate) current_script: Option<NodeId>,
     frame_script_stack: Vec<(NodeId, NodeId)>,
     pub(crate) inline_script_positions: Vec<(usize, (usize, usize))>,
@@ -479,8 +480,9 @@ impl DomState {
             cross_origin_redirects: Default::default(),
             unstarted_scripts: HashSet::new(),
             upgrade_tags: HashSet::new(),
-            pending_scripts: Vec::new(),
-            load_waiting_for_scripts: false,
+            style_events: Default::default(),
+            pending_resources: Vec::new(),
+            load_waiting_for_resources: false,
             current_script: None,
             frame_script_stack: Vec::new(),
             inline_script_positions: Vec::new(),
@@ -655,8 +657,9 @@ impl DomState {
         self.scoped_imports.clear();
         self.module_bases.clear();
         self.unstarted_scripts.clear();
-        self.pending_scripts.clear();
-        self.load_waiting_for_scripts = false;
+        self.pending_resources.clear();
+        self.style_events.clear();
+        self.load_waiting_for_resources = false;
         self.inline_script_positions.clear();
         self.frame_script_stack.clear();
         self.blob_urls.clear();
@@ -1932,7 +1935,7 @@ fn child_mutation_work(
     };
     if (pending_scripts
         || can_upgrade(node)
-        || node.tag_name == "iframe"
+        || matches!(node.tag_name.as_str(), "iframe" | "link")
         || !node.children.is_empty())
         && (removing || dom.tree.contains(dom.tree.node_document(pid), pid))
     {
@@ -1944,7 +1947,9 @@ fn child_mutation_work(
             }
             if node.tag_name == "iframe" && node.is_html_element() {
                 frames.push(node.id.0);
-            } else if pending_scripts && dom.unstarted_scripts.contains(&node.id) {
+            } else if !removing && node.stylesheet_href().is_some()
+                || pending_scripts && dom.unstarted_scripts.contains(&node.id)
+            {
                 scripts.push(node.id.0);
             }
             stack.extend(node.children.iter().rev().copied());
@@ -2017,23 +2022,10 @@ fn parse_frame<'js>(
             policy.add_policy_header(value);
         }
     }
-    let (doc, parser) = if scripting {
-        dom.tree
-            .start_frame_parser(markup, url)
-            .map_err(|e| throw_dom_err(ctx, e))?
-    } else {
-        let (doc, steps) = dom
-            .tree
-            .parse_frame_html(&markup, url, false)
-            .map_err(|e| throw_dom_err(ctx, e))?;
-        for id in steps {
-            let node = dom.tree.get(id).map_err(|e| throw_dom_err(ctx, e))?;
-            if node.tag_name == "meta" {
-                policy.add_policy(node.get_attribute("content").unwrap_or(""));
-            }
-        }
-        (doc, None)
-    };
+    let (doc, parser) = dom
+        .tree
+        .start_frame_parser_with_scripting(markup, url, scripting)
+        .map_err(|e| throw_dom_err(ctx, e))?;
     if let Some(owner) = inherited_from
         && matches!(
             url.split(['?', '#']).next(),
@@ -2054,6 +2046,7 @@ fn parse_frame<'js>(
     };
     drop(dom);
     let state = state.clone();
+    let parse_deadline = std::time::Instant::now() + std::time::Duration::from_millis(900);
     let filename = std::ffi::CString::new(url)?;
     let run = Function::new(
         ctx.clone(),
@@ -2065,6 +2058,10 @@ fn parse_frame<'js>(
                 .map_err(|e| throw_dom_err(&ctx, e))?
             {
                 let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                if node.tag_name == "link" {
+                    dom.load_linked_style(id, source_limit, Some(parse_deadline.saturating_duration_since(std::time::Instant::now())));
+                    continue;
+                }
                 if node.tag_name == "meta" {
                     let value = node.get_attribute("content").unwrap_or("").to_owned();
                     let policy = dom.frame_policies.entry(doc).or_default();
@@ -2082,7 +2079,7 @@ fn parse_frame<'js>(
                     }
                     continue;
                 }
-                if !dom.tree.contains(doc, id)
+                if !scripting || !dom.tree.contains(doc, id)
                     || crate::script_kind(node) != Some(crate::ScriptKind::Classic)
                     || crate::skip_classic_script(node)
                 {
@@ -3465,6 +3462,14 @@ pub fn install_dom_bindings<'js>(
                     for raw in scripts {
                         let id = NodeId(raw);
                         let mut dom = st.borrow_mut();
+                        if dom
+                            .tree
+                            .get(id)
+                            .is_ok_and(|node| node.tag_name == "link" && node.is_html_element())
+                        {
+                            dom.load_linked_style(id, source_limit, None);
+                            continue;
+                        }
                         if !dom.unstarted_scripts.contains(&id) {
                             continue;
                         }
@@ -3724,6 +3729,7 @@ pub fn install_dom_bindings<'js>(
                         false,
                     )?;
                     dom.attribute_written(previous, NodeId(id as u64), name);
+                    dom.style_attribute_changed(NodeId(id as u64), name, source_limit);
                     // Ordinary attributes finish in the tree. Only handlers and source
                     // attributes need JS steps after the write.
                     let reaction = name.as_bytes().get(..2).is_some_and(|p| p.eq_ignore_ascii_case(b"on"))
@@ -3751,6 +3757,7 @@ pub fn install_dom_bindings<'js>(
                         .map_err(|e| throw_dom_err(&ctx, e))?
                     {
                         dom.attribute_written(previous, NodeId(id as u64), &name);
+                        dom.style_attribute_changed(NodeId(id as u64), &name, source_limit);
                     }
                     Ok(())
                 },
@@ -3793,7 +3800,7 @@ pub fn install_dom_bindings<'js>(
                     let ns = namespace.as_deref();
                     // Let the setter skip the reporting bridge entirely on pages without policy.
                     let has_policy = !dom.csp.is_empty() || !dom.frame_policies.is_empty();
-                    match op.as_str() {
+                    let result = match op.as_str() {
                         "get" => {
                             let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
                             node.attribute_index_ns(ns, &name)
@@ -3816,7 +3823,11 @@ pub fn install_dom_bindings<'js>(
                             &ctx,
                             "Unknown namespace attribute operation",
                         )),
+                    }?;
+                    if ns.is_none() && op != "get" {
+                        dom.style_attribute_changed(id, &name, source_limit);
                     }
+                    Ok::<_, JsError>(result)
                 },
             )?,
         )?;
