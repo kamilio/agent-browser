@@ -317,6 +317,7 @@ pub struct DomState {
     pub audio_hub: ParticipantAudioHub,
     pub max_wasm_memory_pages: u32,
     pub live_socket_enabled: bool,
+    screen: agent_browser_layout::ScreenMetrics,
     pub viewport_width: f32,
     pub viewport_height: f32,
     pub evaluated_modules: std::collections::BTreeSet<String>,
@@ -528,6 +529,7 @@ impl DomState {
             audio_hub: ParticipantAudioHub::new(16_000),
             max_wasm_memory_pages: DEFAULT_MAX_WASM_MEMORY_PAGES,
             live_socket_enabled: false,
+            screen: agent_browser_layout::ScreenMetrics::new(1280., 720., 1.),
             viewport_width: 1280.0,
             viewport_height: 720.0,
             evaluated_modules: std::collections::BTreeSet::new(),
@@ -625,7 +627,7 @@ impl DomState {
                 }
                 let width = (r.width - s.padding.horizontal() - s.border.horizontal()).max(0.);
                 let height = (r.height - s.padding.vertical() - s.border.vertical()).max(0.);
-                let layout = LayoutTree::compute_document(&self.tree, child, width, height);
+                let layout = LayoutTree::compute_document_on_screen(&self.tree, child, width, height, self.screen);
                 self.frame_layouts.insert(child, layout);
             }
         }
@@ -651,7 +653,7 @@ impl DomState {
         };
         if needs_recompute {
             self.inline_edit = None;
-            let computed = LayoutTree::compute(&self.tree, width, height);
+            let computed = LayoutTree::compute_document_on_screen(&self.tree, self.tree.root(), width, height, self.screen);
             self.cached_layout = Some((rev, vw_bits, vh_bits, computed));
         }
         &self.cached_layout.as_ref().unwrap().3
@@ -1178,11 +1180,12 @@ impl DomState {
                         _ => false,
                     }
             })
-            && self.focus_styles.is_rendered(
+            && self.focus_styles.is_rendered_on_screen(
                 &self.tree,
                 id,
                 self.viewport_width,
                 self.viewport_height,
+                self.screen,
             )
         {
             return Ok(None);
@@ -2762,18 +2765,21 @@ pub fn install_dom_bindings<'js>(
             },
         )?,
     )?;
+    let st = state.clone();
     host.set(
         "matchMedia",
         Function::new(
             ctx.clone(),
-            |query: String, width: f64, height: f64, coarse: bool| {
+            move |query: String, width: f64, height: f64, coarse: bool| {
+                let screen = st.borrow().screen;
                 let viewport = agent_browser_layout::MediaViewport {
                     width: width as f32,
                     height: height as f32,
+                    device_pixel_ratio: screen.pixel_ratio,
                     ..Default::default()
                 };
                 let (queries, matched) =
-                    agent_browser_layout::media::parse(&query, Some((&viewport, coarse)));
+                    agent_browser_layout::media::parse_on_screen(&query, Some((&viewport, coarse)), (screen.width, screen.height));
                 rquickjs::convert::List((queries.join(", "), matched))
             },
         )?,
@@ -6247,8 +6253,14 @@ pub fn install_dom_bindings<'js>(
             "setViewportSize",
             Function::new(
                 ctx.clone(),
-                move |_ctx: Ctx<'_>, w: f64, h: f64| -> JsResult<()> {
+                move |w: f64, h: f64, sw: f64, sh: f64, dpr: f64| -> JsResult<()> {
                     let mut dom = st.borrow_mut();
+                    let screen = agent_browser_layout::ScreenMetrics::new(sw as f32, sh as f32, dpr as f32);
+                    if dom.screen != screen {
+                        dom.screen = screen;
+                        dom.cached_layout = None;
+                        dom.frame_layout_key = None;
+                    }
                     dom.resize_revision = None;
                     dom.media_revision = None;
                     dom.focus_checked_revision = None;

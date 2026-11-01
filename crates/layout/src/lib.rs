@@ -2612,6 +2612,20 @@ pub fn parse_css_font_shorthand(source: &str) -> Option<CssFontShorthand> {
     })
 }
 
+/// Screen dimensions in CSS pixels, shared by the top page and its child viewports.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScreenMetrics {
+    pub width: f32,
+    pub height: f32,
+    pub pixel_ratio: f32,
+}
+
+impl ScreenMetrics {
+    pub fn new(width: f32, height: f32, pixel_ratio: f32) -> Self {
+        Self { width, height, pixel_ratio }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct MediaViewport {
     pub width: f32,
@@ -2638,7 +2652,7 @@ impl Default for MediaViewport {
 /// `orientation`, `prefers-color-scheme`, `prefers-reduced-motion`, and `color`/`monochrome`,
 /// mirroring `src/css-media.ts`.
 pub fn evaluate_css_media_query(query: &str, viewport: &MediaViewport) -> bool {
-    media::matches(query, viewport, false)
+    media::matches(query, viewport, false, (viewport.width, viewport.height))
 }
 
 fn parse_media_length(s: &str) -> Option<f32> {

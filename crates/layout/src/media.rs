@@ -3,7 +3,12 @@ use crate::MediaViewport;
 
 /// Layout needs only a boolean; ordinary media types and single features don't
 /// need the serialized CSSOM list.
-pub(crate) fn matches(text: &str, viewport: &MediaViewport, coarse: bool) -> bool {
+pub(crate) fn matches(
+    text: &str,
+    viewport: &MediaViewport,
+    coarse: bool,
+    screen: (f32, f32),
+) -> bool {
     let text = text.trim();
     if text.is_empty() || text.eq_ignore_ascii_case("screen") || text.eq_ignore_ascii_case("all") {
         return true;
@@ -17,9 +22,9 @@ pub(crate) fn matches(text: &str, viewport: &MediaViewport, coarse: bool) -> boo
         })
         && !expr.contains("/*")
     {
-        return feature(expr.trim(), viewport, coarse) == Some(true);
+        return feature(expr.trim(), viewport, coarse, screen) == Some(true);
     }
-    parse(text, Some((viewport, coarse))).1
+    parse_on_screen(text, Some((viewport, coarse)), screen).1
 }
 
 pub fn parse_list(text: &str) -> Vec<String> {
@@ -27,10 +32,22 @@ pub fn parse_list(text: &str) -> Vec<String> {
 }
 
 pub fn parse(text: &str, viewport: Option<(&MediaViewport, bool)>) -> (Vec<String>, bool) {
+    parse_on_screen(
+        text,
+        viewport,
+        viewport.map_or((0., 0.), |(vp, _)| (vp.width, vp.height)),
+    )
+}
+
+pub fn parse_on_screen(
+    text: &str,
+    viewport: Option<(&MediaViewport, bool)>,
+    screen: (f32, f32),
+) -> (Vec<String>, bool) {
     let mut matched = false;
     let mut queries = Vec::new();
     branches(text, |words, invalid| {
-        let (css, value) = branch(words, invalid, viewport, 0);
+        let (css, value) = branch(words, invalid, viewport, screen, 0);
         queries.push(css);
         matched |= value == Some(true);
     });
@@ -134,6 +151,7 @@ fn branch(
     words: &[String],
     invalid: bool,
     viewport: Option<(&MediaViewport, bool)>,
+    screen: (f32, f32),
     depth: usize,
 ) -> (String, Option<bool>) {
     let mut value = Some(true);
@@ -228,11 +246,11 @@ fn branch(
                 let mut count = 0;
                 branches(inner, |words, invalid| {
                     count += 1;
-                    nested = branch(words, invalid, viewport, depth + 1).1;
+                    nested = branch(words, invalid, viewport, screen, depth + 1).1;
                 });
                 if count == 1 { nested } else { None }
             } else {
-                feature(&condition, vp, coarse)
+                feature(&condition, vp, coarse, screen)
             }
         });
         let or = op.as_deref() == Some("or");
@@ -261,7 +279,7 @@ fn branch(
     }
 }
 
-fn feature(expr: &str, vp: &MediaViewport, coarse: bool) -> Option<bool> {
+fn feature(expr: &str, vp: &MediaViewport, coarse: bool, screen: (f32, f32)) -> Option<bool> {
     let low = expr.to_ascii_lowercase();
     let (name, value) = low
         .split_once(':')
@@ -309,25 +327,17 @@ fn feature(expr: &str, vp: &MediaViewport, coarse: bool) -> Option<bool> {
                 .strip_prefix("min-")
                 .or_else(|| name.strip_prefix("max-"))
                 .unwrap_or(name);
-            let actual = match n {
-                "width" => vp.width,
-                "height" => vp.height,
-                "aspect-ratio" => vp.width / vp.height,
-                "resolution" => vp.device_pixel_ratio,
-                "color" => 8.,
-                "monochrome" | "color-index" => 0.,
-                _ if value.is_none() => return dimension_range(name, vp),
-                _ => return None,
+            let Some(actual) = numeric_feature(n, vp, screen) else {
+                return if value.is_none() {
+                    numeric_range(name, vp, screen)
+                } else {
+                    None
+                };
             };
             let Some(v) = value else {
                 return (n == name).then_some(actual != 0.);
             };
-            let target = match n {
-                "width" | "height" => crate::parse_media_length(v)?,
-                "aspect-ratio" => crate::parse_media_ratio(v)?,
-                "resolution" => crate::parse_media_resolution(v)?,
-                _ => v.parse::<i32>().ok()? as f32,
-            };
+            let target = numeric_value(n, v)?;
             return Some(if name.starts_with("min-") {
                 actual >= target
             } else if name.starts_with("max-") {
@@ -349,7 +359,31 @@ fn feature(expr: &str, vp: &MediaViewport, coarse: bool) -> Option<bool> {
     )
 }
 
-fn dimension_range(expr: &str, vp: &MediaViewport) -> Option<bool> {
+fn numeric_feature(name: &str, vp: &MediaViewport, screen: (f32, f32)) -> Option<f32> {
+    Some(match name {
+        "width" => vp.width,
+        "height" => vp.height,
+        "aspect-ratio" => vp.width / vp.height,
+        "device-width" => screen.0,
+        "device-height" => screen.1,
+        "device-aspect-ratio" => screen.0 / screen.1,
+        "resolution" => vp.device_pixel_ratio,
+        "color" => 8.,
+        "monochrome" | "color-index" => 0.,
+        _ => return None,
+    })
+}
+
+fn numeric_value(name: &str, value: &str) -> Option<f32> {
+    match name {
+        "width" | "height" | "device-width" | "device-height" => crate::parse_media_length(value),
+        "aspect-ratio" | "device-aspect-ratio" => crate::parse_media_ratio(value),
+        "resolution" => crate::parse_media_resolution(value),
+        _ => value.parse::<i32>().ok().map(|n| n as f32),
+    }
+}
+
+fn numeric_range(expr: &str, vp: &MediaViewport, screen: (f32, f32)) -> Option<bool> {
     fn split(s: &str) -> Option<(&str, &str, &str)> {
         let i = s.find(['<', '>', '='])?;
         let rest = &s[i..];
@@ -369,22 +403,18 @@ fn dimension_range(expr: &str, vp: &MediaViewport) -> Option<bool> {
             _ => a == b,
         }
     }
-    let dim = |s| match s {
-        "width" => Some(vp.width),
-        "height" => Some(vp.height),
-        _ => None,
-    };
     let (a, op, rest) = split(expr)?;
     if let Some((b, op2, c)) = split(rest) {
         if op.starts_with('=') || op.as_bytes()[0] != op2.as_bytes()[0] {
             return None;
         }
-        let actual = dim(b)?;
-        let (lower, upper) = (crate::parse_media_length(a)?, crate::parse_media_length(c)?);
+        let actual = numeric_feature(b, vp, screen)?;
+        let (lower, upper) = (numeric_value(b, a)?, numeric_value(b, c)?);
         Some(compare(lower, op, actual) && compare(actual, op2, upper))
-    } else if let Some(actual) = dim(a) {
-        Some(compare(actual, op, crate::parse_media_length(rest)?))
+    } else if let Some(actual) = numeric_feature(a, vp, screen) {
+        Some(compare(actual, op, numeric_value(a, rest)?))
     } else {
-        Some(compare(crate::parse_media_length(a)?, op, dim(rest)?))
+        let actual = numeric_feature(rest, vp, screen)?;
+        Some(compare(numeric_value(rest, a)?, op, actual))
     }
 }

@@ -69,6 +69,8 @@ struct CdpTargetEntry {
     last_timer_tick: std::time::Instant,
     viewport_width: f64,
     viewport_height: f64,
+    screen_width: f64,
+    screen_height: f64,
     device_scale_factor: f64,
     browser_zoom_factor: f64,
     emulation_scale: f64,
@@ -202,6 +204,8 @@ impl CdpTargetEntry {
             last_timer_tick: std::time::Instant::now(),
             viewport_width: init_vw,
             viewport_height: init_vh,
+            screen_width: init_vw,
+            screen_height: init_vh,
             device_scale_factor: 1.0,
             browser_zoom_factor: 1.0,
             emulation_scale: 1.0,
@@ -346,6 +350,7 @@ impl CdpTargetEntry {
     fn apply_viewport_metrics(&mut self, notify_resize: bool) {
         let w = self.viewport_width;
         let h = self.viewport_height;
+        let (sw, sh) = (self.screen_width, self.screen_height);
         let zoom = self.browser_zoom_factor.max(0.1);
         let css_w = w / zoom;
         let css_h = h / zoom;
@@ -353,7 +358,7 @@ impl CdpTargetEntry {
         let touch_enabled = self.touch_emulation_enabled;
         let max_tp = self.max_touch_points;
         let js = format!(
-            "(() => {{ globalThis.__browserZoomFactor = {zoom}; globalThis.innerWidth = {css_w}; globalThis.innerHeight = {css_h}; globalThis.outerWidth = {w}; globalThis.outerHeight = {h}; globalThis._screenWidth = {w}; globalThis._screenHeight = {h}; globalThis.devicePixelRatio = {dpr}; globalThis.__touchEmulationEnabled = {touch_enabled}; if (globalThis.navigator) {{ try {{ Object.defineProperty(globalThis.navigator, 'maxTouchPoints', {{ value: {max_tp}, configurable: true }}); }} catch (_) {{}} }} if (document.documentElement) {{ if ({touch_enabled}) document.documentElement.setAttribute('data-touch-emulation', 'true'); else document.documentElement.removeAttribute('data-touch-emulation'); }} if (typeof globalThis.__setViewportSize === 'function') {{ globalThis.__setViewportSize({css_w}, {css_h}); }} if ({notify_resize}) {{ window.dispatchEvent(new Event('resize')); }} }})()"
+            "(() => {{ globalThis.__browserZoomFactor = {zoom}; globalThis.innerWidth = {css_w}; globalThis.innerHeight = {css_h}; globalThis.outerWidth = {w}; globalThis.outerHeight = {h}; globalThis.__touchEmulationEnabled = {touch_enabled}; if (globalThis.navigator) {{ try {{ Object.defineProperty(globalThis.navigator, 'maxTouchPoints', {{ value: {max_tp}, configurable: true }}); }} catch (_) {{}} }} if (document.documentElement) {{ if ({touch_enabled}) document.documentElement.setAttribute('data-touch-emulation', 'true'); else document.documentElement.removeAttribute('data-touch-emulation'); }} if (typeof globalThis.__setViewportSize === 'function') {{ globalThis.__setViewportSize({css_w}, {css_h}, {sw}, {sh}, {dpr}); }} if ({notify_resize}) {{ window.dispatchEvent(new Event('resize')); }} }})()"
         );
         let _ = self.session.evaluate(&js);
     }
@@ -2690,6 +2695,8 @@ fn handle_cdp_ws_rpc(
                 if h > 0.0 {
                     target.viewport_height = h;
                 }
+                target.screen_width = extract_json_f64_field(payload_text, "screenWidth").filter(|v| *v > 0.).unwrap_or(target.viewport_width);
+                target.screen_height = extract_json_f64_field(payload_text, "screenHeight").filter(|v| *v > 0.).unwrap_or(target.viewport_height);
                 if dpr > 0.0 {
                     target.device_scale_factor = dpr;
                 }
@@ -4606,6 +4613,7 @@ fn prepend_cdp_init_scripts(target: &CdpTargetEntry, html: &str) -> String {
 fn cdp_init_script(target: &CdpTargetEntry) -> String {
     let w = target.viewport_width;
     let h = target.viewport_height;
+    let (sw, sh) = (target.screen_width, target.screen_height);
     let zoom = target.browser_zoom_factor.max(0.1);
     let css_w = w / zoom;
     let css_h = h / zoom;
@@ -4617,7 +4625,7 @@ fn cdp_init_script(target: &CdpTargetEntry) -> String {
     let mut preamble = format!(
         "(function(){{
 try {{ Object.defineProperty(navigator, 'language', {{ value: '{id_lang}', configurable: true }}); Object.defineProperty(navigator, 'languages', {{ value: Object.freeze([{id_langs_json}]), configurable: true }}); }} catch (_) {{}}
-globalThis.__browserZoomFactor = {zoom}; globalThis.innerWidth = {css_w}; globalThis.innerHeight = {css_h}; globalThis.outerWidth = {w}; globalThis.outerHeight = {h}; globalThis._screenWidth = {w}; globalThis._screenHeight = {h}; globalThis.devicePixelRatio = {dpr}; globalThis.__touchEmulationEnabled = {touch_enabled}; if (globalThis.navigator) {{ try {{ Object.defineProperty(globalThis.navigator, 'maxTouchPoints', {{ value: {max_tp}, configurable: true }}); }} catch (_) {{}} }} if (typeof globalThis.__setViewportSize === 'function') {{ globalThis.__setViewportSize({css_w}, {css_h}); }}
+globalThis.__browserZoomFactor = {zoom}; globalThis.innerWidth = {css_w}; globalThis.innerHeight = {css_h}; globalThis.outerWidth = {w}; globalThis.outerHeight = {h}; globalThis.__touchEmulationEnabled = {touch_enabled}; if (globalThis.navigator) {{ try {{ Object.defineProperty(globalThis.navigator, 'maxTouchPoints', {{ value: {max_tp}, configurable: true }}); }} catch (_) {{}} }} if (typeof globalThis.__setViewportSize === 'function') {{ globalThis.__setViewportSize({css_w}, {css_h}, {sw}, {sh}, {dpr}); }}
 "
     );
     if target.page_enabled {

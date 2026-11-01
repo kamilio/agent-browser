@@ -938,11 +938,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     if (typeof globalThis.devicePixelRatio !== 'number') globalThis.devicePixelRatio = 1;
     if (typeof globalThis.outerWidth !== 'number') globalThis.outerWidth = 1280;
     if (typeof globalThis.outerHeight !== 'number') globalThis.outerHeight = 720;
-    globalThis.screen = globalThis.screen || {
-        get width() { return Number(globalThis._screenWidth || Math.max(globalThis.innerWidth || 1280, globalThis.outerWidth || 1280)); },
-        set width(v) { globalThis._screenWidth = Number(v); },
-        get height() { return Number(globalThis._screenHeight || Math.max(globalThis.innerHeight || 720, globalThis.outerHeight || 720)); },
-        set height(v) { globalThis._screenHeight = Number(v); },
+    const makeScreen = () => ({
+        get width() { return host.viewport.screenWidth; },
+        get height() { return host.viewport.screenHeight; },
         get availWidth() { return this.width; },
         get availHeight() { return this.height; },
         availLeft: 0,
@@ -950,7 +948,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         colorDepth: 24,
         pixelDepth: 24,
         orientation: { type: 'landscape-primary', angle: 0, onchange: null, addEventListener() {}, removeEventListener() {} },
-    };
+    });
+    globalThis.screen = makeScreen();
     globalThis.navigator.userActivation = {
         get isActive() { return Boolean(globalThis.__userActivated); },
         get hasBeenActive() { return Boolean(globalThis.__userActivated); },
@@ -5332,10 +5331,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 }
                 coarse = Boolean(globalThis.__touchEmulationEnabled || pointerFromDocument);
             }
-            if (query.width !== vw || query.height !== vh || query.coarse !== coarse) {
+            if (query.width !== vw || query.height !== vh || query.coarse !== coarse || query.screenRevision !== host.viewport.screenRevision) {
                 const result = host.matchMedia(query.raw, vw, vh, coarse);
                 query.media = result[0]; query.matches = result[1];
-                query.width = vw; query.height = vh; query.coarse = coarse;
+                query.width = vw; query.height = vh; query.coarse = coarse; query.screenRevision = host.viewport.screenRevision;
             }
             if (!frame && !query.pointer) query.revision = host.viewport.revision;
             return query.matches;
@@ -5786,6 +5785,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         set(value) { Object.defineProperty(this, 'Window', {configurable:true, writable:true, value}); }
     });
     const frameViewportAccessors = Object.getOwnPropertyDescriptors({
+        get screen() { return frameOf(this).screen ??= makeScreen(); },
+        get devicePixelRatio() { return host.viewport.pixelRatio; },
+        set devicePixelRatio(value) { Object.defineProperty(this, 'devicePixelRatio', {value, configurable:true, enumerable:true, writable:true}); },
         get innerWidth() { return Math.round(host.frameViewport(frameOf(this).documentId)[0]); },
         set innerWidth(value) { Object.defineProperty(this, 'innerWidth', {value, configurable:true, enumerable:true, writable:true}); },
         get innerHeight() { return Math.round(host.frameViewport(frameOf(this).documentId)[1]); },

@@ -662,7 +662,7 @@ pub fn compute_styles_with_viewport(
     viewport_w: f32,
     viewport_h: f32,
 ) -> BTreeMap<NodeId, ComputedStyle> {
-    compute_layout_styles(tree, tree.root(), viewport_w, viewport_h).0
+    compute_layout_styles(tree, tree.root(), viewport_w, viewport_h, crate::ScreenMetrics::new(viewport_w, viewport_h, 1.)).0
 }
 
 pub(crate) fn compute_layout_styles(
@@ -670,8 +670,9 @@ pub(crate) fn compute_layout_styles(
     root: NodeId,
     viewport_w: f32,
     viewport_h: f32,
+    screen: crate::ScreenMetrics,
 ) -> (BTreeMap<NodeId, ComputedStyle>, BTreeSet<String>, StylesheetIndex) {
-    let rules = parse_document_sheets(stylesheet_texts(tree, root, viewport_w, viewport_h), viewport_w, viewport_h, coarse_pointer(tree));
+    let rules = parse_document_sheets(stylesheet_texts(tree, root, viewport_w, viewport_h, screen), viewport_w, viewport_h, screen, coarse_pointer(tree));
     let mut metadata = BTreeSet::new();
     for rule in &rules {
         collect_attribute_dependencies(&rule.selector, &mut metadata);
@@ -726,6 +727,7 @@ fn collect_attribute_dependencies(
 pub struct FocusStyles {
     sources: Vec<String>,
     media: (u32, u32, bool),
+    screen: Option<crate::ScreenMetrics>,
     index: StylesheetIndex,
 }
 
@@ -737,16 +739,20 @@ impl FocusStyles {
         width: f32,
         height: f32,
     ) -> bool {
+        self.is_rendered_on_screen(tree, id, width, height, crate::ScreenMetrics::new(width, height, 1.))
+    }
+
+    pub fn is_rendered_on_screen(&mut self, tree: &DocumentTree, id: NodeId, width: f32, height: f32, screen: crate::ScreenMetrics) -> bool {
         let media = (width.to_bits(), height.to_bits(), coarse_pointer(tree));
-        let sheets: Vec<_> = stylesheet_texts(tree, tree.root(), width, height).collect();
-        if self.media != media
+        let sheets: Vec<_> = stylesheet_texts(tree, tree.root(), width, height, screen).collect();
+        if self.screen != Some(screen) || self.media != media
             || !sheets
                 .iter()
                 .map(|s| s.as_ref())
                 .eq(self.sources.iter().map(String::as_str))
         {
             let mut rules =
-                parse_document_sheets(sheets.iter().map(|s| s.as_ref()), width, height, media.2);
+                parse_document_sheets(sheets.iter().map(|s| s.as_ref()), width, height, screen, media.2);
             rules.retain(|rule| {
                 rule.declarations
                     .iter()
@@ -755,6 +761,7 @@ impl FocusStyles {
             self.index = StylesheetIndex::build(rules);
             self.sources = sheets.into_iter().map(|s| s.into_owned()).collect();
             self.media = media;
+            self.screen = Some(screen);
         }
         rendered_for_focus(tree, id, width, height, &self.index)
     }
@@ -833,11 +840,11 @@ fn rendered_for_focus(
     inherited.is_some_and(|style| style.visibility == Visibility::Visible)
 }
 
-fn stylesheet_texts(tree: &DocumentTree, document: NodeId, width: f32, height: f32) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
+fn stylesheet_texts(tree: &DocumentTree, document: NodeId, width: f32, height: f32, screen: crate::ScreenMetrics) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
     tree.stylesheet_owners_in(document).into_iter().filter_map(move |id| {
         let style = tree.get(id).ok()?;
         if tree.sheet_media(style).is_some_and(|media| {
-            !media.is_empty() && !evaluate_media_query_with_pointer(media, width, height, coarse_pointer(tree))
+            !media.is_empty() && !evaluate_on_screen(media, width, height, screen, coarse_pointer(tree))
         }) { return None; }
         let linked = style.tag_name == "link";
         if linked && tree.is_shadow_child(id) { return None; }
@@ -877,6 +884,7 @@ fn parse_document_sheets<S: AsRef<str>>(
     sheets: impl Iterator<Item = S>,
     width: f32,
     height: f32,
+    screen: crate::ScreenMetrics,
     coarse: bool,
 ) -> Vec<CssRule> {
     let mut rules = Vec::new();
@@ -887,7 +895,7 @@ fn parse_document_sheets<S: AsRef<str>>(
             &mut order,
             &mut rules,
             (width, height),
-            coarse,
+            screen, coarse,
             &[],
             0,
         );
@@ -905,12 +913,17 @@ pub fn evaluate_media_query_with_pointer(
     viewport_h: f32,
     coarse_pointer: bool,
 ) -> bool {
+    evaluate_on_screen(query, viewport_w, viewport_h, crate::ScreenMetrics::new(viewport_w, viewport_h, 1.), coarse_pointer)
+}
+
+fn evaluate_on_screen(query: &str, viewport_w: f32, viewport_h: f32, screen: crate::ScreenMetrics, coarse_pointer: bool) -> bool {
     let viewport = crate::MediaViewport {
+        device_pixel_ratio: screen.pixel_ratio,
         width: viewport_w,
         height: viewport_h,
         ..Default::default()
     };
-    crate::media::matches(query, &viewport, coarse_pointer)
+    crate::media::matches(query, &viewport, coarse_pointer, (screen.width, screen.height))
 }
 
 fn parse_stylesheet_with_pointer(
@@ -918,6 +931,7 @@ fn parse_stylesheet_with_pointer(
     order: &mut StylesheetOrder,
     out: &mut Vec<CssRule>,
     viewport: (f32, f32),
+    screen: crate::ScreenMetrics,
     coarse_pointer: bool,
     layer: &[String],
     nesting: usize,
@@ -937,11 +951,11 @@ fn parse_stylesheet_with_pointer(
         };
 
         let matches_group = if let Some(media) = header.strip_prefix("@media") {
-            Some(evaluate_media_query_with_pointer(
+            Some(evaluate_on_screen(
                 media,
                 viewport.0,
                 viewport.1,
-                coarse_pointer,
+                screen, coarse_pointer,
             ))
         } else if header
             .get(..9)
@@ -959,7 +973,7 @@ fn parse_stylesheet_with_pointer(
                     order,
                     out,
                     viewport,
-                    coarse_pointer,
+                    screen, coarse_pointer,
                     layer,
                     nesting + 1,
                 );
@@ -976,7 +990,7 @@ fn parse_stylesheet_with_pointer(
                 order,
                 out,
                 viewport,
-                coarse_pointer,
+                screen, coarse_pointer,
                 &path,
                 nesting + 1,
             );

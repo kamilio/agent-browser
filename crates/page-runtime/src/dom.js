@@ -13,10 +13,19 @@
     globalThis.__setHoveredElement = function(el) {
         host.setHoveredNode(el && (ID in el) ? el[ID] : 0);
     };
-    const viewport = host.viewport = {width: 1280, height: 720, revision: 0};
-    globalThis.__setViewportSize = function(w, h) {
+    const viewport = host.viewport = {width: 1280, height: 720, revision: 0, screenWidth: 1280, screenHeight: 720, pixelRatio: 1, screenRevision: 0};
+    globalThis.__setViewportSize = function(w, h, sw, sh, ratio) {
         const width = Number(w) || 1280, height = Number(h) || 720;
-        host.setViewportSize(width, height);
+        if (Number.isFinite(sw) && sw > 0 && Number.isFinite(sh) && sh > 0 && Number.isFinite(ratio) && ratio > 0) {
+            if (viewport.screenWidth !== sw || viewport.screenHeight !== sh || viewport.pixelRatio !== ratio) {
+                viewport.screenWidth = sw;
+                viewport.screenHeight = sh;
+                viewport.pixelRatio = ratio;
+                ++viewport.screenRevision;
+            }
+            globalThis.devicePixelRatio = ratio;
+        }
+        host.setViewportSize(width, height, viewport.screenWidth, viewport.screenHeight, viewport.pixelRatio);
         if (width > 0) viewport.width = globalThis.innerWidth = width;
         if (height > 0) viewport.height = globalThis.innerHeight = height;
         ++viewport.revision;

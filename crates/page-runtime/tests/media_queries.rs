@@ -54,3 +54,37 @@ fn match_media_and_styles_agree_on_negation_and_fractional_breakpoints() {
     page.advance_timers(Duration::from_millis(16), Duration::from_secs(2)).unwrap();
     page.evaluate("if (notices.join() !== 'true') throw Error(notices)", "render.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn screen_changes_reach_retained_queries_and_sheets_in_each_window() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 32 * 1024 * 1024, stack_bytes: 512 * 1024, source_bytes: 1024 * 1024 },
+        r#"<style media="(device-width: 1600px)">body{color:red}</style><iframe width=200 height=100></iframe>"#,
+        "https://media.example/", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const el = document.querySelector('iframe');
+        el.srcdoc = '<style>@media (8/5 = device-aspect-ratio) and (1dppx < resolution <= 2dppx){body{color:blue}}</style>';
+        const w = el.contentWindow, childScreen = w.screen;
+        const parentList = matchMedia('(1500px < device-width <= 1600px)');
+        const childList = w.matchMedia('(device-height: 1000px) and (width: 200px)');
+        const events = [];
+        parentList.onchange = e => events.push(e.matches);
+        childList.onchange = e => events.push(e.matches);
+        if (childScreen === screen || childScreen !== w.screen || parentList.matches || childList.matches)
+            throw Error('initial screen state');
+        getComputedStyle(document.body).color;
+        w.getComputedStyle(w.document.body).color;
+        __setViewportSize(1280, 720, 1600, 1000, 2);
+        if (!parentList.matches || !childList.matches || events.length ||
+            w.devicePixelRatio !== 2 || childScreen.height !== 1000 || screen.width !== 1600 ||
+            getComputedStyle(document.body).color !== 'rgb(255, 0, 0)' ||
+            w.getComputedStyle(w.document.body).color !== 'rgb(0, 0, 255)')
+            throw Error('screen-only change was not visible immediately');
+        __setViewportSize(640, 400);
+        if (!parentList.matches || !childList.matches || screen.width !== 1600)
+            throw Error('viewport resize changed the device');
+    "#, "screen.js", Duration::from_secs(2)).unwrap();
+    page.advance_timers(Duration::from_millis(16), Duration::from_secs(2)).unwrap();
+    page.evaluate("if (events.join() !== 'true,true') throw Error(events)", "screen-events.js", Duration::from_secs(2)).unwrap();
+}

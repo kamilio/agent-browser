@@ -129,3 +129,16 @@ fn changing_viewport_scale_updates_device_pixel_observations_during_rendering() 
         "24,36/12"
     );
 }
+
+#[test]
+fn device_metrics_override_preserves_screen_dimensions_across_page_initialization() {
+    let mut state = fixture();
+    rpc(&mut state, "Emulation.setDeviceMetricsOverride",
+        r#"{"width":450,"height":300,"screenWidth":1200,"screenHeight":800,"deviceScaleFactor":2}"#);
+    let target = state.targets.get_mut("page-1").unwrap();
+    let query = "innerWidth === 450 && screen.width === 1200 && screen.height === 800 && matchMedia('(device-width:1200px) and (resolution:2dppx)').matches";
+    assert_eq!(target.session.evaluate_to_string(query).unwrap(), "true");
+    let source = prepend_cdp_init_scripts(target, &format!("<script>window.initial = {query}</script>"));
+    target.session.navigate_html("https://example.test/next", &source).unwrap();
+    assert_eq!(target.session.evaluate_to_string("window.initial").unwrap(), "true");
+}

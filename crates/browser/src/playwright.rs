@@ -1642,7 +1642,7 @@ impl PlaywrightPage {
             .set_identity(Some(&desc.user_agent), Some(&["en-US".to_owned()]));
         let touch_points = if desc.has_touch { 5 } else { 0 };
         let js = format!(
-            "__setViewportSize({}, {}); window.devicePixelRatio = {}; navigator.maxTouchPoints = {};",
+            "__setViewportSize({0}, {1}, {0}, {1}, {2}); navigator.maxTouchPoints = {3};",
             desc.viewport_width, desc.viewport_height, desc.device_scale_factor, touch_points
         );
         self.session.borrow_mut().evaluate(&js)?;

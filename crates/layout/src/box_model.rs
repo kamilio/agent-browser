@@ -76,8 +76,13 @@ impl LayoutTree {
     }
 
     pub fn compute_document(tree: &DocumentTree, root: NodeId, viewport_width: f32, viewport_height: f32) -> Self {
+        Self::compute_document_on_screen(tree, root, viewport_width, viewport_height,
+            crate::ScreenMetrics::new(viewport_width, viewport_height, 1.))
+    }
+
+    pub fn compute_document_on_screen(tree: &DocumentTree, root: NodeId, viewport_width: f32, viewport_height: f32, screen: crate::ScreenMetrics) -> Self {
         let (styles, attribute_dependencies, stylesheet) =
-            compute_layout_styles(tree, root, viewport_width, viewport_height);
+            compute_layout_styles(tree, root, viewport_width, viewport_height, screen);
         let intrinsic = measure_intrinsic_widths(tree, root, &styles);
         let mut boxes = BTreeMap::new();
         let mut positioned_nodes = Vec::new();
