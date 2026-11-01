@@ -309,3 +309,40 @@ fn child_event_interfaces_use_the_child_realm_and_dispatch_to_either_window() {
         "true,true,true,true,true,true,true,true,true,true,true"
     );
 }
+
+#[test]
+fn blank_frame_globals_survive_reflection_and_keep_edits_when_its_script_starts() {
+    let mut page = page("<body><iframe></iframe><iframe></iframe></body>");
+    let result = page.evaluate_to_string(r#"
+        const [w, sibling] = [frames[0], frames[1]];
+        const keys = Reflect.ownKeys(w);
+        if (!keys.includes('Math') || !keys.includes('Infinity')) throw Error('missing globals');
+        if (!delete w.Math || Object.hasOwn(w, 'Math') || 'Math' in w) throw Error('failed deletion');
+        Reflect.defineProperty(w, 'JSON', {value: 42});
+        if (Reflect.set(w,'Infinity',0) || Reflect.deleteProperty(w,'undefined')) throw Error('modified constant');
+        const desc = Object.getOwnPropertyDescriptor(w, 'Infinity');
+        if (desc.value !== Infinity || desc.writable || desc.configurable || desc.enumerable)
+            throw Error('wrong constant descriptor');
+        if (w.Array === sibling.Array || w.Array.prototype.constructor !== w.Array) throw Error('shared realm');
+        if (Reflect.setPrototypeOf(w, {}) || Reflect.preventExtensions(w)) throw Error('WindowProxy invariants');
+        w.eval('[typeof Math,JSON,globalThis === window].join()')
+    "#, "frame-globals.js", TIMEOUT).unwrap();
+    assert_eq!(result, "undefined,42,true");
+}
+
+#[test]
+fn meta_policy_applies_before_the_first_intrinsic_is_requested() {
+    let mut page = page("<body></body>");
+    let result = page.evaluate_to_string(r#"
+        const frame = document.createElement('iframe');
+        frame.srcdoc = '<meta http-equiv="Content-Security-Policy" content="script-src &#39;none&#39;">';
+        document.body.append(frame);
+        const w = frame.contentWindow;
+        const descriptor = Object.getOwnPropertyDescriptor(w, 'globalThis');
+        if (descriptor.value !== w || descriptor.enumerable || !descriptor.writable || !descriptor.configurable)
+            throw Error('wrong child globalThis');
+        try { w.Function('return 1')(); throw Error('ignored child policy'); }
+        catch (e) { e instanceof w.EvalError; }
+    "#, "meta-first.js", TIMEOUT).unwrap();
+    assert_eq!(result, "true");
+}

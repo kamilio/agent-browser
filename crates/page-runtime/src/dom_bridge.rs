@@ -1679,36 +1679,26 @@ fn parse_frame<'js>(
     drop(dom);
     let state = state.clone();
     let mut steps = steps.into_iter();
-    let mut retry = None;
     let filename = std::ffi::CString::new(url)?;
     let next = Function::new(
         ctx.clone(),
-        rquickjs::function::MutFn::new(move |ctx: Ctx<'js>, intrinsic: Option<Function<'js>>| {
+        rquickjs::function::MutFn::new(move |ctx: Ctx<'js>, win: Object<'js>| {
             use rquickjs::qjs;
-            // The intrinsic keeps its native child context alive throughout the call.
-            let child = if let Some(ref eval) = intrinsic {
-                let child = unsafe {
-                    qjs::JS_GetWindowScriptContext(ctx.as_raw().as_ptr(), eval.as_raw(), doc.0)
-                };
-                if child.is_null() { return Err(JsError::Exception); }
-                child
-            } else {
-                std::ptr::null_mut()
-            };
             let mut dom = state.borrow_mut();
-            while let Some(id) = retry.take().or_else(|| steps.next()) {
+            for id in steps.by_ref() {
                 if let Some(value) = metas.remove(&id) {
                     let policy = dom.frame_policies.entry(doc).or_default();
                     let was_allowed = policy.allows_eval();
                     policy.add_policy(&value);
-                    if !child.is_null() && was_allowed && !policy.allows_eval() {
-                        unsafe {
-                            qjs::JS_SetEvalReporter(child, qjs::JS_NULL);
-                        }
-                        let reporter = eval_reporter(&ctx, state.clone(), doc)?;
-                        unsafe {
-                            qjs::JS_SetEvalReporter(child, reporter.as_raw());
-                        }
+                    if was_allowed && !policy.allows_eval() {
+                        let reporter = eval_reporter(&ctx, state.clone(), doc);
+                        // Deny eval even if allocating the violation reporter failed.
+                        let result = unsafe {
+                            qjs::JS_SetFrameEvalReporter(ctx.as_raw().as_ptr(), win.as_raw(), doc.0,
+                                reporter.as_ref().map_or(qjs::JS_NULL, |f| f.as_raw()))
+                        };
+                        if result < 0 { return Err(JsError::Exception); }
+                        reporter?;
                     }
                     continue;
                 }
@@ -1735,12 +1725,9 @@ fn parse_frame<'js>(
                             continue;
                         }
                     }
-                    if child.is_null() {
-                        // Only now is a realm needed. Recheck the element after initialization.
-                        retry = Some(id);
-                        return Ok(true);
-                    }
                     drop(dom);
+                    let child = unsafe { qjs::JS_GetFrameContext(ctx.as_raw().as_ptr(), win.as_raw(), doc.0) };
+                    if child.is_null() { return Err(JsError::Exception); }
                     let mut bytes = code.into_bytes();
                     bytes.push(0);
                     unsafe {
@@ -1851,33 +1838,30 @@ pub fn install_dom_bindings<'js>(
     }
     let globals = ctx.globals();
     let host = Object::new(ctx.clone())?;
-    host.set("newWindow", Function::new(ctx.clone(), |ctx: Ctx<'js>| unsafe {
-        use rquickjs::qjs::*;
-        let child = JS_NewContext(JS_GetRuntime(ctx.as_raw().as_ptr()));
-        if child.is_null() { return Err(JsError::Exception); }
-        if JS_AddIntrinsicDOMException(child) < 0 {
-            JS_FreeContext(child);
-            return Err(JsError::Exception);
-        }
-        let global = JS_GetGlobalObject(child);
-        JS_FreeContext(child);
-        Ok(rquickjs::Value::from_raw(ctx, global))
-    })?)?;
     let st = state.clone();
-    host.set("windowBuiltins", Function::new(ctx.clone(), move |ctx: Ctx<'js>, win: Object<'js>, id: u64| unsafe {
+    host.set("newFrameWindow", Function::new(ctx.clone(), move |ctx: Ctx<'js>, fields: Object<'js>, id: u64| unsafe {
         let reporter = if st.borrow().frame_policies.get(&NodeId(id)).is_some_and(|p| !p.allows_eval()) {
             Some(eval_reporter(&ctx, st.clone(), NodeId(id))?)
         } else { None };
-        let builtins = rquickjs::qjs::JS_NewWindowIntrinsics(ctx.as_raw().as_ptr(), win.as_raw(), id,
+        let win = rquickjs::qjs::JS_NewFrameWindow(ctx.as_raw().as_ptr(), fields.as_raw(), id,
             reporter.as_ref().map_or(rquickjs::qjs::JS_UNDEFINED, |f| f.as_raw()));
-        if rquickjs::qjs::JS_IsException(builtins) { return Err(JsError::Exception); }
-        Ok(rquickjs::Value::from_raw(ctx, builtins))
+        if rquickjs::qjs::JS_IsException(win) { return Err(JsError::Exception); }
+        Ok(rquickjs::Value::from_raw(ctx, win))
     })?)?;
-    host.set("frameEventFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, eval: Function<'js>, id: u64| {
+    host.set("frameErrors", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| unsafe {
+        let result = Object::new_proto(ctx.clone(), None)?;
+        for name in [c"TypeError", c"DOMException"] {
+            let val = rquickjs::qjs::JS_GetFrameIntrinsic(ctx.as_raw().as_ptr(), win.as_raw(), id, name.as_ptr());
+            if rquickjs::qjs::JS_IsException(val) { return Err(JsError::Exception); }
+            result.set(name.to_str().unwrap(), rquickjs::Value::from_raw(ctx.clone(), val))?;
+        }
+        Ok(result)
+    })?)?;
+    host.set("frameEventFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         // Evaluate only the embedded factory. Page eval and Function stay subject to the frame's CSP.
-        let child = unsafe { rquickjs::qjs::JS_GetWindowScriptContext(ctx.as_raw().as_ptr(), eval.as_raw(), id) };
+        let child = unsafe { rquickjs::qjs::JS_GetFrameContext(ctx.as_raw().as_ptr(), win.as_raw(), id) };
         let child = std::ptr::NonNull::new(child).ok_or(JsError::Exception)?;
-        // The intrinsic keeps the child alive, and the calling context holds the runtime lock.
+        // The Window keeps the child alive, and the calling context holds the runtime lock.
         unsafe { Ctx::from_raw(child) }.eval::<Function<'js>, _>(include_str!("event_interfaces.js"))
     })?)?;
     host.set("bindingCallerWindow", Function::new(ctx.clone(), |ctx: Ctx<'js>| unsafe {
@@ -5626,6 +5610,8 @@ pub fn install_dom_bindings<'js>(
         ctx.eval::<(), _>(include_str!("../../../vendor/web-streams-polyfill/polyfill.js"))?;
         ctx.eval::<(), _>(HOST_EVENT_HELPERS_SCRIPT)?;
     }
+    // The DOM bootstrap has now installed the initial Window prototype.
+    unsafe { rquickjs::qjs::JS_MarkPageWindow(ctx.as_raw().as_ptr()) };
     // The bootstrap has no imports or exports. Share its compiled instructions, never its page objects.
     static WEB_API_CODE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     static FIRST_PAGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -11165,12 +11151,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     const PageMessageEvent = globalThis.MessageEvent;
     const dispatchMessage = EventTarget.prototype.dispatchEvent;
     const listen = EventTarget.prototype.addEventListener, unlisten = EventTarget.prototype.removeEventListener;
-    let hasFrameRealm = false;
+    const newFrameWindow = host.newFrameWindow, frameErrors = host.frameErrors;
+    delete host.newFrameWindow;
+    delete host.frameErrors;
+    let hasFrameWindow = false;
     const postErrors = {DOMException, TypeError};
     function messageErrors(frame) {
         if (!frame || !frame.html) return postErrors;
-        if (!frame.realmEval) activateFrame(frame);
-        return frame;
+        return frame.errors ??= frameErrors(frame.window, rangeNodeId(frame.document));
     }
     function originOwner(frame) {
         while (frame && (frame.url === 'about:blank' || frame.url === 'about:srcdoc' ||
@@ -11184,7 +11172,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const receiver = dest === timerWindow ? null : host.frameWindows.get(dest);
             if (dest !== timerWindow && !receiver) throw new (messageErrors(ownFrame).TypeError)('Expected a Window');
             if (!arguments.length) throw new (messageErrors(ownFrame).TypeError)('Missing message');
-            const source = hasFrameRealm ? host.bindingCallerWindow() : timerWindow;
+            const source = hasFrameWindow ? host.bindingCallerWindow() : timerWindow;
             const owner = originOwner(source === timerWindow ? null : host.frameWindows.get(source));
             const origin = originOf(owner ? owner.url : host.docStr('url'));
             const dictionary = options == null || typeof options === 'object' || typeof options === 'function';
@@ -11214,27 +11202,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     globalThis.postMessage = messageMethod(null);
 
-    function activateFrame(frame) {
-        if (!frame.realmEval) {
-            const win = frame.window;
-            const builtins = host.windowBuiltins(win, rangeNodeId(frame.document));
-            frame.DOMException = builtins.DOMException;
-            frame.TypeError = builtins.TypeError;
-            frame.realmEval = builtins.eval;
-            hasFrameRealm = true;
-            for (const name of Object.getOwnPropertyNames(builtins)) {
-                if (!Object.hasOwn(win,name)) Object.defineProperty(win,name,
-                    Object.getOwnPropertyDescriptor(builtins,name));
-            }
-        }
-        return frame.realmEval;
-    }
     const makeChildEvents = host.makeChildEvents;
     delete host.makeChildEvents;
     function frameEvents(frame) {
         if (!frame.events) {
-            const intrinsic = activateFrame(frame);
-            frame.events = makeChildEvents(intrinsic, rangeNodeId(frame.document), frame.TypeError);
+            frame.events = makeChildEvents(frame.window, rangeNodeId(frame.document), messageErrors(frame).TypeError);
         }
         return frame.events;
     }
@@ -11252,7 +11224,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         };
     }
     let framePrototype;
-    function lazyFramePrototype() {
+    function windowPrototype() {
         if (framePrototype) return framePrototype;
         framePrototype = Object.create(EventTarget.prototype);
         Object.defineProperty(framePrototype, 'onmessage', {
@@ -11271,19 +11243,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 }
             }
         });
-        const template = host.newWindow();
-        for (const key of Object.getOwnPropertyNames(template)) {
-            if (key === 'queueMicrotask' || key === 'globalThis') continue;
-            Object.defineProperty(framePrototype, key, {configurable:true,
-                get() {
-                    const frame = host.frameWindows.get(this);
-                    if (!frame || frame.realmEval) return undefined;
-                    activateFrame(frame);
-                    return this[key];
-                },
-                set(value) { Object.defineProperty(this,key,{configurable:true,writable:true,value}); }
-            });
-        }
         return framePrototype;
     }
 
@@ -11433,8 +11392,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
         }
 
-        const frameWin = {
-            __proto__: lazyFramePrototype(),
+        const frameWin = newFrameWindow({
+            __proto__: windowPrototype(),
             queueMicrotask: globalThis.queueMicrotask,
             SecurityPolicyViolationEvent,
             navigator: globalThis.navigator,
@@ -11446,9 +11405,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const target = typeof input === 'string' ? new globalThis.URL(input, parsedLoc.href).href : input;
                 return globalThis.fetch(target, init);
             },
-        };
+        }, rangeNodeId(frameDoc));
+        hasFrameWindow = true;
         Object.defineProperties(frameWin, frameEventProperties);
-        frameWin.globalThis = frameWin;
         frameWin.window = frameWin;
         frameWin.self = frameWin;
 
@@ -11479,10 +11438,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         commit(state);
         const nextScript = parser.nextScript;
         if (nextScript) {
-            const frame = host.frameWindows.get(frameWin);
-            while (iframeEl._frameState === state && nextScript(frame.realmEval)) {
-                if (!frame.realmEval) activateFrame(frame);
-            }
+            while (iframeEl._frameState === state && nextScript(frameWin)) {}
         }
 
         streamFrame.parsing = false;

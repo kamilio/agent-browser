@@ -45,7 +45,8 @@
     const registerChildEvent = childEvents.add.bind(childEvents), isChildEvent = childEvents.has.bind(childEvents);
     const {Event, CustomEvent, defaultEventInit} = makeEventInterfaces(EV_STATE, eventTime, defineEventProperty, TypeError, eventTag);
     const childEventFactory = host.frameEventFactory;
-    host.makeChildEvents = (intrinsic, id, error) => childEventFactory(intrinsic, id)(
+    delete host.frameEventFactory;
+    host.makeChildEvents = (win, id, error) => childEventFactory(win, id)(
         EV_STATE, eventTime, defineEventProperty, error, eventTag, registerChildEvent);
 
     const violationFields = ['blockedURI', 'columnNumber', 'disposition', 'documentURI',
