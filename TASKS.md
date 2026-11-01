@@ -149,6 +149,14 @@
   `moveBefore` cost 6 ms more than the old `insertBefore` fallback. All 69
   offline media checks passed; live Zoom and the overall performance gate remain
   open. Reference Chrome aborted on about:blank with “No usable sandbox”.
+  Prototype `d16e0f1` fixes focus after frame callbacks when a moved subtree
+  becomes hidden or inert. The three move/focus WPTs rose from 6/15 to 15/15;
+  across 20 selected pages, 60/82 rose to 69/82. Ordinary focus fixup is
+  still 1/8: ResizeObserver delivers before rAF, disabled controls blur early,
+  and losing tabindex/editability still needs handling. In 31 paired runs,
+  70 focused frames with 2,400 other elements cost +0.08 ms (+0.29 ms with
+  500 CSS rules); synthetic PCM was −0.16 ms. All 69 offline media checks
+  passed. Live Zoom and the performance gate remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
