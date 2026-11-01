@@ -22,9 +22,13 @@
   times out on dynamic script insertion. In 17 paired release runs, medians
   stayed at 11 ms for 500 blank frames, 8 ms for 250 frames with blocked scripts,
   9 ms for 3,000 parser scripts and 182 ms for 200,000 permitted evals. Eager
-  contexts previously took 58 ms for 500 blank frames. Keep the branch off main:
-  child messages identify the wrong sender, and built-in descriptors and deletion
-  fail. Both have regression tests. Zoom has not been tested on the prototype.
+  contexts previously took 58 ms for 500 blank frames. Same-origin Window messaging
+  now passes 19/19 assertions on 18 upstream pages (3/19 before). In 17 release runs,
+  blank frames and parser scripts held steady; delivery of 2,000 messages took 12 ms
+  versus 10 ms on the existing asynchronous build and 8 ms on the synchronous baseline.
+  Keep the branch off main: a bound postMessage Promise handler identifies the top
+  window instead of the registering child. Child clone prototypes, built-in descriptors
+  and deletion, delivery performance, and live Zoom validation remain open.
 
 - Window `queueMicrotask` reports callback exceptions in queue order and ignores
   callback return values. At WPT `b05966edb580`, 8/9 Window microtask assertions
