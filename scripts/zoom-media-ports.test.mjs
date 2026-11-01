@@ -129,9 +129,10 @@ self.addEventListener("message", event => {
   port=event.ports[0]; port.onmessage=message=>port.postMessage(message.data);
  } else if(event.data.block) {
   const until=performance.now()+80; while(performance.now()<until) {}
- } else if(event.data.sendLater) {
-  self.postMessage({scheduled:true});
-  setTimeout(()=>port.postMessage(new Float32Array([3,4])),10);
+ } else if(event.data.sent) {
+  port.postMessage(new Float32Array([3,4]));
+  Atomics.store(event.data.sent,0,1);
+  Atomics.notify(event.data.sent,0);
  }
 });`);
 	try {
@@ -151,13 +152,11 @@ self.addEventListener("message", event => {
 		expect(workerStall.maxToWorkerMs).toBeGreaterThan(60);
 		expect(router.snapshot()[0].messages).toBe(0);
 		received = receive();
-		const scheduled = new Promise(resolve => {
-			instance.onmessage = event => { if (event.data.scheduled) resolve(); };
-		});
-		instance.postMessage({ sendLater: true });
-		await scheduled;
-		const until = performance.now() + 100;
-		while (performance.now() < until) {}
+		// Hold the publisher event loop until the worker has actually queued its PCM.
+		const sent = new Int32Array(new SharedArrayBuffer(4));
+		instance.postMessage({ sent });
+		expect(Atomics.wait(sent, 0, 0, 2000)).not.toBe("timed-out");
+		Bun.sleepSync(80);
 		expect(await received).toEqual(new Float32Array([3, 4]));
 		expect(router.snapshot()[0].maxFromWorkerMs).toBeGreaterThan(60);
 		port.close();
