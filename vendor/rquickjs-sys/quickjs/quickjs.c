@@ -362,6 +362,7 @@ struct JSRuntime {
 
     int atom_hash_size; /* power of two */
     int atom_count;
+    JSAtom window_atom, top_atom;
     int atom_size;
     int atom_count_resize; /* resize hash table at this count */
     uint32_t *atom_hash;
@@ -2290,7 +2291,7 @@ typedef struct JSClassShortDef {
 typedef struct {
     uint64_t document;
     JSContext *child;
-    JSValue builtins, reporter;
+    JSValue builtins, reporter, attribute;
 } JSFrameWindow;
 
 static void js_frame_window_free(JSRuntime *rt, JSValueConst obj)
@@ -2298,6 +2299,7 @@ static void js_frame_window_free(JSRuntime *rt, JSValueConst obj)
     JSFrameWindow *f = JS_GetOpaque(obj, JS_CLASS_FRAME_WINDOW);
     if (f) {
         if (f->child) JS_FreeContext(f->child);
+        JS_FreeValueRT(rt, f->attribute);
         JS_FreeValueRT(rt, f->builtins);
         JS_FreeValueRT(rt, f->reporter);
         js_free_rt(rt, f);
@@ -2308,6 +2310,7 @@ static void js_frame_window_mark(JSRuntime *rt, JSValueConst obj, JS_MarkFunc *m
     JSFrameWindow *f = JS_GetOpaque(obj, JS_CLASS_FRAME_WINDOW);
     if (f) {
         if (f->child) mark(rt, &f->child->header);
+        JS_MarkValue(rt, f->attribute, mark);
         JS_MarkValue(rt, f->builtins, mark);
         JS_MarkValue(rt, f->reporter, mark);
     }
@@ -2804,6 +2807,9 @@ void JS_FreeRuntime(JSRuntime *rt)
 #endif
 
     assert(list_empty(&rt->gc_obj_list));
+
+    JS_FreeAtomRT(rt, rt->window_atom);
+    JS_FreeAtomRT(rt, rt->top_atom);
 
     /* free the classes */
     for(i = 0; i < rt->class_count; i++) {
@@ -9271,6 +9277,46 @@ static JSContext *js_frame_context(JSContext *ctx, JSObject *window)
     return f->child;
 }
 
+/* Both attributes are unforgeable. For their own receiver, window is
+   always the receiver, as is top on the top-level Window. */
+static inline bool js_window_returns_receiver(JSRuntime *rt, JSObject *p, JSAtom prop)
+{
+    return p->is_window_proxy && (prop == rt->window_atom ||
+        (prop == rt->top_atom && p->class_id != JS_CLASS_FRAME_WINDOW));
+}
+
+static JSValue js_frame_attribute(JSContext *ctx, JSValueConst this_val,
+                                  int argc, JSValueConst *argv, int top)
+{
+    JSFrameWindow *f = JS_VALUE_GET_OBJ(ctx->global_obj)->u.opaque;
+    JSValueConst receiver = JS_IsNull(this_val) || JS_IsUndefined(this_val) ? ctx->global_obj : this_val;
+    JSValue args[] = { receiver, js_bool(top) };
+    JSValue result = JS_Call(ctx, f->attribute, JS_UNDEFINED, 2, vc(args));
+    if (JS_IsUndefined(result))
+        return JS_ThrowTypeError(ctx, "Expected a Window");
+    return result;
+}
+
+/* Reflection exposes a function in the child's realm. Reading window.window
+   or window.top directly does not require creating that realm. */
+static int js_frame_attribute_getter(JSContext *ctx, JSObject *p, JSProperty *pr, JSAtom atom)
+{
+    if (p->class_id != JS_CLASS_FRAME_WINDOW || pr->u.getset.getter)
+        return 0;
+    if (atom != ctx->rt->window_atom && atom != ctx->rt->top_atom)
+        return 0;
+    JSContext *child = js_frame_context(ctx, p);
+    if (!child)
+        return -1;
+    bool top = atom == ctx->rt->top_atom;
+    JSValue fn = JS_NewCFunctionMagic(child, js_frame_attribute, top ? "get top" : "get window",
+                                      0, JS_CFUNC_generic_magic, top);
+    if (JS_IsException(fn))
+        return -1;
+    pr->u.getset.getter = JS_VALUE_GET_OBJ(fn);
+    return 0;
+}
+
 static JSValue js_builtin_autoinit(JSContext *ctx, JSObject *p, JSAtom atom,
                                     void *opaque)
 {
@@ -9448,6 +9494,20 @@ static JSValue JS_GetPropertyInternal(JSContext *ctx, JSValueConst obj,
             /* found */
             if (unlikely(prs->flags & JS_PROP_TMASK)) {
                 if ((prs->flags & JS_PROP_TMASK) == JS_PROP_GETSET) {
+                    if (JS_IsObject(this_obj) && JS_VALUE_GET_OBJ(this_obj) == p &&
+                        js_window_returns_receiver(ctx->rt, p, prop))
+                        return js_dup(this_obj);
+                    if (p->class_id == JS_CLASS_FRAME_WINDOW) {
+                        JSFrameWindow *f = p->u.opaque;
+                        if (JS_IsObject(this_obj) && JS_VALUE_GET_OBJ(this_obj) == p) {
+                            if (prop == ctx->rt->top_atom) {
+                                JSValue args[] = { this_obj, JS_TRUE };
+                                return JS_Call(ctx, f->attribute, JS_UNDEFINED, 2, vc(args));
+                            }
+                        }
+                        if (js_frame_attribute_getter(ctx, p, pr, prop) < 0)
+                            return JS_EXCEPTION;
+                    }
                     if (unlikely(!pr->u.getset.getter)) {
                         return JS_UNDEFINED;
                     } else {
@@ -10008,6 +10068,8 @@ retry:
             desc->value = JS_UNDEFINED;
             if (unlikely(prs->flags & JS_PROP_TMASK)) {
                 if ((prs->flags & JS_PROP_TMASK) == JS_PROP_GETSET) {
+                    if (js_frame_attribute_getter(ctx, p, pr, prop) < 0)
+                        return -1;
                     desc->flags |= JS_PROP_GETSET;
                     if (pr->u.getset.getter)
                         desc->getter = js_dup(JS_MKPTR(JS_TAG_OBJECT, pr->u.getset.getter));
@@ -11574,6 +11636,8 @@ int JS_DefineProperty(JSContext *ctx, JSValueConst this_obj,
                     pr->u.getset.setter = NULL;
                 } else {
                     if (!(prs->flags & JS_PROP_CONFIGURABLE)) {
+                        if ((flags & JS_PROP_HAS_GET) && js_frame_attribute_getter(ctx, p, pr, prop) < 0)
+                            return -1;
                         if ((flags & JS_PROP_HAS_GET) &&
                             new_getter != pr->u.getset.getter) {
                             goto not_configurable;
@@ -19855,8 +19919,13 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                         prs = find_own_property(&pr, p, atom);
                         if (prs) {
                             /* found */
-                            if (unlikely(prs->flags & JS_PROP_TMASK))
+                            if (unlikely(prs->flags & JS_PROP_TMASK)) {
+                                if (p == JS_VALUE_GET_OBJ(obj) && js_window_returns_receiver(ctx->rt, p, atom)) {
+                                    val = js_dup(obj);
+                                    break;
+                                }
                                 goto get_field_slow_path;
+                            }
                             val = js_dup(pr->u.value);
                             break;
                         }
@@ -21328,14 +21397,22 @@ static JSContext *JS_GetFunctionRealm(JSContext *ctx, JSValueConst func_obj)
     return realm;
 }
 
-void JS_MarkPageWindow(JSContext *ctx)
+int JS_MarkPageWindow(JSContext *ctx)
 {
+    if (!ctx->rt->window_atom)
+        ctx->rt->window_atom = JS_NewAtom(ctx, "window");
+    if (!ctx->rt->top_atom)
+        ctx->rt->top_atom = JS_NewAtom(ctx, "top");
+    if (!ctx->rt->window_atom || !ctx->rt->top_atom)
+        return -1;
     JS_VALUE_GET_OBJ(ctx->global_obj)->is_window_proxy = true;
+    return 0;
 }
 
-JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, uint64_t document, JSValueConst reporter)
+JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, uint64_t document, JSValueConst attribute, JSValueConst reporter)
 {
-    if (!JS_IsObject(fields) || JS_VALUE_GET_OBJ(fields)->class_id != JS_CLASS_OBJECT || !document)
+    if (!ctx->rt->window_atom || !ctx->rt->top_atom || !JS_IsFunction(ctx, attribute) ||
+        !JS_IsObject(fields) || JS_VALUE_GET_OBJ(fields)->class_id != JS_CLASS_OBJECT || !document)
         return JS_ThrowTypeError(ctx, "Invalid frame window");
     JSObject *initial = JS_VALUE_GET_OBJ(fields);
     JSShape *base = initial->shape;
@@ -21359,7 +21436,7 @@ JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, uint64_t document
         JSShape *shape = NULL;
         if (JS_AddIntrinsicDOMException(sample) == 0) {
             JSShape *source = JS_VALUE_GET_OBJ(sample->global_obj)->shape;
-            JSShapeProperty *props = js_malloc(ctx, ((size_t)base->prop_count + source->prop_count) * sizeof(*props));
+            JSShapeProperty *props = js_malloc(ctx, ((size_t)base->prop_count + source->prop_count + 2) * sizeof(*props));
             if (props) {
                 int n = base->prop_count;
                 memcpy(props, get_shape_prop(base), n * sizeof(*props));
@@ -21370,6 +21447,8 @@ JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, uint64_t document
                     props[n++] = (JSShapeProperty){ .atom = pr.atom,
                         .flags = (pr.flags & JS_PROP_C_W_E) | JS_PROP_AUTOINIT };
                 }
+                props[n++] = (JSShapeProperty){ .atom = ctx->rt->window_atom, .flags = JS_PROP_ENUMERABLE | JS_PROP_GETSET };
+                props[n++] = (JSShapeProperty){ .atom = ctx->rt->top_atom, .flags = JS_PROP_ENUMERABLE | JS_PROP_GETSET };
                 shape = js_new_shape_with2(ctx, base->proto, n, props);
                 js_free(ctx, props);
             }
@@ -21391,15 +21470,17 @@ JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, uint64_t document
     JSObject *p = JS_VALUE_GET_OBJ(window);
     f->document = document;
     f->builtins = JS_UNDEFINED;
+    f->attribute = js_dup(attribute);
     f->reporter = js_dup(reporter);
     p->u.opaque = f;
     int i = 0;
     for (; i < base->prop_count; i++)
         p->prop[i].u.value = js_dup(initial->prop[i].u.value);
-    for (; i < p->shape->prop_count; i++) {
+    for (; i < p->shape->prop_count - 2; i++) {
         p->prop[i].u.init.realm_and_id = (uintptr_t)JS_DupContext(ctx) | JS_AUTOINIT_ID_BUILTIN;
         p->prop[i].u.init.opaque = (void *)(uintptr_t)JS_BUILTIN_FRAME_GLOBAL;
     }
+    memset(&p->prop[i], 0, 2 * sizeof(*p->prop));
     return window;
 }
 

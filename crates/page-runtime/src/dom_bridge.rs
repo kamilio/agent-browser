@@ -1839,11 +1839,11 @@ pub fn install_dom_bindings<'js>(
     let globals = ctx.globals();
     let host = Object::new(ctx.clone())?;
     let st = state.clone();
-    host.set("newFrameWindow", Function::new(ctx.clone(), move |ctx: Ctx<'js>, fields: Object<'js>, id: u64| unsafe {
+    host.set("newFrameWindow", Function::new(ctx.clone(), move |ctx: Ctx<'js>, fields: Object<'js>, id: u64, attribute: Function<'js>| unsafe {
         let reporter = if st.borrow().frame_policies.get(&NodeId(id)).is_some_and(|p| !p.allows_eval()) {
             Some(eval_reporter(&ctx, st.clone(), NodeId(id))?)
         } else { None };
-        let win = rquickjs::qjs::JS_NewFrameWindow(ctx.as_raw().as_ptr(), fields.as_raw(), id,
+        let win = rquickjs::qjs::JS_NewFrameWindow(ctx.as_raw().as_ptr(), fields.as_raw(), id, attribute.as_raw(),
             reporter.as_ref().map_or(rquickjs::qjs::JS_UNDEFINED, |f| f.as_raw()));
         if rquickjs::qjs::JS_IsException(win) { return Err(JsError::Exception); }
         Ok(rquickjs::Value::from_raw(ctx, win))
@@ -5611,7 +5611,9 @@ pub fn install_dom_bindings<'js>(
         ctx.eval::<(), _>(HOST_EVENT_HELPERS_SCRIPT)?;
     }
     // The DOM bootstrap has now installed the initial Window prototype.
-    unsafe { rquickjs::qjs::JS_MarkPageWindow(ctx.as_raw().as_ptr()) };
+    if unsafe { rquickjs::qjs::JS_MarkPageWindow(ctx.as_raw().as_ptr()) } < 0 {
+        return Err(JsError::Exception);
+    }
     // The bootstrap has no imports or exports. Share its compiled instructions, never its page objects.
     static WEB_API_CODE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     static FIRST_PAGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -11211,6 +11213,29 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return frame.events;
     }
     host.frameEvents = frameEvents;
+    const frameOf = WeakMap.prototype.get.bind(host.frameWindows);
+    function windowAttribute(receiver, top) {
+        if (receiver === timerWindow) return receiver;
+        const frame = frameOf(receiver);
+        if (!frame) return undefined;
+        return !top ? receiver : currentFrame(frame) && connectedFrame(frame) ? timerWindow : null;
+    }
+    const windowAccessors = Object.getOwnPropertyDescriptors({
+        get window() {
+            'use strict';
+            const value = windowAttribute(this ?? timerWindow, false);
+            if (value === undefined) throw new postErrors.TypeError('Expected a Window');
+            return value;
+        },
+        get top() {
+            'use strict';
+            const value = windowAttribute(this ?? timerWindow, true);
+            if (value === undefined) throw new postErrors.TypeError('Expected a Window');
+            return value;
+        },
+    });
+    windowAccessors.window.configurable = windowAccessors.top.configurable = false;
+    Object.defineProperties(timerWindow, windowAccessors);
     const frameEventProperties = Object.create(null);
     for (const key of ['Event','CustomEvent']) {
         frameEventProperties[key] = {configurable:true,
@@ -11357,7 +11382,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         if (xmlType) {
             const doc = host.responseDocument(responseSource, xmlType, responseUrl, charset, owner.characterSet);
             const win = {__proto__: EventTarget.prototype, document: doc, location: parsedLoc, Node, Element, DOMException, Document, XMLDocument};
-            win.window = win.self = win;
+            Object.defineProperties(win, windowAccessors);
+            win.self = win;
             Object.defineProperties(doc, {defaultView: {value: win}, location: {value: parsedLoc}});
             return commit({url: resolvedUrl, fetchOk, mockHtml: iframeEl._mockHtml,
                 window: win, document: doc, container: doc, activeElement: null});
@@ -11408,10 +11434,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const target = typeof input === 'string' ? new globalThis.URL(input, parsedLoc.href).href : input;
                 return globalThis.fetch(target, init);
             },
-        }, rangeNodeId(frameDoc));
+        }, rangeNodeId(frameDoc), windowAttribute);
         hasFrameWindow = true;
         Object.defineProperties(frameWin, frameEventProperties);
-        frameWin.window = frameWin;
         frameWin.self = frameWin;
 
         Object.defineProperties(frameDoc, {defaultView: {value: frameWin}, location: {value: frameWin.location}});

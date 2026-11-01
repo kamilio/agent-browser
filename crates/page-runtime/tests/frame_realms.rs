@@ -394,3 +394,52 @@ fn initial_blank_load_reaches_capture_listeners_and_inline_handlers_during_inser
         .unwrap();
     assert_eq!(seen, "true,attribute");
 }
+
+#[test]
+fn unforgeable_window_getters_use_their_own_realm_and_the_supplied_receiver() {
+    let mut page = page("<iframe></iframe><iframe></iframe>");
+    page.register_virtual_response_with_headers(
+        "/frame.xml",
+        200,
+        vec![("Content-Type".into(), "application/xml".into())],
+        "<root/>",
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
+        const f = document.createElement('iframe');
+        f.src = '/frame.xml';
+        document.body.append(f);
+        const xml = f.contentWindow;
+        if (!(xml.document instanceof XMLDocument) || typeof xml.eval !== 'undefined')
+            throw Error('expected an XML frame');
+        const a = frames[0], b = frames[1];
+        b.parent = null;
+        for (const key of ['window', 'top']) {
+            // Check compatibility before the first inspection creates the function.
+            if (Reflect.defineProperty(a, key, {get: undefined}) ||
+                Reflect.set(a, key, 0) || Reflect.deleteProperty(a, key))
+                throw Error('modified ' + key);
+            const {get, set, enumerable, configurable} = Object.getOwnPropertyDescriptor(a, key);
+            if (get.name !== 'get ' + key || set !== undefined || !enumerable || configurable ||
+                !(get instanceof a.Function) || get instanceof Function ||
+                get === Object.getOwnPropertyDescriptor(b, key).get ||
+                !Reflect.defineProperty(a, key, {get}))
+                throw Error('wrong getter: ' + key);
+            const rootGetter = Object.getOwnPropertyDescriptor(window, key).get;
+            if (rootGetter.call(a) !== (key === 'window' ? a : window) ||
+                get.call(xml) !== (key === 'window' ? xml : window) ||
+                xml[key] !== (key === 'window' ? xml : window) ||
+                get.call(b) !== (key === 'window' ? b : window) || get.call(window) !== window ||
+                get.call(null) !== (key === 'window' ? a : window))
+                throw Error('wrong receiver: ' + key);
+            try { Reflect.get(a, key, Object.create(b)); }
+            catch (e) { if (e instanceof a.TypeError) continue; throw e; }
+            throw Error('accepted a non-Window receiver: ' + key);
+        }
+        "#,
+        "window-getters.js",
+        TIMEOUT,
+    )
+    .unwrap();
+}

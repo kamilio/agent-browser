@@ -35,8 +35,8 @@ extern "C" {
     pub fn JS_InstallWasmMemoryBuffers(ctx: *mut JSContext, host: JSValue, max_pages: i32) -> ::core::ffi::c_int;
     pub fn JS_SetSupportedImportAttribute(ctx: *mut JSContext, name: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
     pub fn JS_PrepareStringTimer(ctx: *mut JSContext, source: JSValue, filename: JSValue, frame_reporter: JSValue) -> JSValue;
-    pub fn JS_MarkPageWindow(ctx: *mut JSContext);
-    pub fn JS_NewFrameWindow(ctx: *mut JSContext, fields: JSValue, document: u64, reporter: JSValue) -> JSValue;
+    pub fn JS_MarkPageWindow(ctx: *mut JSContext) -> i32;
+    pub fn JS_NewFrameWindow(ctx: *mut JSContext, fields: JSValue, document: u64, attribute: JSValue, reporter: JSValue) -> JSValue;
     pub fn JS_GetFrameContext(ctx: *mut JSContext, win: JSValue, document: u64) -> *mut JSContext;
     pub fn JS_SetFrameEvalReporter(ctx: *mut JSContext, win: JSValue, document: u64, reporter: JSValue) -> ::core::ffi::c_int;
     pub fn JS_GetFrameIntrinsic(ctx: *mut JSContext, win: JSValue, document: u64, name: *const ::core::ffi::c_char) -> JSValue;

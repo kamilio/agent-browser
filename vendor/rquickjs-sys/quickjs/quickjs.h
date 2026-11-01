@@ -1239,8 +1239,8 @@ JS_EXTERN JSValue *JS_GetModuleRequestDataSlot(JSContext *ctx);
 JS_EXTERN int JS_SetSupportedImportAttribute(JSContext *ctx, const char *name);
 /* Pass JS_EXCEPTION to read the current throw site before JS_GetException consumes it. */
 JS_EXTERN JSValue JS_PrepareStringTimer(JSContext *ctx, JSValueConst source, JSValueConst filename, JSValueConst frame_reporter);
-JS_EXTERN void JS_MarkPageWindow(JSContext *ctx);
-JS_EXTERN JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, uint64_t document, JSValueConst reporter);
+JS_EXTERN int JS_MarkPageWindow(JSContext *ctx);
+JS_EXTERN JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, uint64_t document, JSValueConst attribute, JSValueConst reporter);
 JS_EXTERN JSContext *JS_GetFrameContext(JSContext *ctx, JSValueConst win, uint64_t document);
 JS_EXTERN int JS_SetFrameEvalReporter(JSContext *ctx, JSValueConst win, uint64_t document, JSValueConst reporter);
 JS_EXTERN JSValue JS_GetFrameIntrinsic(JSContext *ctx, JSValueConst win, uint64_t document, const char *name);
