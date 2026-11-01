@@ -252,6 +252,11 @@ impl ComputedStyle {
         }
     }
 
+    pub(crate) fn clamp_height(&self, height: f32, edges: f32) -> f32 {
+        let height = height.max(self.outer_size(self.min_height, edges));
+        self.max_height.map_or(height, |h| height.min(self.outer_size(h, edges)))
+    }
+
     pub fn is_visible(&self) -> bool {
         self.display != Display::None
             && self.visibility == Visibility::Visible
@@ -391,8 +396,8 @@ impl StylesheetOrder {
     }
 }
 
-#[derive(Default)]
-struct StylesheetIndex {
+#[derive(Debug, Default)]
+pub(crate) struct StylesheetIndex {
     rules: Vec<CssRule>,
     by_id: BTreeMap<String, Vec<usize>>,
     by_class: BTreeMap<String, Vec<usize>>,
@@ -540,7 +545,7 @@ pub(crate) fn compute_layout_styles(
     tree: &DocumentTree,
     viewport_w: f32,
     viewport_h: f32,
-) -> (BTreeMap<NodeId, ComputedStyle>, BTreeSet<String>) {
+) -> (BTreeMap<NodeId, ComputedStyle>, BTreeSet<String>, StylesheetIndex) {
     let rules = collect_stylesheet_rules(tree, viewport_w, viewport_h);
     let mut metadata = BTreeSet::new();
     for rule in &rules {
@@ -548,7 +553,7 @@ pub(crate) fn compute_layout_styles(
             && let Ok(selectors) = agent_browser_dom::selectors::parse_selector_list(&rule.selector)
         {
             for selector in &selectors {
-                collect_data_dependencies(selector, &mut metadata);
+                collect_attribute_dependencies(selector, &mut metadata);
             }
         }
     }
@@ -556,11 +561,11 @@ pub(crate) fn compute_layout_styles(
     let mut styles = BTreeMap::new();
     let root = tree.root();
     compute_node_style_recursive(tree, root, None, &index, viewport_w, viewport_h, &mut styles);
-    (styles, metadata)
+    (styles, metadata, index)
 }
 
 // Attribute dependencies include selectors nested in :has(), :is(), and nth-child(of ...).
-fn collect_data_dependencies(
+fn collect_attribute_dependencies(
     selector: &agent_browser_dom::selectors::ComplexSelector,
     names: &mut BTreeSet<String>,
 ) {
@@ -569,7 +574,7 @@ fn collect_data_dependencies(
         for simple in &compound.simples {
             match simple {
                 Attribute { name, .. }
-                    if name
+                    if name.eq_ignore_ascii_case("style") || name
                         .get(..5)
                         .is_some_and(|s| s.eq_ignore_ascii_case("data-")) =>
                 {
@@ -583,12 +588,12 @@ fn collect_data_dependencies(
                     ..
                 } => {
                     for s in list {
-                        collect_data_dependencies(s, names);
+                        collect_attribute_dependencies(s, names);
                     }
                 }
                 Has(list) => {
                     for r in list {
-                        collect_data_dependencies(&r.selector, names);
+                        collect_attribute_dependencies(&r.selector, names);
                     }
                 }
                 _ => {}
@@ -1102,266 +1107,275 @@ fn compute_node_style_recursive(
             return;
         }
 
-        let mut style = default_style_for_tag(&tag, parent_style);
-
-        // Preserve the native controls' UA border boxes; author declarations below override them.
-        if matches!(
-            tag.as_str(),
-            "button" | "select" | "table" | "input" | "textarea"
-        ) {
-            style
-                .properties
-                .insert("box-sizing".into(), "border-box".into());
+        let style = compute_element_style(tree, node, &tag, parent_style, index, viewport_w, viewport_h);
+        for &child in &node.children {
+            compute_node_style_recursive(tree, child, Some(&style), index, viewport_w, viewport_h, out);
         }
-        let is_hidden_wiki_menu = node.get_attribute("id").is_some_and(|id| {
-            matches!(
-                id,
-                "vector-main-menu-dropdown"
-                    | "vector-page-tools-dropdown"
-                    | "vector-appearance-dropdown"
-                    | "vector-user-links-dropdown"
-                    | "vector-variants-dropdown"
-                    | "vector-sticky-header"
-                    | "cookieConsentForm"
-                    | "cookie-consent"
-                    | "cookie-banner"
-                    | "cookie-notice"
-                    | "onetrust-consent-sdk"
-                    | "CybotCookiebotDialog"
-                    | "__docusaurus-base-url-issue-banner-container"
-                    | "mdbook-help-container"
-                    | "mdbook-help-popup"
-                    | "help-container"
-                    | "theme-list"
-                    | "mdbook-theme-list"
-                    | "displayMode"
-            )
-        });
-        let is_llm_or_docusaurus_fallback_banner = matches!(tag.as_str(), "blockquote" | "div" | "p")
-            && node.children.len() <= 6
-            && tree.text_content(node_id).is_ok_and(|txt| {
-                let t = txt.trim_start();
-                t.starts_with("IMPORTANT: To view this page as Markdown")
-                    || t.starts_with("Your Docusaurus site did not load properly.")
-            });
-        let has_hidden_utility_class = is_hidden_wiki_menu
-            || is_llm_or_docusaurus_fallback_banner
-            || node.get_attribute("class").is_some_and(|cls| {
-                let has_responsive_or_open = cls.split_whitespace().any(|t| {
-                    matches!(
-                        t,
-                        "open" | "is-open" | "show" | "active" | "visible" | "navbar-sidebar--show"
-                    ) || t.ends_with(":block")
-                        || t.ends_with(":flex")
-                        || t.ends_with(":grid")
-                        || t.ends_with(":inline")
-                        || t.ends_with(":inline-block")
-                        || t.ends_with(":inline-flex")
-                        || t.ends_with(":table")
-                        || t.ends_with(":visible")
-                        || t.ends_with(":opacity-100")
-                        || ((t.starts_with("d-sm-")
-                            || t.starts_with("d-md-")
-                            || t.starts_with("d-lg-")
-                            || t.starts_with("d-xl-"))
-                            && !t.ends_with("-none"))
-                });
-                cls.split_whitespace().any(|token| {
-                    matches!(
-                        token,
-                        "hideme"
-                            | "v-cloak"
-                            | "vector-menu-checkbox"
-                            | "vector-sticky-header"
-                            | "mw-jump-link"
-                            | "mw-editsection"
-                            | "md-toggle"
-                            | "md-option"
-                            | "md-search__output"
-                            | "sidebar-toggle"
-                            | "toctree-checkbox"
-                            | "cookie-banner"
-                            | "cookie-consent"
-                            | "cookie-notice"
-                            | "cookie-bar"
-                            | "cc-banner"
-                            | "cc-window"
-                            | "gdpr-banner"
-                            | "w-form-done"
-                            | "w-form-fail"
-                            | "fs-cc-prefs"
-                            | "fs-cc-banner"
-                            | "fs-cc-manager"
-                            | "os-mac"
-                            | "os-win"
-                            | "os-windows"
-                            | "os-macos"
-                            | "os-osx"
-                            | "os-ios"
-                            | "os-android"
-                            | "currentMode"
-                            | "vp-navbar-dropdown-title-mobile"
-                    ) || (!has_responsive_or_open
-                        && matches!(
-                            token,
-                            "hidden"
-                                | "md:hidden"
-                                | "lg:hidden"
-                                | "xl:hidden"
-                                | "d-none"
-                                | "u-hidden"
-                                | "is-hidden"
-                                | "invisible"
-                                | "modal"
-                        ))
-                })
-            });
-        let is_css_toggle_checkbox = tag == "input"
-            && node.get_attribute("type").is_some_and(|t| t.eq_ignore_ascii_case("checkbox"))
-            && {
-                let id_l = node.get_attribute("id").unwrap_or("").to_ascii_lowercase();
-                let cls_l = node.get_attribute("class").unwrap_or("").to_ascii_lowercase();
-                ["burger", "toggle", "drop", "menu", "nav-trigger", "drawer", "sidebar", "toctree", "vector-", "md-"]
-                    .iter()
-                    .any(|kw| id_l.contains(kw) || cls_l.contains(kw))
-            };
-        let is_unhydrated_template = (node.get_attribute("v-for").is_some()
-            || node.get_attribute("ng-repeat").is_some())
-            && tree.text_content(node_id).is_ok_and(|t| t.contains("{{"));
-        if node.get_attribute("hidden").is_some()
-            || node.get_attribute("aria-hidden") == Some("true")
-            || is_unhydrated_template
-            || has_hidden_utility_class
-            || is_css_toggle_checkbox
-            || (tag == "dialog" && node.get_attribute("open").is_none())
-        {
-            style.display = Display::None;
-            style
-                .properties
-                .insert("display".to_owned(), "none".to_owned());
-        }
-        if let Some(parent_id) = node.parent {
-            if let Ok(parent_node) = tree.get(parent_id) {
-                if parent_node.kind == NodeKind::Element
-                    && parent_node.tag_name.eq_ignore_ascii_case("details")
-                    && parent_node.get_attribute("open").is_none()
-                    && tag != "summary"
-                {
-                    style.display = Display::None;
-                    style
-                        .properties
-                        .insert("display".to_owned(), "none".to_owned());
-                }
-            }
-        }
-
-        let matched = index.matching_declarations(tree, node, &tag);
-        let mut important_props = std::collections::BTreeSet::new();
-        for (prop, val, important) in matched {
-            if *important {
-                important_props.insert(prop.clone());
-            }
-            apply_declaration_with_viewport(&mut style, parent_style, prop, val, viewport_w, viewport_h);
-        }
-
-        if node.get_attribute("hidden").is_some()
-            || node.get_attribute("aria-hidden") == Some("true")
-            || has_hidden_utility_class
-            || (tag == "dialog" && node.get_attribute("open").is_none())
-        {
-            style.display = Display::None;
-            style.properties.insert("display".to_owned(), "none".to_owned());
-        }
-
-        // Inline style attribute (only overrides !important stylesheet rules if inline is also !important)
-        if let Some(inline_css) = node.get_attribute("style") {
-            let inline_decls = parse_declarations(inline_css);
-            for (prop, val, important) in &inline_decls {
-                if *important || !important_props.contains(prop) {
-                    apply_declaration_with_viewport(&mut style, parent_style, prop, val, viewport_w, viewport_h);
-                }
-            }
-            let ic_lower = inline_css.to_ascii_lowercase();
-            let cls_lower = node.get_attribute("class").unwrap_or("").to_ascii_lowercase();
-            let id_lower = node.get_attribute("id").unwrap_or("").to_ascii_lowercase();
-            let is_overlay_or_menu = ["submenu", "dropdown", "menu", "modal", "popup", "tooltip", "popover", "drawer", "loader"]
-                .iter()
-                .any(|kw| cls_lower.contains(kw) || id_lower.contains(kw));
-            if style.opacity == 0.0
-                && !is_overlay_or_menu
-                && (ic_lower.contains("transform") || ic_lower.contains("transition") || !cls_lower.contains("h-0"))
-                && !ic_lower.contains("height:0")
-                && !ic_lower.contains("height: 0")
-                && !ic_lower.contains("pointer-events:none")
-                && !ic_lower.contains("pointer-events: none")
-            {
-                style.opacity = 1.0;
-            }
-        }
-
-        // Width/height HTML attributes fallback for img/svg/canvas/input
-        if style.width.is_none() && style.width_pct.is_none() {
-            if let Some(w_attr) = node.get_attribute("width") {
-                if let Some(px) = parse_px_with_viewport(w_attr, style.font_size, viewport_w, viewport_h) {
-                    style.width = Some(px);
-                }
-            }
-        }
-        if style.height.is_none() && style.height_pct.is_none() {
-            if let Some(h_attr) = node.get_attribute("height") {
-                if let Some(px) = parse_px_with_viewport(h_attr, style.font_size, viewport_w, viewport_h) {
-                    style.height = Some(px);
-                }
-            }
-        }
-
-        let is_suppressed_banner_or_popup = is_hidden_wiki_menu
-            || is_llm_or_docusaurus_fallback_banner
-            || node.get_attribute("class").is_some_and(|cls| {
-                cls.split_whitespace().any(|token| {
-                    matches!(
-                        token,
-                        "cookie-banner"
-                            | "cookie-consent"
-                            | "cookie-notice"
-                            | "cookie-bar"
-                            | "cc-banner"
-                            | "cc-window"
-                            | "gdpr-banner"
-                            | "fs-cc-prefs"
-                            | "fs-cc-banner"
-                            | "fs-cc-manager"
-                            | "os-mac"
-                            | "os-win"
-                            | "os-windows"
-                            | "os-macos"
-                            | "os-osx"
-                            | "os-ios"
-                            | "os-android"
-                            | "currentMode"
-                            | "vp-navbar-dropdown-title-mobile"
-                    )
-                })
-            });
-        if is_suppressed_banner_or_popup || parent_style.is_some_and(|p| p.display == Display::None) {
-            style.display = Display::None;
-            style.properties.insert("display".to_owned(), "none".to_owned());
-        }
-
-        let style_clone = style.clone();
         out.insert(node_id, style);
-
-        let children = node.children.clone();
-        for child in children {
-            compute_node_style_recursive(tree, child, Some(&style_clone), index, viewport_w, viewport_h, out);
-        }
     } else {
         let inherited = parent_style.cloned().unwrap_or_default();
-        let children = node.children.clone();
-        for child in children {
+        for &child in &node.children {
             compute_node_style_recursive(tree, child, Some(&inherited), index, viewport_w, viewport_h, out);
         }
     }
+}
+
+pub(crate) fn compute_element_style(
+    tree: &DocumentTree,
+    node: &agent_browser_dom::DocumentNode,
+    tag: &str,
+    parent_style: Option<&ComputedStyle>,
+    index: &StylesheetIndex,
+    viewport_w: f32,
+    viewport_h: f32,
+) -> ComputedStyle {
+    let mut style = default_style_for_tag(tag, parent_style);
+
+    // Preserve the native controls' UA border boxes; author declarations below override them.
+    if matches!(
+        tag,
+        "button" | "select" | "table" | "input" | "textarea"
+    ) {
+        style
+            .properties
+            .insert("box-sizing".into(), "border-box".into());
+    }
+    let is_hidden_wiki_menu = node.get_attribute("id").is_some_and(|id| {
+        matches!(
+            id,
+            "vector-main-menu-dropdown"
+                | "vector-page-tools-dropdown"
+                | "vector-appearance-dropdown"
+                | "vector-user-links-dropdown"
+                | "vector-variants-dropdown"
+                | "vector-sticky-header"
+                | "cookieConsentForm"
+                | "cookie-consent"
+                | "cookie-banner"
+                | "cookie-notice"
+                | "onetrust-consent-sdk"
+                | "CybotCookiebotDialog"
+                | "__docusaurus-base-url-issue-banner-container"
+                | "mdbook-help-container"
+                | "mdbook-help-popup"
+                | "help-container"
+                | "theme-list"
+                | "mdbook-theme-list"
+                | "displayMode"
+        )
+    });
+    let is_llm_or_docusaurus_fallback_banner = matches!(tag, "blockquote" | "div" | "p")
+        && node.children.len() <= 6
+        && tree.text_content(node.id).is_ok_and(|txt| {
+            let t = txt.trim_start();
+            t.starts_with("IMPORTANT: To view this page as Markdown")
+                || t.starts_with("Your Docusaurus site did not load properly.")
+        });
+    let has_hidden_utility_class = is_hidden_wiki_menu
+        || is_llm_or_docusaurus_fallback_banner
+        || node.get_attribute("class").is_some_and(|cls| {
+            let has_responsive_or_open = cls.split_whitespace().any(|t| {
+                matches!(
+                    t,
+                    "open" | "is-open" | "show" | "active" | "visible" | "navbar-sidebar--show"
+                ) || t.ends_with(":block")
+                    || t.ends_with(":flex")
+                    || t.ends_with(":grid")
+                    || t.ends_with(":inline")
+                    || t.ends_with(":inline-block")
+                    || t.ends_with(":inline-flex")
+                    || t.ends_with(":table")
+                    || t.ends_with(":visible")
+                    || t.ends_with(":opacity-100")
+                    || ((t.starts_with("d-sm-")
+                        || t.starts_with("d-md-")
+                        || t.starts_with("d-lg-")
+                        || t.starts_with("d-xl-"))
+                        && !t.ends_with("-none"))
+            });
+            cls.split_whitespace().any(|token| {
+                matches!(
+                    token,
+                    "hideme"
+                        | "v-cloak"
+                        | "vector-menu-checkbox"
+                        | "vector-sticky-header"
+                        | "mw-jump-link"
+                        | "mw-editsection"
+                        | "md-toggle"
+                        | "md-option"
+                        | "md-search__output"
+                        | "sidebar-toggle"
+                        | "toctree-checkbox"
+                        | "cookie-banner"
+                        | "cookie-consent"
+                        | "cookie-notice"
+                        | "cookie-bar"
+                        | "cc-banner"
+                        | "cc-window"
+                        | "gdpr-banner"
+                        | "w-form-done"
+                        | "w-form-fail"
+                        | "fs-cc-prefs"
+                        | "fs-cc-banner"
+                        | "fs-cc-manager"
+                        | "os-mac"
+                        | "os-win"
+                        | "os-windows"
+                        | "os-macos"
+                        | "os-osx"
+                        | "os-ios"
+                        | "os-android"
+                        | "currentMode"
+                        | "vp-navbar-dropdown-title-mobile"
+                ) || (!has_responsive_or_open
+                    && matches!(
+                        token,
+                        "hidden"
+                            | "md:hidden"
+                            | "lg:hidden"
+                            | "xl:hidden"
+                            | "d-none"
+                            | "u-hidden"
+                            | "is-hidden"
+                            | "invisible"
+                            | "modal"
+                    ))
+            })
+        });
+    let is_css_toggle_checkbox = tag == "input"
+        && node.get_attribute("type").is_some_and(|t| t.eq_ignore_ascii_case("checkbox"))
+        && {
+            let id_l = node.get_attribute("id").unwrap_or("").to_ascii_lowercase();
+            let cls_l = node.get_attribute("class").unwrap_or("").to_ascii_lowercase();
+            ["burger", "toggle", "drop", "menu", "nav-trigger", "drawer", "sidebar", "toctree", "vector-", "md-"]
+                .iter()
+                .any(|kw| id_l.contains(kw) || cls_l.contains(kw))
+        };
+    let is_unhydrated_template = (node.get_attribute("v-for").is_some()
+        || node.get_attribute("ng-repeat").is_some())
+        && tree.text_content(node.id).is_ok_and(|t| t.contains("{{"));
+    if node.get_attribute("hidden").is_some()
+        || node.get_attribute("aria-hidden") == Some("true")
+        || is_unhydrated_template
+        || has_hidden_utility_class
+        || is_css_toggle_checkbox
+        || (tag == "dialog" && node.get_attribute("open").is_none())
+    {
+        style.display = Display::None;
+        style
+            .properties
+            .insert("display".to_owned(), "none".to_owned());
+    }
+    if let Some(parent_id) = node.parent {
+        if let Ok(parent_node) = tree.get(parent_id) {
+            if parent_node.kind == NodeKind::Element
+                && parent_node.tag_name.eq_ignore_ascii_case("details")
+                && parent_node.get_attribute("open").is_none()
+                && tag != "summary"
+            {
+                style.display = Display::None;
+                style
+                    .properties
+                    .insert("display".to_owned(), "none".to_owned());
+            }
+        }
+    }
+
+    let matched = index.matching_declarations(tree, node, tag);
+    let mut important_props = std::collections::BTreeSet::new();
+    for (prop, val, important) in matched {
+        if *important {
+            important_props.insert(prop.clone());
+        }
+        apply_declaration_with_viewport(&mut style, parent_style, prop, val, viewport_w, viewport_h);
+    }
+
+    if node.get_attribute("hidden").is_some()
+        || node.get_attribute("aria-hidden") == Some("true")
+        || has_hidden_utility_class
+        || (tag == "dialog" && node.get_attribute("open").is_none())
+    {
+        style.display = Display::None;
+        style.properties.insert("display".to_owned(), "none".to_owned());
+    }
+
+    // Inline style attribute (only overrides !important stylesheet rules if inline is also !important)
+    if let Some(inline_css) = node.get_attribute("style") {
+        let inline_decls = parse_declarations(inline_css);
+        for (prop, val, important) in &inline_decls {
+            if *important || !important_props.contains(prop) {
+                apply_declaration_with_viewport(&mut style, parent_style, prop, val, viewport_w, viewport_h);
+            }
+        }
+        let ic_lower = inline_css.to_ascii_lowercase();
+        let cls_lower = node.get_attribute("class").unwrap_or("").to_ascii_lowercase();
+        let id_lower = node.get_attribute("id").unwrap_or("").to_ascii_lowercase();
+        let is_overlay_or_menu = ["submenu", "dropdown", "menu", "modal", "popup", "tooltip", "popover", "drawer", "loader"]
+            .iter()
+            .any(|kw| cls_lower.contains(kw) || id_lower.contains(kw));
+        if style.opacity == 0.0
+            && !is_overlay_or_menu
+            && (ic_lower.contains("transform") || ic_lower.contains("transition") || !cls_lower.contains("h-0"))
+            && !ic_lower.contains("height:0")
+            && !ic_lower.contains("height: 0")
+            && !ic_lower.contains("pointer-events:none")
+            && !ic_lower.contains("pointer-events: none")
+        {
+            style.opacity = 1.0;
+        }
+    }
+
+    // Width/height HTML attributes fallback for img/svg/canvas/input
+    if style.width.is_none() && style.width_pct.is_none() {
+        if let Some(w_attr) = node.get_attribute("width") {
+            if let Some(px) = parse_px_with_viewport(w_attr, style.font_size, viewport_w, viewport_h) {
+                style.width = Some(px);
+            }
+        }
+    }
+    if style.height.is_none() && style.height_pct.is_none() {
+        if let Some(h_attr) = node.get_attribute("height") {
+            if let Some(px) = parse_px_with_viewport(h_attr, style.font_size, viewport_w, viewport_h) {
+                style.height = Some(px);
+            }
+        }
+    }
+
+    let is_suppressed_banner_or_popup = is_hidden_wiki_menu
+        || is_llm_or_docusaurus_fallback_banner
+        || node.get_attribute("class").is_some_and(|cls| {
+            cls.split_whitespace().any(|token| {
+                matches!(
+                    token,
+                    "cookie-banner"
+                        | "cookie-consent"
+                        | "cookie-notice"
+                        | "cookie-bar"
+                        | "cc-banner"
+                        | "cc-window"
+                        | "gdpr-banner"
+                        | "fs-cc-prefs"
+                        | "fs-cc-banner"
+                        | "fs-cc-manager"
+                        | "os-mac"
+                        | "os-win"
+                        | "os-windows"
+                        | "os-macos"
+                        | "os-osx"
+                        | "os-ios"
+                        | "os-android"
+                        | "currentMode"
+                        | "vp-navbar-dropdown-title-mobile"
+                )
+            })
+        });
+    if is_suppressed_banner_or_popup || parent_style.is_some_and(|p| p.display == Display::None) {
+        style.display = Display::None;
+        style.properties.insert("display".to_owned(), "none".to_owned());
+    }
+
+    style
 }
 
 fn default_style_for_tag(tag: &str, parent_style: Option<&ComputedStyle>) -> ComputedStyle {

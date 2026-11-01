@@ -303,6 +303,7 @@ pub struct DomState {
     pub viewport_width: f32,
     pub viewport_height: f32,
     pub evaluated_modules: std::collections::BTreeSet<String>,
+    inline_edit: Option<(u64, NodeId)>,
     pub cached_layout: Option<(u64, u32, u32, LayoutTree)>,
     pub navigation_history: Vec<(String, String)>,
     pub navigation_history_cursor: usize,
@@ -503,6 +504,7 @@ impl DomState {
             viewport_width: 1280.0,
             viewport_height: 720.0,
             evaluated_modules: std::collections::BTreeSet::new(),
+            inline_edit: None,
             cached_layout: None,
             navigation_history: vec![(initial_url, "null".to_owned())],
             navigation_history_cursor: 0,
@@ -511,7 +513,12 @@ impl DomState {
         }
     }
 
-    fn attribute_written(&mut self, previous: u64, name: &str) {
+    fn attribute_written(&mut self, previous: u64, id: NodeId, name: &str) {
+        if name == "style" && self.cached_layout.as_ref().is_some_and(|(revision, _, _, _)| {
+            *revision == previous || self.inline_edit == Some((previous, id))
+        }) {
+            self.inline_edit = Some((self.tree.revision(), id));
+        }
         if let Some((revision, width, height, layout)) = &mut self.cached_layout
             && *revision == previous
             && layout.ignores_attribute_write(name)
@@ -540,6 +547,7 @@ impl DomState {
             None => true,
         };
         if needs_recompute {
+            self.inline_edit = None;
             let computed = LayoutTree::compute(&self.tree, width, height);
             self.cached_layout = Some((rev, vw_bits, vh_bits, computed));
         }
@@ -3472,7 +3480,7 @@ pub fn install_dom_bindings<'js>(
                         value,
                         false,
                     )?;
-                    dom.attribute_written(previous, name);
+                    dom.attribute_written(previous, NodeId(id as u64), name);
                     // Ordinary attributes finish in the tree. Only handlers and source
                     // attributes need JS steps after the write.
                     let reaction = name.as_bytes().get(..2).is_some_and(|p| p.eq_ignore_ascii_case(b"on"))
@@ -3499,7 +3507,7 @@ pub fn install_dom_bindings<'js>(
                         .remove_attribute(NodeId(id as u64), &name)
                         .map_err(|e| throw_dom_err(&ctx, e))?
                     {
-                        dom.attribute_written(previous, &name);
+                        dom.attribute_written(previous, NodeId(id as u64), &name);
                     }
                     Ok(())
                 },
@@ -5537,30 +5545,46 @@ pub fn install_dom_bindings<'js>(
                             | "embed"
                     )
                 });
-                let layout = dom.layout();
+                let updated = dom.cached_layout.as_ref().and_then(|(_, w, h, layout)| {
+                    if dom.inline_edit == Some((dom.tree.revision(), id))
+                        && *w == dom.viewport_width.to_bits() && *h == dom.viewport_height.to_bits()
+                    {
+                        layout.size_after_inline_edit(&dom.tree, id)
+                    } else {
+                        None
+                    }
+                });
+                let measured = if let Some((style, size)) = &updated {
+                    Some((style, *size))
+                } else {
+                    let layout = dom.layout();
+                    layout.styles.get(&id).map(|style| {
+                        let r = layout.untranslated_rect_of(id);
+                        (style, (r.width, r.height))
+                    })
+                };
                 let mut sizes = [0.; 8];
                 sizes[7] = depth;
-                if let Some(s) = layout.styles.get(&id)
+                if let Some((s, (width, height))) = measured
                     && s.display != agent_browser_layout::Display::None
                     && (s.display != agent_browser_layout::Display::Inline || replaced)
                 {
-                    let r = layout.untranslated_rect_of(id);
                     sizes[0] = s.padding.left as f64;
                     sizes[1] = s.padding.top as f64;
-                    sizes[2] = (r.width
+                    sizes[2] = (width
                         - s.padding.left
                         - s.padding.right
                         - s.border.left
                         - s.border.right)
                         .max(0.) as f64;
-                    sizes[3] = (r.height
+                    sizes[3] = (height
                         - s.padding.top
                         - s.padding.bottom
                         - s.border.top
                         - s.border.bottom)
                         .max(0.) as f64;
-                    sizes[4] = r.width as f64;
-                    sizes[5] = r.height as f64;
+                    sizes[4] = width as f64;
+                    sizes[5] = height as f64;
                     sizes[6] = if s
                         .properties
                         .get("writing-mode")

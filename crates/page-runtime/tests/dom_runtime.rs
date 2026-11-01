@@ -3588,3 +3588,40 @@ fn resize_observations_use_current_layout_and_respect_attribute_selector_changes
     page.advance_timers(frame, timeout).unwrap();
     eval(&mut page, "if (calls !== 3 || width !== 200) throw Error('metadata hid pending style change'); ro.disconnect()").unwrap();
 }
+
+#[test]
+fn resize_border_box_tracks_inline_edits_and_container_changes() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<style>#p { width:20px;height:30px;padding:2px;border:1px solid;max-width:80px }</style><section id=parentBox><div id=p></div><div id=sibling></div></section>",
+        "about:blank",
+        None,
+    ).unwrap();
+    eval(&mut page, r#"
+        let sizes = [];
+        new ResizeObserver(([e]) => sizes.push([
+            e.borderBoxSize[0].inlineSize, e.borderBoxSize[0].blockSize, e.contentRect.width
+        ])).observe(p, {box:'border-box'});
+    "#).unwrap();
+    for (edit, border, height, content) in [
+        ("", 26, 36, 20),
+        ("p.style.width='100px'", 86, 36, 80),
+        ("p.style.boxSizing='border-box'", 80, 30, 74),
+        ("parentBox.style.width='120px'; p.style.width='50%'", 60, 30, 54),
+        ("p.style.width='55px'", 55, 30, 49),
+        ("parentBox.style.display='flex'; parentBox.style.width='40px'", 40, 30, 34),
+        ("let sheet = document.createElement('style'); sheet.textContent='section:has([style*=\"77px\"]) {display:none}'; document.body.appendChild(sheet); parentBox.style.display=''; p.style.width='66px'", 66, 30, 60),
+        ("p.style.width='77px'", 0, 0, 0),
+    ] {
+        eval(&mut page, edit).unwrap();
+        page.advance_timers(Duration::from_millis(16), Duration::from_secs(2)).unwrap();
+        eval(&mut page, &format!(r#"
+            if (sizes.length !== 1 || sizes[0].join() !== [{border},{height},{content}].join())
+                throw Error('entry: '+JSON.stringify(sizes));
+            if (p.getBoundingClientRect().width !== {border} ||
+                (parentBox.style.display !== 'flex' && sibling.getBoundingClientRect().top < p.getBoundingClientRect().bottom))
+                throw Error('stale geometry');
+            sizes = [];
+        "#)).unwrap();
+    }
+}

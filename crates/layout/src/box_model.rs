@@ -42,7 +42,8 @@ pub struct LayoutTree {
     pub viewport_height: f32,
     pub styles: BTreeMap<NodeId, ComputedStyle>,
     pub boxes: BTreeMap<NodeId, Rect>,
-    data_dependencies: std::collections::BTreeSet<String>,
+    attribute_dependencies: std::collections::BTreeSet<String>,
+    stylesheet: std::sync::Arc<crate::style::StylesheetIndex>,
     paint_order: Vec<NodeId>,
     untranslated_boxes: BTreeMap<NodeId, Rect>,
 }
@@ -76,7 +77,7 @@ fn shift_subtree(
 
 impl LayoutTree {
     pub fn compute(tree: &DocumentTree, viewport_width: f32, viewport_height: f32) -> Self {
-        let (styles, data_dependencies) =
+        let (styles, attribute_dependencies, stylesheet) =
             compute_layout_styles(tree, viewport_width, viewport_height);
         let intrinsic = measure_intrinsic_widths(tree, &styles);
         let mut boxes = BTreeMap::new();
@@ -148,14 +149,15 @@ impl LayoutTree {
             boxes,
             paint_order,
             untranslated_boxes,
-            data_dependencies,
+            attribute_dependencies,
+            stylesheet: std::sync::Arc::new(stylesheet),
         }
     }
 
     pub fn ignores_attribute_write(&self, name: &str) -> bool {
         name.starts_with("data-")
             && !name.bytes().any(|c| c.is_ascii_uppercase())
-            && !self.data_dependencies.contains(name)
+            && !self.attribute_dependencies.contains(name)
             && ![
                 "data-natural-width",
                 "data-natural-height",
@@ -163,6 +165,37 @@ impl LayoutTree {
             ]
             .iter()
             .any(|key| name.eq_ignore_ascii_case(key))
+    }
+
+    /// Recompute only the size when the sole edit since layout was this node's
+    /// inline style. Attribute selectors could change the parent cascade, and
+    /// flex/grid items can be resized by their container even with explicit sizes.
+    pub fn size_after_inline_edit(
+        &self,
+        tree: &DocumentTree,
+        id: NodeId,
+    ) -> Option<(ComputedStyle, (f32, f32))> {
+        if self.attribute_dependencies.contains("style") || !self.boxes.contains_key(&id) {
+            return None;
+        }
+        let node = tree.get(id).ok()?;
+        let parent = self.styles.get(&node.parent?)?;
+        if parent.display != Display::Block || self.styles.get(&id)?.display == Display::None {
+            return None;
+        }
+        let style = crate::style::compute_element_style(
+            tree, node, &node.tag_name.to_ascii_lowercase(), Some(parent), &self.stylesheet,
+            self.viewport_width, self.viewport_height,
+        );
+        if style.display != Display::Block || style.width_pct.is_some() || style.height_pct.is_some() {
+            return None;
+        }
+        let ew = style.padding.horizontal() + style.border.horizontal();
+        let eh = style.padding.vertical() + style.border.vertical();
+        let width = style.outer_size(style.width?, ew).max(style.outer_size(style.min_width, ew));
+        let width = style.max_width.map_or(width, |w| width.min(style.outer_size(w, ew)));
+        let height = style.clamp_height(style.outer_size(style.height?, eh), eh);
+        Some((style, (width, height)))
     }
 
     pub fn style_of(&self, node_id: NodeId) -> Option<&ComputedStyle> {
@@ -870,14 +903,11 @@ fn layout_node(
                     0.0
                 },
             );
-            let mut total_h = style
+            let total_h = style
                 .height
                 .map(|h| style.outer_size(h, edges_h))
-                .unwrap_or(content_h + style.padding.vertical() + style.border.vertical())
-                .max(style.outer_size(style.min_height, edges_h));
-            if let Some(mh) = style.max_height.map(|h| style.outer_size(h, edges_h)) {
-                total_h = total_h.min(mh);
-            }
+                .unwrap_or(content_h + style.padding.vertical() + style.border.vertical());
+            let total_h = style.clamp_height(total_h, edges_h);
 
             let content_w = (children_max_right - inner_x)
                 .max(intrinsic_media_w)
