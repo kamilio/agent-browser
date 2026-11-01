@@ -369,6 +369,13 @@
   In 25 paired release runs, medians for gallery layout were 49.4→48.9 ms,
   color updates 33.5→33.2 ms and PCM 18.9→18.8 ms. Offline Zoom checks passed;
   live Zoom, full WPT and broad performance remain unverified.
+  Prototype `55375a07` resolves color-mix() in computed styles, paint and canvas.
+  Against `f3a9e1c8`, the same 494 of 510 upstream CSS pages reported 20,240
+  assertions: 6,718→8,460 passed, with no lost passes. The main mix page passed
+  931/977; 45 remaining cases use linear Display P3 and one uses font-relative math.
+  Across 25 paired release runs, gallery layout took 49.1→48.5 ms, canvas
+  color changes 31.3→29.7 ms and synthetic PCM 17.2→17.1 ms (medians).
+  Offline Zoom checks passed. Full WPT, broad performance and live Zoom remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
