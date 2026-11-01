@@ -1899,14 +1899,19 @@ impl DocumentTree {
             std::slice::from_ref(&child_id)
         };
         if parent.kind == NodeKind::Document {
-            let children = &parent.children;
+            // replaceChildren validates against the document after all old children are removed.
+            let children = if replacing && before_id.is_none() {
+                &[][..]
+            } else {
+                &parent.children
+            };
             let pos = before_id.map_or(children.len(), |id| {
                 children.iter().position(|&c| c == id).unwrap()
             });
             let prospective = children[..pos]
                 .iter()
                 .chain(incoming)
-                .chain(&children[pos + usize::from(replacing)..]);
+                .chain(&children[pos + usize::from(replacing && before_id.is_some())..]);
             let mut elements = 0usize;
             let mut doctypes = 0usize;
             for &cid in prospective {
@@ -1991,10 +1996,13 @@ impl DocumentTree {
         }
         let mut reference = before_id;
         if replacing {
-            let old = before_id.unwrap();
-            reference = self.detach(old)?;
-            if reference == Some(child_id) {
-                reference = self.next_sibling(child_id)?;
+            if let Some(old) = before_id {
+                reference = self.detach(old)?;
+                if reference == Some(child_id) {
+                    reference = self.next_sibling(child_id)?;
+                }
+            } else {
+                self.remove_children(parent_id)?;
             }
         }
         for &inc_id in incoming {
@@ -2065,6 +2073,33 @@ impl DocumentTree {
         }
         self.revision += 1;
         Ok(next)
+    }
+
+    fn remove_children(&mut self, parent: NodeId) -> Result<(), DomError> {
+        while let Some(child) = self.first_child(parent)? {
+            self.remove(child)?;
+        }
+        Ok(())
+    }
+
+    pub fn replace_children(
+        &mut self,
+        parent: NodeId,
+        child: Option<NodeId>,
+    ) -> Result<(), DomError> {
+        if let Some(child) = child {
+            self.insert_or_replace(parent, child, None, true)?;
+        } else if matches!(
+            self.get(parent)?.kind,
+            NodeKind::Document | NodeKind::Fragment | NodeKind::Element
+        ) {
+            self.remove_children(parent)?;
+        } else {
+            return Err(DomError::HierarchyRequest(
+                "Target parent cannot have child nodes".into(),
+            ));
+        }
+        Ok(())
     }
 
     pub fn replace_child(

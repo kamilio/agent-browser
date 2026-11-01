@@ -16,6 +16,85 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn replace_children_preserves_the_destination_on_failure_and_owns_its_temporary_nodes() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<!doctype html><body><section><b>keep</b></section>",
+        "about:blank",
+        Some(DocumentLimits {
+            max_nodes: 100,
+            ..DocumentLimits::default()
+        }),
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const p = document.querySelector('section'), first = p.firstChild;
+        const obs = new MutationObserver(() => {});
+        obs.observe(p, {childList: true});
+        try { p.replaceChildren(p); throw Error('accepted a cycle'); }
+        catch (e) { if (e.name !== 'HierarchyRequestError') throw e; }
+        if (p.firstChild !== first || obs.takeRecords().length) throw Error('invalid replacement modified its target');
+        const doc = document.implementation.createHTMLDocument('other'), oldRoot = doc.documentElement;
+        const a = document.createElement('a'), b = document.createElement('b');
+        try { doc.replaceChildren(a, b); throw Error('accepted two document elements'); }
+        catch (e) { if (e.name !== 'HierarchyRequestError') throw e; }
+        const escaped = a.parentNode;
+        if (doc.documentElement !== oldRoot || escaped?.nodeType !== 11 || b.parentNode !== escaped ||
+            a.ownerDocument !== doc || escaped.ownerDocument !== doc) throw Error('failed conversion lost nodes or ownership');
+        try { p.replaceChildren(first, Symbol()); throw Error('accepted Symbol'); }
+        catch (e) { if (!(e instanceof TypeError)) throw e; }
+        if (p.firstChild !== first || obs.takeRecords().length) throw Error('IDL conversion moved a node');
+        const x = document.createElement('x'), y = document.createElement('y');
+        for (let i=0; i<200; i++) {
+            p.replaceChildren(x,y,x);
+            const rs = obs.takeRecords();
+            if (rs.length !== (i ? 3 : 1) || p.firstChild !== y || p.lastChild !== x)
+                throw Error('duplicate arguments or records');
+        }
+        if (escaped.firstChild !== a || escaped.lastChild !== b) throw Error('reused an exposed fragment');
+        x.appendChild(first);
+        obs.observe(p, {childList:true, subtree:true});
+        p.replaceChildren(first);
+        const [source, target, extra] = obs.takeRecords();
+        if (source?.target !== x || source.removedNodes[0] !== first || target?.target !== p || extra)
+            throw Error('replacement lost the removal from its old subtree');
+    "#).unwrap();
+}
+
+#[test]
+fn replace_children_preserves_shadow_and_light_siblings_and_runs_scripts_after_the_record() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<body><main><b>light</b></main>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const main = document.querySelector('main'), light = main.firstChild;
+        const shadow = main.attachShadow({mode:'open'}), inside = document.createElement('em');
+        shadow.replaceChildren(inside);
+        if (light.parentNode !== main || shadow.querySelector('em') !== inside) throw Error('lost light child');
+        main.replaceChildren('new');
+        if (light.parentNode || shadow.querySelector('em') !== inside) throw Error('lost shadow child');
+        shadow.replaceChildren();
+        if (inside.parentNode || main.textContent !== 'new') throw Error('shadow clear touched light content');
+        const p = document.createElement('p'); document.body.appendChild(p);
+        p.innerHTML='<iframe id="old-frame"></iframe>';
+        const old = p.firstChild, script = document.createElement('script');
+        globalThis.recordsAtInsertion = null;
+        globalThis.replacementObserver = new MutationObserver(() => {});
+        replacementObserver.observe(p, {childList:true});
+        script.textContent='globalThis.recordsAtInsertion = replacementObserver.takeRecords()';
+        p.replaceChildren(script);
+        if (recordsAtInsertion?.length !== 1 || recordsAtInsertion[0].addedNodes[0] !== script ||
+            recordsAtInsertion[0].removedNodes[0] !== old || old.parentNode ||
+            !globalThis.__cdpFrameEventsQueue.some(e => e.type === 'frameDetached' && e.frameId === 'old-frame'))
+            throw Error('insertion effects ran before replacement finished');
+    "#).unwrap();
+}
+
+#[test]
 fn child_list_observers_report_each_move_once_with_its_neighbors() {
     let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
     eval(

@@ -783,6 +783,22 @@
     function mutationNode(id) {
         return id ? nodeCache.get(id) ?? wrapNode(id) : null;
     }
+    function detachFrames(frames) {
+        for (const id of frames) {
+            const f = nodeCache.get(id) ?? wrapNode(id);
+            delete f._frameState;
+            if (globalThis.__iframeFocusedOwner === f) {
+                globalThis.__iframeFocusedOwner = null;
+                globalThis.__iframeFocusedElement = null;
+            }
+            globalThis.__cdpFrameEventsQueue = globalThis.__cdpFrameEventsQueue || [];
+            globalThis.__cdpFrameEventsQueue.push({
+                type: 'frameDetached',
+                frameId: (typeof f.getAttribute === 'function' && f.getAttribute('id')) || 'child-frame-0',
+                url: '',
+            });
+        }
+    }
     function insertNode(parent, child, op, ref) {
         const childId = child[ID], refId = ref == null ? 0 : ref[ID];
         if (nodeCache.get(childId) !== child || (ref != null && ref !== child && nodeCache.get(refId) !== ref))
@@ -804,10 +820,11 @@
                 previousSibling: mutationNode(position?.[3]), nextSibling: mutationNode(position?.[4])
             });
         }
-        if (inserted) {
-            if (inserted[0].length) host.prepareScripts(inserted[0]);
-            for (const id of inserted[1]) globalThis.__ensureIframeLoaded?.(nodeCache.get(id) ?? wrapNode(id));
-        }
+        if (inserted) finishInsertion(inserted);
+    }
+    function finishInsertion(work) {
+        if (work[0].length) host.prepareScripts(work[0]);
+        for (const id of work[1]) globalThis.__ensureIframeLoaded?.(nodeCache.get(id) ?? wrapNode(id));
     }
 
     // Native wrappers remain canonical for the lifetime of their document.
@@ -913,20 +930,7 @@
             if (observed) globalThis.__notifyMutation('childList', this, {
                 removedNodes: [child], previousSibling: mutationNode(position?.[1]), nextSibling: mutationNode(position?.[2])
             });
-            if (removed) for (const id of removed[1]) {
-                const f = nodeCache.get(id) ?? wrapNode(id);
-                delete f._frameState;
-                if (globalThis.__iframeFocusedOwner === f) {
-                    globalThis.__iframeFocusedOwner = null;
-                    globalThis.__iframeFocusedElement = null;
-                }
-                globalThis.__cdpFrameEventsQueue = globalThis.__cdpFrameEventsQueue || [];
-                globalThis.__cdpFrameEventsQueue.push({
-                    type: 'frameDetached',
-                    frameId: (typeof f.getAttribute === 'function' && f.getAttribute('id')) || 'child-frame-0',
-                    url: '',
-                });
-            }
+            if (removed) detachFrames(removed[1]);
             return child;
         }
         replaceChild(newChild, oldChild) {
@@ -1763,13 +1767,7 @@
             frag.host = hostEl;
             frag.mode = init.mode;
             frag.delegatesFocus = Boolean(init.delegatesFocus);
-            const markShadowOwner = (node) => {
-                if (!node || typeof node !== 'object') return;
-                node._shadowRootOwner = frag;
-                if (typeof node.querySelectorAll === 'function') {
-                    for (const desc of node.querySelectorAll('*')) desc._shadowRootOwner = frag;
-                }
-            };
+            const markShadowOwner = node => setShadowOwner(node, frag);
             const origAppend = frag.appendChild.bind(frag);
             frag.appendChild = function(child) {
                 markShadowOwner(child);
@@ -2201,12 +2199,6 @@
                 if (first) this.insertBefore(child, first);
                 else this.appendChild(child);
             }
-        }
-        replaceChildren(...nodes) {
-            while (this.firstChild) {
-                this.removeChild(this.firstChild);
-            }
-            this.append(...nodes);
         }
         before(...nodes) {
             const parent = this.parentNode;
@@ -4151,6 +4143,124 @@
         set version(value) { this.setAttribute('version', value); }
     }
     class HTMLLinkElement extends HTMLElement {}
+    function setShadowOwner(node, root) {
+        if (!node || typeof node !== 'object') return;
+        node._shadowRootOwner = root;
+        if (typeof node.querySelectorAll === 'function')
+            for (const desc of node.querySelectorAll('*')) desc._shadowRootOwner = root;
+    }
+    // Successful argument conversion leaves an empty fragment. Reuse it only
+    // if the page never obtained a wrapper for it (including during reentry).
+    const replacementFragments = new WeakMap();
+    function replaceChildren(...nodes) {
+        requireNodeId(this);
+        if (!(this instanceof Element || this instanceof Document || this instanceof DocumentFragment))
+            throw new TypeError('Expected a ParentNode');
+        const backing = shadowHosts?.get(this) ?? this, id = backing[ID];
+        const scoped = backing !== this || !!this._attachedShadow;
+        let child = null, childId = 0, fragmentDoc;
+        if (nodes.length) {
+            // Web IDL converts all arguments before the DOM moves any input node.
+            for (let i = 0; i < nodes.length; i++)
+                if (!(nodes[i] instanceof Node)) nodes[i] = `${nodes[i]}`;
+            let doc;
+            for (let i = 0; i < nodes.length; i++)
+                if (typeof nodes[i] === 'string') {
+                    doc ??= this instanceof Document ? this : this.ownerDocument;
+                    nodes[i] = doc.createTextNode(nodes[i]);
+                }
+            if (nodes.length === 1) {
+                child = nodes[0];
+                if (attrData.has(child)) throw new DOMException('Cannot insert an Attr', 'HierarchyRequestError');
+                childId = requireNodeId(child);
+            } else {
+                fragmentDoc = doc ?? (this instanceof Document ? this : this.ownerDocument);
+                childId = replacementFragments.get(fragmentDoc);
+                if (childId) replacementFragments.delete(fragmentDoc);
+                else {
+                    childId = host.createNode('fragment', '', '');
+                    if (fragmentDoc !== docObj) host.setNodeDocument(childId, fragmentDoc[ID]);
+                }
+                for (const node of nodes) {
+                    if (attrData.has(node)) throw new DOMException('Cannot insert an Attr', 'HierarchyRequestError');
+                    const wrapper = nodeCache.get(childId);
+                    if (wrapper) {
+                        insertNode(wrapper, node, host.append, null);
+                        continue;
+                    }
+                    const nid = requireNodeId(node);
+                    let source, moved, pos;
+                    if (host.childListObservers) {
+                        if (node instanceof DocumentFragment) {
+                            source = node;
+                            moved = host.navList(nid, 'childNodes').map(mutationNode);
+                        } else {
+                            pos = host.mutationPosition(childId, nid, 0, false);
+                            if (pos?.[0] && pos[0] !== childId) source = mutationNode(pos[0]);
+                            moved = [node];
+                        }
+                    }
+                    host.append(childId, nid, 0);
+                    if (source && moved.length) globalThis.__notifyMutation('childList', source, {
+                        removedNodes: moved, previousSibling: mutationNode(pos?.[1]), nextSibling: mutationNode(pos?.[2])
+                    });
+                }
+            }
+        }
+        const observed = host.childListObservers;
+        let added, removed, source, position;
+        if (observed || scoped) {
+            removed = host.navList(id, 'childNodes').map(mutationNode);
+            if (scoped) removed = removed.filter(n => backing !== this
+                ? n._shadowRootOwner === this : n._shadowRootOwner !== this._attachedShadow);
+            if (fragmentDoc || child instanceof DocumentFragment) {
+                added = host.navList(childId, 'childNodes').map(mutationNode);
+                if (added.length) source = child ?? nodeCache.get(childId);
+            } else {
+                added = child ? [child] : [];
+                if (observed && child) {
+                    position = host.mutationPosition(id, childId, 0, false);
+                    source = mutationNode(position?.[0]);
+                    if (shadowHosts?.get(child._shadowRootOwner) === source && source)
+                        source = child._shadowRootOwner;
+                }
+            }
+        }
+        // The original subtree still observes the source removal when replacing
+        // an ancestor detaches that source before its child is adopted.
+        const formerAncestor = source && source !== this && !scoped && host.contains(id, source[ID]) ? this : null;
+        let effects;
+        if (scoped) {
+            // Shadow and light children share native storage. Validate the insertion
+            // before removing anything, and only remove children of this logical parent.
+            if (child === this) throw new DOMException('Cannot insert a node into itself', 'HierarchyRequestError');
+            if (childId) effects = host.append(id, childId, 0);
+            const retained = new Set(added);
+            for (const old of removed) if (!retained.has(old)) {
+                const work = host.removeChild(id, old[ID], 0);
+                if (work) detachFrames(work[1]);
+            }
+            for (const node of added)
+                if (backing !== this || node._shadowRootOwner) setShadowOwner(node, backing !== this ? this : null);
+        } else {
+            effects = host.replaceChildren(id, childId);
+            if (effects) detachFrames(effects[2]);
+        }
+        if (fragmentDoc && !nodeCache.has(childId)) replacementFragments.set(fragmentDoc, childId);
+        if (observed) {
+            if (source && source !== this) globalThis.__notifyMutation('childList', source, {
+                removedNodes: added, previousSibling: mutationNode(position?.[1]), nextSibling: mutationNode(position?.[2])
+            }, formerAncestor);
+            if (added.length || removed.length) globalThis.__notifyMutation('childList', this, {
+                addedNodes: added, removedNodes: removed
+            });
+        }
+        if (effects) finishInsertion(effects);
+        for (const node of nodes) if (node instanceof HTMLLinkElement) queueLinkLoad(node);
+    }
+    for (const proto of [Element.prototype, DocumentFragment.prototype, Document.prototype])
+        Object.defineProperty(proto, 'replaceChildren', {value: replaceChildren, writable: true, configurable: true, enumerable: true});
+
     function queueLinkLoad(link) {
         if (link._linkLoaded) return;
         link._linkLoaded = true;

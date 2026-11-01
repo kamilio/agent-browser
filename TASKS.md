@@ -15,11 +15,23 @@
 
 ## Current status
 
+- `replaceChildren` now works on Element, Document and DocumentFragment.
+  Invalid replacements preserve the destination; successful replacements
+  report source removals and one combined destination record. At WPT
+  `b05966edb580`, ParentNode-replaceChildren passes 31/31 (10 before);
+  MutationObserver-childList passes 33/40 (31 before). Seven Range content
+  cases remain. Across 48 fixtures the integrated build passed 40,400/40,529.
+  Eleven paired release runs measured 41 → 26 ms for 10,000 two-node
+  replacements and 85 → 66 ms for 8,000 with an observer. Both ordinary
+  append/remove controls had a median paired difference of 0 ms.
+  Zoom captured both cameras, 4.02/4.00 s inbound/outbound with no gaps,
+  zero remaining bots and both browser processes exited.
+
 - Child-list MutationObserver records now include the source removal and the
   siblings on each side of a move. Overlapping registrations deliver one
   record per observer. At WPT `b05966edb580`, MutationObserver-childList
-  rose from 18/40 to 31/40; two replaceChildren and seven Range content
-  cases still fail. The integrated run passed 40,367/40,498 across 47 fixtures.
+  rose from 18/40 to 31/40 in that change. The integrated run passed
+  40,367/40,498 across 47 fixtures.
   For 12,000 observed append/remove pairs, median paired changes were −2 ms
   (empty parent), +1 ms (1,000 siblings), −7 ms (two observers) and −3 ms
   (subtree). The first Zoom run had a 50 ms outbound gap; the control and

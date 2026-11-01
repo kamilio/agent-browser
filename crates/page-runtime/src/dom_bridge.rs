@@ -1350,6 +1350,38 @@ fn text_decoder<'js>(
     Ok(obj)
 }
 
+#[inline]
+fn child_mutation_work(
+    dom: &DomState,
+    pid: NodeId,
+    cid: NodeId,
+    removing: bool,
+) -> Result<(Vec<u64>, Vec<u64>), DomError> {
+    let mut scripts = Vec::new();
+    let mut frames = Vec::new();
+    let node = dom.tree.get(cid)?;
+    let pending_scripts = !removing && !dom.unstarted_scripts.is_empty();
+    if (pending_scripts || node.tag_name == "iframe" || !node.children.is_empty())
+        && (removing || dom.tree.contains(dom.tree.node_document(pid), pid))
+    {
+        let mut stack = Vec::new();
+        let mut next = Some(node);
+        while let Some(node) = next {
+            if node.tag_name == "iframe" && node.is_html_element() {
+                frames.push(node.id.0);
+            } else if pending_scripts && dom.unstarted_scripts.contains(&node.id) {
+                scripts.push(node.id.0);
+            }
+            stack.extend(node.children.iter().rev().copied());
+            next = stack.pop().map(|id| dom.tree.get(id)).transpose()?;
+        }
+        if pending_scripts && dom.unstarted_scripts.contains(&pid) {
+            scripts.push(pid.0);
+        }
+    }
+    Ok((scripts, frames))
+}
+
 pub fn install_dom_bindings<'js>(
     ctx: &Ctx<'js>,
     state: Rc<RefCell<DomState>>,
@@ -2098,32 +2130,8 @@ pub fn install_dom_bindings<'js>(
                     let cid = NodeId(child as u64);
                     // Fragment insertion empties the fragment. Collect the post-insertion
                     // work before moving it; run it only after the mutation succeeds.
-                    let mut scripts = Vec::new();
-                    let mut frames = Vec::new();
-                    {
-                        let removing = op == "removeChild";
-                        let node = dom.tree.get(cid).map_err(|e| throw_dom_err(&ctx, e))?;
-                        let pending_scripts = !removing && !dom.unstarted_scripts.is_empty();
-                        if (pending_scripts || node.tag_name == "iframe" || !node.children.is_empty())
-                            && (removing || dom.tree.contains(dom.tree.node_document(pid), pid))
-                        {
-                            let mut stack = Vec::new();
-                            let mut next = Some(node);
-                            while let Some(node) = next {
-                                if node.tag_name == "iframe" && node.is_html_element() {
-                                    frames.push(node.id.0);
-                                } else if pending_scripts && dom.unstarted_scripts.contains(&node.id) {
-                                    scripts.push(node.id.0);
-                                }
-                                stack.extend(node.children.iter().rev().copied());
-                                next = stack.pop().map(|id| dom.tree.get(id)).transpose()
-                                    .map_err(|e| throw_dom_err(&ctx, e))?;
-                            }
-                            if pending_scripts && dom.unstarted_scripts.contains(&pid) {
-                                scripts.push(pid.0);
-                            }
-                        }
-                    }
+                    let (scripts, frames) = child_mutation_work(&dom, pid, cid, op == "removeChild")
+                        .map_err(|e| throw_dom_err(&ctx, e))?;
                     match op {
                         "append" => dom.tree.append(pid, cid),
                         "insertBefore" => {
@@ -2161,6 +2169,44 @@ pub fn install_dom_bindings<'js>(
                     Ok((!scripts.is_empty() || !frames.is_empty()).then_some(rquickjs::convert::List((scripts, frames))))
                 },
             )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "replaceChildren",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, parent: u64, child: u64| {
+                let mut dom = st.borrow_mut();
+                let parent = NodeId(parent);
+                let child = (child != 0).then_some(NodeId(child));
+                if child.is_none()
+                    && dom
+                        .tree
+                        .children_of(parent)
+                        .map_err(|e| throw_dom_err(&ctx, e))?
+                        .is_empty()
+                {
+                    return Ok(None);
+                }
+                let (scripts, frames) = match child {
+                    Some(id) => child_mutation_work(&dom, parent, id, false)
+                        .map_err(|e| throw_dom_err(&ctx, e))?,
+                    None => Default::default(),
+                };
+                let mut detached = Vec::new();
+                for &old in dom.tree.children_of(parent).map_err(|e| throw_dom_err(&ctx, e))? {
+                    let (_, old_frames) = child_mutation_work(&dom, parent, old, true)
+                        .map_err(|e| throw_dom_err(&ctx, e))?;
+                    detached.extend(old_frames);
+                }
+                dom.tree
+                    .replace_children(parent, child)
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                Ok::<_, JsError>(
+                    (!scripts.is_empty() || !frames.is_empty() || !detached.is_empty())
+                        .then_some(rquickjs::convert::List((scripts, frames, detached))),
+                )
+            })?,
         )?;
     }
     {
@@ -7505,10 +7551,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     globalThis.MutationObserver = MutationObserver;
 
-    globalThis.__notifyMutation = function(type, target, init = {}) {
+    globalThis.__notifyMutation = function(type, target, init = {}, formerAncestor) {
         if (type === 'childList' && soleMutationObserver) {
             const obs = soleMutationObserver, watched = obs._lastTarget, opts = obs._targets.get(watched);
-            if (opts?.childList && (watched === target || (opts.subtree && typeof watched.contains === 'function' && watched.contains(target)))) {
+            if (opts?.childList && (watched === target || (opts.subtree && typeof watched.contains === 'function' && (watched.contains(target) || (formerAncestor && watched.contains(formerAncestor)))))) {
                 obs._enqueue(new MutationRecord(type, target, init));
                 return;
             }
@@ -7520,7 +7566,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 continue;
             }
             for (const [watchedTarget, opts] of obs._targets.entries()) {
-                const matchesTarget = watchedTarget === target || (opts.subtree && typeof watchedTarget.contains === 'function' && watchedTarget.contains(target));
+                const matchesTarget = watchedTarget === target || (opts.subtree && typeof watchedTarget.contains === 'function' && (watchedTarget.contains(target) || (formerAncestor && watchedTarget.contains(formerAncestor))));
                 if (!matchesTarget) continue;
                 if (type === 'attributes' && opts.attributes) {
                     if (!opts.attributeFilter || (!init.attributeNamespace && opts.attributeFilter.includes(init.attributeName))) {
