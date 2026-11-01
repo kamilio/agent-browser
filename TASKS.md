@@ -167,6 +167,14 @@
   width changes took 250 ms vs 25 ms (59 notifications vs 1): avoid full layout
   for each resize before promoting. Synthetic PCM differed by −0.19 ms; 69
   offline media checks passed. Sandboxed reference Chrome still cannot start.
+  Prototype `9facbf4` avoids full layout after an inline style edit to an
+  observed block with definite dimensions in block flow. Across 31 paired
+  release runs, resizing on a 1,200-element page fell from 231 to 22 ms;
+  both builds reported the same 59 sizes. Flex, geometry reads and 64 other
+  observed targets still use full layout. Focus stayed 23/23, the 25 resize
+  pages stayed 38/43, and the cross-frame crashtest still times out. All 69
+  offline media checks passed; synthetic PCM held at 40 ms. Live Zoom,
+  full WPT and the broader performance gate remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
