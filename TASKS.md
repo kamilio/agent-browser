@@ -15,13 +15,16 @@
 
 ## Current status
 
-- Local prototype `wpt/deferred-frame-realms` passes 35/35 upstream Window
-  timer and microtask assertions (32/35 on main). Creating and removing 500
-  blank frames took 11 ms on main and with deferred contexts, versus 58 ms
-  with eager contexts (15 paired release runs). Keep the prototype off main:
-  child eval ignores inherited CSP, child messages identify the wrong sender,
-  and built-in property descriptors and deletion fail. The branch has
-  regression tests for all three. Zoom has not been tested on the prototype.
+- Local prototype `wpt/deferred-frame-realms` passes 35/35 upstream Window timer
+  and microtask assertions (32/35 on main). Parser-approved frame scripts run
+  separately from eval and Function, which enforce inherited, response and parsed
+  meta CSP. The WPT keyword parsing fixture improved from 3/6 to 4/6; it still
+  times out on dynamic script insertion. In 17 paired release runs, medians
+  stayed at 11 ms for 500 blank frames, 8 ms for 250 frames with blocked scripts,
+  9 ms for 3,000 parser scripts and 182 ms for 200,000 permitted evals. Eager
+  contexts previously took 58 ms for 500 blank frames. Keep the branch off main:
+  child messages identify the wrong sender, and built-in descriptors and deletion
+  fail. Both have regression tests. Zoom has not been tested on the prototype.
 
 - Window `queueMicrotask` reports callback exceptions in queue order and ignores
   callback return values. At WPT `b05966edb580`, 8/9 Window microtask assertions
