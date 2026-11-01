@@ -56,8 +56,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         if (!discarded) return;
         for (const id in frameTimers) {
             if (!scheduledFrames.has(frameTimers[id].frame)) {
+                const entry = frameTimers[id];
+                if (entry.isRaf) host.cancelAnimationFrame(entry.frame.documentId, entry.handle);
+                else cancelTimer(+id);
                 delete frameTimers[id];
-                cancelTimer(+id);
             }
         }
     }
@@ -121,7 +123,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     globalThis.clearTimeout = function(id) {
         const num = typeof id === 'number' ? id : Number(id) || 0;
         if (this != null && this !== timerWindow && host.frameWindows.has(this)) {
-            if (frameTimers[num]?.frame.window === this) {
+            if (frameTimers[num]?.frame.window === this && !frameTimers[num].isRaf) {
                 delete frameTimers[num];
                 cancelTimer(num);
             }
@@ -144,16 +146,35 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     globalThis.clearInterval = globalThis.clearTimeout;
     const windowTimeout = globalThis.setTimeout, windowInterval = globalThis.setInterval, windowClear = globalThis.clearTimeout;
 
-    globalThis.requestAnimationFrame = function(callback) {
-        if (typeof callback !== 'function') {
-            throw new TypeError('requestAnimationFrame requires a function callback');
-        }
-        const id = host.scheduleAnimationFrame(16);
-        timerCallbacks[id] = { fn: callback, args: [], repeat: false, isRaf: true };
-        return id;
-    };
-
-    globalThis.cancelAnimationFrame = globalThis.clearTimeout;
+    let nextAnimation = 0;
+    const scheduleAnimation = host.scheduleAnimationFrame, cancelAnimation = host.cancelAnimationFrame;
+    function animationMethod(owner, cancel) {
+        return function(value) {
+            'use strict';
+            const win = this ?? owner, frame = win === timerWindow ? null : host.frameWindows.get(win);
+            if (!frame && win !== timerWindow) throw new (messageBuiltins(host.frameWindows.get(owner)).TypeError)('Expected a Window');
+            const document = frame ? frame.documentId : 0;
+            const callbacks = frame ? frameTimers : timerCallbacks;
+            if (cancel) {
+                if (!arguments.length) throw new (messageBuiltins(host.frameWindows.get(owner)).TypeError)('Expected an animation frame handle');
+                const id = cancelAnimation(document, value >>> 0);
+                if (id) delete callbacks[id];
+                return;
+            }
+            if (typeof value !== 'function') throw new (messageBuiltins(host.frameWindows.get(owner)).TypeError)('Expected an animation frame callback');
+            const handle = frame ? (frame.nextAnimation = (frame.nextAnimation || 0) + 1) : ++nextAnimation;
+            if (frame) {
+                if (!currentFrame(frame) || !connectedFrame(frame)) return handle;
+                scheduledFrames.add(frame);
+                host.pruneFrameTimers = pruneFrameTimers;
+            }
+            const id = scheduleAnimation(document, handle);
+            callbacks[id] = frame ? {fn:value, frame, isRaf:true, handle} : value;
+            return handle;
+        };
+    }
+    globalThis.requestAnimationFrame = animationMethod(timerWindow, false);
+    globalThis.cancelAnimationFrame = animationMethod(timerWindow, true);
 
     const _origUint8ArrayFrom = Uint8Array.from.bind(Uint8Array);
     Uint8Array.from = function(source, mapFn, thisArg) {
@@ -209,7 +230,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
 
     Object.defineProperty(globalThis, '__agentBrowserRunTimer', {
-        value(id, timestampMs, revision) {
+        value(id, timestampMs, revision, isRaf) {
             let callbacks = timerCallbacks, entry = callbacks[id];
             if (!entry) {
                 callbacks = frameTimers;
@@ -232,21 +253,22 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 if (violation) host.dispatchScriptViolation(...violation);
                 return;
             }
-            const posted = typeof entry === 'function';
-            if (posted || !entry.repeat) {
+            const posted = !isRaf && typeof entry === 'function';
+            if (isRaf || posted || !entry.repeat) {
                 delete callbacks[id];
             }
             try {
                 if (posted) {
                     entry();
-                } else if (entry.isRaf) {
-                    entry.fn.call(globalThis, timestampMs);
+                } else if (isRaf) {
+                    const fn = callbacks === timerCallbacks ? entry : entry.fn;
+                    fn(timestampMs);
                 } else {
                     invokeTimer(entry.fn, callbacks === timerCallbacks ? timerWindow : entry.frame.window, entry.args);
                 }
             } catch (err) {
-                const report = !posted && !entry.isRaf && !(err && err.__cdpSuspendForDialog);
-                if (report) host.reportCallbackError(entry.fn, err);
+                const report = !posted && !(err && err.__cdpSuspendForDialog);
+                if (report) host.reportCallbackError(isRaf && callbacks === timerCallbacks ? entry : entry.fn, err);
                 if (globalThis.__cdpRuntimeEnabled) {
                     const msg = String(err && err.stack ? ((err.message && !String(err.stack).includes(String(err.message)) ? (err.name || "Error") + ": " + err.message + "\n" : "") + err.stack) : (err && err.message ? err.message : err));
                     globalThis.__cdpUncaughtExceptions.push(msg);
@@ -5632,6 +5654,16 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     windowAccessors.window.configurable = windowAccessors.top.configurable = false;
     Object.defineProperties(timerWindow, windowAccessors);
     const frameAccessors = Object.create(null);
+    for (const key of ['requestAnimationFrame', 'cancelAnimationFrame']) {
+        Object.defineProperty(frameAccessors, key, {configurable:true,
+            get() {
+                const value = animationMethod(this, key === 'cancelAnimationFrame');
+                Object.defineProperty(this, key, {configurable:true, writable:true, value});
+                return value;
+            },
+            set(value) { Object.defineProperty(this, key, {configurable:true, writable:true, value}); }
+        });
+    }
     for (const key of ['EventTarget','Event','CustomEvent','MessageEvent','MessagePort','MessageChannel','AbortSignal','AbortController']) {
         Object.defineProperty(frameAccessors, key, {configurable:true,
             get() {
@@ -5778,7 +5810,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             win.clearTimeout = win.clearInterval = function(id) {
                 if (this != null && this !== win) return windowClear.call(this, id);
                 const num = typeof id === 'number' ? id : Number(id) || 0;
-                if (frameTimers[num]?.frame === frame) {
+                if (frameTimers[num]?.frame === frame && !frameTimers[num].isRaf) {
                     delete frameTimers[num];
                     cancelTimer(num);
                 }

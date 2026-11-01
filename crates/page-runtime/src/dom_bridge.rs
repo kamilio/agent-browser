@@ -53,6 +53,7 @@ pub struct ScheduledTimer {
     pub due_ms: u64,
     pub interval_ms: Option<u64>,
     pub is_raf: bool,
+    animation_handle: Option<(u64, u32)>,
 }
 
 #[derive(Clone)]
@@ -296,6 +297,7 @@ pub struct DomState {
     pub next_timer_id: u64,
     pub max_timers: usize,
     pub timer_queue: BTreeMap<(u64, u64), ScheduledTimer>,
+    animation_index: HashMap<(u64, u32), (u64, u64)>,
     pub timer_index: HashMap<u64, (u64, u64)>,
     pub audio_hub: ParticipantAudioHub,
     pub max_wasm_memory_pages: u32,
@@ -497,6 +499,7 @@ impl DomState {
             next_timer_id: 1,
             max_timers: 1024,
             timer_queue: BTreeMap::new(),
+            animation_index: HashMap::new(),
             timer_index: HashMap::new(),
             audio_hub: ParticipantAudioHub::new(16_000),
             max_wasm_memory_pages: DEFAULT_MAX_WASM_MEMORY_PAGES,
@@ -587,6 +590,7 @@ impl DomState {
         self.local_storage.clear();
         self.session_storage.clear();
         self.timer_queue.clear();
+        self.animation_index.clear();
         self.timer_index.clear();
     }
 
@@ -738,17 +742,22 @@ impl DomState {
         interval_ms: Option<u64>,
         is_raf: bool,
     ) -> Result<u64, DomError> {
+        self.check_timer_capacity()?;
+        let key = self.enqueue_task(delay_ms, interval_ms, is_raf, None);
+        self.timer_index.insert(key.1, key);
+        Ok(key.1)
+    }
+
+    fn check_timer_capacity(&self) -> Result<(), DomError> {
         if self.is_closed() {
             return Err(DomError::Closed);
         }
-        if self.timer_index.len() + 1 > self.max_timers {
+        if self.timer_index.len() + self.animation_index.len() >= self.max_timers {
             return Err(DomError::ResourceLimit(
                 "Active timer limit exceeded".to_owned(),
             ));
         }
-        let key = self.enqueue_task(delay_ms, interval_ms, is_raf);
-        self.timer_index.insert(key.1, key);
-        Ok(key.1)
+        Ok(())
     }
 
     fn cancel_javascript_navigations(&mut self) {
@@ -856,7 +865,7 @@ impl DomState {
             .map(|url| strip_csp_url(url, false))
             .unwrap_or_default();
         for (policy, include_sample) in violations {
-            let key = self.enqueue_task(0, None, false);
+            let key = self.enqueue_task(0, None, false, None);
             self.script_violations.insert(
                 key.1,
                 ScriptViolation {
@@ -892,6 +901,7 @@ impl DomState {
         delay_ms: u64,
         interval_ms: Option<u64>,
         is_raf: bool,
+        animation_handle: Option<(u64, u32)>,
     ) -> (u64, u64) {
         let id = self.allocate_task_id();
         let due_ms = if is_raf {
@@ -907,6 +917,7 @@ impl DomState {
                 due_ms,
                 interval_ms,
                 is_raf,
+                animation_handle,
             },
         );
         key
@@ -1006,7 +1017,11 @@ impl DomState {
             return None;
         }
         let mut timer = first.remove();
-        self.timer_index.remove(&timer.id);
+        if let Some(handle) = timer.animation_handle {
+            self.animation_index.remove(&handle);
+        } else {
+            self.timer_index.remove(&timer.id);
+        }
         // A bounded pump can leave overdue tasks behind. Their callbacks run
         // at the current time, not at an old deadline that starves later timers.
         timer.due_ms = self.now_ms.max(timer.due_ms);
@@ -3026,7 +3041,7 @@ pub fn install_dom_bindings<'js>(
                         return Err(throw_dom_err(&ctx, DomError::ResourceLimit("Pending JavaScript navigation limit exceeded".into())));
                     }
                     let location = dom.binding_location(&ctx)?;
-                    let key = dom.enqueue_task(0, None, false);
+                    let key = dom.enqueue_task(0, None, false, None);
                     dom.javascript_navigations.insert(key.1, JavascriptNavigation { url, element, location });
                 }
                 Ok::<_, JsError>(allowed)
@@ -4849,18 +4864,35 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set("scheduleWindowTask", Function::new(ctx.clone(), move || {
-            st.borrow_mut().enqueue_task(0, None, false).1 as i64
+            st.borrow_mut().enqueue_task(0, None, false, None).1 as i64
         })?)?;
     }
-    for (name, repeat, is_raf) in [
-        ("scheduleTimeout", false, false),
-        ("scheduleInterval", true, false),
-        ("scheduleAnimationFrame", false, true),
-    ] {
+    {
+        let st = state.clone();
+        host.set("scheduleAnimationFrame", Function::new(ctx.clone(), move |ctx: Ctx<'_>, document: u64, handle: u32| -> JsResult<i64> {
+            let mut dom = st.borrow_mut();
+            dom.check_timer_capacity().map_err(|e| throw_dom_err(&ctx, e))?;
+            let handle = (document, handle);
+            let key = dom.enqueue_task(0, None, true, Some(handle));
+            dom.animation_index.insert(handle, key);
+            Ok(key.1 as i64)
+        })?)?;
+        let st = state.clone();
+        host.set("cancelAnimationFrame", Function::new(ctx.clone(), move |document: u64, handle: u32| {
+            let mut dom = st.borrow_mut();
+            if let Some(key) = dom.animation_index.remove(&(document, handle)) {
+                dom.timer_queue.remove(&key);
+                key.1 as i64
+            } else {
+                0
+            }
+        })?)?;
+    }
+    for (name, repeat) in [("scheduleTimeout", false), ("scheduleInterval", true)] {
         let st = state.clone();
         host.set(name, Function::new(ctx.clone(), move |ctx: Ctx<'_>, delay: i32| {
             let ms = delay.max(0) as u64;
-            st.borrow_mut().schedule_timer(ms, repeat.then_some(ms), is_raf)
+            st.borrow_mut().schedule_timer(ms, repeat.then_some(ms), false)
                 .map(|id| id as i64).map_err(|e| throw_dom_err(&ctx, e))
         })?)?;
     }

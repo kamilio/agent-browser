@@ -2127,7 +2127,7 @@ impl PageRuntime {
                 let run_fn = run_timer.clone().restore(&ctx)
                     .map_err(|e| RuntimeError::Engine(e.to_string()))?;
                 let revision = dom.borrow().tree.revision() as f64;
-                run_fn.call::<_, ()>((timer.id as i64, timer.due_ms as f64, revision))
+                run_fn.call::<_, ()>((timer.id as i64, timer.due_ms as f64, revision, timer.is_raf))
                     .catch(&ctx)
                     .map_err(|e| {
                         self.stop_reason()

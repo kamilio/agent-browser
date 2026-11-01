@@ -1025,3 +1025,23 @@ fn child_load_targets_document_before_iframe_and_can_remove_container() {
     assert_eq!(page.evaluate_to_string("seen.join()", "seen.js", TIMEOUT).unwrap(),
         "capture,first,true,last,container,capture,first,true");
 }
+
+#[test]
+fn animation_frame_handles_belong_to_the_window_and_skip_detached_documents() {
+    let mut page = page("<iframe></iframe><iframe></iframe>");
+    page.evaluate(r#"
+        const a = frames[0], b = frames[1], seen = [];
+        const raf = a.requestAnimationFrame, cancel = a.cancelAnimationFrame;
+        const id = raf(t => seen.push('cancelled'));
+        const bid = raf.call(b, t => seen.push('b'));
+        const tid = requestAnimationFrame(t => seen.push('top'));
+        if (id !== 1 || bid !== 1 || tid !== 1) throw Error('shared handle counter');
+        cancel(id);
+        raf(t => seen.push('a'));
+        document.querySelectorAll('iframe')[1].remove();
+        try { raf(null); throw Error('accepted null'); }
+        catch (e) { if (!(e instanceof a.TypeError)) throw e; }
+    "#, "frame-animation.js", TIMEOUT).unwrap();
+    page.advance_timers(Duration::from_millis(16), TIMEOUT).unwrap();
+    assert_eq!(page.evaluate_to_string("seen.join()", "seen.js", TIMEOUT).unwrap(), "top,a");
+}
