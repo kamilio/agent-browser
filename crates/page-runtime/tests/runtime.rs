@@ -15,6 +15,29 @@ fn run(page: &mut PageRuntime, source: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn numeric_type_checks_do_not_coerce_or_inspect_objects() {
+    run(
+        &mut page(),
+        r#"
+        const proxy = Proxy.revocable({}, {});
+        proxy.revoke();
+        for (const value of [0, -0, NaN, Infinity, 3.5, 2 ** 40,
+                             undefined, null, true, '', Symbol(), 1n, 2n ** 64n,
+                             new Number(1), () => 1, proxy.proxy,
+                             { [Symbol.toPrimitive]() { throw Error('coerced'); } }]) {
+            const type = typeof value, expected = type === 'number';
+            if ((typeof value === 'number') !== expected || (typeof value == 'number') !== expected)
+                throw Error('numeric type comparison');
+            if (typeof value !== 'number') {
+                if (expected) throw Error('negated numeric type comparison');
+            } else if (!expected) throw Error('unexpected number');
+        }
+        "#,
+    )
+    .unwrap();
+}
+
+#[test]
 fn classic_globals_persist_and_pages_are_isolated() {
     let mut first = page();
     let mut second = page();

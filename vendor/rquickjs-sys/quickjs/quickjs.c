@@ -21021,6 +21021,10 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
             } else {
                 goto free_and_set_false;
             }
+        CASE(OP_typeof_is_number):
+            if (JS_IsNumber(sp[-1]))
+                goto set_true;
+            goto free_and_set_false;
         CASE(OP_typeof_is_function):
             if (js_operator_typeof(ctx, sp[-1]) == JS_ATOM_function) {
                 goto free_and_set_true;
@@ -36861,6 +36865,9 @@ static __exception int resolve_labels(JSContext *ctx, JSFunctionDef *s)
                     break;
                 case JS_ATOM_function:
                     op2 = OP_typeof_is_function;
+                    break;
+                case JS_ATOM_number:
+                    op2 = OP_typeof_is_number;
                     break;
                 }
                 if (op2 >= 0) {
