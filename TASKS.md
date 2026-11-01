@@ -348,6 +348,13 @@
   60,000 PCM ticks 83→81 ms. Creating 15,000 lists took 12→13 ms and decorated
   relayout 41→42 ms. Performance is still open; reference Chrome again failed
   to start its sandbox, so this build has no live Zoom result.
+  Prototype `a0c1a408` separates screen and frame viewport metrics and evaluates
+  calculated CSS dimensions in media queries and layout. Against `6479f82c`,
+  the same 736 of 832 offline WPT pages reported 11,822 assertions: passes rose
+  from 4,482 to 4,785 with no lost passes. The main media-query page passed
+  1,349/1,349. All 69 offline Zoom checks passed. Across 31 paired release runs,
+  gallery medians were 40→39 ms and PCM 81→73 ms; retained reads stayed at 9 ms,
+  above the earlier 1 ms baseline. Full WPT, performance and live Zoom remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
