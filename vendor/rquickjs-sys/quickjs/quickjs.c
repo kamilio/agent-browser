@@ -38913,6 +38913,62 @@ JSValue JS_EvalFunction(JSContext *ctx, JSValue fun_obj)
     return JS_EvalFunctionInternal(ctx, fun_obj, ctx->global_obj, NULL, NULL);
 }
 
+/* Compile exactly one event-handler function. The supplied environments are
+   objects, not identifiers resolved through page-defined getters. */
+JSValue JS_CompileEventHandler(JSContext *ctx, const char *input, size_t len,
+                               const char *filename, JSValueConst doc,
+                               JSValueConst form, JSValueConst element)
+{
+#ifdef QJS_DISABLE_PARSER
+    return JS_ThrowTypeError(ctx, "parser is disabled");
+#else
+    JSParseState state, *s = &state;
+    js_parse_init(ctx, s, input, len, filename, 1);
+    JSFunctionDef *fd = js_new_function_def(ctx, NULL, false, false, filename, 1, 1);
+    if (!fd)
+        return JS_EXCEPTION;
+    s->cur_func = fd;
+    s->allow_html_comments = true;
+    const JSValue scopes[] = { doc, form, element };
+    for (size_t i = 0; i < countof(scopes); i++) {
+        if (!JS_IsObject(scopes[i]))
+            continue;
+        if (push_scope(s) < 0)
+            goto fail;
+        int slot = define_var(s, fd, JS_ATOM__with_, JS_VAR_DEF_WITH);
+        if (slot < 0 || emit_push_const(s, scopes[i], false) < 0)
+            goto fail;
+        emit_op(s, OP_put_loc);
+        emit_u16(s, slot);
+    }
+    if (next_token(s))
+        goto fail;
+    if (s->token.val != TOK_FUNCTION) {
+        js_parse_error(s, "expected handler function");
+        goto fail;
+    }
+    JSFunctionDef *handler;
+    if (js_parse_function_decl2(s, JS_PARSE_FUNC_EXPR, JS_FUNC_NORMAL, JS_ATOM_NULL,
+                                (const uint8_t *)input, 1, 1, JS_PARSE_EXPORT_NONE, &handler))
+        goto fail;
+    /* HTML names the callback but does not create a lexical self-binding or a constructor. */
+    handler->is_func_expr = false;
+    handler->has_prototype = false;
+    if (s->token.val != TOK_EOF) {
+        js_parse_error(s, "unexpected text after handler body");
+        goto fail;
+    }
+    free_token(s, &s->token);
+    emit_return(s, true);
+    JSValue fun = js_create_function(ctx, fd);
+    return JS_IsException(fun) ? fun : JS_EvalFunction(ctx, fun);
+fail:
+    free_token(s, &s->token);
+    js_free_function_def(ctx, fd);
+    return JS_EXCEPTION;
+#endif
+}
+
 #ifndef QJS_DISABLE_PARSER
 
 /* 'input' must be zero terminated i.e. input[input_len] = '\0'. */

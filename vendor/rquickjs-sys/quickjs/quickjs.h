@@ -1245,6 +1245,7 @@ JS_EXTERN JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, JSValue
 JS_EXTERN JSContext *JS_GetFrameContext(JSContext *ctx, JSValueConst win, uint64_t document);
 JS_EXTERN int JS_SetFrameEvalReporter(JSContext *ctx, JSValueConst win, uint64_t document, JSValueConst reporter);
 JS_EXTERN JSValue JS_GetFrameBuiltins(JSContext *ctx, JSValueConst win, uint64_t document);
+JS_EXTERN JSValue JS_CompileEventHandler(JSContext *ctx, const char *input, size_t len, const char *filename, JSValueConst doc, JSValueConst form, JSValueConst element);
 JS_EXTERN uint64_t JS_GetObjectDocument(JSValueConst obj);
 JS_EXTERN JSValue JS_GetCallbackGlobal(JSContext *ctx, JSValueConst callback);
 JS_EXTERN void JS_SetEvalReporter(JSContext *ctx, JSValueConst reporter);

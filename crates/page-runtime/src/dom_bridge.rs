@@ -1689,6 +1689,41 @@ fn child_mutation_work(
     Ok((scripts, frames))
 }
 
+fn handler_form_owner(
+    tree: &DocumentTree,
+    id: NodeId,
+    custom: bool,
+) -> Result<Option<NodeId>, DomError> {
+    let doc = tree.node_document(id);
+    let node = tree.get(id)?;
+    let tag = &node.tag_name;
+    if node.namespace_uri.as_deref() != Some(agent_browser_dom::HTML_NAMESPACE)
+        || !(custom || tag == "img" || agent_browser_dom::is_form_associated_tag(tag))
+    {
+        return Ok(None);
+    }
+    let is_form = |id| {
+        tree.get(id).is_ok_and(|n| {
+            n.tag_name == "form"
+                && n.namespace_uri.as_deref() == Some(agent_browser_dom::HTML_NAMESPACE)
+        })
+    };
+    if tag != "img"
+        && let Some(name) = node.get_attribute("form")
+        && tree.contains(doc, id)
+    {
+        return Ok(DocumentQueries::get_element_by_id(tree, doc, name)?.filter(|&id| is_form(id)));
+    }
+    let mut parent = node.parent;
+    while let Some(id) = parent {
+        if is_form(id) {
+            return Ok(Some(id));
+        }
+        parent = tree.parent_of(id)?;
+    }
+    Ok(None)
+}
+
 fn frame_context<'js>(ctx: &Ctx<'js>, win: &Object<'js>, doc: NodeId) -> JsResult<Ctx<'js>> {
     // The Window and document ID must match. The caller holds their runtime lock.
     let raw = unsafe {
@@ -1945,6 +1980,32 @@ pub fn install_dom_bindings<'js>(
         let value = rquickjs::qjs::JS_GetWeakSetKeys(ctx.as_raw().as_ptr(), set.as_raw());
         if rquickjs::qjs::JS_IsException(value) { return Err(JsError::Exception); }
         Ok(rquickjs::Value::from_raw(ctx, value))
+    })?)?;
+    let st = state.clone();
+    host.set("handlerEnvironment", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, custom: bool| {
+        let id = NodeId(id);
+        let dom = st.borrow();
+        let tree = &dom.tree;
+        let doc = tree.node_document(id);
+        let form = handler_form_owner(tree, id, custom).map_err(|e| throw_dom_err(&ctx, e))?;
+        event_array(ctx, [doc.0 as i64, form.map_or(0, |id| id.0 as i64)].into_iter())
+    })?)?;
+    let handler_state = state.clone();
+    host.set("compileEventHandler", Function::new(ctx.clone(), move |ctx: Ctx<'js>, win: Option<Object<'js>>, doc_id: u64,
+        source: rquickjs::String<'js>, doc: rquickjs::Value<'js>, form: rquickjs::Value<'js>, element: rquickjs::Value<'js>| {
+        let id = NodeId(doc_id);
+        let realm = if id == handler_state.borrow().tree.root() { ctx } else {
+            let window = win.ok_or_else(|| Exception::throw_type(&ctx, "Missing handler window"))?;
+            frame_context(&ctx, &window, id)?
+        };
+        let filename = std::ffi::CString::new(handler_state.borrow().tree.document_url(NodeId(doc_id)).map_err(|e| throw_dom_err(&realm, e))?)?;
+        let source = source.to_cstring()?;
+        unsafe {
+            let func = rquickjs::qjs::JS_CompileEventHandler(realm.as_raw().as_ptr(), source.as_ptr(), source.len() as _, filename.as_ptr(),
+                doc.as_raw(), form.as_raw(), element.as_raw());
+            if rquickjs::qjs::JS_IsException(func) { return Err(JsError::Exception); }
+            Ok(rquickjs::Value::from_raw(realm, func))
+        }
     })?)?;
     host.set("frameAbortFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("abort_interfaces.js"))
@@ -3035,7 +3096,7 @@ pub fn install_dom_bindings<'js>(
                     policy.report_inline_handler(|p, sample| violations.push((p.clone(), sample)));
                 }
                 if violations.is_empty() {
-                    return Ok(doc == dom.tree.root() || dom.csp.allows_inline_handler());
+                    return Ok(true);
                 }
                 let node = dom.tree.get(element).map_err(|e| throw_dom_err(&ctx, e))?;
                 if !matches!(
@@ -3087,14 +3148,9 @@ pub fn install_dom_bindings<'js>(
                     let Some(index) = node.attribute_index_ns(None, &name.to_string()?) else {
                         return Ok(None);
                     };
-                    // Handlers compile in the top realm: both it and the element's document must allow execution.
-                    if !dom.csp.allows_inline_handler()
-                        || (!dom.frame_policies.is_empty()
-                            && dom
-                                .frame_policies
-                                .get(&dom.tree.node_document(id))
-                                .is_some_and(|p| !p.allows_inline_handler()))
-                    {
+                    let doc = dom.tree.node_document(id);
+                    let policy = if doc == dom.tree.root() { Some(&dom.csp) } else { dom.frame_policies.get(&doc) };
+                    if policy.is_some_and(|p| !p.allows_inline_handler()) {
                         return Ok(None);
                     }
                     js_attribute(&ctx, &dom.tree, node, index).map(Some)
@@ -10162,11 +10218,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     // CustomElements Registry (window.customElements)
     const _ceDefs = new Map();
+    const formCustomElements = new WeakSet();
+    host.formAssociatedCustom = formCustomElements.has.bind(formCustomElements);
     const _ceConstructors = new Map();
     const _ceWaiters = new Map();
     const upgradeCustomElement = (el, def) => {
         if (!el || el._ceUpgraded) return;
         el._ceUpgraded = true;
+        if (def.formAssociated) formCustomElements.add(el);
         const proto = def.ctor.prototype;
         if (proto) {
             for (const key of Object.getOwnPropertyNames(proto)) {
@@ -10198,7 +10257,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const observedAttributes = Array.isArray(constructor.observedAttributes)
                 ? constructor.observedAttributes.map(String)
                 : [];
-            const def = { name: tag, ctor: constructor, observedAttributes };
+            const def = { name: tag, ctor: constructor, observedAttributes, formAssociated: !!constructor.formAssociated };
             _ceDefs.set(tag, def);
             _ceConstructors.set(constructor, tag);
             for (const el of document.querySelectorAll(tag)) {
@@ -11509,29 +11568,26 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             set(value) { Object.defineProperty(this, key, {configurable:true, writable:true, value}); }
         });
     }
+    host.setFrameMessage = (frame, fn) => {
+        frame.onmessage = fn;
+        frame.messageDocument = fn && host.eventCallbackDocument(fn);
+        if (!fn && frame.messageListener) {
+            invokeTimer(unlisten, frame.window, ['message', frame.messageListener]);
+            frame.messageListener = null;
+        } else if (fn && !frame.messageListener) {
+            frame.messageListener = event => {
+                if (!frame.messageDocument || host.activeEventNode(frame.messageDocument))
+                    callMessageHandler(frame.onmessage, frame.window, event);
+            };
+            invokeTimer(listen, frame.window, ['message', frame.messageListener]);
+        }
+    };
     let framePrototype;
     function windowPrototype() {
-        if (framePrototype) return framePrototype;
-        framePrototype = Object.create(EventTarget.prototype);
-        Object.defineProperty(framePrototype, 'onmessage', {
-            configurable:true, enumerable:true,
-            get() { return host.frameWindows.get(this)?.onmessage ?? null; },
-            set(fn) {
-                const frame = host.frameWindows.get(this);
-                if (!frame) throw new TypeError('Expected a Window');
-                frame.onmessage = typeof fn === 'function' ? fn : null;
-                frame.messageDocument = frame.onmessage && host.eventCallbackDocument(fn);
-                if (!frame.onmessage && frame.messageListener) {
-                    invokeTimer(unlisten,this,['message',frame.messageListener]);
-                    frame.messageListener = null;
-                } else if (frame.onmessage && !frame.messageListener) {
-                    frame.messageListener = event => {
-                        if (!frame.messageDocument || host.activeEventNode(frame.messageDocument)) callMessageHandler(frame.onmessage, this, event);
-                    };
-                    invokeTimer(listen,this,['message',frame.messageListener]);
-                }
-            }
-        });
+        if (!framePrototype) {
+            framePrototype = Object.create(EventTarget.prototype);
+            host.installFrameHandlers(framePrototype);
+        }
         return framePrototype;
     }
 

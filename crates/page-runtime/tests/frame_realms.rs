@@ -872,3 +872,93 @@ fn listeners_from_another_child_see_native_document_removal() {
         "1"
     );
 }
+
+#[test]
+fn handler_attributes_follow_the_response_policy_and_inherited_sandbox() {
+    let mut page = page("<body></body>");
+    page.set_csp_header("script-src-attr 'none'").unwrap();
+    page.register_virtual_response_with_headers(
+        "/handlers",
+        200,
+        vec![
+            ("Content-Type".into(), "text/html".into()),
+            (
+                "Content-Security-Policy".into(),
+                "script-src-attr 'unsafe-inline'; script-src 'none'".into(),
+            ),
+        ],
+        "<button onclick='return globalThis'></button>",
+    )
+    .unwrap();
+    page.evaluate(r#"
+        const remote = document.createElement('iframe'), inherited = document.createElement('iframe');
+        remote.src = '/handlers';
+        inherited.srcdoc = "<button onclick='return 1'></button>";
+        document.body.append(remote, inherited);
+        const b = remote.contentDocument.querySelector('button'), blocked = inherited.contentDocument.querySelector('button');
+        if (b.onclick() !== remote.contentWindow || blocked.onclick !== null) throw Error('wrong parser policy');
+        b.setAttribute('onclick', 'return 42'); blocked.setAttribute('onclick', 'return 1');
+        if (b.onclick() !== 42 || blocked.onclick !== null) throw Error('wrong mutation policy');
+        const f = document.createElement('iframe');
+        f.setAttribute('sandbox', 'allow-same-origin');
+        f.src = '/handlers';
+        document.body.append(f);
+        if (f.contentDocument.querySelector('button').onclick !== null) throw Error('sandbox compiled handler');
+        const body = f.contentDocument.body;
+        Object.defineProperty(body, 'ownerDocument', {value:document});
+        body.setAttribute('onafterprint', 'return 1');
+        if (window.onafterprint || f.contentWindow.onafterprint) throw Error('sandbox installed a reflected handler');
+    "#, "handler-policy.js", TIMEOUT).unwrap();
+}
+
+#[test]
+fn handler_compilation_uses_the_document_policy_scopes_and_original_realm() {
+    let mut page = page("<body><iframe></iframe></body>");
+    page.evaluate(
+        r#"
+        const f = document.querySelector('iframe');
+        f.srcdoc = '<meta http-equiv="Content-Security-Policy" content="script-src-attr \'unsafe-inline\'; script-src \'none\'"><form><button></button></form>';
+        const w = f.contentWindow, d = f.contentDocument, form = d.querySelector('form'), b = d.querySelector('button');
+        const FunctionInFrame = w.Function;
+        try { FunctionInFrame('return 1'); throw Error('eval policy bypass'); }
+        catch (e) { if (e.name !== 'EvalError') throw e; }
+        w.Function = null;
+        w.fromWindow = 1; d.fromDocument = 2; form.fromForm = 3; b.fromElement = 4;
+        b.setAttribute('onclick', '"use strict"; return [fromWindow, fromDocument, fromForm, fromElement, this, event, globalThis]');
+        const fn = b.onclick, receiver = {};
+        const args = fn.call(receiver, 7);
+        if (fn.constructor !== FunctionInFrame || args[4] !== receiver || args[6] !== w ||
+            args.slice(0,4).join() !== '1,2,3,4' || args[5] !== 7 || fn !== b.onclick || 'prototype' in fn)
+            throw Error('incorrect callback scope or identity');
+        d[Symbol.unscopables].fromDocument = true;
+        w.fromDocument = 8;
+        if (fn()[1] !== 8) throw Error('unscopables ignored');
+        document.body.append(b);
+        if (b.onclick !== fn || b.onclick()[6] !== w) throw Error('adoption changed an existing handler');
+        "#,
+        "handler-scope.js", TIMEOUT,
+    ).unwrap();
+}
+
+#[test]
+fn invalid_handler_reports_once_without_running_text_outside_the_body() {
+    let mut page = page("<iframe></iframe>");
+    page.evaluate(
+        r#"
+        const w = frames[0], d = w.document, b = d.createElement('button'), seen = [];
+        w.record = () => seen.push('unexpected execution');
+        w.onerror = (msg,file,line,col,error) => {
+            seen.push(error instanceof w.SyntaxError && b.onclick === null);
+            b.onclick = () => 42;
+            return true;
+        };
+        b.setAttribute('onclick', '}\nrecord(); function other(){');
+        if (seen.length || b.onclick !== null || seen.join() !== 'true' || b.onclick() !== 42)
+            throw Error('handler parse escaped its body or reported twice: '+seen);
+        d.body.setAttribute('onload', 'return (');
+        if (seen.length !== 1 || w.onload !== null || seen.length !== 2 || d.body.onload !== null || seen.length !== 2)
+            throw Error('reflected Window handler compiled too early or more than once');
+        "#,
+        "invalid-handler.js", TIMEOUT,
+    ).unwrap();
+}
