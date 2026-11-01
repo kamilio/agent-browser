@@ -63,10 +63,13 @@
   all three nested/removal/navigation cases. The six failures cover callbacks from
   inactive frames, child AbortSignal/AbortController and adopted element prototypes.
   Child Window prototype inheritance and initial constructor descriptors remain open.
-  In 31 paired release runs, 6,000 child-port deliveries fell from 31 to 27 ms and
-  500 simulated PCM blocks from 47 to 46 ms. After 500 frame creations/removals,
-  20,000 dispatches on a top-document node rose from 46 to 50 ms. Keep the prototype
-  off main pending performance and live Zoom; reference Chrome lacks a usable sandbox.
+  Native and scripted dispatch now tolerate indexed setters on Array.prototype.
+  In 31 paired release runs after 500 frame creations/removals, 20,000 dispatches
+  took 42 ms on a detached node and 55 ms on a connected node (46/70 ms before;
+  45/63 ms before child EventTarget). Creating/removing the frames took 14 ms
+  versus the original 13 ms. PCM capture and child-port delivery held or improved.
+  Keep the prototype off main pending overall performance and live Zoom; reference
+  Chrome lacks a usable sandbox. AbortSignal.any is still 0/14 in the Window WPT.
 
 - Window `queueMicrotask` reports callback exceptions in queue order and ignores
   callback return values. At WPT `b05966edb580`, 8/9 Window microtask assertions
