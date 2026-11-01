@@ -273,6 +273,13 @@
   50 ms (literal), and 1,682 to 61 ms (ten-block bursts). Gallery and numeric
   attribute times held; 150,000 string writes took 57 vs 56 ms. Performance
   and live Zoom remain open; reference Chrome could not start its sandbox.
+  Prototype `8297223` fixes CSS identifier escaping, selector syntax errors and
+  generated ID locators. At `b05966edb`, 378 comparable CSSOM, selector and DOM
+  pages rose from 1,369 to 1,392 of 2,971 subtests, with no new failures or lost
+  coverage (462 pages attempted). All 291 selected Rust tests and 69 offline
+  Zoom checks passed. Across 23 paired runs, 80,000 ordinary escapes took
+  83→68 ms; 40,000 special escapes took 33→28 ms. Gallery queries, shadow ID
+  lookups and simulated PCM held steady. Live Zoom remains unverified.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
