@@ -1478,6 +1478,7 @@ fn clone_flat_record<'js>(
     ctx: Ctx<'js>,
     input: Object<'js>,
     prototype: Object<'js>,
+    destination: Object<'js>,
 ) -> JsResult<Option<Object<'js>>> {
     use rquickjs::qjs;
     let raw = ctx.as_raw().as_ptr();
@@ -1487,7 +1488,7 @@ fn clone_flat_record<'js>(
         {
             return Ok(None);
         }
-        let copy = Object::new(ctx.clone())?;
+        let copy = Object::new_proto(ctx.clone(), Some(&destination))?;
         let mut names = std::ptr::null_mut();
         let mut len = 0;
         if qjs::JS_GetOwnPropertyNames(
@@ -1869,14 +1870,10 @@ pub fn install_dom_bindings<'js>(
         if rquickjs::qjs::JS_IsException(win) { return Err(JsError::Exception); }
         Ok(rquickjs::Value::from_raw(ctx, win))
     })?)?;
-    host.set("frameErrors", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| unsafe {
-        let result = Object::new_proto(ctx.clone(), None)?;
-        for name in [c"TypeError", c"DOMException"] {
-            let val = rquickjs::qjs::JS_GetFrameIntrinsic(ctx.as_raw().as_ptr(), win.as_raw(), id, name.as_ptr());
-            if rquickjs::qjs::JS_IsException(val) { return Err(JsError::Exception); }
-            result.set(name.to_str().unwrap(), rquickjs::Value::from_raw(ctx.clone(), val))?;
-        }
-        Ok(result)
+    host.set("frameBuiltins", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| unsafe {
+        let value = rquickjs::qjs::JS_GetFrameBuiltins(ctx.as_raw().as_ptr(), win.as_raw(), id);
+        if rquickjs::qjs::JS_IsException(value) { return Err(JsError::Exception); }
+        Ok(rquickjs::Value::from_raw(ctx, value))
     })?)?;
     host.set("frameEventFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         // Evaluate only the embedded factory. Page eval and Function stay subject to the frame's CSP.
@@ -11216,14 +11213,21 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     const PageMessageEvent = globalThis.MessageEvent;
     const dispatchMessage = Function.prototype.call.bind(EventTarget.prototype.dispatchEvent);
     const listen = EventTarget.prototype.addEventListener, unlisten = EventTarget.prototype.removeEventListener;
-    const newFrameWindow = host.newFrameWindow, frameErrors = host.frameErrors;
+    const newFrameWindow = host.newFrameWindow, frameBuiltins = host.frameBuiltins;
     delete host.newFrameWindow;
-    delete host.frameErrors;
+    delete host.frameBuiltins;
     let hasFrameWindow = false;
     const postErrors = {DOMException, TypeError};
-    function messageErrors(frame) {
+    // Keep the engine's original globals private even if page code intercepts a frame record.
+    const intrinsicCache = new WeakMap();
+    const getIntrinsics = intrinsicCache.get.bind(intrinsicCache), setIntrinsics = intrinsicCache.set.bind(intrinsicCache);
+    function messageBuiltins(frame) {
         if (!frame || !frame.html) return postErrors;
-        return frame.errors ??= frameErrors(frame.window, rangeNodeId(frame.document));
+        const cached = getIntrinsics(frame.window);
+        if (cached) return cached;
+        const builtins = frameBuiltins(frame.window, rangeNodeId(frame.document));
+        setIntrinsics(frame.window, builtins);
+        return builtins;
     }
     function originOwner(frame) {
         while (frame && (frame.url === 'about:blank' || frame.url === 'about:srcdoc' ||
@@ -11235,8 +11239,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             'use strict';
             const dest = this ?? ownFrame?.window ?? timerWindow;
             const receiver = dest === timerWindow ? null : host.frameWindows.get(dest);
-            if (dest !== timerWindow && !receiver) throw new (messageErrors(ownFrame).TypeError)('Expected a Window');
-            if (!arguments.length) throw new (messageErrors(ownFrame).TypeError)('Missing message');
+            if (dest !== timerWindow && !receiver) throw new (messageBuiltins(ownFrame).TypeError)('Expected a Window');
+            if (!arguments.length) throw new (messageBuiltins(ownFrame).TypeError)('Missing message');
             const source = hasFrameWindow ? host.bindingCallerWindow() : timerWindow;
             const owner = originOwner(source === timerWindow ? null : host.frameWindows.get(source));
             const origin = originOf(owner ? owner.url : host.docStr('url'));
@@ -11247,11 +11251,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (target === '/') match = origin;
             else if (target !== '*') {
                 const parsed = host.parseURL(target, null);
-                if (!parsed) throw new (messageErrors(ownFrame).DOMException)('Invalid target origin', 'SyntaxError');
+                if (!parsed) throw new (messageBuiltins(ownFrame).DOMException)('Invalid target origin', 'SyntaxError');
                 match = parsed.origin;
             }
-            const ports = [];
-            const cloned = cloneForMessage(data, dictionary ? options?.transfer : transfer, ports, null, ownFrame);
+            const moves = dictionary ? options?.transfer : transfer;
+            const ports = moves === undefined ? null : [];
+            const cloned = cloneForMessage(data, moves, ports, null, ownFrame, receiver);
             timerCallbacks[host.scheduleWindowTask()] = () => {
                 if (receiver && (!currentFrame(receiver) || !connectedFrame(receiver))) return;
                 if (match !== undefined) {
@@ -11260,7 +11265,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         (match === 'null' && (target !== '/' || owner !== destOwner))) return;
                 }
                 dispatchMessage(dest, new PageMessageEvent('message', {
-                    __proto__: null, data:cloned, ports:ports.length ? ports : undefined, origin, source, __trusted:true
+                    __proto__: null, data:cloned, ports:ports?.length ? ports : undefined, origin, source, __trusted:true
                 }, host));
             };
         };
@@ -11271,7 +11276,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     delete host.makeChildEvents;
     function frameEvents(frame) {
         if (!frame.events) {
-            frame.events = makeChildEvents(frame.window, rangeNodeId(frame.document), messageErrors(frame).TypeError);
+            frame.events = makeChildEvents(frame.window, rangeNodeId(frame.document), messageBuiltins(frame).TypeError);
         }
         return frame.events;
     }
@@ -11425,6 +11430,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             host.frameWindows.set(win, frame);
             host.installReportError(frame);
             win.postMessage = messageMethod(frame);
+            win.structuredClone = cloneMethod(frame);
             frame.setTimeout = win.setTimeout = frameTimerMethod(frame, false, windowTimeout);
             frame.setInterval = win.setInterval = frameTimerMethod(frame, true, windowInterval);
             win.clearTimeout = win.clearInterval = function(id) {

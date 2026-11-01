@@ -16,7 +16,7 @@
             const getter = getOwnPropertyDescriptor(RegExp.prototype, key)?.get;
             return getter ? [[uncurry(getter), flag]] : [];
         });
-        const kind = host.cloneClass;
+        const kind = host.cloneClass, flatRecord = host.cloneFlatRecord, imageDataView = host.imageDataView;
         const get = (proto, key) => Function.prototype.call.bind(getOwnPropertyDescriptor(proto, key).get);
         const bufferProto = ArrayBuffer.prototype;
         const detached = get(bufferProto, 'detached'), capacity = get(bufferProto, 'maxByteLength');
@@ -32,6 +32,8 @@
             Int32Array, Uint32Array, BigInt64Array, BigUint64Array, Float32Array, Float64Array,
             ...(typeof Float16Array === 'function' ? [Float16Array] : [])].map(C => [C.name, C]));
         const errors = new Map([Error, EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError].map(C => [C.name, C]));
+        const localBuiltins = {__proto__:null, Object, Array, ArrayBuffer, Map, Set, DataView, Date, RegExp, DOMException};
+        for (const [name, C] of [...arrayTypes, ...errors]) localBuiltins[name] = C;
         const platform = new Set();
         // Browser objects implemented in JS share the engine's ordinary Object class.
         for (const name of Object.getOwnPropertyNames(globalThis)) {
@@ -39,24 +41,26 @@
             const C = getOwnPropertyDescriptor(globalThis, name).value;
             if (typeof C === 'function' && C.prototype && C !== Object) platform.add(C.prototype);
         }
-        const bad = frame => { throw new (frame ? messageErrors(frame).DOMException : DOMException)('The value cannot be cloned', 'DataCloneError'); };
+        const bad = frame => { throw new (frame ? messageBuiltins(frame).DOMException : DOMException)('The value cannot be cloned', 'DataCloneError'); };
         const read = record => record !== null && typeof record === 'object' ? record.value : record;
-        return function cloneForMessage(input, transfer, ports = [], sender = null, errorFrame = null) {
+        return function cloneForMessage(input, transfer, ports = null, sender = null, errorFrame = null, targetFrame = null) {
             if (transfer === undefined && (input === null || typeof input !== 'object' && typeof input !== 'function' && typeof input !== 'symbol')) return input;
+            // Look up the original constructors, even if script replaced a child Window property.
+            const realm = targetFrame?.html ? messageBuiltins(targetFrame) : localBuiltins;
             if (transfer === undefined && typeof input === 'object' && input !== globalThis &&
-                !host.imageDataView(input) && !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
-                const flat = host.cloneFlatRecord(input, plainPrototype);
+                !imageDataView(input) && !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
+                const flat = flatRecord(input, plainPrototype, realm.Object.prototype);
                 if (flat) return flat;
             }
             const memory = new Map(), views = [], fills = [], moves = [];
             if (transfer !== undefined) {
                 if (transfer === null || typeof transfer !== 'object' && typeof transfer !== 'function')
-                    throw new (errorFrame ? messageErrors(errorFrame).TypeError : TypeError)('Expected a transfer sequence');
+                    throw new (errorFrame ? messageBuiltins(errorFrame).TypeError : TypeError)('Expected a transfer sequence');
                 // Web IDL consumes the entire sequence before running the transfer algorithm.
                 const items = [];
                 for (const item of transfer) {
                     if (item === null || typeof item !== 'object' && typeof item !== 'function')
-                        throw new (errorFrame ? messageErrors(errorFrame).TypeError : TypeError)('Expected a transferable object');
+                        throw new (errorFrame ? messageBuiltins(errorFrame).TypeError : TypeError)('Expected a transferable object');
                     append(items, item);
                 }
                 for (const item of items) {
@@ -82,7 +86,7 @@
                     for (let i = 0; i < files.length; i++) append(copy, read(visit(files[i])));
                     return r;
                 }
-                const imageData = host.imageDataView(v);
+                const imageData = imageDataView(v);
                 if (imageData) {
                     const pixels = visit(imageData);
                     append(views, () => { r.value = host.cloneImageData(v,read(pixels)); });
@@ -98,7 +102,7 @@
                         }
                     }
                     // A null prototype lets every own string key (including __proto__) be assigned as data.
-                    const dest = type === 'Array' ? setPrototypeOf(new Array(v.length), null) : create(null);
+                    const dest = type === 'Array' ? setPrototypeOf(new realm.Array(v.length), null) : create(null);
                     r.value = dest;
                     const names = keys(v);
                     for (let i = 0; i < names.length; i++) {
@@ -109,12 +113,12 @@
                         if (val && typeof val === 'object' && dest[key] === undefined)
                             append(fills, () => { dest[key] = read(val); });
                     }
-                    setPrototypeOf(dest, type === 'Array' ? Array.prototype : plainPrototype);
+                    setPrototypeOf(dest, type === 'Array' ? realm.Array.prototype : realm.Object.prototype);
                     return r;
                 }
                 if (type === 'ArrayBuffer') {
                     if (detached(v)) bad(errorFrame);
-                    r.value = new ArrayBuffer(byteLength(v), resizable(v) ? {maxByteLength:capacity(v)} : undefined);
+                    r.value = new realm.ArrayBuffer(byteLength(v), resizable(v) ? {maxByteLength:capacity(v)} : undefined);
                     copyBytes(new Uint8Array(r.value), new Uint8Array(v));
                 } else if (mapHas(arrayTypes, type) || type === 'DataView') {
                     const data = type === 'DataView';
@@ -124,11 +128,11 @@
                         offset = data ? dataOffset(v) : typedOffset(v);
                     } catch { bad(errorFrame); }
                     const buffer = visit(data ? dataBuffer(v) : typedBuffer(v));
-                    const C = data ? DataView : mapGet(arrayTypes, type);
+                    const C = realm[type];
                     append(views, () => { r.value = new C(buffer.value, offset, length); });
                 } else if (type === 'Map' || type === 'Set') {
                     const map = type === 'Map';
-                    r.value = map ? new Map() : new Set();
+                    r.value = map ? new realm.Map() : new realm.Set();
                     const entries = [];
                     if (map) mapEach(v, (value, key) => append(entries, [key, value]));
                     else setEach(v, value => append(entries, value));
@@ -144,9 +148,9 @@
                 } else if (type === 'Error' || type === 'DOMException') {
                     const dom = type === 'DOMException';
                     const name = v.name;
-                    const C = dom ? DOMException : mapGet(errors, name) || Error;
+                    const C = dom ? realm.DOMException : mapHas(errors, name) ? realm[name] : realm.Error;
                     const message = getOwnPropertyDescriptor(v, 'message');
-                    r.value = dom ? new DOMException(v.message, name) : message && 'value' in message ? new C(`${message.value}`) : new C();
+                    r.value = dom ? new C(v.message, name) : message && 'value' in message ? new C(`${message.value}`) : new C();
                     const stack = dom ? getOwnPropertyDescriptor(v, 'stack') : { value:stackOf(v) };
                     if (stack && typeof stack.value === 'string')
                         defineProperty(r.value, 'stack', {value:stack.value, configurable:true, writable:true});
@@ -156,13 +160,13 @@
                         append(fills, () => defineProperty(r.value, 'cause', {value:read(val), configurable:true, writable:true}));
                     }
                 } else if (isBitmap(v)) r.value = copyBitmap(v, false);
-                else if (type === 'Date') r.value = new Date(time(v));
+                else if (type === 'Date') r.value = new realm.Date(time(v));
                 else if (type === 'RegExp') {
                     let flags = '';
                     for (const [getter, flag] of regexFlags) if (getter(v)) flags += flag;
-                    r.value = new RegExp(regexSource(v), flags);
+                    r.value = new realm.RegExp(regexSource(v), flags);
                 } else if (mapHas(boxed, type)) {
-                    r.value = Object(mapGet(boxed, type)(v));
+                    r.value = realm.Object(mapGet(boxed, type)(v));
                 } else if (type === 'Object' && isFile(v)) {
                     r.value = new File([v._bytes], v.name, {type:v.type, lastModified:v.lastModified});
                 } else if (type === 'Object' && isBlob(v)) {
@@ -175,12 +179,13 @@
                 const item = moves[i][0], record = moves[i][1];
                 if (portHas(item)) {
                     record.value = transferPort(item);
-                    append(ports, record.value);
+                    if (ports) append(ports, record.value);
                 } else if (isBitmap(item)) record.value = copyBitmap(item, true);
                 else if (isOffscreen(item)) record.value = moveOffscreen(item);
                 else {
                     if (detached(item)) bad(errorFrame);
                     try { record.value = transferBuffer(item); } catch { bad(errorFrame); }
+                    if (realm !== localBuiltins) setPrototypeOf(record.value, realm.ArrayBuffer.prototype);
                 }
             }
             for (let i = 0; i < views.length; i++) views[i]();
@@ -188,9 +193,17 @@
             return read(root);
         };
     })();
+    function cloneMethod(ownFrame) {
+        return function structuredClone(value) {
+            'use strict';
+            if (!ownFrame && arguments.length && (this == null || this === timerWindow))
+                return cloneForMessage(value, arguments[1]?.transfer);
+            const receiver = this == null ? ownFrame : this === timerWindow ? null : frameOf(this);
+            if (receiver === undefined || !arguments.length)
+                throw new (messageBuiltins(ownFrame).TypeError)('Expected a Window and a value');
+            return cloneForMessage(value, arguments[1]?.transfer, undefined, null, ownFrame, receiver);
+        };
+    }
     Object.defineProperty(globalThis, 'structuredClone', {
-        configurable:true, writable:true, value:function structuredClone(value) {
-            if (!arguments.length) throw new TypeError('Missing value');
-            return cloneForMessage(value, arguments[1]?.transfer);
-        }
+        configurable:true, writable:true, value:cloneMethod(null)
     });

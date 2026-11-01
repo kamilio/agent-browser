@@ -19,6 +19,53 @@ fn page(html: &str) -> PageRuntime {
 }
 
 #[test]
+fn cloned_graphs_use_the_receiving_window_even_when_its_globals_are_replaced() {
+    let mut page = page("<iframe></iframe><iframe></iframe>");
+    page.evaluate(
+        r#"
+        const [method, dest] = [frames[0], frames[1]];
+        const view = new Uint8Array([42]), buffer = view.buffer, array = [view, new DataView(buffer)];
+        const data = {buffer, array, map:new Map(), set:new Set(), date:new Date(123),
+            regexp:/ok/g, box:Object(45n), error:new TypeError('bad', {cause:array})};
+        data.map.set(data, array); data.set.add(data);
+        const C = {};
+        for (const name of ['Array', 'Object', 'ArrayBuffer', 'Uint8Array', 'DataView', 'Map',
+                            'Set', 'Date', 'RegExp', 'BigInt', 'TypeError']) {
+            C[name] = dest[name];
+            Object.defineProperty(dest, name, {get() {throw Error('read global ' + name)}});
+        }
+        function check(d) {
+            for (const [name, item] of Object.entries({Object:d, Array:d.array, ArrayBuffer:d.buffer,
+                Uint8Array:d.array[0], DataView:d.array[1], Map:d.map, Set:d.set, Date:d.date,
+                RegExp:d.regexp, BigInt:d.box, TypeError:d.error})) {
+                if (Object.getPrototypeOf(item) !== C[name].prototype) throw Error('wrong realm: ' + name);
+            }
+            if (d.array[0].buffer !== d.buffer || d.array[1].getUint8(0) !== 42 ||
+                d.error.cause !== d.array || d.map.get(d) !== d.array || !d.set.has(d) ||
+                d.date.getTime() !== 123 || d.box.valueOf() !== 45n) throw Error('broken clone');
+        }
+        check(method.structuredClone.call(dest, data));
+        if (!(dest.structuredClone({a:1}) instanceof C.Object)) throw Error('flat record realm');
+        try { method.structuredClone.call({}, 1); throw Error('invalid receiver'); }
+        catch (e) { if (!(e instanceof method.TypeError)) throw e; }
+        let delivered = false;
+        dest.onmessage = e => { check(e.data); delivered = true; };
+        window.postMessage.call(dest, data, '*', [buffer]);
+        if (!buffer.detached || delivered) throw Error('incorrect transfer timing');
+    "#,
+        "clone-realms.js",
+        TIMEOUT,
+    )
+    .unwrap();
+    page.advance_timers(Duration::ZERO, TIMEOUT).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("delivered", "delivered.js", TIMEOUT)
+            .unwrap(),
+        "true"
+    );
+}
+
+#[test]
 fn iframe_callbacks_keep_their_own_global_even_when_bound_or_proxied() {
     let mut page = page("<iframe></iframe><iframe></iframe><iframe></iframe>");
     page.evaluate(

@@ -21507,13 +21507,13 @@ int JS_SetFrameEvalReporter(JSContext *ctx, JSValueConst win, uint64_t document,
     return 0;
 }
 
-JSValue JS_GetFrameIntrinsic(JSContext *ctx, JSValueConst win, uint64_t document, const char *name)
+JSValue JS_GetFrameBuiltins(JSContext *ctx, JSValueConst win, uint64_t document)
 {
     JSContext *child = JS_GetFrameContext(ctx, win, document);
     if (!child)
         return JS_EXCEPTION;
     JSFrameWindow *f = JS_VALUE_GET_OBJ(win)->u.opaque;
-    return JS_GetPropertyStr(child, f->builtins, name);
+    return js_dup(f->builtins);
 }
 
 JSValue JS_GetCallbackGlobal(JSContext *ctx, JSValueConst fn)
