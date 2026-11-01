@@ -15,11 +15,26 @@
 
 ## Current status
 
+- String timers check the receiver's enforcing CSP at registration; a denial
+  returns 0 and queues a violation in that document. Approved top-window
+  strings run as classic scripts at dispatch, even after CSP tightens.
+  Timer exceptions reach window error listeners. Offline intervals run due
+  callbacks in order, within the existing per-step callback limit.
+  At WPT `b05966edb580`, 18/21 timer and CSP fixtures pass (8 before on
+  clean HEAD, 7 in the integrated tree). All 12 HTML timer fixtures and all
+  six cross-realm assertions pass.
+  Permitted frame and worker strings still need their own execution realms;
+  JavaScript URL violation reports and report-only CSP remain open.
+  Fifteen paired release runs on each build showed no median slowdown for
+  scheduling/canceling 50,000 callable timers, firing 10,000 or running eval.
+  Zoom captured both cameras and received 3.92/3.88 s inbound/outbound with
+  no measured gaps. The receiver verified departure; both processes exited.
+
 - Direct and indirect JavaScript eval now obey the top document's enforcing CSP
   and queue one violation event per blocking policy. At WPT `b05966edb580`,
   all four eval fixtures pass (one before); four related event fixtures pass
-  24/29 assertions (18 before). Function constructors, string timers, frame
-  policies for eval and report-only policies remain open.
+  24/29 assertions (18 before). Function constructors, frame policies for eval and
+  report-only policies remain open.
   Thirteen event-dispatch fixtures stayed at 21/25. Release benchmarks showed
   no paired median change for direct or indirect string eval; single-target
   dispatch improved by 21–42 ms per 144,000 events. Bubbling dispatch took

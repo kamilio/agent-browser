@@ -731,7 +731,9 @@ impl DomState {
         if let Some(interval) = timer.interval_ms {
             let step = interval.max(1);
             let mut next_due = self.now_ms.saturating_add(step);
-            if target_ms.saturating_sub(next_due) > step.saturating_mul(2) {
+            if self.live_socket_enabled
+                && target_ms.saturating_sub(next_due) > step.saturating_mul(2)
+            {
                 next_due = target_ms;
             }
             let next_key = (next_due, timer.id);
@@ -1616,8 +1618,12 @@ fn parse_scripted_frame<'js>(
     Ok((doc, Some(next)))
 }
 
-pub(crate) fn block_eval<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -> JsResult<()> {
-    let reporter = Function::new(
+fn eval_reporter<'js>(
+    ctx: &Ctx<'js>,
+    state: Rc<RefCell<DomState>>,
+    doc: NodeId,
+) -> JsResult<Function<'js>> {
+    Function::new(
         ctx.clone(),
         move |ctx: Ctx<'js>,
               source: rquickjs::String<'js>,
@@ -1625,10 +1631,15 @@ pub(crate) fn block_eval<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -> J
               line: i32,
               column: i32| {
             let mut dom = state.borrow_mut();
-            let doc = dom.tree.root();
+            let policy = if doc == dom.tree.root() {
+                &dom.csp
+            } else if let Some(policy) = dom.frame_policies.get(&doc) {
+                policy
+            } else {
+                return Ok(());
+            };
             let mut violations = Vec::new();
-            dom.csp
-                .report_eval(|p, sample| violations.push((p.clone(), sample)));
+            policy.report_eval(|p, sample| violations.push((p.clone(), sample)));
             let sample = if violations.iter().any(|(_, include)| *include) {
                 match source.to_string() {
                     Ok(s) => s,
@@ -1654,12 +1665,19 @@ pub(crate) fn block_eval<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -> J
             )
             .map_err(|e| throw_dom_err(&ctx, e))
         },
-    );
+    )
+}
+
+pub(crate) fn block_eval<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -> JsResult<()> {
+    let doc = state.borrow().tree.root();
+    let reporter = eval_reporter(ctx, state, doc);
     // Deny compilation even if the context cannot allocate the reporting callback.
     unsafe {
         rquickjs::qjs::JS_SetEvalReporter(
             ctx.as_raw().as_ptr(),
-            reporter.as_ref().map_or(rquickjs::qjs::JS_NULL, |f| f.as_raw()),
+            reporter
+                .as_ref()
+                .map_or(rquickjs::qjs::JS_NULL, |f| f.as_raw()),
         );
     }
     reporter.map(|_| ())
@@ -3994,6 +4012,57 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
+            "prepareStringTimer",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'js>, source: rquickjs::String<'js>, frame: Option<u64>| {
+                    let dom = st.borrow();
+                    let (filename, reporter) = if let Some(frame) = frame {
+                        let doc = NodeId(frame);
+                        if dom
+                            .frame_policies
+                            .get(&doc)
+                            .is_none_or(|policy| policy.allows_eval())
+                        {
+                            return Err(Exception::throw_type(
+                                &ctx,
+                                "String timer requires a frame realm",
+                            ));
+                        }
+                        (
+                            rquickjs::Value::new_null(ctx.clone()),
+                            eval_reporter(&ctx, st.clone(), doc)?.into_value(),
+                        )
+                    } else {
+                        let url = dom
+                            .tree
+                            .document_url(dom.tree.root())
+                            .map_err(|e| throw_dom_err(&ctx, e))?;
+                        (
+                            rquickjs::String::from_str(ctx.clone(), url)?.into_value(),
+                            rquickjs::Value::new_undefined(ctx.clone()),
+                        )
+                    };
+                    drop(dom); // A blocked timer calls the native CSP reporter.
+                    unsafe {
+                        let raw = rquickjs::qjs::JS_PrepareStringTimer(
+                            ctx.as_raw().as_ptr(),
+                            source.as_raw(),
+                            filename.as_raw(),
+                            reporter.as_raw(),
+                        );
+                        if rquickjs::qjs::JS_IsException(raw) {
+                            return Err(JsError::Exception);
+                        }
+                        Ok(rquickjs::Value::from_raw(ctx, raw))
+                    }
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
             "scheduleTimer",
             Function::new(
                 ctx.clone(),
@@ -5348,11 +5417,38 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         Promise.resolve().then(() => callback());
     };
 
+    const timerWindow = globalThis;
+    // Frame and worker globals currently share this QuickJS context. A detached
+    // timer method must not accidentally compile their source in the top window.
+    function secondaryTimerMethod(timer, owner) {
+        return function() {
+            'use strict';
+            return timer.apply(this ?? owner, arguments);
+        };
+    }
+
+    function scheduleStringTimer(receiver, count, handler, delay, repeat) {
+        if (!count) throw new TypeError('Timer requires a handler');
+        const source = `${handler}`;
+        const ms = Math.max(repeat ? 1 : 0, delay | 0);
+        let frame;
+        if (receiver != null && receiver !== timerWindow) {
+            if (!host.frameWindows.has(receiver) || host.streamFrames.get(receiver.document)?.state.window !== receiver)
+                throw new TypeError('String timer requires a Window');
+            frame = host.rangeNodeId(receiver.document);
+        }
+        const fn = host.prepareStringTimer(source, frame);
+        if (fn === null) return 0;
+        const id = host.scheduleTimer(ms, repeat, false);
+        timerCallbacks.set(id, { fn, args: [], repeat, isRaf: false });
+        return id;
+    }
+
     globalThis.setTimeout = function(callback, delay = 0, ...args) {
         if (typeof callback !== 'function') {
-            throw new TypeError('setTimeout requires a function callback');
+            return scheduleStringTimer(this, arguments.length, callback, delay, false);
         }
-        const id = host.scheduleTimer(Math.max(0, Number(delay) || 0), false, false);
+        const id = host.scheduleTimer(Math.max(0, delay | 0), false, false);
         timerCallbacks.set(id, { fn: callback, args, repeat: false, isRaf: false });
         return id;
     };
@@ -5365,9 +5461,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     globalThis.setInterval = function(callback, delay = 0, ...args) {
         if (typeof callback !== 'function') {
-            throw new TypeError('setInterval requires a function callback');
+            return scheduleStringTimer(this, arguments.length, callback, delay, true);
         }
-        const id = host.scheduleTimer(Math.max(1, Number(delay) || 1), true, false);
+        const id = host.scheduleTimer(Math.max(1, delay | 0), true, false);
         timerCallbacks.set(id, { fn: callback, args, repeat: true, isRaf: false });
         return id;
     };
@@ -5456,10 +5552,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     entry.fn.apply(globalThis, entry.args);
                 }
             } catch (err) {
+                const report = !entry.isRaf && !(err && err.__cdpSuspendForDialog);
+                if (report) globalThis.__agentBrowserReportError(err);
                 if (globalThis.__cdpRuntimeEnabled) {
                     const msg = String(err && err.stack ? ((err.message && !String(err.stack).includes(String(err.message)) ? (err.name || "Error") + ": " + err.message + "\n" : "") + err.stack) : (err && err.message ? err.message : err));
                     globalThis.__cdpUncaughtExceptions.push(msg);
-                } else {
+                } else if (!report) {
                     throw err;
                 }
             }
@@ -10845,6 +10943,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         host.frameWindows.add(frameWin);
         frameWin.window = frameWin;
         frameWin.self = frameWin;
+        frameWin.setTimeout = secondaryTimerMethod(globalThis.setTimeout, frameWin);
+        frameWin.setInterval = secondaryTimerMethod(globalThis.setInterval, frameWin);
+        frameWin.clearTimeout = frameWin.clearInterval = globalThis.clearTimeout;
 
         Object.defineProperties(frameDoc, {defaultView: {value: frameWin}, location: {value: frameWin.location}});
         const autoEl = (wideEncoding || /autofocus/i.test(htmlText)) ? frameDoc.querySelector('[autofocus]') : null;
@@ -11078,9 +11179,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     get onmessage() { return workerInstance._workerOnMessage; },
                 };
                 workerSelf.self = workerSelf;
+                workerSelf.setTimeout = secondaryTimerMethod(globalThis.setTimeout, workerSelf);
+                workerSelf.setInterval = secondaryTimerMethod(globalThis.setInterval, workerSelf);
                 try {
-                    const fn = new Function('self', 'navigator', 'postMessage', 'addEventListener', String(_src));
-                    fn.call(workerSelf, workerSelf, globalThis.navigator, workerSelf.postMessage.bind(workerSelf), workerSelf.addEventListener.bind(workerSelf));
+                    const fn = new Function('self', 'navigator', 'postMessage', 'addEventListener', 'globalThis', 'setTimeout', 'setInterval', String(_src));
+                    fn.call(workerSelf, workerSelf, globalThis.navigator, workerSelf.postMessage.bind(workerSelf), workerSelf.addEventListener.bind(workerSelf), workerSelf, workerSelf.setTimeout, workerSelf.setInterval);
                 } catch (err) {
                     globalThis.setTimeout(() => {
                         if (workerInstance._terminated) return;

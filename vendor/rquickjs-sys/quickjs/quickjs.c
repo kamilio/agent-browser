@@ -38721,11 +38721,11 @@ static JSValue js_eval_string(JSContext *ctx, JSValueConst this_obj,
 
 }
 
-static no_inline JSValue js_blocked_eval(JSContext *ctx, JSValueConst val)
+static no_inline JSValue js_report_blocked_eval(JSContext *ctx, JSValueConst val, JSValueConst reporter, bool timer)
 {
-    if (!JS_IsNull(ctx->eval_reporter)) {
+    if (!JS_IsNull(reporter)) {
         int line = 0, column = 0;
-        JSValue file = js_caller_location(ctx, false, &line, &column);
+        JSValue file = js_caller_location(ctx, timer, &line, &column);
         if (JS_IsException(file))
             return JS_EXCEPTION;
         /* Forty scalar values fit in at most eighty UTF-16 units. Never copy
@@ -38744,16 +38744,49 @@ static no_inline JSValue js_blocked_eval(JSContext *ctx, JSValueConst val)
             }
         }
         JSValue args[] = { sample, file, js_int32(line), js_int32(column) };
-        JSValue result = JS_Call(ctx, ctx->eval_reporter, JS_UNDEFINED, 4, vc(args));
+        JSValue result = JS_Call(ctx, reporter, JS_UNDEFINED, 4, vc(args));
         JS_FreeValue(ctx, sample);
         JS_FreeValue(ctx, file);
         if (JS_IsException(result))
             return JS_EXCEPTION;
         JS_FreeValue(ctx, result);
     }
+    if (timer)
+        return JS_NULL;
     JSValue error = JS_MakeError2(ctx, JS_EVAL_ERROR, true,
                                   "Content Security Policy blocked eval");
     return JS_IsException(error) ? error : JS_Throw(ctx, error);
+}
+
+/* The approved source stays on the native callback. No caller can substitute a
+   different string between the registration-time policy check and dispatch. */
+static JSValue js_run_string_timer(JSContext *ctx, JSValueConst this_val,
+                                   int argc, JSValueConst *argv, int magic,
+                                   JSValueConst *data)
+{
+    size_t len;
+    const char *source = JS_ToCStringLen(ctx, &len, data[0]);
+    if (!source)
+        return JS_EXCEPTION;
+    const char *filename = JS_ToCString(ctx, data[1]);
+    JSValue ret = filename ? JS_Eval(ctx, source, len, filename, JS_EVAL_TYPE_GLOBAL)
+                           : JS_EXCEPTION;
+    JS_FreeCString(ctx, filename);
+    JS_FreeCString(ctx, source);
+    return ret;
+}
+
+JSValue JS_PrepareStringTimer(JSContext *ctx, JSValueConst source, JSValueConst filename,
+                              JSValueConst frame_reporter)
+{
+    assert(JS_IsString(source));
+    if (!JS_IsUndefined(frame_reporter))
+        return js_report_blocked_eval(ctx, source, frame_reporter, true);
+    assert(JS_IsString(filename));
+    if (!JS_IsUndefined(ctx->eval_reporter))
+        return js_report_blocked_eval(ctx, source, ctx->eval_reporter, true);
+    JSValueConst data[] = { source, filename };
+    return JS_NewCFunctionData(ctx, js_run_string_timer, 0, 0, 2, data);
 }
 
 /* This is the eval intrinsic (including the direct-eval bytecodes). Embedding
@@ -38764,7 +38797,7 @@ static JSValue JS_EvalObject(JSContext *ctx, JSValueConst this_obj,
     if (!JS_IsString(val))
         return js_dup(val);
     if (unlikely(!JS_IsUndefined(ctx->eval_reporter)))
-        return js_blocked_eval(ctx, val);
+        return js_report_blocked_eval(ctx, val, ctx->eval_reporter, false);
     return js_eval_string(ctx, this_obj, val, flags, scope_idx);
 }
 

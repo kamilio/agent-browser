@@ -424,6 +424,74 @@ fn blocked_scripts_queue_one_violation_per_policy_in_the_originating_document() 
 }
 
 #[test]
+fn string_timers_check_policy_at_registration_and_run_as_global_scripts() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<body>",
+        "https://example.test/page",
+        None,
+    )
+    .unwrap();
+    page.evaluate(r#"
+        const frame = document.createElement('iframe');
+        frame.srcdoc = `<meta http-equiv="Content-Security-Policy" content="script-src 'report-sample'">`;
+        document.body.appendChild(frame);
+        const frameEvents = [];
+        frame.contentDocument.addEventListener('securitypolicyviolation', e => frameEvents.push(e));
+        const frameTimer = frame.contentWindow.setTimeout;
+        if (frameTimer('globalThis.frameTimerFired = true') !== 0) throw Error('wrong timer realm');
+        const workerScript = "const later = setTimeout; try { later('globalThis.workerTimerFired = true'); } catch {}";
+        const worker = new Worker(URL.createObjectURL(new Blob([workerScript], {type:'text/javascript'})));
+        const seen = [], errors = [];
+        addEventListener('securitypolicyviolation', e => seen.push(e));
+        addEventListener('error', e => { errors.push(e.error); e.preventDefault(); });
+        let ticks = 0;
+        (function() {
+            const privateLocal = 1;
+            setTimeout("let timerLexical = 23; var scope = typeof privateLocal; globalThis.timerThis = this");
+        })();
+        const interval = setInterval("if (++ticks === 20) clearTimeout(interval)", 1);
+        const canceled = setTimeout("globalThis.unexpected = true");
+        clearInterval(canceled);
+        setTimeout("if (");
+        if (errors.length) throw Error('parsed a timer before dispatch');
+    "#, "setup.js", timeout).unwrap();
+    page.set_csp_header("script-src 'report-sample', default-src 'none'")
+        .unwrap();
+    page.evaluate(
+        r#"
+        if (setTimeout("unexpected = true") !== 0 || seen.length !== 0)
+            throw Error('blocked timer or synchronous report');
+        setTimeout(() => { globalThis.allowed = true; });
+    "#,
+        "https://example.test/schedule.js?secret",
+        timeout,
+    )
+    .unwrap();
+    page.advance_timers(Duration::from_millis(100), timeout)
+        .unwrap();
+    page.evaluate(r#"
+        if (ticks !== 20 || timerLexical !== 23 || scope !== 'undefined' ||
+            timerThis !== globalThis || globalThis.frameTimerFired || globalThis.workerTimerFired ||
+            globalThis.unexpected || !allowed ||
+            errors.length !== 1 || !(errors[0] instanceof SyntaxError))
+            throw Error('timer approval, global scope, cancellation or asynchronous parse');
+        if (frameEvents.length !== 1 || frameEvents[0].target !== frame.contentDocument ||
+            frameEvents[0].sample !== 'globalThis.frameTimerFired = true') throw Error('frame report');
+        if (seen.length !== 2 || seen[0].sample !== 'unexpected = true' || seen[1].sample !== '' ||
+            seen.some(e => e.target !== document || e.blockedURI !== 'eval' ||
+              e.effectiveDirective !== 'script-src' || e.lineNumber !== 2 ||
+              e.sourceFile !== 'https://example.test/schedule.js'))
+            throw Error('incorrect timer reports: ' + JSON.stringify(seen.map(e=>[e.sample,e.sourceFile,e.lineNumber])));
+    "#, "check.js", timeout).unwrap();
+}
+
+#[test]
 fn eval_checks_current_policy_without_replacing_the_intrinsic() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::load_html_with_setup(
