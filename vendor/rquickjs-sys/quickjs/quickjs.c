@@ -1178,6 +1178,7 @@ struct JSObject {
     uint8_t is_window_proxy : 1;
     uint8_t is_HTMLDDA : 1; /* specific annex B IsHtmlDDA behavior */
     uint16_t class_id; /* see JS_CLASS_x */
+    uint32_t window_document; /* UINT32_MAX: full document ID follows the object */
     /* byte offsets: 16/24 */
     JSShape *shape; /* prototype and property names + flag */
     JSProperty *prop; /* array of properties */
@@ -2957,7 +2958,7 @@ void JS_FreeRuntime(JSRuntime *rt)
         abort();
 }
 
-JSContext *JS_NewContextRaw(JSRuntime *rt)
+static JSContext *js_new_context_raw(JSRuntime *rt, uint64_t document)
 {
     JSContext *ctx;
     int i;
@@ -2975,6 +2976,7 @@ JSContext *JS_NewContextRaw(JSRuntime *rt)
         return NULL;
     }
     ctx->rt = rt;
+    ctx->window_document = document;
     list_add_tail(&ctx->link, &rt->context_list);
     for(i = 0; i < rt->class_count; i++)
         ctx->class_proto[i] = JS_NULL;
@@ -3003,10 +3005,14 @@ JSContext *JS_NewContextRaw(JSRuntime *rt)
     return ctx;
 }
 
-JSContext *JS_NewContext(JSRuntime *rt)
+JSContext *JS_NewContextRaw(JSRuntime *rt)
 {
-    JSContext *ctx;
-    ctx = JS_NewContextRaw(rt);
+    return js_new_context_raw(rt, 0);
+}
+
+static JSContext *js_new_context(JSRuntime *rt, uint64_t document)
+{
+    JSContext *ctx = js_new_context_raw(rt, document);
     if (!ctx)
         return NULL;
 
@@ -3027,6 +3033,11 @@ JSContext *JS_NewContext(JSRuntime *rt)
     }
 
     return ctx;
+}
+
+JSContext *JS_NewContext(JSRuntime *rt)
+{
+    return js_new_context(rt, 0);
 }
 
 void *JS_GetContextOpaque(JSContext *ctx)
@@ -6251,10 +6262,17 @@ static JSValue JS_NewObjectFromShape(JSContext *ctx, JSShape *sh, JSClassID clas
     JSObject *p;
     int i;
 
-    js_trigger_gc(ctx->rt, sizeof(JSObject));
-    p = js_malloc(ctx, sizeof(JSObject));
+    /* On 64-bit this tag occupies existing padding. Keep full-width host IDs
+       without growing ordinary objects for the common case. */
+    bool wide = ctx->window_document >= UINT32_MAX;
+    size_t size = sizeof(JSObject) + (wide ? sizeof(uint64_t) : 0);
+    js_trigger_gc(ctx->rt, size);
+    p = js_malloc(ctx, size);
     if (unlikely(!p))
         goto fail;
+    p->window_document = wide ? UINT32_MAX : (uint32_t)ctx->window_document;
+    if (unlikely(wide))
+        memcpy(p + 1, &ctx->window_document, sizeof(uint64_t));
     p->class_id = class_id;
     p->extensible = true;
     p->free_mark = 0;
@@ -7773,6 +7791,8 @@ void JS_ComputeMemoryUsage(JSRuntime *rt, JSMemoryUsage *s)
         p = (JSObject *)gp;
         sh = p->shape;
         s->obj_count++;
+        if (p->window_document == UINT32_MAX)
+            s->obj_size += sizeof(uint64_t);
         if (p->prop) {
             s->memory_used_count++;
             s->prop_size += sh->prop_size * sizeof(*p->prop);
@@ -9261,14 +9281,13 @@ static JSContext *js_frame_context(JSContext *ctx, JSObject *window)
 {
     JSFrameWindow *f = window->u.opaque;
     if (!f->child) {
-        JSContext *child = JS_NewContext(ctx->rt);
+        JSContext *child = js_new_context(ctx->rt, f->document);
         if (!child)
             return NULL;
         if (JS_AddIntrinsicDOMException(child) < 0) {
             JS_FreeContext(child);
             return NULL;
         }
-        child->window_document = f->document;
         JS_SetEvalReporter(child, f->reporter);
         f->builtins = child->global_obj;
         child->global_obj = js_dup(JS_MKPTR(JS_TAG_OBJECT, window));
@@ -21536,6 +21555,22 @@ JSValue JS_GetFrameBuiltins(JSContext *ctx, JSValueConst win, uint64_t document)
         return JS_EXCEPTION;
     JSFrameWindow *f = JS_VALUE_GET_OBJ(win)->u.opaque;
     return js_dup(f->builtins);
+}
+
+/* Web IDL callback objects keep their allocating realm even if a page replaces
+   their prototype or registers them from another Window. Never consult JS. */
+uint64_t JS_GetObjectDocument(JSValueConst obj)
+{
+    if (!JS_IsObject(obj))
+        return 0;
+    JSObject *p = JS_VALUE_GET_OBJ(obj);
+    if (p->class_id == JS_CLASS_FRAME_WINDOW)
+        return ((JSFrameWindow *)p->u.opaque)->document;
+    if (likely(p->window_document != UINT32_MAX))
+        return p->window_document;
+    uint64_t document;
+    memcpy(&document, p + 1, sizeof(document));
+    return document;
 }
 
 JSValue JS_GetCallbackGlobal(JSContext *ctx, JSValueConst fn)

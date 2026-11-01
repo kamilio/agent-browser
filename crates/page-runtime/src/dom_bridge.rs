@@ -1956,6 +1956,9 @@ pub fn install_dom_bindings<'js>(
         let global = rquickjs::qjs::JS_GetBindingCallerGlobal(ctx.as_raw().as_ptr());
         rquickjs::Value::from_raw(ctx, global)
     })?)?;
+    host.set("callbackDocument", Function::new(ctx.clone(), |obj: Object<'js>| unsafe {
+        rquickjs::qjs::JS_GetObjectDocument(obj.as_raw())
+    })?)?;
     host.set("callbackWindow", Function::new(ctx.clone(), |ctx: Ctx<'js>, func: Function<'js>| unsafe {
         let global = rquickjs::qjs::JS_GetCallbackGlobal(ctx.as_raw().as_ptr(), func.as_raw());
         if rquickjs::qjs::JS_IsException(global) { return Err(JsError::Exception); }
@@ -2417,6 +2420,13 @@ pub fn install_dom_bindings<'js>(
         )?;
     }
     {
+        let st = state.clone();
+        host.set("activeEventHandler", Function::new(ctx.clone(), move |id: u64, callback: Object<'js>| {
+            let dom = st.borrow();
+            let doc = unsafe { rquickjs::qjs::JS_GetObjectDocument(callback.as_raw()) };
+            (id == 0 || dom.active_event_target(EventTargetId::Node(NodeId(id))))
+                && (doc == 0 || dom.active_event_target(EventTargetId::Node(NodeId(doc))))
+        })?)?;
         let st = state.clone();
         host.set("activeEventNode", Function::new(ctx.clone(), move |id: u64| {
             st.borrow().active_event_target(EventTargetId::Node(NodeId(id)))
@@ -8496,7 +8506,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         setHandler(port, fn) {
             let entry = handler(port);
             if (typeof fn === 'function') {
-                const bound = bindPortHandler(fn, port);
+                const doc = host.eventCallbackDocument(fn);
+                const bound = doc ? event => {
+                    if (host.activeEventNode(doc)) callMessageHandler(fn, port, event);
+                } : bindPortHandler(fn, port);
                 if (entry) {
                     entry.fn = fn;
                     entry.handleEvent = bound;
@@ -9774,10 +9787,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         define:Object.defineProperty, trunc:Math.trunc, tag:Symbol.toStringTag, append:appendAbortItem, follow:followSignals, abort:abortSignal,
         handler(signal, state, fn) {
             if (typeof fn === 'function') {
-                if (state.handler) { state.handler.fn = fn; return; }
+                if (state.handler) { state.handler.fn = fn; host.setListenerDocuments(state.handler, signal, fn); return; }
                 const entry = state.handler = {__proto__:null, fn, capture:false, listener(event) {
                     if (callMessageHandler(entry.fn, this, event) === false) event.preventDefault();
                 }};
+                host.setListenerDocuments(entry, signal, fn);
                 const lists = signal[jsListeners] ??= new ListenerMap(), list = lists.get('abort');
                 if (list?.length) appendAbortItem(list, entry);
                 else { lists.set('abort', [entry]); host.observeAbort(signal, true); }
@@ -10129,10 +10143,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             set(fn) {
                 const entry=this[slot];
                 if (typeof fn==='function') {
-                    if (entry) { entry.listener=fn; return; }
+                    if (entry) { entry.listener=fn; host.setListenerDocuments(entry, this, fn); return; }
                     const listeners=(this[jsListeners] ??= new Map());
                     const list=listeners.get(type);
-                    const added=this[slot]={listener:fn};
+                    const added=this[slot]={__proto__:null, listener:fn};
+                    host.setListenerDocuments(added, this, fn);
                     if (list) list.push(added); else listeners.set(type,[added]);
                 } else if (entry) {
                     const list=this[jsListeners].get(type);
@@ -11505,11 +11520,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const frame = host.frameWindows.get(this);
                 if (!frame) throw new TypeError('Expected a Window');
                 frame.onmessage = typeof fn === 'function' ? fn : null;
+                frame.messageDocument = frame.onmessage && host.eventCallbackDocument(fn);
                 if (!frame.onmessage && frame.messageListener) {
                     invokeTimer(unlisten,this,['message',frame.messageListener]);
                     frame.messageListener = null;
                 } else if (frame.onmessage && !frame.messageListener) {
-                    frame.messageListener = event => callMessageHandler(frame.onmessage, this, event);
+                    frame.messageListener = event => {
+                        if (!frame.messageDocument || host.activeEventNode(frame.messageDocument)) callMessageHandler(frame.onmessage, this, event);
+                    };
                     invokeTimer(listen,this,['message',frame.messageListener]);
                 }
             }
@@ -11840,10 +11858,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 iframeEl.dispatchEvent(new PointerEvent('click', { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, bubbles: true, cancelable: true, __trusted: true }));
             }
             if (mType === 'mouseReleased' && hitChild) {
-                const clickEv = fireFrameEvent('click', globalThis.MouseEvent);
-                if (typeof hitChild.onclick === 'function') {
-                    try { hitChild.onclick.call(hitChild, clickEv); } catch (_) {}
-                }
+                fireFrameEvent('click', globalThis.MouseEvent);
                 const rawHref = (typeof hitChild.getAttribute === 'function' && hitChild.getAttribute('href')) || '';
                 if (hitChild.localName === 'a' && rawHref) {
                     let resolvedHref = rawHref;

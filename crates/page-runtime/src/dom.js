@@ -22,7 +22,7 @@
     const callbackIds = new WeakMap();
     const callbacksByKey = new Map();
     const compiledHandlers = new WeakMap();
-    let nextCallbackKey = 1;
+    let nextCallbackKey = 1, foreignCallbacks;
 
     function getCallbackKey(fnOrObj) {
         let key = callbackIds.get(fnOrObj);
@@ -30,8 +30,15 @@
             key = nextCallbackKey++;
             callbackIds.set(fnOrObj, key);
             callbacksByKey.set(key, fnOrObj);
+            const doc = callbackDocument(fnOrObj);
+            if (doc) (foreignCallbacks ??= new Map()).set(key, doc);
         }
         return key;
+    }
+
+    function activeCallbackByKey(key) {
+        const doc = foreignCallbacks?.get(key);
+        return doc && !host.activeEventNode(doc) ? null : callbacksByKey.get(key);
     }
 
     const defineEventProperty = Object.defineProperty, eventTag = Symbol.toStringTag;
@@ -400,6 +407,17 @@
     const targetOwners = new WeakMap(), workerErrors = new WeakMap();
     const ownerOf = targetOwners.get.bind(targetOwners), setOwner = targetOwners.set.bind(targetOwners);
     let hasFrameTargets = false;
+    function callbackDocument(cb) { return hasFrameTargets ? host.callbackDocument(cb) : 0; }
+    host.eventCallbackDocument = callbackDocument;
+    // A JS target's window and a callback's allocation document never change.
+    // Their documents can stop being active between any two listener calls.
+    function setListenerDocuments(entry, target, callback) {
+        if (!hasFrameTargets) return;
+        const targetDoc = ownerOf(target)?.documentId, callbackDoc = host.callbackDocument(callback);
+        entry.document = targetDoc || callbackDoc;
+        entry.otherDocument = targetDoc && callbackDoc !== targetDoc ? callbackDoc : 0;
+    }
+    host.setListenerDocuments = setListenerDocuments;
     host.registerFrameTarget = (win, frame) => {
         hasFrameTargets = true;
         setOwner(win, frame);
@@ -410,7 +428,7 @@
             capturesDom = true;
             if (type === 'load') capturesLoad = true;
         },
-        getCallbackKey, callbackIds, Event, messages, isChildEvent, EV_STATE, dispatchJsTarget, dispatchOnTarget,
+        getCallbackKey, callbackIds, setListenerDocuments, Event, messages, isChildEvent, EV_STATE, dispatchJsTarget, dispatchOnTarget,
     };
     const EventTarget = makeEventTarget(targetOps, eventWindow);
     const childTargetFactory = host.frameTargetFactory;
@@ -464,7 +482,6 @@
     function invokeJsListeners(selfObj, list, event, st, capture) {
         if (!list) return;
         const length = list.length;
-        const owner = hasFrameTargets && ownerOf(selfObj);
         const snapshot = length > 1 ? list.slice() : list;
         for (let i = 0; i < length; i++) {
             const entry = snapshot[i];
@@ -473,7 +490,8 @@
             if (entry.once) {
                 selfObj.removeEventListener(st.type, entry.listener, { capture: entry.capture });
             }
-            if (owner && !host.activeEventNode(owner.documentId)) continue;
+            if ((entry.document && !host.activeEventNode(entry.document)) ||
+                (entry.otherDocument && !host.activeEventNode(entry.otherDocument))) continue;
             if (entry.passive) st.passive = true;
             try {
                 const cb = entry.listener;
@@ -526,7 +544,7 @@
             if (!st.stopped) {
                 const owner = frameWindows.get(target);
                 const handler = (!owner || host.activeEventNode(owner.documentId)) && target.onerror;
-                if (typeof handler === 'function') {
+                if (typeof handler === 'function' && activeEventHandler(0, handler)) {
                     try {
                         if (globalErrorHandlerCanceled(target, handler, event)) event.preventDefault();
                     } catch (err) { reportListenerError(err, undefined, false, frameWindows.get(target) ?? workerErrors.get(target)); }
@@ -630,12 +648,12 @@
         if (fn !== undefined || !(target instanceof Element)) return fn;
         return attributeHandler(target, prop);
     }
-    function activeEventNode(id) {
-        return !hasFrameTargets || !id || host.activeEventNode(id);
+    function activeEventHandler(id, fn) {
+        return !hasFrameTargets || host.activeEventHandler(id, fn);
     }
     globalThis.__agentBrowserDispatchHandler = (target, type, id) => {
         const handler = dispatchHandler(target, type);
-        return typeof handler === 'function' && activeEventNode(id) ? handler : null;
+        return typeof handler === 'function' && activeEventHandler(id, handler) ? handler : null;
     };
 
     const windowObjects = Object.freeze([globalThis]);
@@ -645,7 +663,7 @@
         st.eventPhase = capture ? 1 : 3;
         if (!capture) {
             const handler = win['on' + st.type];
-            if (typeof handler === 'function' && host.activeEventNode(frameWindows.get(win).documentId)) {
+            if (typeof handler === 'function' && activeEventHandler(frameWindows.get(win).documentId, handler)) {
                 try {
                     if (st.type === 'error' ? globalErrorHandlerCanceled(win, handler, event) : handler.call(win, event) === false)
                         event.preventDefault();
@@ -690,7 +708,7 @@
                     ? host.snapshotListeners(stepTargetId, st.type, capture ? 1 : 3) : null;
                 if (!capture) {
                     const inlineFn = dispatchHandler(currentTargetObj, st.type);
-                    if (typeof inlineFn === 'function' && activeEventNode(stepTargetId)) {
+                    if (typeof inlineFn === 'function' && activeEventHandler(stepTargetId, inlineFn)) {
                         try {
                             if (stepTargetId === 0 && st.type === 'error'
                                 ? globalErrorHandlerCanceled(currentTargetObj, inlineFn, event)
@@ -718,8 +736,7 @@
                     const flags = snapshot[j + 2];
                     if (!host.consumeListener(stepTargetId, snapshot[j], (flags & 1) !== 0)) continue;
                     const cb = callbacksByKey.get(snapshot[j + 1]);
-                    if (!cb) continue;
-                    st.passive = (flags & 2) !== 0;
+                        st.passive = (flags & 2) !== 0;
                     try {
                         if (typeof cb === 'function') {
                             cb.call(currentTargetObj, event);
@@ -2432,25 +2449,17 @@
                         || s.includes('aW52YWxpZA==')
                         || (el.width * el.height > 16777216);
                     if (isInvalid) {
-                        const errEv = new Event('error');
-                        if (typeof el.onerror === 'function') el.onerror.call(el, errEv);
-                        el.dispatchEvent(errEv);
+                        el.dispatchEvent(new Event('error'));
                     } else if (tag === 'IMG') {
                         if (!el.getAttribute('data-natural-width')) {
                             el.setAttribute('data-natural-width', String(el.getAttribute('width') || 640));
                             el.setAttribute('data-natural-height', String(el.getAttribute('height') || 360));
                         }
-                        const loadEv = new Event('load');
-                        if (typeof el.onload === 'function') el.onload.call(el, loadEv);
-                        el.dispatchEvent(loadEv);
+                        el.dispatchEvent(new Event('load'));
                     } else {
                         el._readyState = 4;
-                        const metaEv = new Event('loadedmetadata');
-                        if (typeof el.onloadedmetadata === 'function') el.onloadedmetadata.call(el, metaEv);
-                        el.dispatchEvent(metaEv);
-                        const dataEv = new Event('loadeddata');
-                        if (typeof el.onloadeddata === 'function') el.onloadeddata.call(el, dataEv);
-                        el.dispatchEvent(dataEv);
+                        el.dispatchEvent(new Event('loadedmetadata'));
+                        el.dispatchEvent(new Event('loadeddata'));
                     }
                 });
             }
@@ -3937,8 +3946,9 @@
                 if (!active()) return;
                 const win = this.defaultView, event = new Event('load', {__trusted: true});
                 win.dispatchEvent(event);
-                if (typeof win.onload === 'function') {
-                    try { win.onload(event); } catch (err) { reportListenerError(err); }
+                const onload = win.onload;
+                if (typeof onload === 'function' && activeEventHandler(this[ID], onload)) {
+                    try { onload.call(win, event); } catch (err) { reportListenerError(err); }
                 }
                 if (streams.get(this) === stream && active()) frame.element.dispatchEvent(new Event('load', {__trusted: true}));
             }
@@ -5157,7 +5167,7 @@
     });
     Object.defineProperty(globalThis, '__agentBrowserReportError', { value(error, location, muted, win) { reportListenerError(error, location, muted, win ? frameWindows.get(win) : undefined); } });
     Object.defineProperty(globalThis, '__agentBrowserGetCallback', {
-        value(key) { return callbacksByKey.get(key); },
+        value: activeCallbackByKey,
         enumerable: false,
         configurable: true,
     });

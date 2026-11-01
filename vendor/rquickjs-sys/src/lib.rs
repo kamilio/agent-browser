@@ -41,6 +41,7 @@ extern "C" {
     pub fn JS_GetFrameContext(ctx: *mut JSContext, win: JSValue, document: u64) -> *mut JSContext;
     pub fn JS_SetFrameEvalReporter(ctx: *mut JSContext, win: JSValue, document: u64, reporter: JSValue) -> ::core::ffi::c_int;
     pub fn JS_GetFrameBuiltins(ctx: *mut JSContext, win: JSValue, document: u64) -> JSValue;
+    pub fn JS_GetObjectDocument(obj: JSValue) -> u64;
     pub fn JS_GetCallbackGlobal(ctx: *mut JSContext, func: JSValue) -> JSValue;
     pub fn JS_SetEvalReporter(ctx: *mut JSContext, reporter: JSValue);
     pub fn JS_GetBindingCallerLocationOutside(ctx: *mut JSContext, module: *const ::core::ffi::c_char, line: *mut ::core::ffi::c_int, column: *mut ::core::ffi::c_int) -> JSValue;

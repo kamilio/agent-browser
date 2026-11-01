@@ -69,11 +69,13 @@ fn explicit_reports_stay_with_the_receiver_and_do_not_inspect_page_objects() {
         frame.addEventListener('error', e => {
             if (!e.defaultPrevented || !e.isTrusted || e.target !== frame) throw Error('bad frame event');
             calls.push(e.error);
-        }, {once:true});
-        const detached = frame.reportError;
+        });
+        const unbound = frame.reportError;
+        unbound(42);
+        if (fromFrame !== 42 || calls[1] !== 42) throw Error('unbound method lost its window');
         document.querySelector('iframe').remove();
-        detached(42);
-        if (fromFrame !== 42 || calls[1] !== 42) throw Error('detached method lost its window');
+        unbound(43);
+        if (fromFrame !== 42 || calls.length !== 2) throw Error('inactive Window invoked a listener');
         try { reportError.call({}, 1); throw Error('accepted invalid receiver'); }
         catch (e) { if (!(e instanceof TypeError)) throw e; }
         window.onerror = null;

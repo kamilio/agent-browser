@@ -1,6 +1,6 @@
 (({
     host, pageWindow, ID, JS_LISTENERS, setOwner, Map, captureTargets, bubbleTargets, markCapture,
-    getCallbackKey, callbackIds, Event, messages, isChildEvent, EV_STATE, dispatchJsTarget, dispatchOnTarget
+    getCallbackKey, callbackIds, setListenerDocuments, Event, messages, isChildEvent, EV_STATE, dispatchJsTarget, dispatchOnTarget
 }, eventWindow, frame, errors) => {
     const TypeError = errors?.TypeError ?? globalThis.TypeError;
     function checkListener(listener) {
@@ -39,7 +39,8 @@
                 const list = listeners.get(type);
                 if (list?.some(e => e.listener === listener && e.capture === capture)) return;
                 if (capture) captureTargets.add(selfObj);
-                const entry = {listener, capture, once, passive: !!passive};
+                const entry = {__proto__:null, listener, capture, once, passive: !!passive};
+                setListenerDocuments(entry, selfObj, listener);
                 if (list?.length) list.push(entry);
                 else {
                     listeners.set(type, [entry]);

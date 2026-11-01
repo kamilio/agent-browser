@@ -775,3 +775,100 @@ fn request_abort_dependencies_exist_before_the_first_signal_read() {
     )
     .unwrap();
 }
+
+#[test]
+fn host_events_check_the_callback_object_before_accessing_its_properties() {
+    let mut page = page("<button></button><iframe></iframe>");
+    let button = page.query_selector("button").unwrap().unwrap();
+    page.evaluate(r#"
+        const button = document.querySelector('button'), frame = document.querySelector('iframe');
+        const w = frame.contentWindow, seen = [];
+        window.record = value => seen.push(value);
+        const foreign = w.eval("Object.create(null, {handleEvent:{get(){parent.record('foreign getter'); return ()=>{}}}})");
+        const local = Object.create(w.Object.prototype, {handleEvent:{value(){record('local object')}}});
+        button.addEventListener('click', () => frame.remove(), true);
+        button.addEventListener('click', foreign);
+        button.addEventListener('click', local);
+        button.onclick = w.Function("parent.record('foreign handler')");
+    "#, "callback-object.js", TIMEOUT).unwrap();
+    page.dispatch_event(EventTargetId::Node(button), "click", true, true, TIMEOUT)
+        .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("seen.join()", "seen.js", TIMEOUT)
+            .unwrap(),
+        "local object"
+    );
+}
+
+#[test]
+fn inactive_handlers_stay_inactive_when_wrapped_by_an_event_attribute() {
+    let mut page = page("<iframe></iframe>");
+    page.evaluate(
+        r#"
+        const f = document.querySelector('iframe'), w = f.contentWindow;
+        const c = new AbortController(), channel = new MessageChannel(), seen = [];
+        window.record = value => seen.push(value);
+        const fn = w.Function("parent.record(this === parent ? 'wrong receiver' : 'handler')");
+        c.signal.onabort = channel.port1.onmessage = fn;
+        channel.port1.dispatchEvent(new Event('message'));
+        f.remove();
+        c.abort();
+        channel.port1.dispatchEvent(new Event('message'));
+        channel.port1.onmessage = () => seen.push('replacement');
+        channel.port1.dispatchEvent(new Event('message'));
+        if (seen.join() !== 'handler,replacement') throw Error(seen.join());
+    "#,
+        "handler-realm.js",
+        TIMEOUT,
+    )
+    .unwrap();
+}
+
+#[test]
+fn pending_media_load_events_dispatch_handlers_once_in_active_windows() {
+    let mut page = page("<iframe></iframe><img><video></video>");
+    page.evaluate(
+        r#"
+        const f = document.querySelector('iframe'), img = document.querySelector('img');
+        const video = document.querySelector('video'), seen = [];
+        window.record = x => seen.push(x);
+        img.onload = video.onloadedmetadata = f.contentWindow.Function("parent.record('inactive')");
+        img.addEventListener('load', () => record('load'));
+        video.onloadeddata = e => record(e.target === video ? 'data' : 'wrong target');
+        img.src = 'image';
+        video.src = 'video';
+        f.remove();
+    "#,
+        "media-handlers.js",
+        TIMEOUT,
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("seen.join()", "seen.js", TIMEOUT)
+            .unwrap(),
+        "load,data"
+    );
+}
+
+#[test]
+fn listeners_from_another_child_see_native_document_removal() {
+    let mut page = page("<iframe id=a></iframe><iframe id=b></iframe>");
+    let b = page.query_selector("#b").unwrap().unwrap();
+    page.evaluate(
+        r#"
+        window.count = 0;
+        const target = new frames[0].EventTarget(), event = new Event('x');
+        target.addEventListener('x', frames[1].Function('parent.count++'));
+        target.dispatchEvent(event);
+        "#,
+        "two-windows.js",
+        TIMEOUT,
+    )
+    .unwrap();
+    page.with_tree_mut(|tree| tree.remove(b)).unwrap().unwrap();
+    assert_eq!(
+        page.evaluate_to_string("target.dispatchEvent(event); count", "removed.js", TIMEOUT)
+            .unwrap(),
+        "1"
+    );
+}
