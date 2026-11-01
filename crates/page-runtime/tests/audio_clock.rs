@@ -73,6 +73,10 @@ fn live_pcm_is_delivered_promptly_and_archived_once_without_padding() {
         // Empty capture ticks must not add silence or advance the sample clock.
         for (let i=0;i<5;i++) __notetakerTickCapture();
         if (live.length !== 11) throw Error('Padded silence entered live input');
+        // Consume one complete block and leave a two-sample tail for stop.
+        __zoomLivePcmQueue.push(...Array(1600).fill(12), 13, -13);
+        __notetakerTickCapture();
+        if (live.length !== 12 || __zoomLivePcmQueue.length !== 2) throw Error('Lost a partial block');
         worklet.port.postMessage('stop');
     "#,
     );
@@ -81,10 +85,11 @@ fn live_pcm_is_delivered_promptly_and_archived_once_without_padding() {
     eval(
         &mut page,
         r#"
-        if (JSON.stringify(ended) !== '[[11,2]]') throw Error('Stop did not acknowledge the flushed tail exactly once');
-        if (archive.length !== 2 || archive[0].length !== 16000 || archive[1].length !== 1600) throw Error('Incomplete archive flush');
+        if (JSON.stringify(ended) !== '[[13,2]]') throw Error('Stop did not acknowledge the flushed tail exactly once');
+        if (archive.length !== 2 || archive[0].length !== 16000 || archive[1].length !== 3202) throw Error('Incomplete archive flush');
+        if (String(live[12]) !== '13,-13') throw Error('Lost final samples');
         if (JSON.stringify(live.flat()) !== JSON.stringify(archive.flat())) throw Error('Live and archive audio differ');
-        if (Math.abs(worklet._captureClockSec - 1.1) > 1e-9) throw Error('Sample clock drift');
+        if (Math.abs(worklet._captureClockSec - 19202 / 16000) > 1e-9) throw Error('Sample clock drift');
     "#,
     );
 }

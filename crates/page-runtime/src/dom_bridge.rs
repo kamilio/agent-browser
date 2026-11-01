@@ -12382,7 +12382,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     const queue = globalThis.__zoomLivePcmQueue;
                     while (queue.length >= 1600 || (isFinalTail && queue.length)) {
                         const count = Math.min(1600, queue.length, 16000 - this._liveArchiveOffset);
-                        const pcm = Int16Array.from(queue.splice(0, count));
+                        const wholeQueue = count === queue.length;
+                        const pcm = new Int16Array(wholeQueue ? queue : queue.splice(0, count));
+                        if (wholeQueue) queue.length = 0;
                         if (this._liveAudio) this._emitPortData({ live: true, offset: this._liveArchiveOffset, pcm: pcm.buffer });
                         this._liveArchive.set(pcm, this._liveArchiveOffset);
                         this._liveArchiveOffset += count;
