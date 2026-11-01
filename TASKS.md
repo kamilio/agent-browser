@@ -224,7 +224,14 @@
   CSSOM geometry pages from 15/33 to 28/33, and resize from 47/58 to 50/58.
   In 31 paired runs, 120,000 client reads fell from 51 to 39 ms. All 69 offline
   media tests passed; 300/1,500 PCM blocks held near 26/84 ms over 51 pairs.
-  Percentage padding, orthogonal auto sizing, and table captions/borders remain open.
+  Percentage padding and orthogonal auto sizing remain open.
+  Prototypes `1d1b98d` and `4ddca72` lay out captions outside the painted table grid
+  and avoid cloning styles during layout. Nine CSSOM table pages rose from 34/51
+  to 43/51; tentative caption layout rose from 0/13 to 1/13. No previously passing
+  subtest failed across 161 compared pages. Collapsed borders, offset parents and
+  table hit testing remain open. In 31 paired runs, 400 tables took 20.22→20.02 ms,
+  the flex gallery 19.14→18.75 ms and 300/1,500 PCM blocks 27.88→27.61/84.45→83.71 ms.
+  All 69 offline Zoom tests passed; reference Chrome aborted before joining (no usable sandbox).
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
