@@ -5863,14 +5863,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
         }
         #bodyBytes() {
-            return this.#bytes ??= this.#multipart ? this.#multipart() : new TextEncoder().encode(this.#text ?? '');
+            return this.#bytes ??= this.#multipart ? this.#multipart() : host.encodeUTF8(this.#text ?? '');
         }
         get body() {
             if (this.#stream === undefined) {
                 if (this.#used) {
                     this.#stream = new ReadableStream({type:'bytes', start(controller) { controller.close(); }});
                     this.#stream.getReader();
-                } else this.#stream = globalThis.__createReadableByteStream(this.#bodyBytes());
+                } else this.#stream = readableByteStream(this.#bodyBytes(), true);
             }
             return this.#stream;
         }
@@ -5944,6 +5944,21 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
     }
     globalThis.Response = Response;
+
+    const BodyStream = ReadableStream, BodyDecoder = TextDecoderStream;
+    const pipeBodyThrough = Function.prototype.call.bind(BodyStream.prototype.pipeThrough);
+    for (const prototype of [Request.prototype, Response.prototype]) {
+        const getBody = Function.prototype.call.bind(Object.getOwnPropertyDescriptor(prototype, 'body').get);
+        Object.defineProperty(prototype, 'textStream', {
+            value: function textStream() {
+                const body = getBody(this);
+                if (body === null) return new BodyStream({ start(c) { c.close(); } });
+                if (host.unusableBodyStream(body)) throw new TypeError('Body is unusable');
+                return pipeBodyThrough(body, new BodyDecoder());
+            },
+            configurable:true, enumerable:true, writable:true
+        });
+    }
 
     const serializeJsHeaders = (hdrs) => {
         if (!hdrs) return "";
@@ -10365,13 +10380,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
 
     // Native Rust-backed CompressionStream & DecompressionStream (RFC 1951 / RFC 1952 Gzip & DEFLATE)
-    globalThis.__createReadableByteStream = function(bytes) {
+    function readableByteStream(bytes, owned) {
         return new ReadableStream({
             type: 'bytes',
             pull(controller) {
                 if (bytes.length) {
-                    // Byte stream enqueue transfers the chunk. Keep the Blob/Response backing bytes intact.
-                    controller.enqueue(bytes.slice());
+                    // Enqueue transfers the buffer. Requests and Blobs retain their backing bytes.
+                    controller.enqueue(owned ? bytes : bytes.slice());
                     controller.close();
                 } else {
                     const request = controller.byobRequest;
@@ -10380,7 +10395,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 }
             }
         });
-    };
+    }
+    globalThis.__createReadableByteStream = readableByteStream;
     function createTransformByteStream(transformFn) {
         const input = [];
         return new PageTransformStream({

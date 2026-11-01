@@ -63,6 +63,23 @@ fn blob_response_and_codec_streams_share_the_same_pipe_protocol() {
             if ((await byob.read(new Uint8Array(2))).value.join() !== '1,2') throw Error('bad BYOB read');
             if ((await byob.read(new Uint8Array(2))).value.join() !== '3') throw Error('lost remainder');
             if (!(await byob.read(new Uint8Array(2))).done) throw Error('missing EOF');
+            let producer, cancelled;
+            const bytes = new ReadableStream({start(c) { producer = c; }, cancel(r) { cancelled = r; }});
+            const request = new Request('/', {method:'POST', body:bytes, duplex:'half'});
+            const text = request.textStream().getReader();
+            producer.enqueue(Uint8Array.of(0xef,0xbb));
+            producer.enqueue(Uint8Array.of(0xbf,0xf0,0x9f));
+            producer.enqueue(Uint8Array.of(0x8c,0x8d));
+            if ((await text.read()).value !== '🌍') throw Error('split UTF-8 or BOM');
+            const reason = {abort:true};
+            await text.cancel(reason);
+            if (cancelled !== reason) throw Error('lost cancellation');
+
+            const input = new Uint8Array([11, 22]);
+            const original = new Response(input);
+            const copy = original.clone();
+            (await original.body.getReader().read()).value.fill(0);
+            if (input[0] !== 11 || (await copy.bytes())[0] !== 11) throw Error('shared response bytes');
             return 'pass';
         })().then(r => globalThis.pipeResult = r, e => globalThis.pipeResult = String(e));
     "#, "stream.js", timeout).unwrap();

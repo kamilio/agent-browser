@@ -13,6 +13,16 @@
 
 ## Current status
 
+- Request and Response now expose `textStream()`, and finite Response streams
+  transfer their owned bytes without copying them again. At WPT `b05966edb580`,
+  the text-stream window fixture passed 14/14 (4 before); across 30 related
+  fixtures, 457/459 passed. Only the two empty-FormData expectations still fail.
+  Over 15 paired release runs, 5,000 Response stream reads used 1.72 ms less
+  CPU than `7bc77d66` and 0.94 ms less than pre-upload `9140c1b9`.
+  Integrated Zoom passed both cameras, 4.00/4.01 s inbound/outbound audio
+  without gaps, departure and both browser exits. Worker WPT remains open.
+  Next offline gate: three DOM traversal fixtures passed 0/795;
+  `document.createNodeIterator()` is missing.
 - Fetch streams HTTPS request bodies over HTTP/2 with backpressure and abort
   propagation. At WPT `b05966edb580`, the window upload fixture passed 12/12
   against an independent TLS/HTTP/2 peer over pipes (including 401, 421 without
@@ -26,7 +36,7 @@
   for default/text/binary Fetch and −4.22/−4.99 ms for Request clone/text.
   Response stream reads took 2.58 ms longer across fresh processes; on an
   already-loaded page the paired difference was +0.52 ms for 5,000 reads
-  (middle half −1.06 to +1.95 ms). A small reader cost remains unresolved.
+  (middle half −1.06 to +1.95 ms).
 - Request body streams now retain their identity, transfer on construction, and
   clone without sharing mutable chunks. Four upstream Request fixtures pass
   29/35 checks (16 before). All six failures concern `duplex`. Streaming HTTP
