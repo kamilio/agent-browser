@@ -35,6 +35,8 @@ extern "C" {
     pub fn JS_InstallWasmMemoryBuffers(ctx: *mut JSContext, host: JSValue, max_pages: i32) -> ::core::ffi::c_int;
     pub fn JS_SetSupportedImportAttribute(ctx: *mut JSContext, name: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
     pub fn JS_PrepareStringTimer(ctx: *mut JSContext, source: JSValue, filename: JSValue, frame_reporter: JSValue) -> JSValue;
+    pub fn JS_NewWindowIntrinsics(ctx: *mut JSContext, window: JSValue) -> JSValue;
+    pub fn JS_GetCallbackGlobal(ctx: *mut JSContext, func: JSValue) -> JSValue;
     pub fn JS_SetEvalReporter(ctx: *mut JSContext, reporter: JSValue);
     pub fn JS_GetBindingCallerLocationOutside(ctx: *mut JSContext, module: *const ::core::ffi::c_char, line: *mut ::core::ffi::c_int, column: *mut ::core::ffi::c_int) -> JSValue;
     pub fn JS_GetBindingCallerLocation(ctx: *mut JSContext, line: *mut ::core::ffi::c_int, column: *mut ::core::ffi::c_int) -> JSValue;

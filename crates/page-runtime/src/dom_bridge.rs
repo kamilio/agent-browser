@@ -1799,6 +1799,24 @@ pub fn install_dom_bindings<'js>(
     }
     let globals = ctx.globals();
     let host = Object::new(ctx.clone())?;
+    host.set("newWindow", Function::new(ctx.clone(), |ctx: Ctx<'js>| unsafe {
+        use rquickjs::qjs::*;
+        let child = JS_NewContext(JS_GetRuntime(ctx.as_raw().as_ptr()));
+        if child.is_null() { return Err(JsError::Exception); }
+        let global = JS_GetGlobalObject(child);
+        JS_FreeContext(child);
+        Ok(rquickjs::Value::from_raw(ctx, global))
+    })?)?;
+    host.set("windowBuiltins", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>| unsafe {
+        let builtins = rquickjs::qjs::JS_NewWindowIntrinsics(ctx.as_raw().as_ptr(), win.as_raw());
+        if rquickjs::qjs::JS_IsException(builtins) { return Err(JsError::Exception); }
+        Ok(rquickjs::Value::from_raw(ctx, builtins))
+    })?)?;
+    host.set("callbackWindow", Function::new(ctx.clone(), |ctx: Ctx<'js>, func: Function<'js>| unsafe {
+        let global = rquickjs::qjs::JS_GetCallbackGlobal(ctx.as_raw().as_ptr(), func.as_raw());
+        if rquickjs::qjs::JS_IsException(global) { return Err(JsError::Exception); }
+        Ok(rquickjs::Value::from_raw(ctx, global))
+    })?)?;
     if unsafe {
         rquickjs::qjs::JS_InstallWasmMemoryBuffers(
             ctx.as_raw().as_ptr(),
@@ -5610,7 +5628,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         enqueueMicrotask(() => {
             try { callback(); }
-            catch (error) { globalThis.__agentBrowserReportError(error); }
+            catch (error) { host.reportCallbackError(callback, error); }
         });
     };
 
@@ -5833,7 +5851,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 }
             } catch (err) {
                 const report = !entry.isRaf && !(err && err.__cdpSuspendForDialog);
-                if (report) globalThis.__agentBrowserReportError(err);
+                if (report) host.reportCallbackError(entry.fn, err);
                 if (globalThis.__cdpRuntimeEnabled) {
                     const msg = String(err && err.stack ? ((err.message && !String(err.stack).includes(String(err.message)) ? (err.name || "Error") + ": " + err.message + "\n" : "") + err.stack) : (err && err.message ? err.message : err));
                     globalThis.__cdpUncaughtExceptions.push(msg);
@@ -11087,6 +11105,29 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         postToWindow(data, options, transfer, globalThis, host.docStr('url'));
     };
 
+    let framePrototype;
+    function lazyFramePrototype() {
+        if (framePrototype) return framePrototype;
+        framePrototype = Object.create(EventTarget.prototype);
+        const template = host.newWindow();
+        for (const key of Object.getOwnPropertyNames(template)) {
+            if (key === 'queueMicrotask' || key === 'globalThis') continue;
+            Object.defineProperty(framePrototype, key, {configurable:true,
+                get() {
+                    if (!host.frameWindows.has(this)) return undefined;
+                    const builtins = host.windowBuiltins(this);
+                    for (const name of Object.getOwnPropertyNames(builtins)) {
+                        if (!Object.hasOwn(this,name)) Object.defineProperty(this,name,
+                            Object.getOwnPropertyDescriptor(builtins,name));
+                    }
+                    return this[key];
+                },
+                set(value) { Object.defineProperty(this,key,{configurable:true,writable:true,value}); }
+            });
+        }
+        return framePrototype;
+    }
+
     host.loadFrame = function(iframeEl, parentBaseUrl) {
         if (!iframeEl || typeof iframeEl.getAttribute !== 'function') return null;
         const cached = iframeEl._frameState;
@@ -11233,24 +11274,20 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
 
         const frameWin = {
-            __proto__: EventTarget.prototype,
+            __proto__: lazyFramePrototype(),
+            queueMicrotask: globalThis.queueMicrotask,
             SecurityPolicyViolationEvent,
             navigator: globalThis.navigator,
             getComputedStyle: globalThis.getComputedStyle,
             location: parsedLoc,
             document: frameDoc,
-            parent: {
-                document: globalThis.document,
-                window: globalThis,
-                postMessage(data, options, transfer) {
-                    postToWindow(data, options, transfer, frameWin, parsedLoc.href);
-                }
-            },
+            parent: owner.defaultView,
             fetch(input, init) {
                 const target = typeof input === 'string' ? new globalThis.URL(input, parsedLoc.href).href : input;
                 return globalThis.fetch(target, init);
             },
         };
+        frameWin.globalThis = frameWin;
         frameWin.window = frameWin;
         frameWin.self = frameWin;
 
@@ -11284,11 +11321,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const code = nextScript();
             if (code == null) break;
             try {
-                const fn = new Function(
-                    'globalThis', 'window', 'self', 'document', 'location', 'parent', 'addEventListener', 'fetch',
-                    'with (window) {\n' + code + '\n}'
-                );
-                fn.call(frameWin, frameWin, frameWin, frameWin, frameWin.document, frameWin.location, frameWin.parent, frameWin.addEventListener.bind(frameWin), frameWin.fetch.bind(frameWin));
+                frameWin.eval(code);
             } catch (_) {}
         }
 

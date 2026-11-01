@@ -730,6 +730,9 @@
             try { globalThis.console?.error(message); } catch (_) {}
         }
     }
+    host.reportCallbackError = (callback, error) => {
+        reportListenerError(error, undefined, false, frameWindows.get(host.callbackWindow(callback)));
+    };
     host.installReportError = ownState => {
         if (ownState.workerReport) workerErrors.set(ownState.window, ownState);
         return ownState.window.reportError = {reportError(error) {

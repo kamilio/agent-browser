@@ -21231,6 +21231,23 @@ static JSContext *JS_GetFunctionRealm(JSContext *ctx, JSValueConst func_obj)
     return realm;
 }
 
+JSValue JS_NewWindowIntrinsics(JSContext *parent, JSValueConst window)
+{
+    JSContext *child = JS_NewContext(parent->rt);
+    if (!child)
+        return JS_EXCEPTION;
+    JSValue builtins = child->global_obj;
+    child->global_obj = JS_DupValue(child, window);
+    JS_FreeContext(child);
+    return builtins;
+}
+
+JSValue JS_GetCallbackGlobal(JSContext *ctx, JSValueConst fn)
+{
+    JSContext *owner = JS_GetFunctionRealm(ctx, fn);
+    return owner ? JS_GetGlobalObject(owner) : JS_EXCEPTION;
+}
+
 static JSValue js_create_from_ctor(JSContext *ctx, JSValueConst ctor,
                                    int class_id)
 {
