@@ -1963,6 +1963,16 @@ pub fn install_dom_bindings<'js>(
         event_array(ctx, [doc.0 as i64, form.map_or(0, |id| id.0 as i64)].into_iter())
     })?)?;
     let st = state.clone();
+    host.set("labelControl", Function::new(ctx.clone(), move |ctx: Ctx<'js>, label: u64| {
+        st.borrow().tree.label_control(NodeId(label)).map(|v| v.map_or(0, |id| id.0))
+            .map_err(|e| throw_dom_err(&ctx, e))
+    })?)?;
+    let st = state.clone();
+    host.set("controlLabels", Function::new(ctx.clone(), move |ctx: Ctx<'js>, control: u64| {
+        let ids = st.borrow().tree.control_labels(NodeId(control)).map_err(|e| throw_dom_err(&ctx, e))?;
+        event_array(ctx, ids.into_iter().map(|id| id.0 as i64))
+    })?)?;
+    let st = state.clone();
     host.set("listedControls", Function::new(ctx.clone(), move |ctx: Ctx<'js>, owner: u64| {
         let ids = st.borrow().tree.listed_controls(NodeId(owner)).map_err(|e| throw_dom_err(&ctx, e))?;
         event_array(ctx, ids.into_iter().map(|id| id.0 as i64))
@@ -3822,7 +3832,7 @@ pub fn install_dom_bindings<'js>(
                       id: i64,
                       op: String,
                       arg1: rquickjs::String<'js>,
-                      arg2: String|
+                      detail: rquickjs::Value<'js>|
                       -> JsResult<u8> {
                     let mut dom = st.borrow_mut();
                     let nid = NodeId(id as u64);
@@ -3839,9 +3849,10 @@ pub fn install_dom_bindings<'js>(
                         }
                         _ => false,
                     };
-                    let arg1 = match arg1.to_string() {
+                    let buffer = arg1.clone().to_cstring()?;
+                    let markup = match std::str::from_utf8(js_string_bytes(&buffer)) {
                         Ok(text) => text,
-                        Err(JsError::Utf8(_)) if op == "setText" => {
+                        Err(_) if op == "setText" => {
                             let units = string_units(&ctx, &arg1)?;
                             dom.tree
                                 .set_text_content(nid, &String::from_utf16_lossy(&units))
@@ -3857,19 +3868,25 @@ pub fn install_dom_bindings<'js>(
                             }
                             return Ok(u8::from(dom.unstarted_scripts.contains(&nid)) | (u8::from(old_elements) << 1));
                         }
-                        Err(err) => return Err(err),
+                        Err(err) => return Err(err.into()),
                     };
                     match op.as_str() {
-                        "setText" => dom.tree.set_text_content(nid, &arg1),
-                        "setInnerHTML" => set_inner_html(&mut dom.tree, nid, &arg1),
-                        "setOuterHTML" => set_outer_html(&mut dom.tree, nid, &arg1),
+                        "setText" => dom.tree.set_text_content(nid, markup),
+                        "setInnerHTML" => set_inner_html(&mut dom.tree, nid, markup),
+                        "setOuterHTML" => set_outer_html(&mut dom.tree, nid, markup),
                         "insertAdjacentHTML" => {
-                            insert_adjacent_html(&mut dom.tree, nid, &arg1, &arg2)
+                            let position = detail.get::<String>()?;
+                            insert_adjacent_html(&mut dom.tree, nid, &position, markup)
                         }
                         _ => return Err(Exception::throw_type(&ctx, "Unknown setContent op")),
                     }
                     .map_err(|e| throw_dom_err(&ctx, e))?;
-                    Ok(u8::from(op == "setText" && dom.unstarted_scripts.contains(&nid)) | (u8::from(old_elements) << 1))
+                    let custom = detail.as_bool() == Some(true) && markup.split('<').skip(1).any(|part| {
+                        part.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                            && part.bytes().take_while(|b| !b.is_ascii_whitespace() && !matches!(b, b'/' | b'>')).any(|b| b == b'-')
+                    });
+                    Ok(u8::from(op == "setText" && dom.unstarted_scripts.contains(&nid))
+                        | (u8::from(old_elements) << 1) | (u8::from(custom) << 2))
                 },
             )?,
         )?;
@@ -10230,82 +10247,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     Object.defineProperty(XMLHttpRequest.prototype, Symbol.toStringTag, {value:'XMLHttpRequest',configurable:true});
     globalThis.XMLHttpRequest = XMLHttpRequest;
-
-    // CustomElements Registry (window.customElements)
-    const _ceDefs = new Map();
-    const _ceConstructors = new Map();
-    const _ceWaiters = new Map();
-    const upgradeCustomElement = (el, def) => {
-        if (!el || el._ceUpgraded) return;
-        el._ceUpgraded = true;
-        if (def.formAssociated) host.registerFormControl(host.rangeNodeId(el));
-        const proto = def.ctor.prototype;
-        if (proto) {
-            for (const key of Object.getOwnPropertyNames(proto)) {
-                if (key === 'constructor') continue;
-                const desc = Object.getOwnPropertyDescriptor(proto, key);
-                if (desc) Object.defineProperty(el, key, desc);
-            }
-        }
-        if (Array.isArray(def.observedAttributes) && typeof el.attributeChangedCallback === 'function') {
-            for (const attr of def.observedAttributes) {
-                if (el.hasAttribute(attr)) {
-                    el.attributeChangedCallback(attr, null, el.getAttribute(attr));
-                }
-            }
-        }
-        if (el.isConnected && typeof el.connectedCallback === 'function') {
-            el.connectedCallback();
-        }
-    };
-    globalThis.customElements = {
-        define(name, constructor, _options = {}) {
-            const tag = String(name).toLowerCase();
-            if (!tag.includes('-')) {
-                throw new SyntaxError(`Custom element name '${tag}' must contain a hyphen`);
-            }
-            if (_ceDefs.has(tag)) {
-                throw new Error(`NotSupportedError: Custom element '${tag}' has already been defined`);
-            }
-            const observedAttributes = Array.isArray(constructor.observedAttributes)
-                ? constructor.observedAttributes.map(String)
-                : [];
-            const def = { name: tag, ctor: constructor, observedAttributes, formAssociated: !!constructor.formAssociated };
-            _ceDefs.set(tag, def);
-            _ceConstructors.set(constructor, tag);
-            for (const el of document.querySelectorAll(tag)) {
-                upgradeCustomElement(el, def);
-            }
-            const waiters = _ceWaiters.get(tag) || [];
-            _ceWaiters.delete(tag);
-            for (const resolve of waiters) resolve(constructor);
-        },
-        get(name) {
-            const def = _ceDefs.get(String(name).toLowerCase());
-            return def ? def.ctor : undefined;
-        },
-        getName(constructor) {
-            return _ceConstructors.get(constructor) || null;
-        },
-        whenDefined(name) {
-            const tag = String(name).toLowerCase();
-            const existing = _ceDefs.get(tag);
-            if (existing) return Promise.resolve(existing.ctor);
-            return new Promise((resolve) => {
-                const list = _ceWaiters.get(tag) || [];
-                list.push(resolve);
-                _ceWaiters.set(tag, list);
-            });
-        },
-        upgrade(root) {
-            if (!root || typeof root.querySelectorAll !== 'function') return;
-            for (const [tag, def] of _ceDefs.entries()) {
-                for (const el of root.querySelectorAll(tag)) {
-                    upgradeCustomElement(el, def);
-                }
-            }
-        },
-    };
 
     // MediaRecorder API backed by ParticipantAudioHub WAV export
     globalThis.MediaRecorder = class MediaRecorder extends globalThis.EventTarget {

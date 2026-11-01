@@ -16,6 +16,74 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn label_targets_follow_tree_scope_and_exact_dom_strings() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<div></div><input id=x>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    eval(
+        &mut page,
+        r#"
+        const light = document.querySelector('input');
+        const root = document.querySelector('div').attachShadow({mode:'open'});
+        const label = document.createElement('label'), input = document.createElement('input');
+        label.htmlFor = input.id = 'x';
+        root.append(label, input);
+        const list = input.labels;
+        if (label.control !== input || list[0] !== label || light.labels.length)
+            throw Error('shadow boundary');
+        const fragment = document.createDocumentFragment(), first = document.createElement('span');
+        fragment.append(label, first, input);
+        label.htmlFor = input.id = '\ud800';
+        first.id = '\ufffd';
+        if (label.control !== input || list[0] !== label) throw Error('detached DOMString target');
+        first.id = '\ud800';
+        if (label.control || list.length) throw Error('non-labelable duplicate wins');
+        first.remove();
+        input.type = 'hidden';
+        if (input.labels !== null || list.length) throw Error('retained hidden list');
+        input.type = 'text';
+        if (input.labels !== list || list[0] !== label) throw Error('live list identity');
+    "#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn custom_control_constructors_use_the_inserted_nodes_and_destination_document() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<main><i></i></main>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const seen = new Set();
+        class Field extends HTMLElement {
+            static formAssociated = true;
+            constructor() { super(); seen.add(this); this.internals = this.attachInternals(); }
+        }
+        customElements.define('my-field.v2', Field);
+        const main = document.querySelector('main');
+        main.firstChild.outerHTML = '<label><my-field.v2></my-field.v2></label>';
+        const label = main.firstChild, field = label.firstChild;
+        if (!seen.has(field) || field.internals.labels[0] !== label) throw Error('outerHTML');
+        label.insertAdjacentHTML('afterend','<my-field.v2></my-field.v2>');
+        if (!seen.has(main.lastChild) || seen.size !== 2) throw Error('adjacent');
+        if (!seen.has(label.cloneNode(true).firstChild)) throw Error('clone');
+        const inert = document.implementation.createHTMLDocument('');
+        const copy = inert.importNode(label,true);
+        if (seen.has(copy.firstChild) || !seen.has(document.importNode(copy,true).firstChild))
+            throw Error('import into destination registry');
+        if (seen.has(document.createElementNS('urn:foreign','my-field.v2'))) throw Error('foreign namespace');
+    "#).unwrap();
+}
+
+#[test]
 fn page_array_setters_cannot_intercept_event_paths_or_listener_snapshots() {
     let mut page =
         PageRuntime::from_html(default_limits(), "<button></button>", "about:blank", None).unwrap();

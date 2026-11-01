@@ -973,7 +973,9 @@
             return oldChild;
         }
         cloneNode(deep = false) {
-            return wrapNode(host.cloneNode(this[ID], Boolean(deep)));
+            const copy = wrapNode(host.cloneNode(this[ID], Boolean(deep)));
+            if (customSelector) upgradeSubtree(copy);
+            return copy;
         }
         compareDocumentPosition(other) {
             if (this === other && this && this === positionReference) return 0;
@@ -1926,7 +1928,10 @@
             const markup = typeof v === 'string' ? v : v === null ? '' : `${v}`;
             const target = host.childListObservers ? (wrapNode(host.navOne(this[ID], 'templateContent')) ?? this) : null;
             const removedNodes = target?.childNodes;
-            if (host.setContent(this[ID], 'setInnerHTML', markup, '') & 2) host.pruneFrameTimers?.();
+            const flags = host.setContent(this[ID], 'setInnerHTML', markup, !!customSelector);
+            if (flags & 2) host.pruneFrameTimers?.();
+            if ((flags & 4) && !(this instanceof HTMLTemplateElement))
+                for (const el of this.querySelectorAll(customSelector)) upgradeElement(el);
             if (typeof globalThis.__syncNamedWindowIds === 'function') {
                 globalThis.__syncNamedWindowIds();
             }
@@ -1939,11 +1944,25 @@
         }
         get outerHTML() { return host.serializeHTML(this[ID], true); }
         set outerHTML(v) {
-            if (host.setContent(this[ID], 'setOuterHTML', typeof v === 'string' ? v : v === null ? '' : `${v}`, '') & 2)
-                host.pruneFrameTimers?.();
+            const markup = typeof v === 'string' ? v : v === null ? '' : `${v}`;
+            const parent = customSelector && customTagMarkup.test(markup) && this.parentNode;
+            const prev = parent && this.previousSibling, next = parent && this.nextSibling;
+            if (host.setContent(this[ID], 'setOuterHTML', markup, '') & 2) host.pruneFrameTimers?.();
+            if (parent) upgradeInserted(parent, prev, next);
         }
         insertAdjacentHTML(pos, html) {
-            host.setContent(this[ID], 'insertAdjacentHTML', String(pos), String(html ?? ''));
+            pos = String(pos).toLowerCase();
+            const markup = String(html ?? '');
+            let parent, prev, next;
+            if (customSelector && customTagMarkup.test(markup)) {
+                parent = pos === 'beforebegin' || pos === 'afterend' ? this.parentNode : this;
+                prev = pos === 'beforebegin' ? this.previousSibling : pos === 'afterend' ? this :
+                    pos === 'beforeend' ? this.lastChild : null;
+                next = pos === 'afterend' ? this.nextSibling : pos === 'beforebegin' ? this :
+                    pos === 'afterbegin' ? this.firstChild : null;
+            }
+            host.setContent(this[ID], 'insertAdjacentHTML', markup, pos);
+            if (parent) upgradeInserted(parent, prev, next);
             if (typeof globalThis.__notifyMutation === 'function') {
                 globalThis.__notifyMutation('childList', this, { addedNodes: this.childNodes });
             }
@@ -2308,6 +2327,9 @@
     }
     const clicking = new WeakSet();
     class HTMLElement extends Element {
+        constructor() {
+            return constructCustom(new.target);
+        }
         get hidden() { return this.hasAttribute('hidden'); }
         set hidden(v) {
             if (v) this.setAttribute('hidden', '');
@@ -2594,24 +2616,6 @@
                 if (f && f.localName === 'form') return f;
             }
             return this.closest('form');
-        }
-        get control() {
-            if (this.localName !== 'label') return null;
-            const forAttr = this.getAttribute('for');
-            if (forAttr && this.ownerDocument) return this.ownerDocument.getElementById(forAttr);
-            return this.querySelector('input:not([type="hidden"]), button, select, textarea');
-        }
-        get labels() {
-            const out = [];
-            const parentLabel = this.closest('label');
-            if (parentLabel && parentLabel.control === this) out.push(parentLabel);
-            const id = this.id;
-            if (id && this.ownerDocument) {
-                for (const lbl of this.ownerDocument.querySelectorAll('label[for]')) {
-                    if (lbl.getAttribute('for') === id && !out.includes(lbl)) out.push(lbl);
-                }
-            }
-            return out;
         }
         get type() { return (this.getAttribute('type') ?? (this.localName === 'button' ? 'submit' : 'text')).toLowerCase(); }
         set type(v) { this.setAttribute('type', String(v)); }
@@ -4092,7 +4096,9 @@
         }
         createElementNS(ns, tag) {
             if (arguments.length < 2) throw new TypeError('Expected namespace and qualified name');
-            return owned(this, wrapNode(host.createNode('elementNS', ns == null ? '' : `${ns}`, `${tag}`)));
+            const el = owned(this, wrapNode(host.createNode('elementNS', ns == null ? '' : `${ns}`, `${tag}`)));
+            if (this === docObj && customSelector && el instanceof HTMLElement) upgradeElement(el);
+            return el;
         }
         createCDATASection(data) {
             if (!arguments.length) throw new TypeError('Expected CDATA');
@@ -4161,9 +4167,12 @@
         importNode(node, deep = false) {
             if (!(node instanceof Node)) throw new TypeError('Expected a Node');
             if (node.nodeType === 9 || node.host && node.nodeType === 11) throw new DOMException('Cannot import this node', 'NotSupportedError');
-            const copy = node.cloneNode(Boolean(deep));
+            const copy = attrData.has(node) ? node.cloneNode() : wrapNode(host.cloneNode(node[ID], Boolean(deep)));
             if (attrData.has(copy)) attrData.get(copy).doc = this;
-            else host.setNodeDocument(copy[ID], this[ID]);
+            else {
+                host.setNodeDocument(copy[ID], this[ID]);
+                if (this === docObj && customSelector) upgradeSubtree(copy);
+            }
             return copy;
         }
         adoptNode(node) {
@@ -4679,7 +4688,7 @@
     }
     function controlCollection(iface, items) {
         let collection;
-        const named = iface !== RadioNodeList;
+        const named = iface === HTMLFormControlsCollection || iface === HTMLCollection;
         function entry(t, k) {
             const i = arrayIndex(k);
             if (i >= 0) return items()[i];
@@ -4726,6 +4735,196 @@
             return listedControls(this, true);
         }
     }
+    class HTMLLabelElement extends HTMLElement {
+        get htmlFor() { return host.attrNS('get', this[ID], null, 'for', '') ?? ''; }
+        set htmlFor(value) { writeAttributeNS(this, 'set', null, 'for', 'for', `${value}`); }
+        get control() { return mutationNode(host.labelControl(this[ID])); }
+        get form() {
+            const id = host.labelControl(this[ID]);
+            return id ? mutationNode(host.handlerEnvironment(id)[1]) : null;
+        }
+    }
+    class HTMLMeterElement extends HTMLElement {}
+    class HTMLProgressElement extends HTMLElement {}
+    class HTMLOutputElement extends HTMLElement {}
+    const labelsFor = new WeakMap();
+    function controlLabels(el) {
+        let list = labelsFor.get(el);
+        if (!list) {
+            const id = el[ID];
+            let revision, labels;
+            list = controlCollection(NodeList, () => {
+                const next = host.treeRevision();
+                if (next !== revision) {
+                    labels = host.controlLabels(id).map(mutationNode);
+                    revision = next;
+                }
+                return labels;
+            });
+            labelsFor.set(el, list);
+        }
+        return list;
+    }
+    for (const iface of [HTMLButtonElement, HTMLInputElement, HTMLMeterElement, HTMLOutputElement,
+                         HTMLProgressElement, HTMLSelectElement, HTMLTextAreaElement]) {
+        Object.defineProperty(iface.prototype, 'labels', {enumerable:true, configurable:true, get() {
+            if (!(this instanceof iface)) throw new TypeError('Invalid receiver');
+            if (iface === HTMLInputElement && host.attrNS('get', this[ID], null, 'type', '')?.toLowerCase() === 'hidden') return null;
+            return controlLabels(this);
+        }});
+    }
+    // CustomElements Registry (window.customElements)
+    const _ceDefs = new Map();
+    const _ceConstructors = new Map();
+    const _ceWaiters = new Map();
+    const customStates = new WeakMap(), internalsTargets = new WeakMap();
+    class ElementInternals {
+        constructor() { throw new TypeError('Illegal constructor'); }
+        get form() {
+            const el = internalsTargets.get(this);
+            if (!el) throw new TypeError('Invalid receiver');
+            if (!customStates.get(el)?.def?.formAssociated) throw new DOMException('Not form-associated', 'NotSupportedError');
+            const id = host.handlerEnvironment(el[ID])[1];
+            return id ? mutationNode(id) : null;
+        }
+        get labels() {
+            const el = internalsTargets.get(this);
+            if (!el) throw new TypeError('Invalid receiver');
+            if (!customStates.get(el)?.def?.formAssociated) throw new DOMException('Not form-associated', 'NotSupportedError');
+            return controlLabels(el);
+        }
+    }
+    globalThis.ElementInternals = ElementInternals;
+    Object.defineProperty(HTMLElement.prototype, 'attachInternals', {configurable:true, enumerable:true, writable:true, value:function() {
+        const state = customStates.get(this);
+        if (!state?.def || state.internals || state.def.noInternals) throw new DOMException('Element cannot attach internals', 'NotSupportedError');
+        const internals = Object.create(ElementInternals.prototype);
+        state.internals = internals;
+        internalsTargets.set(internals, this);
+        return internals;
+    }});
+    function constructCustom(ctor) {
+        const def = _ceConstructors.get(ctor);
+        if (!def || ctor === HTMLElement || def.extends) throw new TypeError('Not a registered autonomous element constructor');
+        if (def.stack.length) {
+            const last = def.stack.length - 1, el = def.stack[last];
+            if (!el) throw new TypeError('Element is already constructed');
+            def.stack[last] = null;
+            return el;
+        }
+        const el = wrapNode(host.createElement(def.name));
+        Object.setPrototypeOf(el, ctor.prototype);
+        customStates.set(el, {def});
+        if (def.formAssociated) host.registerFormControl(el[ID]);
+        return el;
+    }
+    const upgradeCustomElement = (el, def) => {
+        if (customStates.has(el) || !(el instanceof HTMLElement) || host.navOne(el[ID], 'ownerDocument') !== docObj[ID]) return;
+        const state = {def};
+        customStates.set(el, state);
+        const proto = def.ctor.prototype;
+        if (proto instanceof HTMLElement) {
+            Object.setPrototypeOf(el, proto);
+            def.stack.push(el);
+            try {
+                if (Reflect.construct(def.ctor, []) !== el) throw new TypeError('Constructor did not return its element');
+            } catch (error) {
+                state.def = null;
+                reportListenerError(error);
+                return;
+            } finally { def.stack.pop(); }
+        } else if (proto) {
+            // Existing host components can supply callbacks without subclassing HTMLElement.
+            for (const key of Object.getOwnPropertyNames(proto)) {
+                if (key === 'constructor') continue;
+                const desc = Object.getOwnPropertyDescriptor(proto, key);
+                if (desc) Object.defineProperty(el, key, desc);
+            }
+        }
+        if (def.formAssociated) host.registerFormControl(el[ID]);
+        if (Array.isArray(def.observedAttributes) && typeof el.attributeChangedCallback === 'function') {
+            for (const attr of def.observedAttributes) {
+                if (el.hasAttribute(attr)) {
+                    el.attributeChangedCallback(attr, null, el.getAttribute(attr));
+                }
+            }
+        }
+        if (el.isConnected && typeof el.connectedCallback === 'function') {
+            el.connectedCallback();
+        }
+    };
+    function upgradeElement(el) {
+        const def = _ceDefs.get(host.nodeInfo(el[ID]));
+        if (def && !def.extends) upgradeCustomElement(el, def);
+    }
+    function upgradeSubtree(root) {
+        const descendants = root.querySelectorAll?.(customSelector) ?? [];
+        if (root instanceof HTMLElement) upgradeElement(root);
+        for (const el of descendants) upgradeElement(el);
+    }
+    function upgradeInserted(parent, prev, next) {
+        const candidates = [];
+        for (let el = prev ? prev.nextSibling : parent.firstChild; el && el !== next; el = el.nextSibling) {
+            if (el instanceof Element) {
+                candidates.push(el);
+                for (const descendant of el.querySelectorAll(customSelector)) candidates.push(descendant);
+            }
+        }
+        for (const el of candidates) upgradeElement(el);
+    }
+    const customTagMarkup = /<[a-z][^\t\n\f\r <>/]*-/i;
+    let customSelector = '';
+    globalThis.customElements = {
+        define(name, constructor, _options = {}) {
+            const tag = String(name).toLowerCase();
+            if (!tag.includes('-')) {
+                throw new SyntaxError(`Custom element name '${tag}' must contain a hyphen`);
+            }
+            if (_ceDefs.has(tag)) {
+                throw new Error(`NotSupportedError: Custom element '${tag}' has already been defined`);
+            }
+            const observedAttributes = Array.isArray(constructor.observedAttributes)
+                ? constructor.observedAttributes.map(String)
+                : [];
+            if (_ceConstructors.has(constructor)) throw new DOMException('Constructor already registered', 'NotSupportedError');
+            const def = { name: tag, ctor: constructor, observedAttributes, formAssociated: !!constructor.formAssociated,
+                noInternals: Array.from(constructor.disabledFeatures ?? [], String).includes('internals'),
+                extends: _options?.extends, stack:[] };
+            _ceDefs.set(tag, def);
+            _ceConstructors.set(constructor, def);
+            if (!def.extends && customSelector !== '*') {
+                customSelector = /^[a-z][a-z0-9_-]*$/.test(tag) ? (customSelector ? customSelector + ',' : '') + tag : '*';
+            }
+            for (const el of document.getElementsByTagName(tag)) {
+                upgradeCustomElement(el, def);
+            }
+            const waiters = _ceWaiters.get(tag) || [];
+            _ceWaiters.delete(tag);
+            for (const resolve of waiters) resolve(constructor);
+        },
+        get(name) {
+            const def = _ceDefs.get(String(name).toLowerCase());
+            return def ? def.ctor : undefined;
+        },
+        getName(constructor) {
+            return _ceConstructors.get(constructor)?.name ?? null;
+        },
+        whenDefined(name) {
+            const tag = String(name).toLowerCase();
+            const existing = _ceDefs.get(tag);
+            if (existing) return Promise.resolve(existing.ctor);
+            return new Promise((resolve) => {
+                const list = _ceWaiters.get(tag) || [];
+                list.push(resolve);
+                _ceWaiters.set(tag, list);
+            });
+        },
+        upgrade(root) {
+            if (!root || typeof root.querySelectorAll !== 'function') return;
+            if (customSelector) upgradeSubtree(root);
+        },
+    };
+
     class HTMLFieldSetElement extends HTMLElement {
         get elements() {
             if (!(this instanceof HTMLFieldSetElement)) throw new TypeError('Expected a fieldset');
@@ -5110,6 +5309,10 @@
                 case 'select': proto = HTMLSelectElement.prototype; break;
                 case 'option': proto = HTMLOptionElement.prototype; break;
                 case 'form': proto = HTMLFormElement.prototype; break;
+                case 'label': proto = HTMLLabelElement.prototype; break;
+                case 'meter': proto = HTMLMeterElement.prototype; break;
+                case 'output': proto = HTMLOutputElement.prototype; break;
+                case 'progress': proto = HTMLProgressElement.prototype; break;
                 case 'fieldset': proto = HTMLFieldSetElement.prototype; break;
                 case 'iframe': proto = HTMLIFrameElement.prototype; break;
                 case 'canvas': proto = typeof HTMLCanvasElement === 'function' ? HTMLCanvasElement.prototype : HTMLElement.prototype; break;
@@ -5120,6 +5323,10 @@
         const obj = Object.create(proto);
         if (proto === HTMLBodyElement.prototype || proto === HTMLFrameSetElement.prototype) bodyHandlers.add(obj);
         registerNode(obj, id);
+        if (proto === HTMLElement.prototype && typeof htmlTag === 'string' && customSelector) {
+            const def = _ceDefs.get(local);
+            if (def && !def.extends) upgradeCustomElement(obj, def);
+        }
         return obj;
     }
     globalThis.__agentBrowserEditText = function(el, text, start, end) {
@@ -5162,7 +5369,11 @@
         if (a === b) return a;
         return wrapNode(host.commonAncestor(a[ID], b[ID]));
     };
-    host.rangeFragment = (start, markup) => wrapNode(host.parseRangeFragment(start[ID], markup));
+    host.rangeFragment = (start, markup) => {
+        const frag = wrapNode(host.parseRangeFragment(start[ID], markup));
+        if (customSelector && customTagMarkup.test(markup)) upgradeSubtree(frag);
+        return frag;
+    };
     globalThis.__ab_getNodeById = id => wrapNode(id);
 
     Object.setPrototypeOf(globalThis, EventTarget.prototype);
@@ -5254,7 +5465,8 @@
     globalThis.HTMLTextAreaElement = HTMLTextAreaElement;
     globalThis.HTMLButtonElement = HTMLButtonElement;
     globalThis.HTMLSelectElement = HTMLSelectElement;
-    Object.assign(globalThis, {HTMLCollection, HTMLFormControlsCollection, NodeList, RadioNodeList, HTMLFieldSetElement});
+    Object.assign(globalThis, {HTMLCollection, HTMLFormControlsCollection, NodeList, RadioNodeList, HTMLFieldSetElement,
+        HTMLLabelElement, HTMLMeterElement, HTMLOutputElement, HTMLProgressElement});
     globalThis.HTMLFormElement = HTMLFormElement;
     globalThis.HTMLCanvasElement = HTMLCanvasElement;
     globalThis.HTMLIFrameElement = HTMLIFrameElement;

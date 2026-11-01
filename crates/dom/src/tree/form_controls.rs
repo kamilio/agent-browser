@@ -93,6 +93,91 @@ impl DocumentTree {
         self.parser_form_owners = owners;
     }
 
+    fn labelable(&self, node: &DocumentNode) -> bool {
+        node.is_html_element()
+            && match node.tag_name.as_str() {
+                "button" | "meter" | "output" | "progress" | "select" | "textarea" => true,
+                "input" => !node
+                    .input_attribute("type")
+                    .is_some_and(|t| t.eq_ignore_ascii_case("hidden")),
+                _ => self.custom_controls.contains(&node.id),
+            }
+    }
+
+    fn implicit_label_control(&self, label: NodeId) -> Result<Option<NodeId>, DomError> {
+        self.walk_form_tree((label, false), |n, _| self.labelable(n))
+    }
+
+    pub fn label_control(&self, label: NodeId) -> Result<Option<NodeId>, DomError> {
+        let node = self.get(label)?;
+        if node.tag_name != "label" || !node.is_html_element() {
+            return Ok(None);
+        }
+        let Some(target) = node.attribute_index_ns(None, "for") else {
+            return self.implicit_label_control(label);
+        };
+        if node.attributes[target].1.is_empty() {
+            return Ok(None);
+        }
+        let first = self.walk_form_tree(self.form_tree_scope(label)?, |n, _| {
+            n.attribute_index_ns(None, "id")
+                .is_some_and(|i| self.same_attribute_value(node, target, n, i))
+        })?;
+        Ok(first.filter(|id| self.labelable(&self.nodes[id])))
+    }
+
+    pub fn control_labels(&self, control: NodeId) -> Result<Vec<NodeId>, DomError> {
+        let node = self.get(control)?;
+        let mut labels = Vec::new();
+        if !self.labelable(node) {
+            return Ok(labels);
+        }
+        let mut child = control;
+        while let Some(parent) = self.parent_of(child)? {
+            if self.shadow_edges.get(&child) == Some(&parent) {
+                break;
+            }
+            let n = self.get(parent)?;
+            if n.tag_name == "label"
+                && n.is_html_element()
+                && n.input_attribute("for").is_none()
+                && self.implicit_label_control(parent)? == Some(control)
+            {
+                labels.push(parent);
+            }
+            child = parent;
+        }
+        labels.reverse();
+        if let Some(id) = node
+            .attribute_index_ns(None, "id")
+            .filter(|&i| !node.attributes[i].1.is_empty())
+        {
+            // Resolve duplicate IDs once for the whole list. Keep implicit and
+            // explicit labels in tree order even when an explicit label comes first.
+            let scope = self.form_tree_scope(control)?;
+            let first = self.walk_form_tree(scope, |n, _| {
+                n.attribute_index_ns(None, "id")
+                    .is_some_and(|i| self.same_attribute_value(node, id, n, i))
+            })?;
+            if first == Some(control) {
+                let implicit = std::mem::take(&mut labels);
+                let mut ancestors = implicit.into_iter().peekable();
+                self.walk_form_tree(scope, |n, _| {
+                    if ancestors.next_if_eq(&n.id).is_some()
+                        || (n.tag_name == "label"
+                            && n.is_html_element()
+                            && n.attribute_index_ns(None, "for")
+                                .is_some_and(|i| self.same_attribute_value(node, id, n, i)))
+                    {
+                        labels.push(n.id);
+                    }
+                    false
+                })?;
+            }
+        }
+        Ok(labels)
+    }
+
     pub fn form_owner(&self, id: NodeId) -> Result<Option<NodeId>, DomError> {
         let node = self.get(id)?;
         let tag = node.tag_name.as_str();
