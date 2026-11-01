@@ -5870,15 +5870,7 @@ pub fn install_dom_bindings<'js>(
                         .max(0.) as f64;
                     sizes[4] = width as f64;
                     sizes[5] = height as f64;
-                    sizes[6] = if s
-                        .properties
-                        .get("writing-mode")
-                        .is_some_and(|v| v.starts_with("vertical") || v.starts_with("sideways"))
-                    {
-                        1.
-                    } else {
-                        0.
-                    };
+                    sizes[6] = f64::from(s.has_vertical_writing_mode());
                 }
                 sizes.to_vec()
             })?,

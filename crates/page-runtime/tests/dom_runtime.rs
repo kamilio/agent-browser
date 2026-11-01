@@ -16,6 +16,25 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn setting_an_existing_physical_size_supersedes_its_logical_peer() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<div style='width:12px;block-size:20px;writing-mode:vertical-rl'></div>",
+        "about:blank",
+        None,
+    ).unwrap();
+    eval(&mut page, r#"
+        const el = document.querySelector('div');
+        if (el.offsetWidth !== 20) throw Error('logical declaration should win');
+        el.style.width = '12px';
+        if (el.offsetWidth !== 12 || getComputedStyle(el).blockSize !== '12px')
+            throw Error('resetting the physical property must change precedence');
+        el.style.blockSize = '30px';
+        if (el.offsetWidth !== 30) throw Error('logical setter must regain precedence');
+    "#).unwrap();
+}
+
+#[test]
 fn form_validation_snapshots_owned_controls_before_dispatching_invalid() {
     let mut page = PageRuntime::from_html(default_limits(), r#"<input required form=f>
         <form id=f><input required><input required form=other><input type=image></form>

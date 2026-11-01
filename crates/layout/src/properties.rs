@@ -56,7 +56,7 @@ impl StyleProperties {
 
     pub(crate) fn inherit(parent: &Self) -> Self {
         let mut ordinary = BTreeMap::new();
-        for name in ["text-align", "text-transform"] {
+        for name in ["text-align", "text-transform", "writing-mode"] {
             if let Some(value) = parent.ordinary.get(name) {
                 ordinary.insert(name.to_owned(), value.clone());
             }

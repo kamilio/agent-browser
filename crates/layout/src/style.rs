@@ -274,13 +274,32 @@ impl ComputedStyle {
         lower.parse::<u16>().is_ok_and(|w| w >= 600)
     }
 
+    pub fn has_vertical_writing_mode(&self) -> bool {
+        self.properties.get("writing-mode").is_some_and(|mode|
+            matches!(mode.as_str(), "vertical-rl" | "vertical-lr" | "sideways-rl" | "sideways-lr"))
+    }
+
+    fn physical_size_property<'a>(&self, name: &'a str) -> &'a str {
+        let (horizontal, vertical) = match name {
+            "inline-size" => ("width", "height"),
+            "block-size" => ("height", "width"),
+            "min-inline-size" => ("min-width", "min-height"),
+            "min-block-size" => ("min-height", "min-width"),
+            "max-inline-size" => ("max-width", "max-height"),
+            "max-block-size" => ("max-height", "max-width"),
+            _ => return name,
+        };
+        if self.has_vertical_writing_mode() { vertical } else { horizontal }
+    }
+
     pub fn get_property_value(&self, name: &str) -> String {
         let trimmed = name.trim();
         if trimmed.starts_with("--") {
             return self.properties.get(trimmed).cloned().unwrap_or_default();
         }
         let key = trimmed.to_ascii_lowercase();
-        match key.as_str() {
+        let key = self.physical_size_property(&key);
+        match key {
             "display" => return match self.display {
                 Display::Block => "block".to_owned(),
                 Display::Inline => "inline".to_owned(),
@@ -296,10 +315,10 @@ impl ComputedStyle {
             "background-color" => return self.background_color.clone(),
             _ => {}
         }
-        if let Some(val) = self.properties.get(&key) {
+        if let Some(val) = self.properties.get(key) {
             return val.clone();
         }
-        match key.as_str() {
+        match key {
             "display" => match self.display {
                 Display::Block => "block".to_owned(),
                 Display::Inline => "inline".to_owned(),
@@ -339,6 +358,7 @@ impl ComputedStyle {
                 .cloned()
                 .unwrap_or_else(|| "visible".to_owned()),
             "overflow" => "visible".to_owned(),
+            "writing-mode" => "horizontal-tb".to_owned(),
             "direction" => "ltr".to_owned(),
             "outline-width" | "outline-offset" | "border-width" => "0px".to_owned(),
             "outline-style" | "border-style" | "animation-name" | "transform" | "max-width" | "max-height" | "float" | "clear" => "none".to_owned(),
@@ -1278,11 +1298,49 @@ pub(crate) fn compute_element_style(
         }
     }
 
-    let matched = index.matching_declarations(tree, node, tag);
+    let matched: Vec<_> = index.matching_declarations(tree, node, tag).collect();
+    let inline_css = node.get_attribute("style");
+    let inline = inline_css.map(parse_declarations).unwrap_or_default();
+    let declarations = || matched.iter().copied().chain(inline.iter());
+
+    // Logical and physical sizes compete in the same cascade slot. Resolve the
+    // writing mode before either, regardless of their order in the stylesheet.
     let mut important_props = std::collections::BTreeSet::new();
+    let mut modes = Vec::new();
+    for (prop, value, important) in declarations() {
+        if prop == "writing-mode" {
+            modes.push((value, *important));
+        } else if prop.starts_with("--") && (*important || !important_props.contains(prop.as_str())) {
+            style.properties.insert(prop.clone(), value.clone());
+            if *important { important_props.insert(prop.as_str()); }
+        }
+    }
+    for (raw, important) in modes {
+        if !important && important_props.contains("writing-mode") { continue; }
+        let substituted;
+        let value = if raw.contains("var(") {
+            substituted = resolve_css_variables(raw, style.properties.custom());
+            substituted.as_str()
+        } else { raw };
+        let lower = value.trim().to_ascii_lowercase();
+        let inherited = || parent_style.and_then(|p| p.properties.get("writing-mode"))
+            .map_or("horizontal-tb", String::as_str);
+        let mode = match lower.as_str() {
+            "vertical-rl" | "vertical-lr" | "sideways-rl" | "sideways-lr" | "horizontal-tb" => lower.as_str(),
+            "initial" => "horizontal-tb",
+            "inherit" | "unset" | "revert" => inherited(),
+            _ if raw.contains("var(") => inherited(),
+            _ => continue,
+        };
+        style.properties.insert("writing-mode".into(), mode.to_owned());
+        if important { important_props.insert("writing-mode"); }
+    }
+
     for (prop, val, important) in matched {
+        if prop == "writing-mode" || prop.starts_with("--") { continue; }
+        let prop = style.physical_size_property(prop);
         if *important {
-            important_props.insert(prop.clone());
+            important_props.insert(prop);
         }
         apply_declaration_with_viewport(&mut style, parent_style, prop, val, viewport_w, viewport_h);
     }
@@ -1297,10 +1355,12 @@ pub(crate) fn compute_element_style(
     }
 
     // Inline style attribute (only overrides !important stylesheet rules if inline is also !important)
-    if let Some(inline_css) = node.get_attribute("style") {
-        let inline_decls = parse_declarations(inline_css);
-        for (prop, val, important) in &inline_decls {
+    if let Some(inline_css) = inline_css {
+        for (prop, val, important) in &inline {
+            if prop == "writing-mode" || prop.starts_with("--") { continue; }
+            let prop = style.physical_size_property(prop);
             if *important || !important_props.contains(prop) {
+                if *important { important_props.insert(prop); }
                 apply_declaration_with_viewport(&mut style, parent_style, prop, val, viewport_w, viewport_h);
             }
         }
@@ -1532,8 +1592,13 @@ fn apply_declaration_with_viewport(
             .insert(prop.to_owned(), raw_val.trim().to_owned());
         return;
     }
-    let resolved = resolve_css_variables(raw_val, style.properties.custom());
-    let val = resolved.trim();
+    let resolved;
+    let val = if raw_val.contains("var(") {
+        resolved = resolve_css_variables(raw_val, style.properties.custom());
+        resolved.trim()
+    } else {
+        raw_val.trim()
+    };
     style.properties.insert(prop.to_owned(), val.to_owned());
     match prop {
         "display" => {

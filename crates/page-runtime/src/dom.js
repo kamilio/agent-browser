@@ -1334,6 +1334,14 @@
         };
     }
 
+    // When setting a size again, a later declaration of the opposite kind
+    // can map to the same physical axis. The newest setter must win.
+    const sizeGroups = Object.create(null);
+    for (const [i, prefix] of ['', 'min-', 'max-'].entries()) {
+        sizeGroups[prefix + 'width'] = sizeGroups[prefix + 'height'] = i + 1;
+        sizeGroups[prefix + 'inline-size'] = sizeGroups[prefix + 'block-size'] = -(i + 1);
+    }
+
     function createStyleDeclaration(element) {
         const toKebab = prop => String(prop).startsWith('--')
             ? String(prop)
@@ -1391,6 +1399,16 @@
                 if (!v) {
                     map.delete(k);
                 } else {
+                    if (sizeGroups[k] && map.has(k)) {
+                        let after = false;
+                        for (const name of map.keys()) {
+                            if (name === k) after = true;
+                            else if (after && sizeGroups[name] === -sizeGroups[k]) {
+                                map.delete(k);
+                                break;
+                            }
+                        }
+                    }
                     map.set(k, { value: v, priority: String(priority || '').toLowerCase() === 'important' ? 'important' : '' });
                 }
                 serializeMap(map);

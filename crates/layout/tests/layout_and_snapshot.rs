@@ -5,6 +5,26 @@ use agent_browser_layout::{
 };
 
 #[test]
+fn logical_sizes_use_the_cascaded_writing_mode_before_competing_with_physical_sizes() {
+    let tree = parse_html_document(
+        r#"<style>
+            main { writing-mode: var(--mode); --mode: sideways-lr }
+            #target { inline-size: 70px !important; min-block-size: 45px }
+        </style><main><div id="target" style="height: 2px; width: 10px"></div></main>"#,
+        "about:blank",
+        None,
+    ).unwrap();
+    let id = DocumentQueries::get_element_by_id(&tree, tree.root(), "target").unwrap().unwrap();
+    let layout = LayoutTree::compute(&tree, 800.0, 600.0);
+    let rect = layout.rect_of(id);
+    assert_eq!((rect.width, rect.height), (45.0, 70.0));
+    let style = layout.style_of(id).unwrap();
+    assert_eq!(style.get_property_value("height"), "70px");
+    assert_eq!(style.get_property_value("min-width"), "45px");
+    assert_eq!(style.get_property_value("writing-mode"), "sideways-lr");
+}
+
+#[test]
 fn computes_css_cascade_flex_box_layout_and_hit_testing() {
     let tree = parse_html_document(
         r#"<!doctype html>
