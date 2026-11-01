@@ -330,15 +330,32 @@
             this.dataTransfer = (init && init.dataTransfer) || null;
         }
     }
+    const freezePorts = Object.freeze, copyPorts = Array.from.bind(Array);
     class MessageEvent extends Event {
-        constructor(type, init = defaultEventInit(arguments.length)) {
+        #message;
+        constructor(type, init = defaultEventInit(arguments.length), key = undefined) {
             super(type, init);
-            this.data = init && 'data' in init ? init.data : null;
-            this.origin = String((init && init.origin) ?? '');
-            this.lastEventId = String((init && init.lastEventId) ?? '');
-            this.source = (init && init.source) || null;
-            this.ports = Array.from((init && init.ports) || []);
+            if (key === host) {
+                // A posted message already owns its cloned data and transferred ports.
+                this.#message = init;
+                if (init.ports) freezePorts(init.ports);
+            } else {
+                const data = init?.data;
+                const origin = init?.origin;
+                const lastEventId = init?.lastEventId;
+                const source = init?.source;
+                const ports = init?.ports;
+                this.#message = {__proto__:null, data:data === undefined ? null : data,
+                    origin:origin === undefined ? '' : `${origin}`,
+                    lastEventId:lastEventId === undefined ? '' : `${lastEventId}`,
+                    source, ports:ports === undefined ? undefined : freezePorts(copyPorts(ports))};
+            }
         }
+        get data() { return this.#message.data; }
+        get origin() { return this.#message.origin ?? ''; }
+        get lastEventId() { return this.#message.lastEventId ?? ''; }
+        get source() { return this.#message.source ?? null; }
+        get ports() { return this.#message.ports ??= freezePorts([]); }
     }
     class ErrorEvent extends Event {
         constructor(type, init = defaultEventInit(arguments.length)) {

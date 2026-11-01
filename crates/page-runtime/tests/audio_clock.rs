@@ -58,10 +58,11 @@ fn live_pcm_is_delivered_promptly_and_archived_once_without_padding() {
         globalThis.__zoomLivePcmQueue = [];
         const context = new AudioContext({sampleRate: 16000});
         const worklet = new AudioWorkletNode(context, 'capture-pcm', {processorOptions:{liveAudio:true}});
-        const live = [], archive = [];
+        const live = [], archive = [], ended = [];
         worklet.port.onmessage = e => {
             if (e.data.live) live.push([...new Int16Array(e.data.pcm)]);
             else if (e.data instanceof ArrayBuffer) archive.push([...new Int16Array(e.data)]);
+            else if (e.data.ended) ended.push([live.length, archive.length]);
         };
         for (let block = 0; block < 11; block++) {
             __zoomLivePcmQueue.push(...Array(1600).fill(block + 1));
@@ -72,7 +73,15 @@ fn live_pcm_is_delivered_promptly_and_archived_once_without_padding() {
         // Empty capture ticks must not add silence or advance the sample clock.
         for (let i=0;i<5;i++) __notetakerTickCapture();
         if (live.length !== 11) throw Error('Padded silence entered live input');
-        worklet._emitInitialCaptureChunk(true);
+        worklet.port.postMessage('stop');
+    "#,
+    );
+    page.advance_timers(Duration::from_millis(1), Duration::from_secs(2))
+        .unwrap();
+    eval(
+        &mut page,
+        r#"
+        if (JSON.stringify(ended) !== '[[11,2]]') throw Error('Stop did not acknowledge the flushed tail exactly once');
         if (archive.length !== 2 || archive[0].length !== 16000 || archive[1].length !== 1600) throw Error('Incomplete archive flush');
         if (JSON.stringify(live.flat()) !== JSON.stringify(archive.flat())) throw Error('Live and archive audio differ');
         if (Math.abs(worklet._captureClockSec - 1.1) > 1e-9) throw Error('Sample clock drift');

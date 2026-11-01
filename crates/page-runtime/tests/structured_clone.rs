@@ -1,15 +1,17 @@
 use agent_browser_page_runtime::{Limits, PageRuntime};
 use std::time::Duration;
 
+const LIMITS: Limits = Limits {
+    memory_bytes: 16 << 20,
+    stack_bytes: 1 << 20,
+    source_bytes: 1 << 20,
+};
+
 #[test]
 fn structured_messages_preserve_graphs_and_validate_ownership() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::load_html(
-        Limits {
-            memory_bytes: 16 << 20,
-            stack_bytes: 1 << 20,
-            source_bytes: 1 << 20,
-        },
+        LIMITS,
         "<!doctype html>",
         "https://messages.test/",
         None,
@@ -83,11 +85,7 @@ fn structured_messages_preserve_graphs_and_validate_ownership() {
 fn populated_file_list_is_live_on_input_and_independent_after_clone() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::load_html(
-        Limits {
-            memory_bytes: 16 << 20,
-            stack_bytes: 1 << 20,
-            source_bytes: 1 << 20,
-        },
+        LIMITS,
         "<form><input id=upload name=docs type=file value=ignored></form>",
         "https://files.test/",
         None,
@@ -135,5 +133,71 @@ fn populated_file_list_is_live_on_input_and_independent_after_clone() {
         page.evaluate_to_string("String(globalThis.fileResult)", "files-result.js", timeout)
             .unwrap(),
         "ok"
+    );
+}
+
+#[test]
+fn port_tasks_survive_transfer_and_checkpoint_between_deliveries() {
+    let timeout = Duration::from_secs(2);
+    let mut page =
+        PageRuntime::load_html(LIMITS, "<body>", "https://ports.test/", None, timeout).unwrap();
+    page.evaluate(
+        r#"
+        const c = new MessageChannel(), old = c.port2, order = [];
+        old.onmessage = () => order.push('old');
+        c.port1.postMessage(1);
+        const moved = structuredClone(old, {transfer:[old]});
+        c.port1.postMessage(2);
+        // The task for the first port has run while its replacement was disabled.
+        setTimeout(() => {
+            c.port1.postMessage(3);
+            moved.onmessage = e => {
+                if (!(e instanceof MessageEvent) || !e.isTrusted || e.currentTarget !== moved ||
+                    e.target !== moved || !Object.isFrozen(e.ports)) throw Error('invalid event');
+                order.push(e.data);
+                Promise.resolve().then(() => order.push('microtask' + e.data));
+            };
+            moved.addEventListener('message', e => order.push('listener' + e.data));
+            c.port1.close();
+        }, 0);
+        if (order.length) throw Error('synchronous delivery');
+    "#,
+        "port-tasks.js",
+        timeout,
+    )
+    .unwrap();
+    page.advance_timers(Duration::ZERO, timeout).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("order.join()", "order.js", timeout)
+            .unwrap(),
+        "1,listener1,microtask1,2,listener2,microtask2,3,listener3,microtask3"
+    );
+}
+
+#[test]
+fn repeated_port_messages_allow_delayed_timers_to_run() {
+    let timeout = Duration::from_secs(2);
+    let mut page =
+        PageRuntime::load_html(LIMITS, "<body>", "https://ports.test/", None, timeout).unwrap();
+    page.evaluate(
+        r#"
+        let count = 0, atTimer;
+        const c = new MessageChannel();
+        c.port2.onmessage = () => { if (++count < 2000) c.port1.postMessage(null); };
+        c.port1.postMessage(null);
+        setTimeout(() => { atTimer = count; c.port1.close(); }, 5);
+    "#,
+        "port-loop.js",
+        timeout,
+    )
+    .unwrap();
+    for _ in 0..2 {
+        page.advance_timers(Duration::from_millis(10), timeout)
+            .unwrap();
+    }
+    assert_eq!(
+        page.evaluate_to_string("atTimer > 0 && atTimer < 2000", "timer.js", timeout)
+            .unwrap(),
+        "true"
     );
 }

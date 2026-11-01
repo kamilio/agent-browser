@@ -2051,7 +2051,9 @@ impl PageRuntime {
                             .unwrap_or_else(|| RuntimeError::JavaScript(e.to_string()))
                     })
             })?;
-            self.drain_jobs(engine)?;
+            if engine.runtime.is_job_pending() {
+                self.drain_jobs(engine)?;
+            }
         }
         {
             let mut borrow = dom.borrow_mut();

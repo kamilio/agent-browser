@@ -828,8 +828,11 @@ impl DomState {
         if first.key().0 > target_ms {
             return None;
         }
-        let timer = first.remove();
+        let mut timer = first.remove();
         self.timer_index.remove(&timer.id);
+        // A bounded pump can leave overdue tasks behind. Their callbacks run
+        // at the current time, not at an old deadline that starves later timers.
+        timer.due_ms = self.now_ms.max(timer.due_ms);
         self.now_ms = timer.due_ms;
         if let Some(interval) = timer.interval_ms {
             let step = interval.max(1);
@@ -8400,62 +8403,82 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     function messageTransfers(options) {
         return options != null && options[Symbol.iterator] != null ? options : options?.transfer;
     }
+    // Schedule one task at a time. Undelivered messages belong to the queue,
+    // including when a transfer disables it and a new port later starts it.
+    function schedulePort(state) {
+        if (state.scheduled || !state.started || !state.first) return;
+        state.scheduled = true;
+        timerCallbacks[host.scheduleWindowTask()] = state.deliver ??= () => {
+            state.scheduled = false;
+            if (!state.started) return;
+            const message = state.first;
+            state.first = message.next;
+            if (!state.first) state.last = null;
+            else { message.next = null; schedulePort(state); }
+            dispatchMessage(state.port, new PageMessageEvent('message', message, host));
+        };
+    }
     function transferPort(original) {
         const state = portGet(original);
-        if (!state) throw new DOMException('Detached port', 'DataCloneError');
-        const copy = new MessagePort();
+        if (!state || state.detached) throw new DOMException('Detached port', 'DataCloneError');
+        const copy = new MessagePort(portSet, state);
         portSet(original, null);
-        portSet(copy, state);
-        state.port = copy;
         state.started = false;
         return copy;
     }
     class MessagePort extends globalThis.EventTarget {
-        constructor() {
+        constructor(key = undefined, state) {
+            if (key !== portSet) throw new TypeError('Illegal constructor');
             super();
-            portSet(this, { port:this, peer:null, started:false, pending:[] });
+            state ??= {__proto__:null, peer:null, started:false, scheduled:false, deliver:null, first:null, last:null, detached:false};
+            state.port = this;
+            portSet(this, state);
         }
-        postMessage(data, options = []) {
+        postMessage(data, options = undefined) {
             const state = portGet(this);
-            const ports = [];
-            const cloned = cloneForMessage(data, messageTransfers(options), ports, this);
+            if (state === undefined || !arguments.length) throw new TypeError('Expected a MessagePort and a message');
+            const transfer = messageTransfers(options);
+            const ports = transfer === undefined ? null : [];
+            const cloned = cloneForMessage(data, transfer, ports, this);
             const target = state?.peer;
-            if (!target || ports.includes(target.port)) return;
-            const deliver = () => {
-                if (!target.started) { target.pending.push(deliver); return; }
-                const port = target.port;
-                const ev = new globalThis.Event('message');
-                ev.data = cloned;
-                ev.ports = ports;
-                port.dispatchEvent(ev);
-                if (typeof port.onmessage === 'function') port.onmessage.call(port, ev);
-            };
-            if (target.started) globalThis.queueMicrotask(deliver);
-            else target.pending.push(deliver);
+            if (!target || (ports?.length && ports.includes(target.port))) return;
+            const message = {__proto__:null, data:cloned, ports:ports?.length ? ports : undefined, __trusted:true, next:null};
+            if (target.last) target.last.next = message;
+            else target.first = message;
+            target.last = message;
+            schedulePort(target);
         }
         #handler = null;
+        #notify(event) { this.#handler(event); }
         get onmessage() { return this.#handler; }
         set onmessage(fn) {
-            this.#handler = typeof fn === 'function' ? fn : null;
-            if (this.#handler) this.start();
+            const handler = typeof fn === 'function' ? fn : null;
+            if (!this.#handler && handler) {
+                invokeTimer(listen, this, ['message', this.#notify]);
+                this.start();
+            } else if (this.#handler && !handler) {
+                invokeTimer(unlisten, this, ['message', this.#notify]);
+            }
+            this.#handler = handler;
         }
         start() {
             const state = portGet(this);
             if (!state || state.started) return;
             state.started = true;
-            for (const deliver of state.pending) globalThis.queueMicrotask(deliver);
-            state.pending = [];
+            schedulePort(state);
         }
         close() {
             const state = portGet(this);
-            if (state?.peer) { state.peer.peer = null; state.peer = null; }
+            if (!state) return;
+            state.detached = true;
+            if (state.peer) { state.peer.peer = null; state.peer = null; }
         }
     }
     globalThis.MessagePort = MessagePort;
     globalThis.MessageChannel = class MessageChannel {
         constructor() {
-            this.port1 = new MessagePort();
-            this.port2 = new MessagePort();
+            this.port1 = new MessagePort(portSet);
+            this.port2 = new MessagePort(portSet);
             const a = portGet(this.port1), b = portGet(this.port2);
             a.peer = b; b.peer = a;
         }
@@ -11191,7 +11214,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return lastMessageOrigin;
     }
     const PageMessageEvent = globalThis.MessageEvent;
-    const dispatchMessage = EventTarget.prototype.dispatchEvent;
+    const dispatchMessage = Function.prototype.call.bind(EventTarget.prototype.dispatchEvent);
     const listen = EventTarget.prototype.addEventListener, unlisten = EventTarget.prototype.removeEventListener;
     const newFrameWindow = host.newFrameWindow, frameErrors = host.frameErrors;
     delete host.newFrameWindow;
@@ -11236,9 +11259,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     if (match !== originOf(destOwner ? destOwner.url : host.docStr('url')) ||
                         (match === 'null' && (target !== '/' || owner !== destOwner))) return;
                 }
-                invokeTimer(dispatchMessage, dest, [new PageMessageEvent('message', {
-                    __proto__: null, data:cloned, ports, origin, source, __trusted:true
-                })]);
+                dispatchMessage(dest, new PageMessageEvent('message', {
+                    __proto__: null, data:cloned, ports:ports.length ? ports : undefined, origin, source, __trusted:true
+                }, host));
             };
         };
     }
@@ -12340,12 +12363,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this.port = ch.port1;
             this._processorPort = ch.port2;
             this._emitPortData = (dataVal) => {
-                const ev = new globalThis.Event('message');
-                ev.data = dataVal;
-                this.port.dispatchEvent(ev);
-                if (typeof this.port.onmessage === 'function') {
-                    this.port.onmessage.call(this.port, ev);
-                }
+                dispatchMessage(this.port, new PageMessageEvent('message', {__proto__:null, data:dataVal, __trusted:true}, host));
             };
             this._captureClockSec = 0.0;
             this._liveArchive = new Int16Array(16000);
