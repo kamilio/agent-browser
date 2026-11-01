@@ -742,9 +742,10 @@
         const st = event[EV_STATE];
         if (st.dispatching) throw new Error('Event is already being dispatched');
         const rawPath = host.eventPath(targetId, st.type);
-        const objPath = targetId === 0 ? windowObjects : rawPath.map(resolveTargetObject);
-        const targetObj = objPath[0];
         const depth = rawPath.length;
+        const objPath = targetId === 0 ? windowObjects : depth === 1 ? rawPath : rawPath.map(resolveTargetObject);
+        if (targetId !== 0 && depth === 1) objPath[0] = resolveTargetObject(targetId);
+        const targetObj = objPath[0];
         const frame = rawPath[depth - 1] && st.type !== 'load' && streamFrames.get(objPath[depth - 1]);
         if (frame) objPath.push(frame.state.window);
 
@@ -761,7 +762,7 @@
                 const index = capture ? depth - 1 - i : i - depth;
                 const currentTargetObj = objPath[index];
                 if (capture && !captureTargets.has(currentTargetObj)) continue;
-                const stepTargetId = rawPath[index];
+                const stepTargetId = index === 0 ? targetId : rawPath[index];
                 st.currentTarget = currentTargetObj;
                 st.eventPhase = index === 0 ? 2 : capture ? 1 : 3;
                 const snapshot = capture || bubbleTargets.has(currentTargetObj)
@@ -3731,15 +3732,14 @@
         if (doc !== docObj && secondaryTypes.get(doc) !== 'text/html')
             throw new DOMException('Expected an HTML document', 'InvalidStateError');
     }
-    host.dispatchScriptViolation = (docId, elementId, url, policy, sample, line, column, handlerSource) => {
+    host.dispatchScriptViolation = (docId, elementId, url, policy, sample, line, column, sourceFile, directive) => {
         const doc = wrapNode(docId);
         const frame = streamFrames.get(doc);
         if (frame && (frame.element._frameState !== frame.state || !frame.element.isConnected)) return;
-        const directive = handlerSource == null ? 'script-src-elem' : 'script-src-attr';
         const event = new SecurityPolicyViolationEvent('securitypolicyviolation', {
-            bubbles: true, composed: true, documentURI: url, blockedURI: 'inline',
+            bubbles: true, composed: true, documentURI: url, blockedURI: directive === 'script-src' ? 'eval' : 'inline',
             effectiveDirective: directive, violatedDirective: directive,
-            originalPolicy: policy, sourceFile: handlerSource ?? url, sample, lineNumber: line, columnNumber: column,
+            originalPolicy: policy, sourceFile: sourceFile ?? url, sample, lineNumber: line, columnNumber: column,
         });
         event[EV_STATE].isTrusted = true;
         dispatchOnTarget(host.contains(docId, elementId) ? elementId : docId, event);

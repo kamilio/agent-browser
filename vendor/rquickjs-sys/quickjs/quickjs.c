@@ -636,6 +636,7 @@ struct JSContext {
     JSAtom supported_import_attribute; /* 0: unrestricted host */
     JSAtom next_script_options, import_options; /* borrowed from the host or referring script */
     JSValue *module_request_data; /* scoped to the host normalizer or root loader */
+    JSValue eval_reporter;
 };
 
 typedef union JSFloat64Union {
@@ -2936,6 +2937,7 @@ JSContext *JS_NewContextRaw(JSRuntime *rt)
     ctx->array_ctor = JS_NULL;
     ctx->iterator_ctor = JS_NULL;
     ctx->iterator_ctor_getset = JS_NULL;
+    ctx->eval_reporter = JS_UNDEFINED;
     ctx->regexp_ctor = JS_NULL;
     ctx->promise_ctor = JS_NULL;
     ctx->error_ctor = JS_NULL;
@@ -3065,6 +3067,7 @@ static void JS_MarkContext(JSRuntime *rt, JSContext *ctx,
 
     JS_MarkValue(rt, ctx->throw_type_error, mark_func);
     JS_MarkValue(rt, ctx->eval_obj, mark_func);
+    JS_MarkValue(rt, ctx->eval_reporter, mark_func);
 
     JS_MarkValue(rt, ctx->array_proto_values, mark_func);
     for(i = 0; i < JS_NATIVE_ERROR_COUNT; i++) {
@@ -3148,6 +3151,7 @@ void JS_FreeContext(JSContext *ctx)
 
     JS_FreeValue(ctx, ctx->throw_type_error);
     JS_FreeValue(ctx, ctx->eval_obj);
+    JS_FreeValue(ctx, ctx->eval_reporter);
 
     JS_FreeValue(ctx, ctx->array_proto_values);
     for(i = 0; i < JS_NATIVE_ERROR_COUNT; i++) {
@@ -8225,7 +8229,7 @@ static void js_save_error_location(JSContext *ctx, JSObject *p, JSAtom file, int
 
 /* Find the page call site outside the JS implementation of a host binding.
    Read the saved bytecode PC without invoking a page-provided stack formatter. */
-JSValue JS_GetBindingCallerLocation(JSContext *ctx, int *line, int *column)
+static JSValue js_caller_location(JSContext *ctx, bool skip_binding, int *line, int *column)
 {
     JSAtom binding_file = JS_ATOM_NULL;
     for (JSStackFrame *sf = ctx->rt->current_stack_frame; sf; sf = sf->prev_frame) {
@@ -8237,12 +8241,23 @@ JSValue JS_GetBindingCallerLocation(JSContext *ctx, int *line, int *column)
         JSFunctionBytecode *b = p->u.func.function_bytecode;
         if (binding_file == JS_ATOM_NULL)
             binding_file = b->filename;
-        if (b->filename != binding_file && sf->cur_pc) {
+        if ((!skip_binding || b->filename != binding_file) && sf->cur_pc) {
             *line = find_line_num(ctx, b, sf->cur_pc - b->byte_code_buf - 1, column);
             return JS_AtomToString(ctx, b->filename);
         }
     }
     return JS_UNDEFINED;
+}
+
+JSValue JS_GetBindingCallerLocation(JSContext *ctx, int *line, int *column)
+{
+    return js_caller_location(ctx, true, line, column);
+}
+
+void JS_SetEvalReporter(JSContext *ctx, JSValueConst reporter)
+{
+    JS_FreeValue(ctx, ctx->eval_reporter);
+    ctx->eval_reporter = js_dup(reporter);
 }
 
 JSValue JS_GetErrorLocation(JSContext *ctx, JSValueConst error, int *line, int *column)
@@ -38690,15 +38705,13 @@ static JSValue JS_EvalInternal(JSContext *ctx, JSValueConst this_obj,
                               flags, scope_idx);
 }
 
-static JSValue JS_EvalObject(JSContext *ctx, JSValueConst this_obj,
-                             JSValueConst val, int flags, int scope_idx)
+static JSValue js_eval_string(JSContext *ctx, JSValueConst this_obj,
+                              JSValueConst val, int flags, int scope_idx)
 {
     JSValue ret;
     const char *str;
     size_t len;
 
-    if (!JS_IsString(val))
-        return js_dup(val);
     str = JS_ToCStringLen(ctx, &len, val);
     if (!str)
         return JS_EXCEPTION;
@@ -38706,6 +38719,53 @@ static JSValue JS_EvalObject(JSContext *ctx, JSValueConst this_obj,
     JS_FreeCString(ctx, str);
     return ret;
 
+}
+
+static no_inline JSValue js_blocked_eval(JSContext *ctx, JSValueConst val)
+{
+    if (!JS_IsNull(ctx->eval_reporter)) {
+        int line = 0, column = 0;
+        JSValue file = js_caller_location(ctx, false, &line, &column);
+        if (JS_IsException(file))
+            return JS_EXCEPTION;
+        /* Forty scalar values fit in at most eighty UTF-16 units. Never copy
+           the whole rejected program into the reporter just to sample it. */
+        JSValue sample;
+        if (string_rope_get_len(val) <= 80) {
+            sample = js_dup(val);
+        } else {
+            uint16_t units[80];
+            for (unsigned i = 0; i < countof(units); i++)
+                units[i] = string_rope_get(val, i);
+            sample = JS_NewStringUTF16(ctx, units, countof(units));
+            if (JS_IsException(sample)) {
+                JS_FreeValue(ctx, file);
+                return JS_EXCEPTION;
+            }
+        }
+        JSValue args[] = { sample, file, js_int32(line), js_int32(column) };
+        JSValue result = JS_Call(ctx, ctx->eval_reporter, JS_UNDEFINED, 4, vc(args));
+        JS_FreeValue(ctx, sample);
+        JS_FreeValue(ctx, file);
+        if (JS_IsException(result))
+            return JS_EXCEPTION;
+        JS_FreeValue(ctx, result);
+    }
+    JSValue error = JS_MakeError2(ctx, JS_EVAL_ERROR, true,
+                                  "Content Security Policy blocked eval");
+    return JS_IsException(error) ? error : JS_Throw(ctx, error);
+}
+
+/* This is the eval intrinsic (including the direct-eval bytecodes). Embedding
+   a script and constructing a function are distinct host operations. */
+static JSValue JS_EvalObject(JSContext *ctx, JSValueConst this_obj,
+                             JSValueConst val, int flags, int scope_idx)
+{
+    if (!JS_IsString(val))
+        return js_dup(val);
+    if (unlikely(!JS_IsUndefined(ctx->eval_reporter)))
+        return js_blocked_eval(ctx, val);
+    return js_eval_string(ctx, this_obj, val, flags, scope_idx);
 }
 
 JSValue JS_EvalThis(JSContext *ctx, JSValueConst this_obj,
@@ -42827,7 +42887,7 @@ static JSValue js_function_constructor(JSContext *ctx, JSValueConst new_target,
     if (JS_IsException(s))
         goto fail1;
 
-    obj = JS_EvalObject(ctx, ctx->global_obj, s, JS_EVAL_TYPE_INDIRECT, -1);
+    obj = js_eval_string(ctx, ctx->global_obj, s, JS_EVAL_TYPE_INDIRECT, -1);
     JS_FreeValue(ctx, s);
     if (JS_IsException(obj))
         goto fail1;

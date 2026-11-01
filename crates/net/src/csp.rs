@@ -7,6 +7,7 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, Default)]
 pub struct ContentSecurityPolicy {
     policies: Vec<std::sync::Arc<SinglePolicy>>,
+    blocks_eval: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -30,6 +31,7 @@ impl ContentSecurityPolicy {
     pub fn add_policy(&mut self, value: &str) {
         let policy = parse_single_policy(value);
         if !policy.directives.is_empty() {
+            self.blocks_eval |= !policy.has_keyword("script-src", "'unsafe-eval'");
             self.policies.push(policy.into());
         }
     }
@@ -111,9 +113,15 @@ impl ContentSecurityPolicy {
     }
 
     pub fn allows_eval(&self) -> bool {
-        self.policies
-            .iter()
-            .all(|p| p.has_keyword("script-src", "'unsafe-eval'"))
+        !self.blocks_eval
+    }
+
+    pub fn report_eval(&self, mut report: impl FnMut(&std::sync::Arc<str>, bool)) {
+        for policy in &self.policies {
+            if !policy.has_keyword("script-src", "'unsafe-eval'") {
+                report(&policy.serialized, policy.has_keyword("script-src", "'report-sample'"));
+            }
+        }
     }
 
     pub fn allows_wasm_eval(&self) -> bool {

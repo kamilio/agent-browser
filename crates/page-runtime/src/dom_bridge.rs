@@ -37,11 +37,18 @@ pub struct ScheduledTimer {
     pub is_raf: bool,
 }
 
+#[derive(Clone)]
+enum ViolationSource {
+    ScriptElement,
+    Handler(String),
+    Eval(String),
+}
+
 struct ScriptViolation {
     doc: NodeId,
     element: NodeId,
     policy: std::sync::Arc<str>,
-    handler_source: Option<String>,
+    source: ViolationSource,
     sample: String,
     position: (usize, usize),
     url: String,
@@ -629,7 +636,14 @@ impl DomState {
             return Ok(true);
         }
         let position = self.tree.script_position(element).unwrap_or_default();
-        self.queue_inline_violations(doc, element, code, violations, position, None)?;
+        self.queue_inline_violations(
+            doc,
+            element,
+            code,
+            violations,
+            position,
+            ViolationSource::ScriptElement,
+        )?;
         Ok(false)
     }
 
@@ -640,7 +654,7 @@ impl DomState {
         code: &str,
         violations: Vec<(std::sync::Arc<str>, bool)>,
         position: (usize, usize),
-        handler_source: Option<String>,
+        source: ViolationSource,
     ) -> Result<(), DomError> {
         if self.script_violations.len() + violations.len() > self.max_timers {
             return Err(DomError::ResourceLimit(
@@ -663,7 +677,7 @@ impl DomState {
                     policy,
                     position,
                     url: url.clone(),
-                    handler_source: handler_source.clone(),
+                    source: source.clone(),
                     sample: if include_sample {
                         code.chars().take(40).collect()
                     } else {
@@ -1600,6 +1614,55 @@ fn parse_scripted_frame<'js>(
         }),
     )?;
     Ok((doc, Some(next)))
+}
+
+pub(crate) fn block_eval<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -> JsResult<()> {
+    let reporter = Function::new(
+        ctx.clone(),
+        move |ctx: Ctx<'js>,
+              source: rquickjs::String<'js>,
+              filename: rquickjs::Value<'js>,
+              line: i32,
+              column: i32| {
+            let mut dom = state.borrow_mut();
+            let doc = dom.tree.root();
+            let mut violations = Vec::new();
+            dom.csp
+                .report_eval(|p, sample| violations.push((p.clone(), sample)));
+            let sample = if violations.iter().any(|(_, include)| *include) {
+                match source.to_string() {
+                    Ok(s) => s,
+                    Err(JsError::Utf8(_)) => {
+                        String::from_utf16_lossy(&string_units(&ctx, &source)?)
+                    }
+                    Err(e) => return Err(e),
+                }
+            } else {
+                String::new()
+            };
+            let (file, line, column) = dom
+                .map_script_location(filename, line, column)?
+                .map(|loc| loc.0)
+                .unwrap_or_default();
+            dom.queue_inline_violations(
+                doc,
+                doc,
+                &sample,
+                violations,
+                (line.max(0) as usize, column.max(0) as usize),
+                ViolationSource::Eval(strip_csp_url(&file, true)),
+            )
+            .map_err(|e| throw_dom_err(&ctx, e))
+        },
+    );
+    // Deny compilation even if the context cannot allocate the reporting callback.
+    unsafe {
+        rquickjs::qjs::JS_SetEvalReporter(
+            ctx.as_raw().as_ptr(),
+            reporter.as_ref().map_or(rquickjs::qjs::JS_NULL, |f| f.as_raw()),
+        );
+    }
+    reporter.map(|_| ())
 }
 
 pub fn install_dom_bindings<'js>(
@@ -2616,7 +2679,7 @@ pub fn install_dom_bindings<'js>(
                     &sample,
                     violations,
                     (line.max(0) as usize, column.max(0) as usize),
-                    Some(strip_csp_url(&file, true)),
+                    ViolationSource::Handler(strip_csp_url(&file, true)),
                 )
                 .map_err(|e| throw_dom_err(&ctx, e))?;
                 Ok::<_, JsError>(false)
@@ -2630,11 +2693,14 @@ pub fn install_dom_bindings<'js>(
             "inlineHandlerSource",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'js>, element: u64, name: String| {
+                move |ctx: Ctx<'js>, element: u64, name: rquickjs::String<'js>| {
                     let dom = st.borrow();
                     let id = NodeId(element);
                     let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
-                    let Some(index) = node.attribute_index_ns(None, &name) else {
+                    if node.attributes.is_empty() {
+                        return Ok(None);
+                    }
+                    let Some(index) = node.attribute_index_ns(None, &name.to_string()?) else {
                         return Ok(None);
                     };
                     // Handlers compile in the top realm: both it and the element's document must allow execution.
@@ -3829,9 +3895,15 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set("takeScriptViolation", Function::new(ctx.clone(), move |id: u64| {
-            st.borrow_mut().script_violations.remove(&id).map(|v| rquickjs::convert::List((
-                v.doc.0, v.element.0, v.url, v.policy.to_string(), v.sample, v.position.0, v.position.1, v.handler_source,
-            )))
+            st.borrow_mut().script_violations.remove(&id).map(|v| {
+                let (file, directive) = match v.source {
+                    ViolationSource::ScriptElement => (None, "script-src-elem"),
+                    ViolationSource::Handler(file) => (Some(file), "script-src-attr"),
+                    ViolationSource::Eval(file) => (Some(file), "script-src"),
+                };
+                rquickjs::convert::List((v.doc.0, v.element.0, v.url, v.policy.to_string(),
+                    v.sample, v.position.0, v.position.1, file, directive))
+            })
         })?)?;
     }
 

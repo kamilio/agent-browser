@@ -424,6 +424,50 @@ fn blocked_scripts_queue_one_violation_per_policy_in_the_originating_document() 
 }
 
 #[test]
+fn eval_checks_current_policy_without_replacing_the_intrinsic() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html_with_setup(
+        Limits { memory_bytes: 32 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        r#"<script nonce="n">
+            const saved = eval, seen = [], before = (() => { const x = 17; return eval('x') })();
+            document.addEventListener('securitypolicyviolation', e => seen.push(e));
+        </script>
+        <meta http-equiv="Content-Security-Policy" content="default-src 'nonce-n' 'report-sample'">
+        <script nonce="n">try { eval('globalThis.leaked = true') } catch (e) { globalThis.first = e }</script>"#,
+        "https://example.test/doc", None, timeout,
+        |page| page.set_csp_header("script-src 'nonce-n' 'unsafe-eval'"),
+    ).unwrap();
+    page.set_csp_header("script-src 'none'").unwrap();
+    page.evaluate(
+        r#"
+        if (before !== 17 || !(first instanceof EvalError) || globalThis.leaked || saved !== eval)
+            throw Error('parser policy order or direct eval scope');
+        const object = {toString(){ throw Error('coerced'); }};
+        if (eval(object) !== object || eval() !== undefined) throw Error('non-string eval');
+        const initial = seen.length, sample = '😀'.repeat(40);
+        for (const run of [src => eval(src), src => eval(...[src]), src => saved(src)]) {
+            try { run(sample + 'x'.repeat(1000)); throw Error('eval returned'); }
+            catch (e) { if (!(e instanceof EvalError)) throw e; }
+        }
+        if (seen.length !== initial) throw Error('synchronous report');
+    "#,
+        "https://example.test/check.js?private#fragment",
+        timeout,
+    )
+    .unwrap();
+    page.advance_timers(Duration::from_millis(10), timeout)
+        .unwrap();
+    page.evaluate(r#"
+        if (seen.length !== 7 || seen.some(e => !e.isTrusted || e.target !== document ||
+            e.effectiveDirective !== 'script-src' || e.violatedDirective !== 'script-src' ||
+            e.blockedURI !== 'eval') || seen[0].lineNumber !== 6 || seen[0].sourceFile !== document.URL ||
+            seen.slice(1).some((e,i) => e.sourceFile !== 'https://example.test/check.js' ||
+                e.sample !== (i%2 ? '' : sample) || e.columnNumber === 0))
+            throw Error('wrong eval reports: '+JSON.stringify(seen.map(e=>[e.sample,e.sourceFile,e.lineNumber,e.columnNumber])));
+    "#, "verify.js", timeout).unwrap();
+}
+
+#[test]
 fn handler_attribute_reports_at_assignment_and_stays_blocked_after_adoption() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::load_html(

@@ -495,7 +495,7 @@ impl PageRuntime {
         for (idx, item) in scripts.into_iter().enumerate() {
             while policies.front().is_some_and(|(at, _)| *at <= idx) {
                 let (_, value) = policies.pop_front().unwrap();
-                page.with_dom_mut(|dom| dom.csp.add_policy(&value))?;
+                page.update_csp(|csp| csp.add_policy(&value))?;
             }
             if let Some((_, body)) = pending_body.take_if(|(at, _)| *at == idx) {
                 install_body_handlers(&mut page, body)?;
@@ -725,7 +725,7 @@ impl PageRuntime {
 
         // Live script budgets may stop execution, but the document was still parsed.
         for (_, value) in policies {
-            page.with_dom_mut(|dom| dom.csp.add_policy(&value))?;
+            page.update_csp(|csp| csp.add_policy(&value))?;
         }
 
         if let Some((_, body)) = pending_body {
@@ -881,7 +881,31 @@ impl PageRuntime {
     }
 
     pub fn set_csp_header(&mut self, header_value: &str) -> Result<(), RuntimeError> {
-        self.with_dom_mut(|dom| dom.csp.add_policy_header(header_value))
+        self.update_csp(|csp| csp.add_policy_header(header_value))
+    }
+
+    fn update_csp(
+        &mut self,
+        update: impl FnOnce(&mut ContentSecurityPolicy),
+    ) -> Result<(), RuntimeError> {
+        let blocked = self.with_dom_mut(|dom| {
+            let was_allowed = dom.csp.allows_eval();
+            update(&mut dom.csp);
+            was_allowed && !dom.csp.allows_eval()
+        })?;
+        if blocked {
+            let state = self.dom.as_ref().ok_or(RuntimeError::Closed)?.clone();
+            self.engine
+                .as_ref()
+                .ok_or(RuntimeError::Closed)?
+                .context
+                .with(|ctx| {
+                    dom_bridge::block_eval(&ctx, state)
+                        .catch(&ctx)
+                        .map_err(|error| RuntimeError::JavaScript(error.to_string()))
+                })?;
+        }
+        Ok(())
     }
 
     pub fn set_cookie_jar(&mut self, jar: CookieJar) -> Result<(), RuntimeError> {

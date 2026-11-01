@@ -15,13 +15,28 @@
 
 ## Current status
 
+- Direct and indirect JavaScript eval now obey the top document's enforcing CSP
+  and queue one violation event per blocking policy. At WPT `b05966edb580`,
+  all four eval fixtures pass (one before); four related event fixtures pass
+  24/29 assertions (18 before). Function constructors, string timers, frame
+  policies for eval and report-only policies remain open.
+  Thirteen event-dispatch fixtures stayed at 21/25. Release benchmarks showed
+  no paired median change for direct or indirect string eval; single-target
+  dispatch improved by 21–42 ms per 144,000 events. Bubbling dispatch took
+  283 vs 282 ms integrated and 277 vs 280 ms clean. Non-string eval timings
+  varied: 450,000 calls took 1 ms more on clean and were unchanged integrated;
+  3.6 million calls took 8 ms less on clean and 1 ms more integrated (medians).
+  Zoom: the final build first had a 60 ms inbound gap (source microphone:
+  no gap). The matched control and final calls then passed; the final received
+  3.99/4.00 s inbound/outbound with no gap. Both cameras and cleanup passed
+  on every call. Audio continuity remains intermittent.
+
 - Setting an inline event handler attribute now queues a CSP violation for each
   policy that blocks it. The event records the setter's source location and is
   delivered in the original document even if the element moves before dispatch.
   At WPT `b05966edb580`, 16 handler and DOM attribute fixtures passed 73/105
   assertions (57/97 before; no pass lost). Six setter targeting fixtures pass;
   handlers created by the markup and shadow fragment parsers remain open.
-  The detached-document fixture also shows that CSP does not yet block eval().
   Eleven paired release runs on each of the clean and integrated builds showed
   lower median times across five attribute operations. Final Zoom passed both
   cameras, 3.99/4.00 s inbound/outbound with no measured gaps, and cleanup.
@@ -32,8 +47,7 @@
   At WPT `b05966edb580`, 35 CSP and DOM event fixtures passed 188/258 checks
   (166/254 before; the targeting test now reaches four more assertions).
   Eleven paired release runs showed no median slowdown in event dispatch,
-  script insertion or frame loading. Violation reports for eval and
-  JavaScript URLs are still missing.
+  script insertion or frame loading. JavaScript URL violations remain unreported.
   Zoom: an early candidate had a 150 ms outbound recording gap (decoded track:
   0 ms); its repeat and the control passed. The final build initially had a
   130 ms inbound gap (Chromium microphone: 240 ms) and 3.78 s outbound.
