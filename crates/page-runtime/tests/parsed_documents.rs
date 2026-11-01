@@ -273,3 +273,73 @@ fn frame_scripts_require_a_parser_end_tag_and_an_eligible_classic_body() {
     page.evaluate(&script, "frame-scripts.js", timeout).unwrap();
     assert!(page.first_missing_offline_resource().unwrap().is_none());
 }
+
+#[test]
+fn frame_inline_scripts_use_the_policy_of_their_document() {
+    let timeout = Duration::from_secs(2);
+    let frame = r#"<script>window.plain = true</script>
+        <script nonce="parent">window.parentNonce = true</script>
+        <script nonce="child">window.childNonce = true</script>"#;
+    let mut page = PageRuntime::load_html_with_setup(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        r#"<script>
+               const early = document.createElement('iframe');
+               early.srcdoc = '<script>window.ran = true<\/script>';
+               document.head.appendChild(early);
+               window.beforePolicy = early.contentWindow.ran;
+           </script>
+           <meta http-equiv="Content-Security-Policy" content="script-src 'nonce-parent'">
+           <body><iframe src="/child"></iframe>"#,
+        "https://example.test/page",
+        None,
+        timeout,
+        |page| {
+            page.register_virtual_response_with_headers(
+                "/child",
+                200,
+                vec![(
+                    "Content-Security-Policy".into(),
+                    "script-src 'nonce-child'".into(),
+                )],
+                frame,
+            )
+        },
+    )
+    .unwrap();
+    page.evaluate(
+        &format!(
+            r#"
+            function srcdoc(doc, html) {{
+                const f = doc.createElement('iframe');
+                f.srcdoc = html;
+                doc.body.appendChild(f);
+                return f.contentWindow;
+            }}
+            function check(w, expected) {{
+                if (!w || w.plain || Boolean(w.parentNonce) !== (expected === 'parent') ||
+                    Boolean(w.childNonce) !== (expected === 'child'))
+                    throw Error('wrong frame policy: expected ' + expected);
+            }}
+            const html = {frame:?};
+            if (!window.beforePolicy) throw Error('later parent meta blocked an earlier frame');
+            const fetched = document.querySelector('iframe[src]').contentWindow;
+            check(fetched, 'child');
+            check(srcdoc(fetched.document, html), 'child');
+            const local = srcdoc(document, html);
+            check(local, 'parent');
+            const tightened = srcdoc(document, html +
+                '<meta http-equiv="Content-Security-Policy" content="script-src \'none\'">' +
+                '<script nonce=parent>window.afterMeta = true</script>');
+            check(tightened, 'parent');
+            if (tightened.afterMeta) throw Error('script ran after restrictive frame meta');
+            "#
+        ),
+        "frame-policy.js",
+        timeout,
+    )
+    .unwrap();
+}

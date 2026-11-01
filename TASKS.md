@@ -15,6 +15,10 @@
 
 ## Current status
 
+- Inline classic scripts in HTML frames now check their document’s CSP.
+  Fetched frames use response headers; `srcdoc` inherits from its immediate
+  parent. A CSP meta in the frame head restricts subsequent scripts.
+
 - HTML frames use the parser’s completed script list. Data blocks, external
   fallback text, unclosed scripts and skipped classic handlers stay inert.
   At WPT `b05966edb580`, 12 script and import-map fixtures pass 530/530

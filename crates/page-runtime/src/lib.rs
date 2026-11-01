@@ -336,33 +336,14 @@ impl PageRuntime {
         timeout: Duration,
         setup: impl FnOnce(&mut Self) -> Result<(), RuntimeError>,
     ) -> Result<Self, RuntimeError> {
-        let (tree, ids) =
-            agent_browser_dom::html::parse_html_document_with_scripts(html, url, dom_limits)?;
+        let mut ids = Vec::new();
+        let tree = agent_browser_dom::html::parse_html_document_with_policy_steps(
+            html, url, dom_limits, &mut ids,
+        )?;
         let parsed_revision = tree.revision();
         let mut page = Self::with_document(limits, tree)?;
         let source_url = page.with_tree(|tree| tree.url().map(str::to_owned))??;
         setup(&mut page)?;
-
-        // Extract <meta http-equiv="Content-Security-Policy" content="...">
-        let meta_policies: Vec<String> = page.with_tree(|tree| {
-            let metas = DocumentQueries::get_elements_by_tag_name(tree, tree.root(), "meta")
-                .unwrap_or_default();
-            let mut out = Vec::new();
-            for id in metas {
-                if let Ok(node) = tree.get(id)
-                    && node
-                        .get_attribute("http-equiv")
-                        .is_some_and(|v| v.eq_ignore_ascii_case("content-security-policy"))
-                    && let Some(content) = node.get_attribute("content")
-                {
-                    out.push(content.to_owned());
-                }
-            }
-            out
-        })?;
-        for policy_str in meta_policies {
-            page.set_csp_header(&policy_str)?;
-        }
 
         // Collect scripts in document tree order
         #[derive(Debug)]
@@ -384,7 +365,8 @@ impl PageRuntime {
             },
         }
 
-        let (scripts, mut pending_body) = page.with_dom_mut(|dom| {
+        let (scripts, mut pending_body, mut policies) = page.with_dom_mut(|dom| {
+            let mut policies = VecDeque::new();
             let tree = &mut dom.tree;
             let mut sync_list = Vec::new();
             let mut defer_list = Vec::new();
@@ -402,6 +384,12 @@ impl PageRuntime {
                     body_at = Some(sync_list.len());
                 }
                 if let Ok(node) = tree.get(id) {
+                    if node.tag_name == "meta" {
+                        if let Some(content) = node.get_attribute("content") {
+                            policies.push_back((sync_list.len(), content.to_owned()));
+                        }
+                        continue;
+                    }
                     let attr = |name| {
                         node.attribute_index_ns(None, name).map(|i| node.attributes[i].1.as_str())
                     };
@@ -450,7 +438,7 @@ impl PageRuntime {
             }
             let pending_body = body.map(|id| (body_at.unwrap_or(sync_list.len()), id));
             sync_list.extend(defer_list);
-            (sync_list, pending_body)
+            (sync_list, pending_body, policies)
         })?;
 
         // Classic and deferred scripts run in different orders. Bind each debug
@@ -505,6 +493,10 @@ impl PageRuntime {
             )
         };
         for (idx, item) in scripts.into_iter().enumerate() {
+            while policies.front().is_some_and(|(at, _)| *at <= idx) {
+                let (_, value) = policies.pop_front().unwrap();
+                page.with_dom_mut(|dom| dom.csp.add_policy(&value))?;
+            }
             if let Some((_, body)) = pending_body.take_if(|(at, _)| *at == idx) {
                 install_body_handlers(&mut page, body)?;
             }
@@ -722,6 +714,11 @@ impl PageRuntime {
                     }
                 }
             }
+        }
+
+        // Live script budgets may stop execution, but the document was still parsed.
+        for (_, value) in policies {
+            page.with_dom_mut(|dom| dom.csp.add_policy(&value))?;
         }
 
         if let Some((_, body)) = pending_body {

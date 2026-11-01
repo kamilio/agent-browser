@@ -637,7 +637,7 @@ pub fn parse_html_document(
     url: &str,
     limits: Option<DocumentLimits>,
 ) -> Result<DocumentTree, DomError> {
-    parse_document(source, url, limits, None, true)
+    parse_document(source, url, limits, None, true, false)
 }
 
 impl DocumentTree {
@@ -647,7 +647,7 @@ impl DocumentTree {
         url: &str,
         scripting: bool,
     ) -> Result<NodeId, DomError> {
-        let parsed = parse_document(markup, url, Some(self.limits()), None, scripting)?;
+        let parsed = parse_document(markup, url, Some(self.limits()), None, scripting, false)?;
         self.import_parsed_document(parsed, true)
     }
 
@@ -660,6 +660,18 @@ impl DocumentTree {
         let (parsed, scripts) = parse_html_document_with_scripts(markup, url, Some(self.limits()))?;
         Ok((self.import_parsed_document(parsed, true)?, scripts))
     }
+
+    /// Return completed scripts and CSP meta elements in parser order.
+    pub fn parse_frame_html_with_policy_steps(
+        &mut self,
+        markup: &str,
+        url: &str,
+    ) -> Result<(NodeId, Vec<NodeId>), DomError> {
+        let mut steps = Vec::new();
+        let parsed =
+            parse_html_document_with_policy_steps(markup, url, Some(self.limits()), &mut steps)?;
+        Ok((self.import_parsed_document(parsed, true)?, steps))
+    }
 }
 
 /// Return connected scripts in the order the parser finished their elements.
@@ -669,8 +681,18 @@ pub fn parse_html_document_with_scripts(
     limits: Option<DocumentLimits>,
 ) -> Result<(DocumentTree, Vec<NodeId>), DomError> {
     let mut scripts = Vec::new();
-    let tree = parse_document(source, url, limits, Some(&mut scripts), true)?;
+    let tree = parse_document(source, url, limits, Some(&mut scripts), true, false)?;
     Ok((tree, scripts))
+}
+
+/// Collect script completions and head CSP directives at their parser positions.
+pub fn parse_html_document_with_policy_steps(
+    source: &str,
+    url: &str,
+    limits: Option<DocumentLimits>,
+    steps: &mut Vec<NodeId>,
+) -> Result<DocumentTree, DomError> {
+    parse_document(source, url, limits, Some(steps), true, true)
 }
 
 fn parse_document(
@@ -679,6 +701,7 @@ fn parse_document(
     limits: Option<DocumentLimits>,
     scripts: Option<&mut Vec<NodeId>>,
     scripting: bool,
+    collect_csp: bool,
 ) -> Result<DocumentTree, DomError> {
     let mut tree = DocumentTree::new(url, limits)?;
     if utf16_code_units(source) > tree.limits().max_text_code_units {
@@ -687,7 +710,14 @@ fn parse_document(
         ));
     }
     let normalized = normalize_html_input(source);
-    build_tree(&mut tree, &normalized, None, scripts, scripting)?;
+    build_tree(
+        &mut tree,
+        &normalized,
+        None,
+        scripts,
+        scripting,
+        collect_csp,
+    )?;
     Ok(tree)
 }
 
@@ -751,6 +781,7 @@ fn parse_fragment(
         Some((fragment, context_element)),
         scripts,
         scripting,
+        false,
     )?;
     Ok(fragment)
 }
@@ -761,6 +792,7 @@ fn build_tree(
     fragment_ctx: Option<(NodeId, NodeId)>,
     mut scripts: Option<&mut Vec<NodeId>>,
     scripting: bool,
+    collect_csp: bool,
 ) -> Result<(), DomError> {
     let is_fragment = fragment_ctx.is_some();
     let fragment_mode = fragment_ctx.map(|(_, context)| {
@@ -1445,6 +1477,8 @@ fn build_tree(
                 };
                 let is_input = element_ns == ParserNamespace::Html && adjusted_tag == "input";
                 let is_script = adjusted_tag == "script";
+                let policy_meta =
+                    collect_csp && element_ns == ParserNamespace::Html && adjusted_tag == "meta";
                 if element_ns == ParserNamespace::Html
                     && is_html_text_tag(adjusted_tag)
                     && (scripting || adjusted_tag != "noscript")
@@ -1504,6 +1538,16 @@ fn build_tree(
                     tree.reset_input_value(el_id)?;
                 }
                 tree.insert(parent_id, el_id, before_id)?;
+                if policy_meta
+                    && head_id.is_some_and(|head| tree.contains(head, el_id))
+                    && tree
+                        .get(el_id)?
+                        .get_attribute("http-equiv")
+                        .is_some_and(|v| v.eq_ignore_ascii_case("content-security-policy"))
+                    && let Some(steps) = scripts.as_deref_mut()
+                {
+                    steps.push(el_id);
+                }
                 if let Some(tag_index) = tag_index {
                     stack.push(StackEntry {
                         id: el_id,

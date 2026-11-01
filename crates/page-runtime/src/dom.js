@@ -663,7 +663,7 @@
 
     function attributeHandler(target, prop) {
         const source = target instanceof Element ? host.getAttr(target[ID], prop) : target.getAttribute(prop);
-        if (source == null || !host.allowsInlineHandler()) return null;
+        if (source == null || !host.allowsInlineHandler(target[ID] || 0)) return null;
         // The frame cannot compile a written handler in its own realm yet.
         if (hasSecondaryDocuments && target instanceof Element) {
             const doc = nodeCache.get(host.navOne(target[ID], 'ownerDocument'));
@@ -3615,7 +3615,7 @@
     host.parsedDocument = (markup, type, url, frame, parser) => {
         markup = markup.toWellFormed();
         let id;
-        if (frame) [id, parser.scripts] = host.parseFrameMarkup(markup, url);
+        if (frame) [id, parser.nextScript] = host.parseFrameMarkup(markup, url, parser.inheritedFrom);
         else id = host.parseDocument(markup, url, type === 'text/html', false);
         return initDocument(Object.create(Document.prototype), type, id);
     };
@@ -3623,10 +3623,10 @@
     const responseEncodings = new WeakMap();
     host.responseDocument = (source, type, url, scripting, label, parentEncoding, parser) => {
         const html = type === 'text/html';
-        const result = host.parseResponseDocument(source, url, html, scripting, label, parentEncoding);
+        const result = host.parseResponseDocument(source, url, html, label, parentEncoding, html && scripting ? parser.headers ?? '' : null);
         if (!result) return null;
         const [id, encoding, scripts] = result;
-        if (parser) parser.scripts = scripts;
+        if (parser) parser.nextScript = scripts;
         const doc = initDocument(Object.create(html ? Document.prototype : XMLDocument.prototype), type, id);
         responseEncodings.set(doc, encoding);
         return doc;
@@ -4764,7 +4764,7 @@
         if (!values) return;
         if (bodyHandlers.has(element) && reflectedHandlers.has(name)) {
             const view = handlerWindow(element);
-            if (source !== null && !host.allowsInlineHandler()) return;
+            if (source !== null && !host.allowsInlineHandler(element[ID])) return;
             if (view === globalThis) {
                 values.set(view, source);
             } else if (view) {

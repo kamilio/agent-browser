@@ -194,6 +194,7 @@ pub struct DomState {
     pub events: DocumentEvents,
     pub cookies: CookieJar,
     pub csp: ContentSecurityPolicy,
+    frame_policies: HashMap<NodeId, ContentSecurityPolicy>,
     pub network_policy: NetworkPolicy,
     pub modules: HashMap<String, String>,
     classic_sources: HashMap<String, String>,
@@ -234,6 +235,7 @@ pub struct DomState {
 }
 
 impl DomState {
+
     fn module_fetch_error(&self, ctx: &Ctx<'_>, message: &str) -> JsError {
         self.module_fetch_failed.set(true);
         Exception::throw_type(ctx, message)
@@ -350,6 +352,7 @@ impl DomState {
             events: DocumentEvents::new(true, 4096),
             cookies: CookieJar::default(),
             csp: ContentSecurityPolicy::new(),
+            frame_policies: HashMap::new(),
             network_policy: NetworkPolicy::default(),
             modules: HashMap::new(),
             classic_sources: HashMap::new(),
@@ -415,6 +418,7 @@ impl DomState {
         self.events.close();
         self.tree.close();
         self.cookies.clear();
+        self.frame_policies.clear();
         self.modules.clear();
         self.classic_sources.clear();
         self.cross_origin_redirects.clear();
@@ -1382,6 +1386,94 @@ fn child_mutation_work(
     Ok((scripts, frames))
 }
 
+fn parse_scripted_frame<'js>(
+    state: &Rc<RefCell<DomState>>,
+    ctx: &Ctx<'js>,
+    markup: &str,
+    url: &str,
+    inherited_from: Option<NodeId>,
+    headers: Option<&str>,
+    source_limit: usize,
+) -> JsResult<(NodeId, Option<Function<'js>>)> {
+    let mut dom = state.borrow_mut();
+    let (doc, steps) = dom
+        .tree
+        .parse_frame_html_with_policy_steps(markup, url)
+        .map_err(|e| throw_dom_err(ctx, e))?;
+    let mut policy = inherited_from
+        .and_then(|owner| {
+            if owner == dom.tree.root() {
+                Some(&dom.csp)
+            } else {
+                dom.frame_policies.get(&owner)
+            }
+        })
+        .cloned()
+        .unwrap_or_default();
+    for (key, value) in headers
+        .into_iter()
+        .flat_map(str::lines)
+        .filter_map(|s| s.split_once(':'))
+    {
+        if key.eq_ignore_ascii_case("content-security-policy") {
+            policy.add_policy_header(value);
+        }
+    }
+    if !policy.is_empty() {
+        dom.frame_policies.insert(doc, policy);
+    }
+    if steps.is_empty() {
+        return Ok((doc, None));
+    }
+    // The previous script can see and mutate the prebuilt tree. Snapshot the
+    // parsed policy text before page code runs, and release it with the parser.
+    let mut metas = HashMap::new();
+    for &id in &steps {
+        let node = dom.tree.get(id).map_err(|e| throw_dom_err(ctx, e))?;
+        if node.tag_name == "meta" {
+            metas.insert(id, node.get_attribute("content").unwrap_or("").to_owned());
+        }
+    }
+    drop(dom);
+    let state = state.clone();
+    let mut steps = steps.into_iter();
+    let next = Function::new(
+        ctx.clone(),
+        rquickjs::function::MutFn::new(move |ctx: Ctx<'_>| {
+            let mut dom = state.borrow_mut();
+            for id in steps.by_ref() {
+                if let Some(value) = metas.remove(&id) {
+                    dom.frame_policies
+                        .entry(doc)
+                        .or_default()
+                        .add_policy(&value);
+                    continue;
+                }
+                let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                if !dom.tree.contains(doc, id)
+                    || node.script_src().is_some()
+                    || crate::script_kind(node) != Some(crate::ScriptKind::Classic)
+                    || crate::skip_classic_script(node)
+                    || dom.frame_policies.get(&doc).is_some_and(|p| {
+                        !p.allows_inline_script(inserted_scripts::script_attribute(node, "nonce"))
+                    })
+                {
+                    continue;
+                }
+                let code = dom
+                    .tree
+                    .child_text_content(id)
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                if !code.is_empty() && code.len() <= source_limit {
+                    return Ok::<_, JsError>(Some(code));
+                }
+            }
+            Ok(None)
+        }),
+    )?;
+    Ok((doc, Some(next)))
+}
+
 pub fn install_dom_bindings<'js>(
     ctx: &Ctx<'js>,
     state: Rc<RefCell<DomState>>,
@@ -2338,7 +2430,14 @@ pub fn install_dom_bindings<'js>(
         let st = state.clone();
         host.set(
             "allowsInlineHandler",
-            Function::new(ctx.clone(), move || st.borrow().csp.allows_inline_handler())?,
+            Function::new(ctx.clone(), move |element: u64| {
+                let dom = st.borrow();
+                // These handlers still compile in the top realm. Do not grant a
+                // frame capabilities forbidden in the realm that executes them.
+                dom.csp.allows_inline_handler() && (dom.frame_policies.is_empty() ||
+                    dom.frame_policies.get(&dom.tree.node_document(NodeId(element)))
+                        .is_none_or(ContentSecurityPolicy::allows_inline_handler))
+            })?,
         )?;
     }
 
@@ -4755,27 +4854,6 @@ pub fn install_dom_bindings<'js>(
 
     {
         let st = state.clone();
-        host.set(
-            "frameInlineScript",
-            Function::new(ctx.clone(), move |ctx: Ctx<'_>, doc: u64, id: u64| {
-                let dom = st.borrow();
-                let id = NodeId(id);
-                let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
-                if !dom.tree.contains(NodeId(doc), id)
-                    || node.script_src().is_some()
-                    || crate::script_kind(node) != Some(crate::ScriptKind::Classic)
-                    || crate::skip_classic_script(node)
-                {
-                    return Ok(None);
-                }
-                let code = dom
-                    .tree
-                    .child_text_content(id)
-                    .map_err(|e| throw_dom_err(&ctx, e))?;
-                Ok::<_, JsError>((!code.is_empty() && code.len() <= source_limit).then_some(code))
-            })?,
-        )?;
-        let st = state.clone();
         host.set("parsedDocumentInfo", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, mode: bool| {
             let dom = st.borrow();
             let value = if mode {
@@ -4784,7 +4862,7 @@ pub fn install_dom_bindings<'js>(
             rquickjs::String::from_str(ctx, value)
         })?)?;
         let st = state.clone();
-        host.set("parseResponseDocument", Function::new(ctx.clone(), move |ctx: Ctx<'_>, source: rquickjs::Value<'_>, url: String, html: bool, scripting: bool, label: Option<String>, parent: Option<String>| -> JsResult<_> {
+        host.set("parseResponseDocument", Function::new(ctx.clone(), move |ctx: Ctx<'js>, source: rquickjs::Value<'js>, url: String, html: bool, label: Option<String>, parent: Option<String>, frame_headers: Option<String>| -> JsResult<_> {
             let markup;
             let view;
             let bytes = if source.is_string() {
@@ -4796,10 +4874,10 @@ pub fn install_dom_bindings<'js>(
                 unsafe { view.as_bytes() }.unwrap_or_default()
             };
             let (text, encoding) = agent_browser_dom::decode_document(bytes, label.as_deref(), html, Some(parent.as_deref().unwrap_or("UTF-8")));
-            let mut dom = st.borrow_mut();
-            let (doc, scripts) = if html && scripting {
-                dom.tree.parse_frame_html_document(&text, &url).map_err(|e| throw_dom_err(&ctx, e))?
+            let (doc, scripts) = if let Some(headers) = frame_headers.as_deref() {
+                parse_scripted_frame(&st, &ctx, &text, &url, None, Some(headers), source_limit)?
             } else {
+                let mut dom = st.borrow_mut();
                 let doc = if html {
                     dom.tree.parse_secondary_html_document(&text, &url, false)
                 } else if parent.is_some() {
@@ -4811,9 +4889,8 @@ pub fn install_dom_bindings<'js>(
                         result => result,
                     }
                 }.map_err(|e| throw_dom_err(&ctx, e))?;
-                (doc, Vec::new())
+                (doc, None)
             };
-            let scripts = (!scripts.is_empty()).then(|| scripts.into_iter().map(|id| id.0).collect::<Vec<_>>());
             Ok(Some(rquickjs::convert::List((doc.0, encoding, scripts))))
         })?)?;
         let st = state.clone();
@@ -4821,14 +4898,8 @@ pub fn install_dom_bindings<'js>(
             "parseFrameMarkup",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, markup: String, url: String| {
-                    let (doc, scripts) = st
-                        .borrow_mut()
-                        .tree
-                        .parse_frame_html_document(&markup, &url)
-                        .map_err(|e| throw_dom_err(&ctx, e))?;
-                    let scripts = (!scripts.is_empty())
-                        .then(|| scripts.into_iter().map(|id| id.0).collect::<Vec<_>>());
+                move |ctx: Ctx<'js>, markup: String, url: String, parent: Option<u64>| {
+                    let (doc, scripts) = parse_scripted_frame(&st, &ctx, &markup, &url, parent.map(NodeId), None, source_limit)?;
                     Ok::<_, JsError>(rquickjs::convert::List((doc.0, scripts)))
                 },
             )?,
@@ -10366,7 +10437,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return iframeEl._frameState;
         }
         const about = resolvedUrl.startsWith('about:');
-        let htmlText = '', xmlType, responseUrl = resolvedUrl, responseSource, charset;
+        let htmlText = '', responseHeaders, xmlType, responseUrl = resolvedUrl, responseSource, charset;
         let fetchOk = true;
         if (!about) {
             try {
@@ -10384,6 +10455,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 responseUrl = res[0] || resolvedUrl;
                 const origin = new globalThis.URL(responseUrl).origin;
                 if (origin === 'null' || origin !== globalThis.location.origin) return null;
+                responseHeaders = res[5];
                 htmlText = String(res[2] || '');
                 const contentType = /^content-type:[ \t]*([^\r\n]+)/im.exec(res[5] || '');
                 const parsedMime = contentType && contentType[1] !== 'text/html' && host.parseXhrMime(contentType[1]);
@@ -10426,7 +10498,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 window: win, document: doc, container: doc, listeners: {}, activeElement: null});
         }
         const scriptsAllowed = !sandbox || sandbox.includes('allow-scripts');
-        const parser = {scripts: null};
+        const parser = {nextScript: null, headers: responseHeaders, inheritedFrom: about ? rangeNodeId(owner) : undefined};
         const frameDoc = responseSource === undefined
             ? host.parsedDocument(htmlText, 'text/html', responseUrl, scriptsAllowed, parser)
             : host.responseDocument(responseSource, 'text/html', responseUrl, scriptsAllowed, charset, owner.characterSet, parser);
@@ -10511,12 +10583,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         const streamFrame = {element: iframeEl, state, listeners: frameListeners, scripting: scriptsAllowed, parsing: true};
         host.streamFrames.set(frameDoc, streamFrame);
         commit(state);
-        const scripts = parser.scripts;
-        const docId = scripts && rangeNodeId(frameDoc);
-        for (let i = 0; scripts && i < scripts.length; i++) {
-            if (iframeEl._frameState !== state) break;
-            const code = host.frameInlineScript(docId, scripts[i]);
-            if (!code) continue;
+        const nextScript = parser.nextScript;
+        while (nextScript && iframeEl._frameState === state) {
+            const code = nextScript();
+            if (code == null) break;
             try {
                 const fn = new Function(
                     'globalThis', 'window', 'self', 'document', 'location', 'parent', 'addEventListener', 'fetch',

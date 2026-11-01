@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 #[derive(Clone, Debug, Default)]
 pub struct ContentSecurityPolicy {
-    policies: Vec<SinglePolicy>,
+    policies: Vec<std::sync::Arc<SinglePolicy>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -19,9 +19,16 @@ impl ContentSecurityPolicy {
     }
 
     pub fn add_policy_header(&mut self, header_value: &str) {
-        let policy = parse_single_policy(header_value);
+        for policy in header_value.split(',') {
+            self.add_policy(policy);
+        }
+    }
+
+    /// A meta element delivers one serialized policy, not an HTTP policy list.
+    pub fn add_policy(&mut self, value: &str) {
+        let policy = parse_single_policy(value);
         if !policy.directives.is_empty() {
-            self.policies.push(policy);
+            self.policies.push(policy.into());
         }
     }
 
