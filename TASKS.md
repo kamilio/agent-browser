@@ -48,8 +48,14 @@
   External and module frame scripts remain open.
   In 31 paired release runs, medians matched for blank frames, parser scripts, top
   document script insertion and ordinary reads. Catching 180,000 child Errors took
-  90 ms versus 89 ms. Keep the branch off main pending child clone prototypes, speed
-  and live Zoom: the reference Chrome could not start its sandbox, so neither peer joined.
+  90 ms versus 89 ms. Window structuredClone and postMessage now allocate cloned
+  JavaScript objects with the receiving HTML window's original prototypes. The
+  cross-realm method WPT passes 4/4 (was 0/4); the clone battery holds at 150/152.
+  In 31 paired release runs, 3,000 child messages held at 18 ms and 10,000 graph
+  clones at 145 ms. Child MessageEvent and MessagePort constructors are still
+  missing, and the transferred ports array has the parent prototype. Keep the branch
+  off main pending those fixes, overall performance and live Zoom: reference Chrome
+  still aborts at startup with no usable sandbox.
 
 - Window `queueMicrotask` reports callback exceptions in queue order and ignores
   callback return values. At WPT `b05966edb580`, 8/9 Window microtask assertions
