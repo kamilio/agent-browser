@@ -124,6 +124,14 @@
   Deferring child DOMException setup saved 7 ms on scripted frames but cost
   9 ms on the following form workload, so it was discarded. All 66 offline
   Zoom checks passed; reference Chrome still lacks a sandbox for the live call.
+  On prototype `a5a1891`, DOMException has native error data and cloned errors
+  preserve their original stack across realms. Six Window WPTs pass 124/125
+  (120 before). The remaining assertion conflicts with Test262: setting stack
+  on Error.prototype must throw. All 94 selected Test262 runs passed; structured
+  clone stayed at 154/156 with one further harness incomplete. In 31 paired runs,
+  cloning 18,000 errors improved by 8 ms; constructing and reading 30,000
+  DOMExceptions cost 1 ms more. Synthetic PCM held steady and all 69 offline
+  media checks passed. Keep off main pending performance and live Zoom.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
