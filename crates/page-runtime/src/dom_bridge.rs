@@ -2631,6 +2631,72 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
+            "rangeChildrenSlice",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, id: u64, first: usize, end: usize| {
+                    let dom = st.borrow();
+                    let children = dom
+                        .tree
+                        .children_of(NodeId(id))
+                        .map_err(|e| throw_dom_err(&ctx, e))?;
+                    Ok::<_, JsError>(
+                        children
+                            .get(first..end.min(children.len()))
+                            .unwrap_or_default()
+                            .iter()
+                            .map(|n| n.0)
+                            .collect::<Vec<_>>(),
+                    )
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "detachRangeChildren",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, parent: u64, children: Vec<u64>| {
+                    let mut dom = st.borrow_mut();
+                    let mut nodes = Vec::new();
+                    let mut frames = Vec::new();
+                    let mut stack = Vec::new();
+                    for child in children {
+                        let child = NodeId(child);
+                        if dom
+                            .tree
+                            .parent_of(child)
+                            .map_err(|e| throw_dom_err(&ctx, e))?
+                            != Some(NodeId(parent))
+                        {
+                            return Err(throw_dom_err(
+                                &ctx,
+                                DomError::NotFound("Range child has moved".into()),
+                            ));
+                        }
+                        // Descendants stay attached to the removed child. Their
+                        // live boundaries move, but they generate no removal records.
+                        stack.push(child);
+                        while let Some(id) = stack.pop() {
+                            let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                            nodes.push(id.0);
+                            if node.tag_name == "iframe" && node.is_html_element() {
+                                frames.push(id.0);
+                            }
+                            stack.extend(node.children.iter().rev().copied());
+                        }
+                        dom.tree.remove(child).map_err(|e| throw_dom_err(&ctx, e))?;
+                    }
+                    Ok(rquickjs::convert::List((nodes, frames)))
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
             "commonAncestor",
             Function::new(ctx.clone(), move |a: u64, b: u64| {
                 let dom = st.borrow();
@@ -7707,7 +7773,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     // Merging can leave several positions at the same child gap. Keep
     // each one live; childGap() only needs one for new ranges at that offset.
     function keepGap(gaps, offset, ref) {
-        if (offset) gaps.set(gaps.has(offset) ? ref : offset, ref);
+        gaps.set(gaps.has(offset) ? ref : offset, ref);
     }
     let hasSharedText = false;
     function transferTextPoint(point, ref, node, id, offset) {
@@ -7774,9 +7840,48 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     delete p.shared;
                     zero ??= childGap(parent, host.rangeNodeId(parent), 0);
                     p.node = parent; p.id = zero.id; p.offset = index; p.zero = zero;
-                    if (index) keepGap(zero.gaps ??= new Map(), index, ref);
+                    keepGap(zero.gaps ??= new Map(), index, ref);
                 }
             }
+        }
+    };
+    host.rangeGroupRemoved = (parent, id, index, count, subtree, cache) => {
+        let zero = parentGaps.get(parent);
+        if (zero?.gaps) {
+            const updated = new Map();
+            for (const ref of zero.gaps.values()) {
+                const p = ref.deref();
+                if (!p) continue;
+                if (p.offset > index) p.offset = Math.max(index, p.offset - count);
+                keepGap(updated, p.offset, ref);
+            }
+            zero.gaps = updated;
+            zero.last = null;
+        }
+        function relocate(p, ref) {
+            if (!p) return;
+            if (p === hotStart || p === hotEnd) hotStart = hotEnd = hotNode = null;
+            if (p.ref) {
+                ref.bucket.delete(ref);
+                ref.bucket = null;
+                delete p.ref; delete p.shared;
+            }
+            zero ??= childGap(parent, id, 0);
+            p.node = parent; p.id = id; p.offset = index; p.zero = zero;
+            keepGap(zero.gaps ??= new Map(), index, ref);
+        }
+        for (const child of subtree) {
+            const node = cache.get(child);
+            if (!node) continue;
+            const old = parentGaps.get(node);
+            if (old) {
+                if (old.gaps) for (const ref of old.gaps.values()) relocate(ref.deref(), ref);
+                delete old.gaps; delete old.last;
+                parentGaps.delete(node);
+                relocate(old, new WeakRef(old));
+            }
+            const chars = host.rangeEndpoints?.get(node);
+            if (chars) for (const ref of chars) relocate(ref.deref(), ref);
         }
     };
     host.splitRangePoints = (node, tail, offset, parent, id, tailId) => {
@@ -7869,7 +7974,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     const {dataLength, selectableLength, rangeNodeId} = host;
     const rangeDocument = globalThis.document;
     const rangeRoot = {node: rangeDocument, id: rangeNodeId(rangeDocument), offset: 0};
+    let inSelectionDocument;
     class Range {
+        static {
+            inSelectionDocument = r => host.contains(rangeRoot.id, r.#start.id) && host.contains(rangeRoot.id, r.#end.id);
+        }
         #start = rangeRoot; #end = rangeRoot;
         constructor() {
             new RangeSlots(this, rangeRoot, rangeRoot);
@@ -8016,6 +8125,52 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const [parent, index, parentId] = position;
             return boundaryOrder(parent, parentId, index + 1, this.#start) === 1 &&
                 boundaryOrder(parent, parentId, index, this.#end) === -1;
+        }
+        deleteContents() {
+            const start = this.#start, end = this.#end;
+            const from = start.offset, to = end.offset, a = start.id, b = end.id;
+            // CharacterData points have an endpoint ref; child gaps do not.
+            const startData = !!start.ref;
+            if (a === b) {
+                if (from === to) return;
+                if (startData) host.rangeDeleteData(start.node, from, to - from);
+                else {
+                    const children = host.rangeChildrenSlice(a, from, to);
+                    if (children.length) host.rangeDeleteGroup(a, from, children);
+                    this.#replace(start, start);
+                }
+                return;
+            }
+            const common = host.commonAncestor(a, b);
+            if (!common) throw new DOMException('Disconnected range boundaries', 'WrongDocumentError');
+            // Only the two paths to the common ancestor can be partially
+            // selected. Snapshot their fully selected children before editing.
+            const groups = [], suffix = [];
+            function select(out, id, first, limit) {
+                if (first >= limit) return;
+                const children = host.rangeChildrenSlice(id, first, limit);
+                if (children.length) out.push([id, first, children]);
+            }
+            let first = from, limit = to;
+            for (let id = a; id !== common;) {
+                if (id !== a || !startData) select(groups, id, first, 0xffffffff);
+                const [parent, i] = host.childPosition(id);
+                id = parent; first = i + 1;
+            }
+            const endData = !!end.ref;
+            for (let id = b; id !== common;) {
+                if (id !== b || !endData) select(suffix, id, 0, limit);
+                const [parent, i] = host.childPosition(id);
+                id = parent; limit = i;
+            }
+            select(groups, common, first, limit);
+            if (startData) host.rangeDeleteData(start.node, from, 0xffffffff);
+            for (const group of groups) host.rangeDeleteGroup(...group);
+            for (let i = suffix.length - 1; i >= 0; i--) host.rangeDeleteGroup(...suffix[i]);
+            if (endData) host.rangeDeleteData(end.node, 0, to);
+            const node = common === a ? start.node : host.rangeNode(common);
+            const point = childGap(node, common, first);
+            this.#replace(point, point);
         }
         cloneRange() {
             const range = new Range();
@@ -10034,87 +10189,71 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         };
     }
 
-    const activeSelectionRanges = [];
-    const selectionState = { anchorNode: null, anchorOffset: 0, focusNode: null, focusOffset: 0 };
-    const selectionSingleton = {
-        get anchorNode() { return selectionState.anchorNode; },
-        get anchorOffset() { return selectionState.anchorOffset; },
-        get focusNode() { return selectionState.focusNode; },
-        get focusOffset() { return selectionState.focusOffset; },
-        get rangeCount() { return activeSelectionRanges.length; },
-        get isCollapsed() {
-            if (activeSelectionRanges.length === 0) return this.toString().length === 0;
-            return selectionState.anchorNode === selectionState.focusNode && selectionState.anchorOffset === selectionState.focusOffset;
-        },
-        get type() {
-            const str = this.toString();
-            if (str.length > 0) return 'Range';
-            return activeSelectionRanges.length > 0 ? 'Caret' : 'None';
-        },
+    let selectedRange = null, backward = false;
+    const deleteSelectedContents = Range.prototype.deleteContents;
+    class Selection {
+        constructor() { throw new TypeError('Illegal constructor'); }
+        get anchorNode() { return (backward ? selectedRange?.endContainer : selectedRange?.startContainer) ?? null; }
+        get anchorOffset() { return (backward ? selectedRange?.endOffset : selectedRange?.startOffset) ?? 0; }
+        get focusNode() { return (backward ? selectedRange?.startContainer : selectedRange?.endContainer) ?? null; }
+        get focusOffset() { return (backward ? selectedRange?.startOffset : selectedRange?.endOffset) ?? 0; }
+        get rangeCount() { return selectedRange ? 1 : 0; }
+        get isCollapsed() { return selectedRange ? selectedRange.collapsed : this.toString().length === 0; }
+        get type() { return selectedRange ? (selectedRange.collapsed ? 'Caret' : 'Range') : (this.isCollapsed ? 'None' : 'Range'); }
         setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset) {
-            selectionState.anchorNode = anchorNode || null;
-            selectionState.anchorOffset = Number(anchorOffset) || 0;
-            selectionState.focusNode = focusNode || null;
-            selectionState.focusOffset = Number(focusOffset) || 0;
-            activeSelectionRanges.length = 0;
-            if (anchorNode && focusNode) {
-                const a = __getBoundaryInfo(anchorNode, selectionState.anchorOffset);
-                const b = __getBoundaryInfo(focusNode, selectionState.focusOffset);
-                const r = new Range();
-                if (a.charOffset < b.charOffset || (a.charOffset === b.charOffset && a.order <= b.order)) {
-                    r.setStart(anchorNode, selectionState.anchorOffset);
-                    r.setEnd(focusNode, selectionState.focusOffset);
-                } else {
-                    r.setStart(focusNode, selectionState.focusOffset);
-                    r.setEnd(anchorNode, selectionState.anchorOffset);
-                }
-                activeSelectionRanges.push(r);
-            }
-        },
+            if (arguments.length < 4) throw new TypeError('Expected two boundary points');
+            const a = rangeNodeId(anchorNode);
+            anchorOffset >>>= 0;
+            const b = rangeNodeId(focusNode);
+            focusOffset >>>= 0;
+            checkOffset(a, anchorOffset);
+            checkOffset(b, focusOffset);
+            if (!host.contains(rangeRoot.id, a) || !host.contains(rangeRoot.id, b)) return;
+            const reverse = a === b ? anchorOffset > focusOffset : host.boundaryOrder(a, anchorOffset, b, focusOffset) > 0;
+            const r = new Range();
+            r.setStart(reverse ? focusNode : anchorNode, reverse ? focusOffset : anchorOffset);
+            r.setEnd(reverse ? anchorNode : focusNode, reverse ? anchorOffset : focusOffset);
+            selectedRange = r; backward = reverse;
+        }
         collapse(node, offset = 0) {
-            this.setBaseAndExtent(node, offset, node, offset);
-        },
+            if (node === null) this.removeAllRanges();
+            else this.setBaseAndExtent(node, offset, node, offset);
+        }
         selectAllChildren(node) {
             const r = new Range();
             r.selectNodeContents(node);
-            this.removeAllRanges();
-            this.addRange(r);
-        },
+            if (inSelectionDocument(r)) { selectedRange = r; backward = false; }
+        }
         addRange(r) {
-            if (r instanceof Range) {
-                selectionState.anchorNode = r.startContainer;
-                selectionState.anchorOffset = r.startOffset;
-                selectionState.focusNode = r.endContainer;
-                selectionState.focusOffset = r.endOffset;
-                activeSelectionRanges.push(r);
-            }
-        },
-        removeAllRanges() {
-            activeSelectionRanges.length = 0;
-            selectionState.anchorNode = null;
-            selectionState.anchorOffset = 0;
-            selectionState.focusNode = null;
-            selectionState.focusOffset = 0;
-        },
-        empty() { this.removeAllRanges(); },
-        getRangeAt(idx) { return activeSelectionRanges[idx] || null; },
+            if (inSelectionDocument(r) && !selectedRange) { selectedRange = r; backward = false; }
+        }
+        removeAllRanges() { selectedRange = null; backward = false; }
+        empty() { this.removeAllRanges(); }
+        getRangeAt(index) {
+            if (!arguments.length) throw new TypeError('Expected a range index');
+            if ((index >>> 0) !== 0 || !selectedRange) throw new DOMException('No range at index', 'IndexSizeError');
+            return selectedRange;
+        }
+        deleteFromDocument() {
+            if (selectedRange && inSelectionDocument(selectedRange)) deleteSelectedContents.call(selectedRange);
+        }
         toString() {
-            if (activeSelectionRanges.length > 0) {
-                return activeSelectionRanges.map(r => r.toString()).join('');
-            }
-                const active = document.activeElement;
-                if (active && (active.localName === 'input' || active.localName === 'textarea')) {
-                    const inputType = (active.getAttribute('type') || 'text').toLowerCase();
-                    if (inputType === 'password') return '';
-                    const s = active.selectionStart;
-                    const e = active.selectionEnd;
-                    if (typeof s === 'number' && typeof e === 'number' && e > s) {
-                        return (active.value || '').slice(s, e);
-                    }
+            if (selectedRange) return selectedRange.toString();
+            const active = document.activeElement;
+            if (active && (active.localName === 'input' || active.localName === 'textarea')) {
+                const inputType = (active.getAttribute('type') || 'text').toLowerCase();
+                if (inputType === 'password') return '';
+                const s = active.selectionStart;
+                const e = active.selectionEnd;
+                if (typeof s === 'number' && typeof e === 'number' && e > s) {
+                    return (active.value || '').slice(s, e);
                 }
-                return '';
-        },
-    };
+            }
+            return '';
+        }
+    }
+    Object.defineProperty(globalThis, 'Selection', {value: Selection, configurable: true, writable: true});
+    const selectionSingleton = Object.create(Selection.prototype);
     globalThis.getSelection = function() {
         return selectionSingleton;
     };

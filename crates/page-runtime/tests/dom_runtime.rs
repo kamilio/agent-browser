@@ -16,6 +16,104 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn delete_contents_preserves_partial_ancestors_and_relocates_live_ranges_in_order() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<main><p>ab<i></i><u></u></p><section><b>old</b></section><aside></aside><p><s></s>cd</p></main>",
+        "about:blank",
+        None,
+    ).unwrap();
+    eval(&mut page, r#"
+        const p = document.querySelector("main"), left = p.firstChild, right = p.lastChild;
+        const a = left.firstChild, b = right.lastChild, section = left.nextSibling, aside = section.nextSibling;
+        const i = a.nextSibling, u = i.nextSibling, s = right.firstChild;
+        const held = section.firstChild, text = held.firstChild;
+        const inside = new Range(); inside.selectNodeContents(text);
+        const zero = new Range(); zero.selectNodeContents(held); zero.collapse(true);
+        const tail = new Range(); tail.selectNode(right);
+        const full = new Range(); full.selectNodeContents(section);
+        const fixed = new StaticRange({startContainer:text,startOffset:2,endContainer:p,endOffset:4});
+        const r = new Range(); r.setStart(a,1); r.setEnd(b,1);
+        const observer = new MutationObserver(()=>{});
+        observer.observe(p,{subtree:true,childList:true,characterDataOldValue:true});
+        r.deleteContents();
+        function point(range,node,offset) {
+            if (range.startContainer!==node || range.endContainer!==node ||
+                range.startOffset!==offset || range.endOffset!==offset) throw Error('wrong point '+offset);
+        }
+        for (const range of [r,inside,zero,full]) point(range,p,1);
+        if (tail.startOffset!==1 || tail.endOffset!==2 || p.innerHTML!=='<p>a</p><p>d</p>' ||
+            fixed.startContainer!==text || fixed.startOffset!==2 || fixed.endOffset!==4 ||
+            section.firstChild!==held || held.firstChild!==text) throw Error('wrong subtree or snapshot');
+        const [first, ...records] = observer.takeRecords();
+        if (first.target!==a || first.oldValue!=='ab') throw Error('opening edit');
+        for(const [node,target,prev,next] of [[i,left,a,u],[u,left,a,null],[section,p,left,aside],
+                                               [aside,p,left,right],[s,right,null,b]]) {
+            const m=records.shift();
+            if(m.type!=='childList'||m.target!==target||m.removedNodes[0]!==node||
+               m.previousSibling!==prev||m.nextSibling!==next) throw Error('wrong removal record');
+        }
+        if(records.length!==1 || records[0].target!==b || records[0].oldValue!=='cd') throw Error('closing edit');
+        const copy = inside.cloneRange();
+        inside.selectNodeContents(text);
+        if (inside.endContainer!==text || inside.endOffset!==3) throw Error('detached text cannot be reselected');
+        r.selectNode(p); r.deleteContents();
+        for(const range of [r,copy,zero,full,tail]) point(range,document.body,0);
+        if (inside.startContainer!==text || inside.endOffset!==3) throw Error('clone followed setter');
+    "#).unwrap();
+}
+
+#[test]
+fn selection_deletes_its_live_range_and_preserves_direction() {
+    let mut page =
+        PageRuntime::from_html(default_limits(), "<p>abcd</p>", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const p=document.querySelector('p'), t=p.firstChild, s=getSelection();
+        s.setBaseAndExtent(t,3,t,1);
+        const r=s.getRangeAt(0);
+        r.setEnd(t,4);
+        if(s.anchorOffset!==4 || s.focusOffset!==1 || s.isCollapsed) throw Error('backward endpoints');
+        r.deleteContents();
+        if(t.data!=='a' || !s.isCollapsed || s.focusOffset!==1 || s.anchorOffset!==1) throw Error('stale caret');
+        r.selectNode(p);
+        r.deleteContents=()=>{throw Error('page override')};
+        s.deleteFromDocument();
+        if(document.querySelector('p') || s.anchorNode!==document.body || s.getRangeAt(0)!==r) throw Error('selected deletion');
+        r.selectNodeContents(t);
+        s.deleteFromDocument();
+        if(t.data!=='a') throw Error('deleted detached text');
+        s.empty(); s.addRange(r); s.deleteFromDocument();
+        if(s.rangeCount || s.anchorNode!==null) throw Error('admitted detached range');
+    "#).unwrap();
+}
+
+#[test]
+fn delete_contents_uses_utf16_offsets_and_does_not_call_page_overrides() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const parent=document.createDocumentFragment(), text=document.createTextNode('a😀z');
+        parent.appendChild(text);
+        const r = new Range(); r.setStart(text,1); r.setEnd(text,2);
+        const c = r.cloneRange();
+        text.deleteData = parent.removeChild = () => { throw Error('page override'); };
+        r.deleteContents();
+        if (text.data!=='a\uDE00z' || !c.collapsed || c.startOffset!==1 || !r.collapsed)
+            throw Error('UTF-16 boundary');
+        const o = new MutationObserver(()=>{}); o.observe(parent,{subtree:true,childList:true,characterData:true});
+        r.deleteContents();
+        if(o.takeRecords().length) throw Error('collapsed range mutated');
+        r.selectNode(text); r.deleteContents();
+        if(c.startContainer!==parent || c.startOffset!==0 || parent.firstChild) throw Error('removal');
+        const holder=document.createElement('div'), empty=document.createTextNode('');
+        parent.appendChild(holder); holder.appendChild(empty);
+        c.selectNodeContents(empty); holder.normalize();
+        if(c.startContainer!==holder || c.startOffset!==0) throw Error('normalized zero');
+        r.selectNode(holder); r.deleteContents();
+        if(c.startContainer!==parent || c.startOffset!==0) throw Error('lost normalized zero');
+    "#).unwrap();
+}
+
+#[test]
 fn replace_children_preserves_the_destination_on_failure_and_owns_its_temporary_nodes() {
     let mut page = PageRuntime::from_html(
         default_limits(),

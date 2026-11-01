@@ -4898,6 +4898,23 @@
         if (!selectionUnavailable(el)) el.setSelectionRange(start + text.length, start + text.length);
         return true;
     };
+    host.rangeNode = mutationNode;
+    host.rangeDeleteData = (node, offset, count) => replaceCharacterData(node, offset, count, '');
+    host.rangeDeleteGroup = (id, index, children) => {
+        const parent = mutationNode(id);
+        const observed = host.childListObservers;
+        const previous = observed && mutationNode(host.navOne(children[0], 'previousSibling'));
+        const lastNext = observed && mutationNode(host.navOne(children[children.length - 1], 'nextSibling'));
+        const [subtree, frames] = host.detachRangeChildren(id, children);
+        host.rangeGroupRemoved(parent, id, index, children.length, subtree, nodeCache);
+        if (observed) for (let i = 0; i < children.length; i++) {
+            globalThis.__notifyMutation('childList', parent, {
+                removedNodes: [mutationNode(children[i])], previousSibling: previous,
+                nextSibling: i + 1 < children.length ? mutationNode(children[i + 1]) : lastNext
+            });
+        }
+        if (frames.length) detachFrames(frames);
+    };
     host.rangeNodeId = requireNodeId;
     host.rangeNodeLength = id => id ? host.selectableLength(id) : 0;
     host.rangeParentPoint = id => {

@@ -15,12 +15,29 @@
 
 ## Current status
 
+- `Range.deleteContents()` now trims CharacterData at UTF-16 offsets, removes
+  selected subtrees in document order, and relocates affected live ranges.
+  Selection retains its Range, including backward selections, and can delete it.
+  At WPT `b05966edb580`, all 30 details/summary deletion checks, all 120
+  selection endpoint checks and all 16 addRange fixtures pass. Across 48 DOM
+  fixtures the working tree passed 40,417/40,529 (40,400 before). The clean
+  candidate passed 39,530: both it and clean HEAD hit the node limit at the
+  same case in Range-mutations-dataChange. The upstream iframe
+  deletion pages still pass only 1/125 (Range) and 1/60 (Selection): iframe
+  scripts lack their own working global environment. A separate comparison
+  with WPT’s reference deletion matched the DOM and cursor on all 62 inputs.
+  Median paired release timings for 4,000 subtree deletions were 323 ms with
+  WPT’s reference algorithm and 28 ms with the native method. The existing
+  range comparison, normalization and append/remove controls stayed within
+  1 ms. Zoom verified two cameras, 3.99/3.86 s of audio with longest gaps
+  of 0/30 ms inbound/outbound, zero remaining bots and both browsers exited.
+
 - `replaceChildren` now works on Element, Document and DocumentFragment.
   Invalid replacements preserve the destination; successful replacements
   report source removals and one combined destination record. At WPT
   `b05966edb580`, ParentNode-replaceChildren passes 31/31 (10 before);
-  MutationObserver-childList passes 33/40 (31 before). Seven Range content
-  cases remain. Across 48 fixtures the integrated build passed 40,400/40,529.
+  MutationObserver-childList passed 33/40 (31 before; now 35/40). Across 48
+  fixtures the integrated build passed 40,400/40,529.
   Eleven paired release runs measured 41 → 26 ms for 10,000 two-node
   replacements and 85 → 66 ms for 8,000 with an observer. Both ordinary
   append/remove controls had a median paired difference of 0 ms.
