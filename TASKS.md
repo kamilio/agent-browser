@@ -392,6 +392,14 @@
   pairs, gallery layout took 277.4→273.0 ms and synthetic PCM 50.5→48.8 ms (medians).
   Offline Zoom checks passed; reference Chrome aborted on about:blank (no usable sandbox).
   Full WPT, broad performance and live Zoom remain open.
+  Prototype `eebcb988` exposes live CSS declaration lists and computes supported
+  pseudo-element styles from their own rules. Against `8cadca26`, CSSOM passes rose
+  from 1,170 to 1,267/1,972 (244 reporting pages); the computed-value sweep
+  rose from 9,987 to 10,034/20,029 (475 pages). Neither sweep lost a passing assertion.
+  Across 41 paired release runs, medians (ms) were gallery 177.3→149.5, 40,000 retained
+  style reads 66.9→42.2, 5,000 unchanged writes 25.0→22.5 and synthetic PCM 32.6→32.4.
+  Offline Zoom and screenshot checks passed. Shorthand enumeration, pseudo-element
+  layout and paint, full WPT, broad performance and live Zoom remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
