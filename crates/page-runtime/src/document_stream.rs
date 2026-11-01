@@ -62,7 +62,7 @@ impl Sink {
 
     fn insert(&self, parent: NodeId, before: Option<NodeId>, child: NodeOrText<Handle>) {
         self.edit(|tree| match child {
-            NodeOrText::AppendText(text) => tree.insert_parser_text(parent, before, &text),
+            NodeOrText::AppendText(text) => tree.insert_parser_text(parent, before, text.as_ref()),
             // A script can change the hierarchy between tokens (for example by
             // supplying its own root before the parser synthesizes one at EOF).
             NodeOrText::AppendNode(node) => match tree.insert(parent, node.id, before) {

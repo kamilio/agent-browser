@@ -3250,3 +3250,29 @@ fn template_contents_do_not_bypass_depth_limits() {
         Err(DomError::ResourceLimit(_))
     ));
 }
+
+#[test]
+fn paused_frame_parser_charges_the_remaining_input_to_the_live_tree() {
+    let limits = DocumentLimits {
+        max_nodes: 16,
+        ..DocumentLimits::default()
+    };
+    let mut tree = DocumentTree::new("about:blank", Some(limits)).unwrap();
+    let (doc, parser) = tree
+        .start_frame_parser(
+            "<script>x</script><body><i></i><i></i><i></i>".into(),
+            "about:srcdoc",
+        )
+        .unwrap();
+    let mut parser = parser.unwrap();
+    let script = parser.advance(&mut tree).unwrap().unwrap();
+    assert_eq!(tree.node_document(script), doc);
+    for _ in 0..8 {
+        tree.create_comment("during script").unwrap();
+    }
+    assert!(matches!(
+        parser.advance(&mut tree),
+        Err(DomError::ResourceLimit(_))
+    ));
+    assert!(tree.body().unwrap().is_none());
+}

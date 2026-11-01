@@ -5734,6 +5734,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         } catch (_) {
             parsedLoc = { href: resolvedUrl, origin: 'null', protocol: 'about:', host: '', hostname: '', port: '', pathname: 'blank', search: '', hash: '' };
         }
+        function queueLoad(state) {
+            if (fetchOk && !initialBlank) timerCallbacks[host.scheduleWindowTask()] = () => {
+                if (iframeEl._frameState === state && owner.contains(iframeEl) && !host.writtenDocuments.has(state.document))
+                    fireFrameLoad(iframeEl);
+            };
+        }
         function commit(state) {
             state.owner = owner;
             const win = state.window;
@@ -5756,10 +5762,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 }
             };
             iframeEl._frameState = state;
-            if (fetchOk && !initialBlank) timerCallbacks[host.scheduleWindowTask()] = () => {
-                if (iframeEl._frameState === state && owner.contains(iframeEl) && !host.writtenDocuments.has(state.document))
-                    fireFrameLoad(iframeEl);
-            };
             return state;
         }
         if (xmlType) {
@@ -5768,42 +5770,17 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             Object.defineProperties(win, windowAccessors);
             win.self = win;
             Object.defineProperties(doc, {defaultView: {value: win}, location: {value: parsedLoc}});
-            return commit({url: resolvedUrl, fetchOk, mockHtml: iframeEl._mockHtml,
+            const state = commit({url: resolvedUrl, fetchOk, mockHtml: iframeEl._mockHtml,
                 window: win, document: doc, container: doc, activeElement: null});
+            queueLoad(state);
+            return state;
         }
         const scriptsAllowed = (!sandbox || sandbox.includes('allow-scripts')) &&
             (owner === document || streamOf(owner)?.scripting === true);
-        const parser = {nextScript: null, scripting: scriptsAllowed, headers: responseHeaders, inheritedFrom: about ? rangeNodeId(owner) : undefined};
+        const parser = {run: null, scripting: scriptsAllowed, headers: responseHeaders, inheritedFrom: about ? rangeNodeId(owner) : undefined};
         const frameDoc = responseSource === undefined
             ? host.parsedDocument(htmlText, 'text/html', responseUrl, parser)
             : host.responseDocument(responseSource, 'text/html', responseUrl, charset, owner.characterSet, parser);
-
-        // A UTF-16 response can contain tags that the UTF-8 preview cannot see.
-        const wideEncoding = responseSource !== undefined && frameDoc.characterSet.startsWith('UTF-16');
-        // Parse simple CSS rules from <style> for child button/iframe positioning
-        const styleTags = (wideEncoding || /<style/i.test(htmlText)) ? frameDoc.querySelectorAll('style') : [];
-        let cssTextAll = '';
-        for (let i = 0; i < styleTags.length; i++) {
-            cssTextAll += (styleTags[i].textContent || '') + '\n';
-        }
-        const applyRule = (sel, propsStr) => {
-            try {
-                const els = frameDoc.querySelectorAll(sel);
-                for (let i = 0; i < els.length; i++) {
-                    const existing = els[i].getAttribute('style') || '';
-                    els[i].setAttribute('style', propsStr + ';' + existing);
-                }
-            } catch (_) {}
-        };
-        const ruleRegex = /([a-zA-Z0-9_#.\-\s,]+)\{([^}]+)\}/g;
-        let match;
-        while ((match = ruleRegex.exec(cssTextAll)) !== null) {
-            const selGroup = match[1].trim();
-            const decls = match[2].trim();
-            if (!selGroup.includes(':')) {
-                applyRule(selGroup, decls);
-            }
-        }
 
         const frameWin = newFrameWindow({
             __proto__: windowPrototype(),
@@ -5823,7 +5800,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         frameWin.self = frameWin;
 
         Object.defineProperties(frameDoc, {defaultView: {value: frameWin}, location: {value: frameWin.location}});
-        const autoEl = (wideEncoding || /autofocus/i.test(htmlText)) ? frameDoc.querySelector('[autofocus]') : null;
         const state = {
             url: resolvedUrl,
             fetchOk,
@@ -5831,29 +5807,60 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             container: frameDoc,
             window: frameWin,
             document: frameDoc,
-            activeElement: autoEl || null,
+            activeElement: null,
         };
         Object.defineProperty(frameDoc, 'activeElement', {
             get() { return state.activeElement || frameDoc.body; },
             configurable: true,
         });
-        if (autoEl) {
+        const streamFrame = {element: iframeEl, state, scripting: scriptsAllowed, parsing: true};
+        host.streamFrames.set(frameDoc, streamFrame);
+        commit(state);
+        try {
+            if (parser.run && iframeEl._frameState === state) parser.run(frameWin);
+        } finally {
+            streamFrame.parsing = false;
+        }
+        if (iframeEl._frameState !== state) return state;
+        // A UTF-16 response can contain tags that the UTF-8 preview cannot see.
+        const wideEncoding = responseSource !== undefined && frameDoc.characterSet.startsWith('UTF-16');
+        // Parse simple CSS rules from <style> for child button/iframe positioning
+        if (wideEncoding || /<style/i.test(htmlText)) {
+            const styleTags = frameDoc.querySelectorAll('style');
+            let cssTextAll = '';
+            for (let i = 0; i < styleTags.length; i++) {
+                cssTextAll += (styleTags[i].textContent || '') + '\n';
+            }
+            const applyRule = (sel, propsStr) => {
+                try {
+                    const els = frameDoc.querySelectorAll(sel);
+                    for (let i = 0; i < els.length; i++) {
+                        const existing = els[i].getAttribute('style') || '';
+                        els[i].setAttribute('style', propsStr + ';' + existing);
+                    }
+                } catch (_) {}
+            };
+            const ruleRegex = /([a-zA-Z0-9_#.\-\s,]+)\{([^}]+)\}/g;
+            let match;
+            while ((match = ruleRegex.exec(cssTextAll)) !== null) {
+                const selGroup = match[1].trim();
+                const decls = match[2].trim();
+                if (!selGroup.includes(':')) {
+                    applyRule(selGroup, decls);
+                }
+            }
+        }
+        const autoEl = (wideEncoding || /autofocus/i.test(htmlText)) ? frameDoc.querySelector('[autofocus]') : null;
+        if (autoEl && !state.activeElement) {
+            state.activeElement = autoEl;
             if (typeof iframeEl.focus === 'function') {
                 try { iframeEl.focus(); } catch (_) {}
             }
             globalThis.__iframeFocusedOwner = iframeEl;
             globalThis.__iframeFocusedElement = autoEl;
         }
-        const streamFrame = {element: iframeEl, state, scripting: scriptsAllowed, parsing: true};
-        host.streamFrames.set(frameDoc, streamFrame);
-        commit(state);
-        const nextScript = parser.nextScript;
-        if (nextScript) {
-            while (iframeEl._frameState === state && nextScript(frameWin)) {}
-        }
-
-        streamFrame.parsing = false;
         if (initialBlank && iframeEl._frameState === state) fireFrameLoad(iframeEl);
+        else queueLoad(state);
         return state;
     };
     globalThis.__loadAllConnectedIframes = function() {

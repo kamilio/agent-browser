@@ -1752,7 +1752,7 @@ pub(crate) fn eval_classic(
 fn parse_frame<'js>(
     state: &Rc<RefCell<DomState>>,
     ctx: &Ctx<'js>,
-    markup: &str,
+    markup: String,
     url: &str,
     scripting: bool,
     inherited_from: Option<NodeId>,
@@ -1760,16 +1760,6 @@ fn parse_frame<'js>(
     source_limit: usize,
 ) -> JsResult<(NodeId, Option<Function<'js>>)> {
     let mut dom = state.borrow_mut();
-    let (doc, steps) = dom
-        .tree
-        .parse_frame_html(markup, url, scripting)
-        .map_err(|e| throw_dom_err(ctx, e))?;
-    if let Some(owner) = inherited_from
-        && matches!(url.split(['?', '#']).next(), Some("about:blank" | "about:srcdoc"))
-    {
-        let base = dom.base_for_document(owner).map_err(|e| throw_dom_err(ctx, e))?.into_owned();
-        dom.about_base_urls.insert(doc, base);
-    }
     let mut policy = inherited_from
         .and_then(|owner| {
             if owner == dom.tree.root() {
@@ -1789,36 +1779,56 @@ fn parse_frame<'js>(
             policy.add_policy_header(value);
         }
     }
-    // An earlier script can mutate later meta elements in the prebuilt tree.
-    let mut metas = HashMap::new();
-    for &id in &steps {
-        let node = dom.tree.get(id).map_err(|e| throw_dom_err(ctx, e))?;
-        if node.tag_name == "meta" {
-            let value = node.get_attribute("content").unwrap_or("");
-            if scripting {
-                metas.insert(id, value.to_owned());
-            } else {
-                policy.add_policy(value);
+    let (doc, parser) = if scripting {
+        dom.tree
+            .start_frame_parser(markup, url)
+            .map_err(|e| throw_dom_err(ctx, e))?
+    } else {
+        let (doc, steps) = dom
+            .tree
+            .parse_frame_html(&markup, url, false)
+            .map_err(|e| throw_dom_err(ctx, e))?;
+        for id in steps {
+            let node = dom.tree.get(id).map_err(|e| throw_dom_err(ctx, e))?;
+            if node.tag_name == "meta" {
+                policy.add_policy(node.get_attribute("content").unwrap_or(""));
             }
         }
+        (doc, None)
+    };
+    if let Some(owner) = inherited_from
+        && matches!(
+            url.split(['?', '#']).next(),
+            Some("about:blank" | "about:srcdoc")
+        )
+    {
+        let base = dom
+            .base_for_document(owner)
+            .map_err(|e| throw_dom_err(ctx, e))?
+            .into_owned();
+        dom.about_base_urls.insert(doc, base);
     }
     if !policy.is_empty() {
         dom.frame_policies.insert(doc, policy);
     }
-    if !scripting || steps.is_empty() {
+    let Some(mut parser) = parser else {
         return Ok((doc, None));
-    }
+    };
     drop(dom);
     let state = state.clone();
-    let mut steps = steps.into_iter();
     let filename = std::ffi::CString::new(url)?;
-    let next = Function::new(
+    let run = Function::new(
         ctx.clone(),
         rquickjs::function::MutFn::new(move |ctx: Ctx<'js>, win: Object<'js>| {
             use rquickjs::qjs;
             let mut dom = state.borrow_mut();
-            for id in steps.by_ref() {
-                if let Some(value) = metas.remove(&id) {
+            while let Some(id) = parser
+                .advance(&mut dom.tree)
+                .map_err(|e| throw_dom_err(&ctx, e))?
+            {
+                let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                if node.tag_name == "meta" {
+                    let value = node.get_attribute("content").unwrap_or("").to_owned();
                     let policy = dom.frame_policies.entry(doc).or_default();
                     let was_allowed = policy.allows_eval();
                     policy.add_policy(&value);
@@ -1834,7 +1844,6 @@ fn parse_frame<'js>(
                     }
                     continue;
                 }
-                let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
                 if !dom.tree.contains(doc, id)
                     || node.script_src().is_some()
                     || crate::script_kind(node) != Some(crate::ScriptKind::Classic)
@@ -1857,21 +1866,24 @@ fn parse_frame<'js>(
                             continue;
                         }
                     }
-                    drop(dom);
                     let child = frame_context(&ctx, &win, doc)?;
-                    state.borrow_mut().frame_script_stack.push((doc, id));
+                    dom.frame_script_stack.push((doc, id));
+                    drop(dom);
                     if eval_classic(&child, code.into_bytes(), &filename).is_err() {
                         // A throwing parser script does not skip its successors.
                         child.catch();
                     }
-                    state.borrow_mut().frame_script_stack.pop();
-                    return Ok(true);
+                    dom = state.borrow_mut();
+                    dom.frame_script_stack.pop();
+                    if !dom.active_event_target(EventTargetId::Node(doc)) {
+                        break;
+                    }
                 }
             }
-            Ok(false)
+            Ok(())
         }),
     )?;
-    Ok((doc, Some(next)))
+    Ok((doc, Some(run)))
 }
 
 fn eval_reporter<'js>(
@@ -5818,7 +5830,7 @@ pub fn install_dom_bindings<'js>(
             let (text, encoding) = agent_browser_dom::decode_document(bytes, label.as_deref(), html, Some(parent.as_deref().unwrap_or("UTF-8")));
             let (doc, scripts) = if let Some(frame) = frame {
                 let headers: Option<String> = frame.get("headers")?;
-                parse_frame(&st, &ctx, &text, &url, frame.get("scripting")?, None, headers.as_deref(), source_limit)?
+                parse_frame(&st, &ctx, text.into_owned(), &url, frame.get("scripting")?, None, headers.as_deref(), source_limit)?
             } else {
                 let mut dom = st.borrow_mut();
                 let doc = if html {
@@ -5842,7 +5854,7 @@ pub fn install_dom_bindings<'js>(
             Function::new(
                 ctx.clone(),
                 move |ctx: Ctx<'js>, markup: String, url: String, parent: Option<u64>, scripting: bool| {
-                    let (doc, scripts) = parse_frame(&st, &ctx, &markup, &url, scripting, parent.map(NodeId), None, source_limit)?;
+                    let (doc, scripts) = parse_frame(&st, &ctx, markup, &url, scripting, parent.map(NodeId), None, source_limit)?;
                     Ok::<_, JsError>(rquickjs::convert::List((doc.0, scripts)))
                 },
             )?,

@@ -802,6 +802,7 @@ impl DocumentTree {
 
     fn allocate_node(
         &mut self,
+        doc: NodeId,
         kind: NodeKind,
         tag_name: String,
         namespace_uri: Option<String>,
@@ -829,7 +830,7 @@ impl DocumentTree {
             && tag_name == "template"
             && namespace_uri.as_deref() == Some(HTML_NAMESPACE);
         if is_html_template
-            && self.nodes.len() + 2 + usize::from(!self.template_documents.contains_key(&self.root))
+            && self.nodes.len() + 2 + usize::from(!self.template_documents.contains_key(&doc))
                 > self.limits.max_nodes
         {
             return Err(DomError::ResourceLimit(
@@ -838,7 +839,7 @@ impl DocumentTree {
         }
         let id = NodeId(NEXT_NODE_ID.fetch_add(1, Ordering::Relaxed));
         let template_content = if is_html_template {
-            let owner = self.template_document(self.root)?;
+            let owner = self.template_document(doc)?;
             let frag_id = NodeId(NEXT_NODE_ID.fetch_add(1, Ordering::Relaxed));
             self.nodes.insert(
                 frag_id,
@@ -869,10 +870,17 @@ impl DocumentTree {
         if tag_name == "base" && namespace_uri.as_deref() == Some(HTML_NAMESPACE) {
             self.html_bases.push(id);
         }
+        let html = if doc == self.root {
+            true
+        } else {
+            let html = self.get(doc)?.in_html_document;
+            self.secondary_owners.insert(id, doc);
+            html
+        };
         self.nodes.insert(
             id,
             DocumentNode {
-                in_html_document: true,
+                in_html_document: html,
                 id,
                 kind,
                 force_async: tag_name == "script"
@@ -924,8 +932,14 @@ impl DocumentTree {
     }
 
     pub fn create_document(&mut self, html: bool) -> Result<NodeId, DomError> {
-        let id =
-            self.allocate_node(NodeKind::Document, String::new(), None, String::new(), None)?;
+        let id = self.allocate_node(
+            self.root,
+            NodeKind::Document,
+            String::new(),
+            None,
+            String::new(),
+            None,
+        )?;
         let node = self.get_mut(id)?;
         node.in_html_document = html;
         self.secondary_owners.insert(id, id);
@@ -1221,8 +1235,19 @@ impl DocumentTree {
         prefixed_name: Option<&str>,
         local: String,
     ) -> Result<NodeId, DomError> {
+        self.create_element_in(self.root, namespace, prefixed_name, local)
+    }
+
+    pub(crate) fn create_element_in(
+        &mut self,
+        doc: NodeId,
+        namespace: Option<&str>,
+        prefixed_name: Option<&str>,
+        local: String,
+    ) -> Result<NodeId, DomError> {
         let custom = namespace == Some(HTML_NAMESPACE) && valid_custom_element_name(&local);
         let id = self.allocate_node(
+            doc,
             NodeKind::Element,
             local,
             namespace.map(str::to_owned),
@@ -1239,11 +1264,25 @@ impl DocumentTree {
     }
 
     pub fn create_cdata(&mut self, data: &str) -> Result<NodeId, DomError> {
-        self.allocate_node(NodeKind::CData, String::new(), None, data.to_owned(), None)
+        self.allocate_node(
+            self.root,
+            NodeKind::CData,
+            String::new(),
+            None,
+            data.to_owned(),
+            None,
+        )
     }
 
     pub fn create_text(&mut self, data: &str) -> Result<NodeId, DomError> {
-        self.allocate_node(NodeKind::Text, String::new(), None, data.to_owned(), None)
+        self.allocate_node(
+            self.root,
+            NodeKind::Text,
+            String::new(),
+            None,
+            data.to_owned(),
+            None,
+        )
     }
 
     pub fn split_text(&mut self, id: NodeId, offset: usize) -> Result<NodeId, DomError> {
@@ -1311,6 +1350,7 @@ impl DocumentTree {
         data: &str,
     ) -> Result<NodeId, DomError> {
         self.allocate_node(
+            self.root,
             NodeKind::ProcessingInstruction,
             target.to_owned(),
             None,
@@ -1321,6 +1361,7 @@ impl DocumentTree {
 
     pub fn create_comment(&mut self, data: &str) -> Result<NodeId, DomError> {
         self.allocate_node(
+            self.root,
             NodeKind::Comment,
             String::new(),
             None,
@@ -1330,7 +1371,14 @@ impl DocumentTree {
     }
 
     pub fn create_fragment(&mut self) -> Result<NodeId, DomError> {
-        self.allocate_node(NodeKind::Fragment, String::new(), None, String::new(), None)
+        self.allocate_node(
+            self.root,
+            NodeKind::Fragment,
+            String::new(),
+            None,
+            String::new(),
+            None,
+        )
     }
 
     pub fn create_doctype(
@@ -1347,7 +1395,14 @@ impl DocumentTree {
     }
 
     pub(super) fn create_doctype_node(&mut self, doctype: Doctype) -> Result<NodeId, DomError> {
-        self.allocate_node(NodeKind::Doctype, String::new(), None, String::new(), Some(doctype))
+        self.allocate_node(
+            self.root,
+            NodeKind::Doctype,
+            String::new(),
+            None,
+            String::new(),
+            Some(doctype),
+        )
     }
 
     pub fn template_content(&self, template_id: NodeId) -> Result<Option<NodeId>, DomError> {
@@ -2042,20 +2097,25 @@ impl DocumentTree {
     }
 
     // HTML character tokens can arrive in many pieces, especially adjacent CDATA sections.
-    pub fn insert_parser_text(
+    pub fn insert_parser_text<'a>(
         &mut self,
         parent: NodeId,
         before: Option<NodeId>,
-        data: &str,
+        data: impl Into<std::borrow::Cow<'a, str>>,
     ) -> Result<(), DomError> {
+        let target = self.get(parent)?;
+        if target.kind == NodeKind::Document {
+            return Ok(());
+        }
+        let data = data.into();
         let previous = match before {
             Some(id) => self.previous_sibling(id)?,
-            None => self.last_child(parent)?,
+            None => target.children.last().copied(),
         };
         if let Some(id) = previous
             && self.get(id)?.kind == NodeKind::Text
         {
-            let added = utf16_code_units(data);
+            let added = utf16_code_units(&data);
             if added > self.limits.max_text_code_units - self.text_code_units {
                 return Err(DomError::ResourceLimit(
                     "DOM text code unit limit exceeded".into(),
@@ -2064,12 +2124,19 @@ impl DocumentTree {
             if let Some(units) = self.unpaired_data.get_mut(&id) {
                 units.extend(data.encode_utf16());
             }
-            self.get_mut(id)?.data.push_str(data);
+            self.get_mut(id)?.data.push_str(&data);
             self.text_code_units += added;
             self.revision += 1;
             return Ok(());
         }
-        let text = self.create_text(data)?;
+        let text = self.allocate_node(
+            self.node_document(parent),
+            NodeKind::Text,
+            String::new(),
+            None,
+            data.into_owned(),
+            None,
+        )?;
         self.insert(parent, text, before)?;
         Ok(())
     }
@@ -2285,10 +2352,10 @@ impl DocumentTree {
         let incoming = fragment_children
             .as_deref()
             .unwrap_or(std::slice::from_ref(&child_id));
-        let doc = (!self.secondary_owners.is_empty()).then(|| self.node_document(parent_id));
-        if let Some(doc) = doc
-            && (fragment_children.is_some() || self.node_document(child_id) != doc)
-        {
+        let adopt_into = (!self.secondary_owners.is_empty())
+            .then(|| self.node_document(parent_id))
+            .filter(|&doc| fragment_children.is_some() || self.node_document(child_id) != doc);
+        if let Some(doc) = adopt_into {
             self.check_template_adoption(child_id, doc)?;
         }
         if before_id == Some(child_id) {
@@ -2322,8 +2389,8 @@ impl DocumentTree {
         }
         for &inc_id in incoming {
             let radio_states = self.radio_move_states(inc_id, Some(parent_id))?;
-            if let Some(doc) = doc
-                && self.node_document(inc_id) != doc
+            if let Some(doc) = adopt_into
+                && (fragment_children.is_none() || self.node_document(inc_id) != doc)
             {
                 self.set_node_document(inc_id, doc)?;
             }

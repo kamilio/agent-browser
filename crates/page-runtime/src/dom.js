@@ -3659,7 +3659,7 @@
     host.parsedDocument = (markup, type, url, parser) => {
         markup = markup.toWellFormed();
         let id;
-        if (parser) [id, parser.nextScript] = host.parseFrameMarkup(markup, url, parser.inheritedFrom, parser.scripting);
+        if (parser) [id, parser.run] = host.parseFrameMarkup(markup, url, parser.inheritedFrom, parser.scripting);
         else id = host.parseDocument(markup, url, type === 'text/html', false);
         return initDocument(Object.create(Document.prototype), type, id);
     };
@@ -3670,7 +3670,7 @@
         const result = host.parseResponseDocument(source, url, html, label, parentEncoding, html ? parser : null);
         if (!result) return null;
         const [id, encoding, scripts] = result;
-        if (parser) parser.nextScript = scripts;
+        if (parser) parser.run = scripts;
         const doc = initDocument(Object.create(html ? Document.prototype : XMLDocument.prototype), type, id);
         responseEncodings.set(doc, encoding);
         return doc;

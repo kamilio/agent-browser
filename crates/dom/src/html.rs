@@ -1,5 +1,7 @@
 //! HTML tokenizer, document & fragment parser, and serializer.
 
+use std::borrow::Cow;
+
 use crate::{
     entities::decode_html_entities,
     tree::{
@@ -723,11 +725,12 @@ fn parse_document(
     let normalized = normalize_html_input(source);
     build_tree(
         &mut tree,
-        &normalized,
+        HtmlTokenizer::new(&normalized),
         None,
         scripts,
         scripting,
         collect_csp,
+        None,
     )?;
     Ok(tree)
 }
@@ -788,23 +791,128 @@ fn parse_fragment(
     let fragment = tree.create_fragment()?;
     build_tree(
         tree,
-        &normalized,
+        HtmlTokenizer::new(&normalized),
         Some((fragment, context_element)),
         scripts,
         scripting,
         false,
+        None,
     )?;
     Ok(fragment)
 }
 
+/// Parser state at a completed script or head CSP meta. No tree borrow survives
+/// a pause: script can move any open element before parsing continues.
+#[derive(Default)]
+struct Checkpoint {
+    tag_names: Vec<Cow<'static, str>>,
+    stack: Vec<StackEntry>,
+    templates: Vec<usize>,
+    html_id: Option<NodeId>,
+    head_id: Option<NodeId>,
+    body_id: Option<NodeId>,
+    form: Option<NodeId>,
+    // Ordinary forms stay on the stack; a table form may already have been popped.
+    form_stack_slot: Option<usize>,
+    seen_doctype: bool,
+    trailing_comment_parent: Option<NodeId>,
+    frameset_ok: bool,
+    last: usize,
+    line: usize,
+    column: usize,
+    pos: usize,
+}
+
+/// Continues parsing into the same document after each blocking script.
+pub struct FrameParser {
+    source: String,
+    doc: NodeId,
+    checkpoint: Option<Checkpoint>,
+    has_nulls: bool,
+    first: Option<NodeId>,
+}
+
+impl DocumentTree {
+    pub fn start_frame_parser(
+        &mut self,
+        source: String,
+        url: &str,
+    ) -> Result<(NodeId, Option<FrameParser>), DomError> {
+        let mut frame = DocumentTree::new(url, Some(self.limits()))?;
+        if utf16_code_units(&source) > self.limits().max_text_code_units {
+            return Err(DomError::ResourceLimit(
+                "HTML source text limit exceeded".into(),
+            ));
+        }
+        let source = match normalize_html_input(&source) {
+            std::borrow::Cow::Borrowed(_) => source,
+            std::borrow::Cow::Owned(s) => s,
+        };
+        let doc = frame.root();
+        let mut checkpoint = None;
+        let tokens = HtmlTokenizer::new(&source);
+        let has_nulls = tokens.has_nulls;
+        let step = build_tree(
+            &mut frame,
+            tokens,
+            None,
+            None,
+            true,
+            true,
+            Some((doc, &mut checkpoint)),
+        )?;
+        self.import_parsed_document(frame, true)?;
+        Ok((
+            doc,
+            step.map(|first| FrameParser {
+                source,
+                doc,
+                checkpoint,
+                has_nulls,
+                first: Some(first),
+            }),
+        ))
+    }
+}
+
+impl FrameParser {
+    /// Return a completed script or head CSP directive, stopping before the next token.
+    pub fn advance(&mut self, tree: &mut DocumentTree) -> Result<Option<NodeId>, DomError> {
+        if let Some(id) = self.first.take() {
+            return Ok(Some(id));
+        }
+        if self.checkpoint.is_none() {
+            return Ok(None);
+        }
+        let tokens = HtmlTokenizer {
+            input: &self.source,
+            pos: 0,
+            text_tag: None,
+            has_nulls: self.has_nulls,
+        };
+        build_tree(
+            tree,
+            tokens,
+            None,
+            None,
+            true,
+            true,
+            Some((self.doc, &mut self.checkpoint)),
+        )
+    }
+}
+
 fn build_tree(
     tree: &mut DocumentTree,
-    source: &str,
+    mut tokens: HtmlTokenizer<'_>,
     fragment_ctx: Option<(NodeId, NodeId)>,
     mut scripts: Option<&mut Vec<NodeId>>,
     scripting: bool,
     collect_csp: bool,
-) -> Result<(), DomError> {
+    mut pause: Option<(NodeId, &mut Option<Checkpoint>)>,
+) -> Result<Option<NodeId>, DomError> {
+    let source = tokens.input;
+    let doc = pause.as_ref().map_or(tree.root(), |(doc, _)| *doc);
     let is_fragment = fragment_ctx.is_some();
     let fragment_mode = fragment_ctx.map(|(_, context)| {
         let doc = tree.node_document(context);
@@ -814,31 +922,45 @@ fn build_tree(
             tree.parsed_document_mode(doc)
         }
     });
-    let mut tag_names = Vec::with_capacity(8);
-    fn intern_tag(tag_names: &mut Vec<String>, name: &str) -> usize {
+    let saved = pause.as_mut().and_then(|(_, slot)| slot.take());
+    let resumed = saved.is_some();
+    let Checkpoint {
+        mut tag_names,
+        mut stack,
+        mut templates,
+        mut html_id,
+        mut head_id,
+        mut body_id,
+        mut form,
+        mut form_stack_slot,
+        mut seen_doctype,
+        mut trailing_comment_parent,
+        mut frameset_ok,
+        mut last,
+        mut line,
+        mut column,
+        pos,
+    } = saved.unwrap_or_else(|| Checkpoint {
+        tag_names: {
+            let mut names = Vec::with_capacity(8);
+            names.extend(["html", "head", "body", "p", "tbody"].map(Cow::Borrowed));
+            names
+        },
+        seen_doctype: is_fragment,
+        frameset_ok: !is_fragment,
+        line: 1,
+        column: 1,
+        ..Default::default()
+    });
+    fn intern_tag(tag_names: &mut Vec<Cow<'static, str>>, name: &str) -> usize {
         if let Some(pos) = tag_names.iter().position(|t| t == name) {
             pos
         } else {
-            tag_names.push(name.to_owned());
+            tag_names.push(Cow::Owned(name.to_owned()));
             tag_names.len() - 1
         }
     }
 
-    let mut html_id: Option<NodeId> = None;
-    let mut head_id: Option<NodeId> = None;
-    let mut body_id: Option<NodeId> = None;
-    let mut form = None;
-    // An ordinary form is an ancestor on the open-element stack. A form
-    // inserted in table mode is popped immediately; misnesting can also pop it.
-    let mut form_stack_slot: Option<usize> = None;
-
-    let mut seen_doctype = is_fragment;
-    let mut trailing_comment_parent = None;
-    let mut frameset_ok = !is_fragment;
-    let mut stack: Vec<StackEntry> = Vec::new();
-
-    // An open HTML template starts a new scope for insertion and end tags.
-    let mut templates = Vec::new();
     let mut html_root_context = false;
     let mut foreign_context = false;
     if let Some((frag_root, context)) = fragment_ctx {
@@ -867,7 +989,7 @@ fn build_tree(
             _ => ("body", ParserNamespace::Html),
         };
         if ctx_ns == ParserNamespace::Html && ctx_tag == "frameset" {
-            return parse_frameset(tree, &mut HtmlTokenizer::new(source), vec![frag_root], true);
+            return parse_frameset(tree, &mut tokens, vec![frag_root], true).map(|()| None);
         }
         if ctx_ns == ParserNamespace::Html && ctx_tag == "template" {
             templates.push(0);
@@ -890,7 +1012,7 @@ fn build_tree(
         if let Some(id) = *html_id {
             return Ok(id);
         }
-        let root = tree.root();
+        let root = doc;
         let id = tree.create_element("html")?;
         tree.append(root, id)?;
         *html_id = Some(id);
@@ -945,21 +1067,22 @@ fn build_tree(
         Ok(id)
     };
 
-    let html_tag_idx = intern_tag(&mut tag_names, "html");
-    let head_tag_idx = intern_tag(&mut tag_names, "head");
-    let body_tag_idx = intern_tag(&mut tag_names, "body");
-    let p_tag_idx = intern_tag(&mut tag_names, "p");
-    let tbody_tag_idx = intern_tag(&mut tag_names, "tbody");
+    let [
+        html_tag_idx,
+        head_tag_idx,
+        body_tag_idx,
+        p_tag_idx,
+        tbody_tag_idx,
+    ] = [0, 1, 2, 3, 4];
 
-    let mut tokens = HtmlTokenizer::new(source);
-    let (mut last, mut line, mut column) = (0, 1, 1);
+    tokens.pos = pos;
     let mut ignore_next_lf = false;
     loop {
         // Plain matching end tags only pop the open element. Read the name in
         // place; scripts and templates still need their end-tag callbacks.
         let rest = &source.as_bytes()[tokens.pos..];
         if rest.starts_with(b"</") && stack.len() > 1 && tokens.text_tag.is_none() {
-            let open = tag_names[stack.last().unwrap().tag_index].as_str();
+            let open = tag_names[stack.last().unwrap().tag_index].as_ref();
             if !matches!(open, "script" | "template" | "br" | "body" | "html" | "form")
                 && rest.get(2 + open.len()) == Some(&b'>')
                 && rest[2..2 + open.len()] == *open.as_bytes()
@@ -984,6 +1107,7 @@ fn build_tree(
         };
         let scope = templates.last().copied().unwrap_or(0);
         let ignore_lf = std::mem::take(&mut ignore_next_lf);
+        let mut step = None;
         match token {
             HtmlToken::Doctype {
                 name,
@@ -1004,8 +1128,8 @@ fn build_tree(
                         public_id,
                         system_id,
                     })?;
-                    tree.append(tree.root(), dt)?;
-                    tree.set_mode(mode);
+                    tree.append(doc, dt)?;
+                    tree.set_document_mode(doc, mode);
                 }
             }
             HtmlToken::Comment(ref data) | HtmlToken::ProcessingInstruction { ref data, .. } => {
@@ -1021,7 +1145,7 @@ fn build_tree(
                 } else if is_fragment {
                     fragment_ctx.unwrap().0
                 } else {
-                    tree.root()
+                    doc
                 };
                 tree.append(target, node)?;
             }
@@ -1038,7 +1162,7 @@ fn build_tree(
                     trailing_comment_parent = None;
                 }
                 if document_structure && body_id.is_none() && templates.is_empty() {
-                    let top_tag = stack.last().map(|s| tag_names[s.tag_index].as_str());
+                    let top_tag = stack.last().map(|s| tag_names[s.tag_index].as_ref());
                     if matches!(top_tag, None | Some("html" | "head")) {
                         let rest = data.trim_start_matches(|c: char| c.is_ascii_whitespace());
                         // Before the head, leading space is ignored. In and after
@@ -1066,7 +1190,7 @@ fn build_tree(
                     ) {
                         if !seen_doctype {
                             seen_doctype = true;
-                            tree.set_mode(DocumentMode::Quirks);
+                            tree.set_document_mode(doc, DocumentMode::Quirks);
                         }
                         ensure_body(
                             tree,
@@ -1084,7 +1208,7 @@ fn build_tree(
                     && !stack.last().is_some_and(|e| {
                         e.namespace == ParserNamespace::Html
                             && matches!(
-                                tag_names[e.tag_index].as_str(),
+                                tag_names[e.tag_index].as_ref(),
                                 "script" | "style" | "title" | "noembed" | "noframes" | "noscript"
                             )
                     })
@@ -1109,10 +1233,10 @@ fn build_tree(
                     }
                 }
                 let (parent_id, before_id) =
-                    resolve_insertion_location(tree, &stack[scope..], &tag_names, || {
+                    resolve_insertion_location(tree, doc, &stack[scope..], &tag_names, || {
                         !data.bytes().all(|b| b.is_ascii_whitespace())
                     })?;
-                tree.insert_parser_text(parent_id, before_id, &data)?;
+                tree.insert_parser_text(parent_id, before_id, data)?;
             }
             HtmlToken::StartTag {
                 name,
@@ -1124,7 +1248,7 @@ fn build_tree(
                 }
                 if !seen_doctype {
                     seen_doctype = true;
-                    tree.set_mode(DocumentMode::Quirks);
+                    tree.set_document_mode(doc, DocumentMode::Quirks);
                 }
                 if document_structure && templates.is_empty() {
                     if name == "html" {
@@ -1305,7 +1429,7 @@ fn build_tree(
                             if entry.namespace != ParserNamespace::Html {
                                 return None;
                             }
-                            match tag_names[entry.tag_index].as_str() {
+                            match tag_names[entry.tag_index].as_ref() {
                                 "table" | "tr" | "tbody" | "thead" | "tfoot" => Some(true),
                                 "td" | "th" | "caption" | "template" | "html" => Some(false),
                                 _ => None,
@@ -1348,7 +1472,7 @@ fn build_tree(
                         if let Some(ids) = scripts {
                             ids.retain(|&id| tree.contains(parent, id));
                         }
-                        return Ok(());
+                        return Ok(None);
                     }
                     if matches!(name.as_str(), "li" | "dt" | "dd") {
                         let targets: &[&str] = if name == "li" { &["li"] } else { &["dt", "dd"] };
@@ -1383,7 +1507,7 @@ fn build_tree(
                                 let keep_rtc = matches!(name.as_str(), "rp" | "rt");
                                 while stack.len() > 1
                                     && stack.last().is_some_and(|e| {
-                                        let tag = tag_names[e.tag_index].as_str();
+                                        let tag = tag_names[e.tag_index].as_ref();
                                         e.namespace == ParserNamespace::Html
                                             && matches!(
                                                 tag,
@@ -1448,7 +1572,7 @@ fn build_tree(
                             );
                             if stack.last().is_some_and(|e| {
                                 matches!(
-                                    tag_names[e.tag_index].as_str(),
+                                    tag_names[e.tag_index].as_ref(),
                                     "table" | "tbody" | "thead" | "tfoot"
                                 )
                             }) {
@@ -1513,6 +1637,7 @@ fn build_tree(
                 };
                 let (parent_id, before_id) = resolve_insertion_location(
                     tree,
+                    doc,
                     &stack[scope..],
                     &tag_names,
                     is_foster_candidate,
@@ -1542,9 +1667,10 @@ fn build_tree(
                     !is_fragment
                         && templates.is_empty()
                         && element_ns == ParserNamespace::Html
-                        && form_stack_slot
-                            .and_then(|i| stack.get(i))
-                            .is_none_or(|e| e.id != owner)
+                        && (resumed
+                            || form_stack_slot
+                                .and_then(|i| stack.get(i))
+                                .is_none_or(|e| e.id != owner))
                         && (is_input
                             || adjusted_tag == "img"
                             || crate::is_form_associated_tag(adjusted_tag))
@@ -1560,7 +1686,8 @@ fn build_tree(
                 {
                     tokens.text_tag = Some(local.clone());
                 }
-                let el_id = tree.create_element_from_parts(
+                let el_id = tree.create_element_in(
+                    tree.node_document(parent_id),
                     Some(match element_ns {
                         ParserNamespace::Html => HTML_NAMESPACE,
                         ParserNamespace::Svg => SVG_NAMESPACE,
@@ -1575,11 +1702,8 @@ fn build_tree(
                         && scripts.is_none()
                     {
                         tree.set_force_async(el_id, false)?;
-                    } else if element_ns == ParserNamespace::Svg
-                        && self_closing
-                        && let Some(ids) = scripts.as_deref_mut()
-                    {
-                        ids.push(el_id);
+                    } else if element_ns == ParserNamespace::Svg && self_closing {
+                        step = Some(el_id);
                     }
                 }
                 if !is_fragment && is_script {
@@ -1624,18 +1748,21 @@ fn build_tree(
                     form = Some(el_id);
                     form_stack_slot = (!table_form).then_some(stack.len());
                 } else if let Some(owner) = parser_owner {
-                    tree.parser_form_owners.insert(el_id, owner);
+                    if resumed {
+                        tree.associate_with_parser_form(el_id, owner, parent_id)?;
+                    } else {
+                        tree.parser_form_owners.insert(el_id, owner);
+                    }
                 }
-                tree.insert(parent_id, el_id, before_id)?;
+                insert_parser_element(tree, parent_id, el_id, before_id)?;
                 if policy_meta
                     && head_id.is_some_and(|head| tree.contains(head, el_id))
                     && tree
                         .get(el_id)?
                         .get_attribute("http-equiv")
                         .is_some_and(|v| v.eq_ignore_ascii_case("content-security-policy"))
-                    && let Some(steps) = scripts.as_deref_mut()
                 {
-                    steps.push(el_id);
+                    step = Some(el_id);
                 }
                 if let Some(tag_index) = tag_index {
                     stack.push(StackEntry {
@@ -1672,7 +1799,7 @@ fn build_tree(
                             while stack.last().is_some_and(|e| {
                                 e.namespace == ParserNamespace::Html
                                     && matches!(
-                                        tag_names[e.tag_index].as_str(),
+                                        tag_names[e.tag_index].as_ref(),
                                         "dd" | "dt"
                                             | "li"
                                             | "optgroup"
@@ -1709,11 +1836,11 @@ fn build_tree(
                     && templates.is_empty()
                     && stack
                         .last()
-                        .is_none_or(|e| matches!(tag_names[e.tag_index].as_str(), "html" | "head"))
+                        .is_none_or(|e| matches!(tag_names[e.tag_index].as_ref(), "html" | "head"))
                 {
                     if !seen_doctype {
                         seen_doctype = true;
-                        tree.set_mode(DocumentMode::Quirks);
+                        tree.set_document_mode(doc, DocumentMode::Quirks);
                     }
                     match name.as_str() {
                         "head" => {
@@ -1753,11 +1880,7 @@ fn build_tree(
                         .is_some_and(|e| e.namespace == ParserNamespace::Html)
                 {
                     if in_scope(&stack, &tag_names, &["body"], &[]).is_some() {
-                        trailing_comment_parent = if name == "html" {
-                            Some(tree.root())
-                        } else {
-                            html_id
-                        };
+                        trailing_comment_parent = if name == "html" { Some(doc) } else { html_id };
                     }
                     continue;
                 }
@@ -1772,9 +1895,11 @@ fn build_tree(
                 if name == "br" {
                     frameset_ok = false;
                     let (parent_id, before_id) =
-                        resolve_insertion_location(tree, &stack[scope..], &tag_names, || true)?;
+                        resolve_insertion_location(tree, doc, &stack[scope..], &tag_names, || {
+                            true
+                        })?;
                     let br = tree.create_element("br")?;
-                    tree.insert(parent_id, br, before_id)?;
+                    insert_parser_element(tree, parent_id, br, before_id)?;
                     continue;
                 }
                 let position =
@@ -1787,9 +1912,8 @@ fn build_tree(
                                 stack[pos].namespace,
                                 ParserNamespace::Html | ParserNamespace::Svg
                             )
-                            && let Some(ids) = scripts.as_deref_mut()
                         {
-                            ids.push(stack[pos].id);
+                            step = Some(stack[pos].id);
                         }
                         if templates.last() == Some(&pos) {
                             templates.pop();
@@ -1799,17 +1923,45 @@ fn build_tree(
                     }
                 } else if name == "p" {
                     let (parent_id, before_id) =
-                        resolve_insertion_location(tree, &stack[scope..], &tag_names, || true)?;
+                        resolve_insertion_location(tree, doc, &stack[scope..], &tag_names, || {
+                            true
+                        })?;
                     let p = tree.create_element("p")?;
-                    tree.insert(parent_id, p, before_id)?;
+                    insert_parser_element(tree, parent_id, p, before_id)?;
                 }
+            }
+        }
+        if let Some(id) = step {
+            if let Some((_, slot)) = pause.as_mut() {
+                if templates.is_empty() && tree.contains(doc, id) {
+                    **slot = Some(Checkpoint {
+                        tag_names,
+                        stack,
+                        templates,
+                        html_id,
+                        head_id,
+                        body_id,
+                        form,
+                        form_stack_slot,
+                        seen_doctype,
+                        trailing_comment_parent,
+                        frameset_ok,
+                        last,
+                        line,
+                        column,
+                        pos: tokens.pos,
+                    });
+                    return Ok(Some(id));
+                }
+            } else if let Some(ids) = scripts.as_deref_mut() {
+                ids.push(id);
             }
         }
     }
 
     if document_structure {
         if !seen_doctype {
-            tree.set_mode(DocumentMode::Quirks);
+            tree.set_document_mode(doc, DocumentMode::Quirks);
         }
         let _ = ensure_html(tree, &mut html_id, &mut stack, html_tag_idx)?;
         let _ = ensure_head(tree, &mut html_id, &mut head_id, &mut stack, html_tag_idx)?;
@@ -1828,10 +1980,10 @@ fn build_tree(
         && !ids.is_empty()
         && tag_names.iter().any(|tag| tag == "template")
     {
-        let root = fragment_ctx.map_or(tree.root(), |(fragment, _)| fragment);
+        let root = fragment_ctx.map_or(doc, |(fragment, _)| fragment);
         ids.retain(|&id| tree.contains(root, id));
     }
-    Ok(())
+    Ok(None)
 }
 
 fn append_frameset_element(
@@ -1870,16 +2022,30 @@ fn parse_frameset(
                     data.retain(|c| c.is_ascii_whitespace());
                 }
                 if !data.is_empty() {
-                    tree.insert_parser_text(parent, None, &data)?;
+                    tree.insert_parser_text(parent, None, data)?;
                 }
             }
             HtmlToken::Comment(data) => {
                 let id = tree.create_comment(&data)?;
-                tree.append(if after_html { tree.root() } else { parent }, id)?;
+                tree.append(
+                    if after_html {
+                        tree.node_document(root)
+                    } else {
+                        parent
+                    },
+                    id,
+                )?;
             }
             HtmlToken::ProcessingInstruction { target, data } => {
                 let id = tree.create_processing_instruction(&target, &data)?;
-                tree.append(if after_html { tree.root() } else { parent }, id)?;
+                tree.append(
+                    if after_html {
+                        tree.node_document(root)
+                    } else {
+                        parent
+                    },
+                    id,
+                )?;
             }
             HtmlToken::StartTag {
                 name, attributes, ..
@@ -1927,16 +2093,34 @@ fn insertion_target(tree: &DocumentTree, top: &StackEntry, tag: &str) -> Result<
     Ok(top.id)
 }
 
+fn insert_parser_element(
+    tree: &mut DocumentTree,
+    parent: NodeId,
+    element: NodeId,
+    before: Option<NodeId>,
+) -> Result<(), DomError> {
+    match tree.insert(parent, element, before) {
+        Ok(_) => Ok(()),
+        // Script can turn an open table into a document element. A fostered
+        // sibling cannot be inserted there, but stays on the parser stack.
+        Err(DomError::HierarchyRequest(_)) if tree.get(parent)?.kind == NodeKind::Document => {
+            tree.set_node_document(element, parent)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 fn resolve_insertion_location(
     tree: &DocumentTree,
+    doc: NodeId,
     stack: &[StackEntry],
-    tag_names: &[String],
+    tag_names: &[Cow<'_, str>],
     allow_foster: impl FnOnce() -> bool,
 ) -> Result<(NodeId, Option<NodeId>), DomError> {
     let Some(top) = stack.last() else {
-        return Ok((tree.root(), None));
+        return Ok((doc, None));
     };
-    let top_tag = tag_names[top.tag_index].as_str();
+    let top_tag = tag_names[top.tag_index].as_ref();
     if matches!(top_tag, "table" | "tbody" | "thead" | "tfoot" | "tr")
         && top.namespace == ParserNamespace::Html
         && allow_foster()
@@ -1946,27 +2130,37 @@ fn resolve_insertion_location(
     {
         let table_id = stack[table_idx].id;
         if let Some(parent_id) = tree.parent_of(table_id)? {
+            if let Some(content) = tree.get(parent_id)?.template_content {
+                return Ok((content, None));
+            }
             return Ok((parent_id, Some(table_id)));
+        }
+        if table_idx != 0 {
+            let previous = &stack[table_idx - 1];
+            return Ok((
+                insertion_target(tree, previous, &tag_names[previous.tag_index])?,
+                None,
+            ));
         }
     }
     Ok((insertion_target(tree, top, top_tag)?, None))
 }
 
-fn math_text_point(entry: &StackEntry, names: &[String]) -> bool {
+fn math_text_point(entry: &StackEntry, names: &[Cow<'_, str>]) -> bool {
     entry.namespace == ParserNamespace::Math
         && matches!(
-            names[entry.tag_index].as_str(),
+            names[entry.tag_index].as_ref(),
             "mi" | "mo" | "mn" | "ms" | "mtext"
         )
 }
 
 fn html_integration_point(
     entry: &StackEntry,
-    names: &[String],
+    names: &[Cow<'_, str>],
     tree: &DocumentTree,
     fragment_ctx: Option<(NodeId, NodeId)>,
 ) -> bool {
-    let tag = names[entry.tag_index].as_str();
+    let tag = names[entry.tag_index].as_ref();
     if entry.namespace == ParserNamespace::Svg {
         return matches!(tag, "foreignObject" | "desc" | "title");
     }
@@ -1988,7 +2182,7 @@ fn html_integration_point(
 
 fn leave_foreign_content(
     stack: &mut Vec<StackEntry>,
-    names: &[String],
+    names: &[Cow<'_, str>],
     tree: &DocumentTree,
     fragment_ctx: Option<(NodeId, NodeId)>,
 ) {
@@ -2003,7 +2197,7 @@ fn leave_foreign_content(
     }
 }
 
-fn end_tag_position(stack: &[StackEntry], names: &[String], name: &str) -> Option<usize> {
+fn end_tag_position(stack: &[StackEntry], names: &[Cow<'_, str>], name: &str) -> Option<usize> {
     for (idx, entry) in stack.iter().enumerate().rev() {
         if entry.namespace == ParserNamespace::Html {
             break;
@@ -2031,7 +2225,7 @@ fn end_tag_position(stack: &[StackEntry], names: &[String], name: &str) -> Optio
             .rposition(|e| e.namespace == ParserNamespace::Html && names[e.tag_index] == name),
         _ => {
             for (idx, entry) in stack.iter().enumerate().rev() {
-                let tag = names[entry.tag_index].as_str();
+                let tag = names[entry.tag_index].as_ref();
                 if entry.namespace == ParserNamespace::Html {
                     if tag == name {
                         return Some(idx);
@@ -2048,8 +2242,8 @@ fn end_tag_position(stack: &[StackEntry], names: &[String], name: &str) -> Optio
     }
 }
 
-fn foreign_scope_boundary(entry: &StackEntry, names: &[String]) -> bool {
-    let tag = names[entry.tag_index].as_str();
+fn foreign_scope_boundary(entry: &StackEntry, names: &[Cow<'_, str>]) -> bool {
+    let tag = names[entry.tag_index].as_ref();
     math_text_point(entry, names)
         || (entry.namespace == ParserNamespace::Math && tag == "annotation-xml")
         || (entry.namespace == ParserNamespace::Svg
@@ -2058,13 +2252,13 @@ fn foreign_scope_boundary(entry: &StackEntry, names: &[String]) -> bool {
 
 fn in_scope<const N: usize, const M: usize>(
     stack: &[StackEntry],
-    names: &[String],
+    names: &[Cow<'_, str>],
     targets: &[&str; N],
     extra: &[&str; M],
 ) -> Option<usize> {
     for idx in (1..stack.len()).rev() {
         let entry = &stack[idx];
-        let tag = names[entry.tag_index].as_str();
+        let tag = names[entry.tag_index].as_ref();
         if entry.namespace == ParserNamespace::Html && targets.contains(&tag) {
             return Some(idx);
         }
@@ -2075,11 +2269,15 @@ fn in_scope<const N: usize, const M: usize>(
     None
 }
 
-fn scope_boundary<const M: usize>(entry: &StackEntry, names: &[String], extra: &[&str; M]) -> bool {
+fn scope_boundary<const M: usize>(
+    entry: &StackEntry,
+    names: &[Cow<'_, str>],
+    extra: &[&str; M],
+) -> bool {
     if entry.namespace != ParserNamespace::Html {
         return foreign_scope_boundary(entry, names);
     }
-    let tag = names[entry.tag_index].as_str();
+    let tag = names[entry.tag_index].as_ref();
     matches!(
         tag,
         "applet"
@@ -2144,10 +2342,14 @@ fn special_html_tag(tag: &str) -> bool {
         )
 }
 
-fn close_open_element_before_list(stack: &mut Vec<StackEntry>, names: &[String], targets: &[&str]) {
+fn close_open_element_before_list(
+    stack: &mut Vec<StackEntry>,
+    names: &[Cow<'_, str>],
+    targets: &[&str],
+) {
     for idx in (1..stack.len()).rev() {
         let entry = &stack[idx];
-        let tag = names[entry.tag_index].as_str();
+        let tag = names[entry.tag_index].as_ref();
         if entry.namespace == ParserNamespace::Html {
             if targets.contains(&tag) {
                 stack.truncate(idx);
@@ -2162,19 +2364,23 @@ fn close_open_element_before_list(stack: &mut Vec<StackEntry>, names: &[String],
     }
 }
 
-fn close_top_if(stack: &mut Vec<StackEntry>, tag_names: &[String], targets: &[&str]) {
+fn close_top_if(stack: &mut Vec<StackEntry>, tag_names: &[Cow<'_, str>], targets: &[&str]) {
     if stack.len() > 1
         && let Some(top) = stack.last()
         && top.namespace == ParserNamespace::Html
-        && targets.contains(&tag_names[top.tag_index].as_str())
+        && targets.contains(&tag_names[top.tag_index].as_ref())
     {
         stack.pop();
     }
 }
 
-fn close_table_to_context(stack: &mut Vec<StackEntry>, tag_names: &[String], contexts: &[&str]) {
+fn close_table_to_context(
+    stack: &mut Vec<StackEntry>,
+    tag_names: &[Cow<'_, str>],
+    contexts: &[&str],
+) {
     while stack.len() > 1 {
-        let top_tag = tag_names[stack.last().unwrap().tag_index].as_str();
+        let top_tag = tag_names[stack.last().unwrap().tag_index].as_ref();
         if contexts.contains(&top_tag) {
             break;
         }

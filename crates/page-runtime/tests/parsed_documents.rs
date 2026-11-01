@@ -896,3 +896,68 @@ fn cloned_documents_keep_metadata_and_own_their_descendants() {
             shallow.cloneNode(true).baseURI !== shallow.baseURI) throw Error('clone base URL changed');
     "#, "clone.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn frame_parser_resumes_in_open_elements_after_script_moves_them() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 1 << 20,
+            source_bytes: 1 << 20,
+        },
+        "<body></body>",
+        "https://example.test/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
+        const frame = document.createElement('iframe');
+        frame.srcdoc = `<script>window.sawBody = !!document.body</script>
+          <form id=f><section><script>
+            window.container = document.querySelector('section');
+            window.future = document.getElementById('later');
+            document.body.appendChild(container);
+          </script><input id=later></section></form>
+          <div><script>window.gone = document.querySelector('div'); gone.remove()</script>
+          <b>detached</b></div><i>end</i>`;
+        document.body.append(frame);
+        const doc = frame.contentDocument, w = frame.contentWindow;
+        if (w.sawBody || w.future !== null || w.container !== doc.body.querySelector('section'))
+            throw Error('script saw future tokens or lost its open element');
+        const input = w.container.querySelector('input');
+        if (!input || input.ownerDocument !== doc || input.form !== doc.querySelector('form'))
+            throw Error('parser form pointer lost');
+        if (w.gone.querySelector('b')?.textContent !== 'detached' || doc.querySelector('b') ||
+            doc.body.lastChild.localName !== 'i') throw Error('wrong insertion parent');
+    "#,
+        "parser-frontier.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+}
+
+#[test]
+fn replacing_a_frame_in_its_parser_script_abandons_the_old_input() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 1 << 20,
+            source_bytes: 1 << 20,
+        },
+        "<body></body>",
+        "https://example.test/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(r#"
+        const frame = document.createElement('iframe');
+        frame.srcdoc = `<script>
+          parent.oldDoc = document;
+          parent.document.querySelector('iframe').srcdoc = '<p>replacement</p>';
+        </script><div id=never></div><script>parent.ranLater = true</script>`;
+        document.body.append(frame);
+        if (!window.oldDoc || oldDoc.getElementById('never') || window.ranLater ||
+            frame.contentDocument.body.textContent !== 'replacement') throw Error('resumed stale parser');
+    "#, "parser-navigation.js", Duration::from_secs(2)).unwrap();
+}
