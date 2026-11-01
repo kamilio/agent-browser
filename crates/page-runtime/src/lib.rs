@@ -2087,10 +2087,24 @@ impl PageRuntime {
                 self.drain_jobs(engine)?;
                 continue;
             }
-            let blurred = dom.borrow_mut().focus_fixup(target_ms)?;
-            if let Some(id) = blurred {
-                self.execute_host_dispatch(EventTargetId::Node(id), "blur", false, false)?;
-                self.execute_host_dispatch(EventTargetId::Node(id), "focusout", true, false)?;
+            let render = dom.borrow_mut().rendering_due(target_ms);
+            if render {
+                let deliver = dom.borrow_mut().take_resize_delivery();
+                if let Some(callback) = deliver {
+                    engine.context.with(|ctx| {
+                        callback
+                            .restore(&ctx)
+                            .and_then(|f| f.call::<_, ()>(()))
+                            .catch(&ctx)
+                            .map_err(|e| RuntimeError::JavaScript(e.to_string()))
+                    })?;
+                    self.drain_jobs(engine)?;
+                }
+                let blurred = dom.borrow_mut().focus_fixup()?;
+                if let Some(id) = blurred {
+                    self.execute_host_dispatch(EventTargetId::Node(id), "blur", false, false)?;
+                    self.execute_host_dispatch(EventTargetId::Node(id), "focusout", true, false)?;
+                }
                 continue;
             }
             let next_timer = {

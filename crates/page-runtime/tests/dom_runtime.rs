@@ -2718,29 +2718,29 @@ fn css_style_declaration_stylesheets_resize_intersection_observers_clipboard_and
             const fsTag = document.fullscreenElement ? document.fullscreenElement.id : '';
             document.exitFullscreen();
 
-            Promise.resolve().then(() => {
-                globalThis.__obsResult = JSON.stringify({
-                    computedW: getComputedStyle(el).width,
-                    computedH: getComputedStyle(el).height,
-                    computedBg: getComputedStyle(el).backgroundColor,
-                    resizeW: resizeObserved,
-                    intersectRatio,
-                    hasXml: xml.includes('id="target"'),
-                    svgRoot: svgDoc.documentElement.tagName.toLowerCase(),
-                    clipVal,
-                    fsTag,
-                    fsAfterExit: document.fullscreenElement,
-                    vis: document.visibilityState,
-                });
+            globalThis.__obsResult = () => JSON.stringify({
+                computedW: getComputedStyle(el).width,
+                computedH: getComputedStyle(el).height,
+                computedBg: getComputedStyle(el).backgroundColor,
+                resizeW: resizeObserved,
+                intersectRatio,
+                hasXml: xml.includes('id="target"'),
+                svgRoot: svgDoc.documentElement.tagName.toLowerCase(),
+                clipVal,
+                fsTag,
+                fsAfterExit: document.fullscreenElement,
+                vis: document.visibilityState,
             });
         })()"#,
         "observers_cssom.js",
         Duration::from_secs(2),
     )
     .expect("eval observers");
+    page.advance_timers(Duration::from_millis(16), Duration::from_secs(2))
+        .unwrap();
     let out = page
         .evaluate_to_string(
-            "globalThis.__obsResult",
+            "globalThis.__obsResult()",
             "read_obs.js",
             Duration::from_secs(2),
         )
@@ -3557,4 +3557,34 @@ fn focus_tracks_stylesheet_order_and_text_without_refocusing_revealed_content() 
         "a.remove(); if (document.activeElement === b) throw Error('focus came back')",
     )
     .unwrap();
+}
+
+#[test]
+fn resize_observations_use_current_layout_and_respect_attribute_selector_changes() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<style>body:has([data-wide]) #p {width:100px}</style><div id=p style='height:20px'></div>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    let timeout = Duration::from_secs(2);
+    let frame = Duration::from_millis(16);
+    eval(&mut page, r#"
+        let calls = 0, width = -1;
+        const ro = new ResizeObserver(([entry]) => {
+            if (!(entry instanceof ResizeObserverEntry) || !(entry.contentRect instanceof DOMRectReadOnly) ||
+                !(entry.contentBoxSize[0] instanceof ResizeObserverSize)) throw Error('incorrect resize interfaces');
+            calls++; width = entry.contentRect.width;
+        });
+        ro.observe(p);
+        p.setAttribute('data-wide','');
+        if (calls) throw Error('resize ran during observe');
+    "#).unwrap();
+    page.advance_timers(frame, timeout).unwrap();
+    eval(&mut page, "if (calls !== 1 || width !== 100) throw Error('initial size'); p.removeAttribute('data-wide')").unwrap();
+    page.advance_timers(frame, timeout).unwrap();
+    eval(&mut page, "if (calls !== 2 || width === 100) throw Error('stale matching rule'); p.style.width = '200px'; p.setAttribute('data-log', 'x')").unwrap();
+    page.advance_timers(frame, timeout).unwrap();
+    eval(&mut page, "if (calls !== 3 || width !== 200) throw Error('metadata hid pending style change'); ro.disconnect()").unwrap();
 }

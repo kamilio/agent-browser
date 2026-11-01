@@ -1999,9 +1999,8 @@ fn suite_17_focus_events_abort_signal_request_submit_and_native_select_conforman
 </body>
 </html>"#;
     let mut page = PageRuntime::from_html(test_limits(), html, "https://example.test/", None).expect("init page");
-    let out = page
-        .evaluate_to_string(
-            r#"(() => {
+    page.evaluate(
+            r#"
                 const events = [];
                 const ac = new AbortController();
                 document.addEventListener("focusin", (e) => {
@@ -2017,6 +2016,13 @@ fn suite_17_focus_events_abort_signal_request_submit_and_native_select_conforman
                 menu.focus();
                 menu.disabled = true;
                 const activeAfterDisable = document.activeElement ? document.activeElement.tagName : "NONE";
+                if (activeAfterDisable !== "BUTTON") throw Error("focus changed before rendering");
+            "#, "disable.js", Duration::from_secs(5),
+        ).expect("disable focused button");
+    page.advance_timers(Duration::from_millis(16), Duration::from_secs(5))
+        .unwrap();
+    let out = page.evaluate_to_string(r#"(() => {
+                if (document.activeElement !== document.body) throw Error("disabled control retained focus");
                 ac.abort();
                 addr.focus(); // Should NOT record into events because ac was aborted!
 
@@ -2075,7 +2081,7 @@ fn suite_17_focus_events_abort_signal_request_submit_and_native_select_conforman
 
     assert_eq!(
         out,
-        r#"{"hasFocus":true,"events":["in:address<-null","out:address->menu:dis=false","in:menu<-address","out:menu->null:dis=true"],"activeAfterDisable":"BODY","submittedCount":2,"firstSubmitter":"none","secondSubmitter":"go","initialSelectedIdx":1,"optLabels":["0:Disabled first:","1:Alpha:","2:Bravo Custom:More destinations"],"labelText":"Choose destination","isOpenAfterLabelClick":true,"isOpenAfterBlur":false,"modalFocusId":"dismiss-dialog","dlCount":1}"#
+        r#"{"hasFocus":true,"events":["in:address<-null","out:address->menu:dis=false","in:menu<-address","out:menu->null:dis=true"],"activeAfterDisable":"BUTTON","submittedCount":2,"firstSubmitter":"none","secondSubmitter":"go","initialSelectedIdx":1,"optLabels":["0:Disabled first:","1:Alpha:","2:Bravo Custom:More destinations"],"labelText":"Choose destination","isOpenAfterLabelClick":true,"isOpenAfterBlur":false,"modalFocusId":"dismiss-dialog","dlCount":1}"#
     );
 }
 

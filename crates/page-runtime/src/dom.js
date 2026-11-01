@@ -2375,17 +2375,10 @@
         get disabled() { return host.getControlFlag(this[ID], 'disabled'); }
         set disabled(v) {
             if (v) {
-                const wasFocused = document.activeElement === this;
                 this.setAttribute('disabled', '');
-                if (wasFocused) {
-                    if (this.localName === 'select' && this.hasAttribute('open')) {
-                        this.removeAttribute('open');
-                        delete this._highlightedIndex;
-                    }
-                    host.setControlFlag(this[ID], 'blur', false);
-                    const trusted = Boolean(globalThis.__trustedInputDepth > 0);
-                    this.dispatchEvent(new FocusEvent('focusout', { bubbles: true, cancelable: false, relatedTarget: null, __trusted: trusted }));
-                    this.dispatchEvent(new FocusEvent('blur', { bubbles: false, cancelable: false, relatedTarget: null, __trusted: trusted }));
+                if (this.localName === 'select' && this.hasAttribute('open')) {
+                    this.removeAttribute('open');
+                    delete this._highlightedIndex;
                 }
             } else {
                 this.removeAttribute('disabled');

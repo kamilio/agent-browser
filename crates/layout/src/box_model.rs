@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use agent_browser_dom::{DocumentTree, NodeId, NodeKind};
 
 use crate::flex_layout::{IntrinsicWidths, measure_intrinsic_widths, resolve_rows, wraps};
-use crate::style::{ComputedStyle, Display, FlexDirection, Position, compute_styles_with_viewport};
+use crate::style::{ComputedStyle, Display, FlexDirection, Position, compute_layout_styles};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
@@ -42,6 +42,7 @@ pub struct LayoutTree {
     pub viewport_height: f32,
     pub styles: BTreeMap<NodeId, ComputedStyle>,
     pub boxes: BTreeMap<NodeId, Rect>,
+    data_dependencies: std::collections::BTreeSet<String>,
     paint_order: Vec<NodeId>,
     untranslated_boxes: BTreeMap<NodeId, Rect>,
 }
@@ -75,7 +76,8 @@ fn shift_subtree(
 
 impl LayoutTree {
     pub fn compute(tree: &DocumentTree, viewport_width: f32, viewport_height: f32) -> Self {
-        let styles = compute_styles_with_viewport(tree, viewport_width, viewport_height);
+        let (styles, data_dependencies) =
+            compute_layout_styles(tree, viewport_width, viewport_height);
         let intrinsic = measure_intrinsic_widths(tree, &styles);
         let mut boxes = BTreeMap::new();
         let mut paint_order = Vec::new();
@@ -146,7 +148,21 @@ impl LayoutTree {
             boxes,
             paint_order,
             untranslated_boxes,
+            data_dependencies,
         }
+    }
+
+    pub fn ignores_attribute_write(&self, name: &str) -> bool {
+        name.starts_with("data-")
+            && !name.bytes().any(|c| c.is_ascii_uppercase())
+            && !self.data_dependencies.contains(name)
+            && ![
+                "data-natural-width",
+                "data-natural-height",
+                "data-touch-emulation",
+            ]
+            .iter()
+            .any(|key| name.eq_ignore_ascii_case(key))
     }
 
     pub fn style_of(&self, node_id: NodeId) -> Option<&ComputedStyle> {

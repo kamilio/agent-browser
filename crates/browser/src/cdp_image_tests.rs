@@ -99,3 +99,33 @@ fn unsupported_capture_format_is_an_error_instead_of_mislabeled_png() {
     assert!(frames[0].contains(r#""error":{"code":-32602"#));
     assert!(!frames[0].contains("data"));
 }
+
+#[test]
+fn changing_viewport_scale_updates_device_pixel_observations_during_rendering() {
+    let mut state = fixture();
+    rpc(
+        &mut state,
+        "Emulation.setDeviceMetricsOverride",
+        r#"{"width":200,"height":150,"deviceScaleFactor":2}"#,
+    );
+    let page = &mut state.targets.get_mut("page-1").unwrap().session;
+    page.evaluate("const p = document.body.appendChild(document.createElement('div')); p.style.width='12px'; p.style.height='10px'; const pixels=[], content=[]; new ResizeObserver(([e])=>pixels.push(e.devicePixelContentBoxSize[0].inlineSize)).observe(p,{box:'device-pixel-content-box'}); new ResizeObserver(([e])=>content.push(e.contentRect.width)).observe(p);").unwrap();
+    page.advance_timers(16).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("pixels.join() + '/' + content.join()")
+            .unwrap(),
+        "24/12"
+    );
+    rpc(
+        &mut state,
+        "Emulation.setDeviceMetricsOverride",
+        r#"{"width":200,"height":150,"deviceScaleFactor":3}"#,
+    );
+    let page = &mut state.targets.get_mut("page-1").unwrap().session;
+    page.advance_timers(16).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("pixels.join() + '/' + content.join()")
+            .unwrap(),
+        "24,36/12"
+    );
+}

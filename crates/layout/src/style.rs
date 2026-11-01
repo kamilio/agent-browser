@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use crate::StyleProperties;
 
 use agent_browser_dom::selectors::selector_specificity;
@@ -533,12 +533,68 @@ pub fn compute_styles_with_viewport(
     viewport_w: f32,
     viewport_h: f32,
 ) -> BTreeMap<NodeId, ComputedStyle> {
+    compute_layout_styles(tree, viewport_w, viewport_h).0
+}
+
+pub(crate) fn compute_layout_styles(
+    tree: &DocumentTree,
+    viewport_w: f32,
+    viewport_h: f32,
+) -> (BTreeMap<NodeId, ComputedStyle>, BTreeSet<String>) {
     let rules = collect_stylesheet_rules(tree, viewport_w, viewport_h);
+    let mut metadata = BTreeSet::new();
+    for rule in &rules {
+        if rule.selector.contains('[')
+            && let Ok(selectors) = agent_browser_dom::selectors::parse_selector_list(&rule.selector)
+        {
+            for selector in &selectors {
+                collect_data_dependencies(selector, &mut metadata);
+            }
+        }
+    }
     let index = StylesheetIndex::build(rules);
     let mut styles = BTreeMap::new();
     let root = tree.root();
     compute_node_style_recursive(tree, root, None, &index, viewport_w, viewport_h, &mut styles);
-    styles
+    (styles, metadata)
+}
+
+// Attribute dependencies include selectors nested in :has(), :is(), and nth-child(of ...).
+fn collect_data_dependencies(
+    selector: &agent_browser_dom::selectors::ComplexSelector,
+    names: &mut BTreeSet<String>,
+) {
+    use agent_browser_dom::selectors::SimpleSelector::*;
+    for (_, compound) in &selector.parts {
+        for simple in &compound.simples {
+            match simple {
+                Attribute { name, .. }
+                    if name
+                        .get(..5)
+                        .is_some_and(|s| s.eq_ignore_ascii_case("data-")) =>
+                {
+                    names.insert(name.to_ascii_lowercase());
+                }
+                Is(list)
+                | Where(list)
+                | Not(list)
+                | Nth {
+                    of_selectors: Some(list),
+                    ..
+                } => {
+                    for s in list {
+                        collect_data_dependencies(s, names);
+                    }
+                }
+                Has(list) => {
+                    for r in list {
+                        collect_data_dependencies(&r.selector, names);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 /// Parsed author rules affecting focus. DOM edits can change selector matches

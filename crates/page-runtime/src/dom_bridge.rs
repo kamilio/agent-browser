@@ -290,7 +290,9 @@ pub struct DomState {
     pub now_ms: u64,
     focus_styles: agent_browser_layout::style::FocusStyles,
     focus_checked_revision: Option<u64>,
-    focus_frame_due: Option<(u64, u64)>,
+    resize_delivery: Option<rquickjs::Persistent<Function<'static>>>,
+    resize_revision: Option<u64>,
+    render_frame_due: Option<(u64, u64)>,
     pub next_timer_id: u64,
     pub max_timers: usize,
     pub timer_queue: BTreeMap<(u64, u64), ScheduledTimer>,
@@ -488,7 +490,9 @@ impl DomState {
             now_ms: 0,
             focus_styles: Default::default(),
             focus_checked_revision: None,
-            focus_frame_due: None,
+            resize_delivery: None,
+            resize_revision: None,
+            render_frame_due: None,
             next_timer_id: 1,
             max_timers: 1024,
             timer_queue: BTreeMap::new(),
@@ -504,6 +508,22 @@ impl DomState {
             navigation_history_cursor: 0,
             navigation_history_revision: 0,
             navigation_history_truncates_forward: false,
+        }
+    }
+
+    fn attribute_written(&mut self, previous: u64, name: &str) {
+        if let Some((revision, width, height, layout)) = &mut self.cached_layout
+            && *revision == previous
+            && layout.ignores_attribute_write(name)
+        {
+            let current = self.tree.revision();
+            *revision = current;
+            if self.resize_revision == Some(previous)
+                && *width == self.viewport_width.to_bits()
+                && *height == self.viewport_height.to_bits()
+            {
+                self.resize_revision = Some(current);
+            }
         }
     }
 
@@ -528,6 +548,7 @@ impl DomState {
 
     pub fn close(&mut self) {
         self.async_fetch.close();
+        self.resize_delivery = None;
         self.range_text_check = None;
         self.focus_styles = Default::default();
         self.events.close();
@@ -894,20 +915,19 @@ impl DomState {
 
     /// Finish a rendering opportunity after callbacks at its deadline, including
     /// when the document did not request an animation frame.
-    pub(super) fn focus_fixup(&mut self, target_ms: u64) -> Result<Option<NodeId>, DomError> {
+    pub(super) fn rendering_due(&mut self, target_ms: u64) -> bool {
         let revision = self.tree.revision();
-        let dirty = self
-            .tree
-            .focused_element()
-            .filter(|_| self.focus_checked_revision != Some(revision));
-        let (due, cutoff) = match self.focus_frame_due {
+        let dirty = (self.tree.focused_element().is_some()
+            && self.focus_checked_revision != Some(revision))
+            || (self.resize_delivery.is_some() && self.resize_revision != Some(revision));
+        let (due, cutoff) = match self.render_frame_due {
             Some(frame) => frame,
-            None if dirty.is_some() => {
+            None if dirty => {
                 let frame = (self.next_animation_frame(), u64::MAX);
-                self.focus_frame_due = Some(frame);
+                self.render_frame_due = Some(frame);
                 frame
             }
-            None => return Ok(None),
+            None => return false,
         };
         if due > target_ms
             || self
@@ -915,15 +935,50 @@ impl DomState {
                 .first_key_value()
                 .is_some_and(|(&key, _)| key <= (due, cutoff))
         {
+            return false;
+        }
+        self.render_frame_due = None;
+        if !dirty {
+            return false;
+        }
+        self.now_ms = self.now_ms.max(due);
+        true
+    }
+
+    pub(super) fn take_resize_delivery(
+        &mut self,
+    ) -> Option<rquickjs::Persistent<Function<'static>>> {
+        let revision = self.tree.revision();
+        if self.resize_revision == Some(revision) {
+            return None;
+        }
+        self.resize_revision = Some(revision);
+        self.resize_delivery.clone()
+    }
+
+    pub(super) fn focus_fixup(&mut self) -> Result<Option<NodeId>, DomError> {
+        let revision = self.tree.revision();
+        let Some(id) = self.tree.focused_element() else {
+            return Ok(None);
+        };
+        if self.focus_checked_revision == Some(revision) {
             return Ok(None);
         }
-        self.focus_frame_due = None;
-        let Some(id) = dirty else { return Ok(None) };
-        self.now_ms = self.now_ms.max(due);
         self.focus_checked_revision = Some(revision);
         let connected = self.tree.is_connected(id);
         if connected
             && !self.tree.is_disabled(id)
+            && self.tree.get(id).is_ok_and(|node| {
+                node.has_attribute("tabindex")
+                    || self.tree.is_content_editable(id)
+                    || match node.tag_name.as_str() {
+                        "a" | "area" => node.has_attribute("href"),
+                        "input" | "button" | "select" | "textarea" | "iframe" | "object"
+                        | "summary" | "dialog" | "body" => true,
+                        "audio" | "video" => node.has_attribute("controls"),
+                        _ => false,
+                    }
+            })
             && self.focus_styles.is_rendered(
                 &self.tree,
                 id,
@@ -950,12 +1005,12 @@ impl DomState {
         self.now_ms = timer.due_ms;
         if timer.is_raf
             && !self
-                .focus_frame_due
+                .render_frame_due
                 .is_some_and(|(due, cutoff)| due == self.now_ms && cutoff != u64::MAX)
         {
             // Callbacks already queued for this frame precede fixup. A task
             // posted by a callback (including a zero-delay timer) follows it.
-            self.focus_frame_due = Some((self.now_ms, self.next_timer_id - 1));
+            self.render_frame_due = Some((self.now_ms, self.next_timer_id - 1));
         }
 
         if let Some(interval) = timer.interval_ms {
@@ -3407,6 +3462,7 @@ pub fn install_dom_bindings<'js>(
                     let name = name.to_cstring()?;
                     let name = std::str::from_utf8(js_string_bytes(&name))?;
                     let mut dom = st.borrow_mut();
+                    let previous = dom.tree.revision();
                     set_js_attribute(
                         &ctx,
                         &mut dom.tree,
@@ -3416,6 +3472,7 @@ pub fn install_dom_bindings<'js>(
                         value,
                         false,
                     )?;
+                    dom.attribute_written(previous, name);
                     // Ordinary attributes finish in the tree. Only handlers and source
                     // attributes need JS steps after the write.
                     let reaction = name.as_bytes().get(..2).is_some_and(|p| p.eq_ignore_ascii_case(b"on"))
@@ -3435,11 +3492,16 @@ pub fn install_dom_bindings<'js>(
             Function::new(
                 ctx.clone(),
                 move |ctx: Ctx<'_>, id: i64, name: String| -> JsResult<()> {
-                    st.borrow_mut()
+                    let mut dom = st.borrow_mut();
+                    let previous = dom.tree.revision();
+                    if dom
                         .tree
                         .remove_attribute(NodeId(id as u64), &name)
-                        .map(|_| ())
-                        .map_err(|e| throw_dom_err(&ctx, e))
+                        .map_err(|e| throw_dom_err(&ctx, e))?
+                    {
+                        dom.attribute_written(previous, &name);
+                    }
+                    Ok(())
                 },
             )?,
         )?;
@@ -5441,6 +5503,81 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
+            "setResizeDelivery",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'js>, callback: Option<Function<'js>>| {
+                    let mut dom = st.borrow_mut();
+                    dom.resize_delivery = callback.map(|f| rquickjs::Persistent::save(&ctx, f));
+                    dom.resize_revision = None;
+                },
+            )?,
+        )?;
+        let st = state.clone();
+        host.set(
+            "resizeBox",
+            Function::new(ctx.clone(), move |id: u64| {
+                let mut dom = st.borrow_mut();
+                let id = NodeId(id);
+                let depth = dom.tree.depth_of(id) as f64 + 1.;
+                let replaced = dom.tree.get(id).is_ok_and(|n| {
+                    matches!(
+                        n.tag_name.as_str(),
+                        "img"
+                            | "svg"
+                            | "canvas"
+                            | "video"
+                            | "audio"
+                            | "input"
+                            | "select"
+                            | "textarea"
+                            | "button"
+                            | "iframe"
+                            | "object"
+                            | "embed"
+                    )
+                });
+                let layout = dom.layout();
+                let mut sizes = [0.; 8];
+                sizes[7] = depth;
+                if let Some(s) = layout.styles.get(&id)
+                    && s.display != agent_browser_layout::Display::None
+                    && (s.display != agent_browser_layout::Display::Inline || replaced)
+                {
+                    let r = layout.untranslated_rect_of(id);
+                    sizes[0] = s.padding.left as f64;
+                    sizes[1] = s.padding.top as f64;
+                    sizes[2] = (r.width
+                        - s.padding.left
+                        - s.padding.right
+                        - s.border.left
+                        - s.border.right)
+                        .max(0.) as f64;
+                    sizes[3] = (r.height
+                        - s.padding.top
+                        - s.padding.bottom
+                        - s.border.top
+                        - s.border.bottom)
+                        .max(0.) as f64;
+                    sizes[4] = r.width as f64;
+                    sizes[5] = r.height as f64;
+                    sizes[6] = if s
+                        .properties
+                        .get("writing-mode")
+                        .is_some_and(|v| v.starts_with("vertical") || v.starts_with("sideways"))
+                    {
+                        1.
+                    } else {
+                        0.
+                    };
+                }
+                sizes.to_vec()
+            })?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
             "getBoxRect",
             Function::new(
                 ctx.clone(),
@@ -5516,6 +5653,7 @@ pub fn install_dom_bindings<'js>(
                 ctx.clone(),
                 move |_ctx: Ctx<'_>, w: f64, h: f64| -> JsResult<()> {
                     let mut dom = st.borrow_mut();
+                    dom.resize_revision = None;
                     dom.focus_checked_revision = None;
                     if w > 0.0 {
                         dom.viewport_width = w as f32;
