@@ -520,7 +520,9 @@
         // An unwrapped target has no assigned handler. Without an attribute or a
         // capture listener, its non-bubbling event cannot be observed.
         if (noListeners && !bubbles && id && !nodeCache.has(id) && !host.hasAttr(id, 'on' + type)) return null;
-        const event = new Event(type, { bubbles, cancelable });
+        const event = type === 'blur' || type === 'focusout'
+            ? new FocusEvent(type, { bubbles, cancelable, composed: true })
+            : new Event(type, { bubbles, cancelable });
         const st = event[EV_STATE];
         st.path = rawPath.map(resolveTargetObject);
         st.target = st.path[0];

@@ -440,6 +440,54 @@ fn extract_rightmost_key(selector: &str) -> (Option<String>, Option<String>, Opt
 }
 
 impl StylesheetIndex {
+    fn matching_declarations(
+        &self,
+        tree: &DocumentTree,
+        node: &agent_browser_dom::DocumentNode,
+        tag: &str,
+    ) -> impl Iterator<Item = &(String, String, bool)> {
+        let mut candidate_indices: Vec<usize> = Vec::with_capacity(32);
+        candidate_indices.extend_from_slice(&self.universal);
+        if let Some(tag_rules) = self.by_tag.get(tag) {
+            candidate_indices.extend_from_slice(tag_rules);
+        }
+        if let Some(id_attr) = node.get_attribute("id") {
+            let id_trimmed = id_attr.trim();
+            if let Some(id_rules) = self.by_id.get(id_trimmed) {
+                candidate_indices.extend_from_slice(id_rules);
+            }
+        }
+        if let Some(class_attr) = node.get_attribute("class") {
+            for cls in class_attr.split_whitespace() {
+                if let Some(cls_rules) = self.by_class.get(cls) {
+                    candidate_indices.extend_from_slice(cls_rules);
+                }
+            }
+        }
+        candidate_indices.sort_unstable();
+        candidate_indices.dedup();
+
+        // Layer order precedes specificity, and reverses for !important.
+        let mut matched = Vec::new();
+        for rule_idx in candidate_indices {
+            let rule = &self.rules[rule_idx];
+            if DocumentQueries::matches(tree, node.id, &rule.selector).unwrap_or(false) {
+                for decl in &rule.declarations {
+                    matched.push((rule.specificity, rule.order, decl, &rule.layer_order));
+                }
+            }
+        }
+        matched.sort_by(|a, b| {
+            a.2.2
+                .cmp(&b.2.2)
+                .then_with(|| if a.2.2 { b.3.cmp(a.3) } else { a.3.cmp(b.3) })
+                .then_with(|| a.0.cmp(&b.0))
+                .then_with(|| a.1.cmp(&b.1))
+        });
+
+        matched.into_iter().map(|entry| entry.2)
+    }
+
     fn build(rules: Vec<CssRule>) -> Self {
         let mut index = Self {
             rules,
@@ -478,48 +526,172 @@ pub fn compute_styles_with_viewport(
     styles
 }
 
-fn collect_stylesheet_rules(tree: &DocumentTree, viewport_w: f32, viewport_h: f32) -> Vec<CssRule> {
-    let mut rules = Vec::new();
-    let mut order = StylesheetOrder::default();
-    let style_ids =
-        DocumentQueries::get_elements_by_tag_name(tree, tree.root(), "style").unwrap_or_default();
-    for id in style_ids {
-        let mut inside_noscript = false;
-        let mut p = tree.get(id).ok().and_then(|n| n.parent);
-        while let Some(pid) = p {
-            if let Ok(pn) = tree.get(pid) {
-                if pn.tag_name.eq_ignore_ascii_case("noscript") {
-                    inside_noscript = true;
-                    break;
-                }
-                p = pn.parent;
-            } else {
-                break;
+/// Parsed author rules affecting focus. DOM edits can change selector matches
+/// every frame without changing the stylesheets themselves.
+#[derive(Default)]
+pub struct FocusStyles {
+    sources: Vec<String>,
+    media: (u32, u32, bool),
+    index: StylesheetIndex,
+}
+
+impl FocusStyles {
+    pub fn is_rendered(
+        &mut self,
+        tree: &DocumentTree,
+        id: NodeId,
+        width: f32,
+        height: f32,
+    ) -> bool {
+        let media = (width.to_bits(), height.to_bits(), coarse_pointer(tree));
+        let sheets: Vec<_> = stylesheet_texts(tree).collect();
+        if self.media != media
+            || !sheets
+                .iter()
+                .map(|s| s.as_ref())
+                .eq(self.sources.iter().map(String::as_str))
+        {
+            let mut rules =
+                parse_document_sheets(sheets.iter().map(|s| s.as_ref()), width, height, media.2);
+            rules.retain(|rule| {
+                rule.declarations
+                    .iter()
+                    .any(|(name, _, _)| matches!(name.as_str(), "display" | "visibility"))
+            });
+            self.index = StylesheetIndex::build(rules);
+            self.sources = sheets.into_iter().map(|s| s.into_owned()).collect();
+            self.media = media;
+        }
+        rendered_for_focus(tree, id, width, height, &self.index)
+    }
+}
+
+// Reader-view heuristics (such as hiding aria-hidden decorations) do not affect DOM focus.
+fn rendered_for_focus(
+    tree: &DocumentTree,
+    id: NodeId,
+    width: f32,
+    height: f32,
+    index: &StylesheetIndex,
+) -> bool {
+    let mut ancestors = Vec::new();
+    let mut current = Some(id);
+    while let Some(n) = current {
+        let Ok(node) = tree.get(n) else { return false };
+        if node.kind == NodeKind::Element {
+            ancestors.push(n);
+        }
+        current = node.parent;
+    }
+    let mut inherited = None;
+    for n in ancestors.into_iter().rev() {
+        let node = tree.get(n).unwrap();
+        let tag = node.tag_name.as_str();
+        let mut style = default_style_for_tag(tag, inherited.as_ref());
+        if node.is_html_element()
+            && (node.has_attribute("hidden")
+                || (tag == "dialog" && !node.has_attribute("open"))
+                || (tag == "input"
+                    && node
+                        .get_attribute("type")
+                        .is_some_and(|t| t.eq_ignore_ascii_case("hidden"))))
+        {
+            style.display = Display::None;
+        }
+        let mut important_display = false;
+        let mut important_visibility = false;
+        for (name, value, important) in index.matching_declarations(tree, node, tag) {
+            match name.as_str() {
+                "display" => important_display |= important,
+                "visibility" => important_visibility |= important,
+                _ => continue,
             }
-        }
-        if inside_noscript {
-            continue;
-        }
-        let coarse_pointer = tree
-            .document_element()
-            .ok()
-            .flatten()
-            .and_then(|doc_el| tree.get_attribute(doc_el, "data-touch-emulation").ok().flatten())
-            .as_deref()
-            == Some("true");
-        if let Ok(css_text) = tree.text_content(id) {
-            parse_stylesheet_with_pointer(
-                &css_text,
-                &mut order,
-                &mut rules,
-                viewport_w,
-                viewport_h,
-                coarse_pointer,
-                &[],
+            apply_declaration_with_viewport(
+                &mut style,
+                inherited.as_ref(),
+                name,
+                value,
+                width,
+                height,
             );
         }
+        if let Some(inline) = node.get_attribute("style") {
+            for (name, value, important) in parse_declarations(inline) {
+                if (name == "display" && (!important_display || important))
+                    || (name == "visibility" && (!important_visibility || important))
+                {
+                    apply_declaration_with_viewport(
+                        &mut style,
+                        inherited.as_ref(),
+                        &name,
+                        &value,
+                        width,
+                        height,
+                    );
+                }
+            }
+        }
+        if style.display == Display::None {
+            return false;
+        }
+        inherited = Some(style);
+    }
+    inherited.is_some_and(|style| style.visibility == Visibility::Visible)
+}
+
+fn stylesheet_texts(tree: &DocumentTree) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
+    tree.document_style_elements().into_iter().filter_map(|id| {
+        let style = tree.get(id).ok()?;
+        let mut p = style.parent;
+        while let Some(parent) = p {
+            let node = tree.get(parent).ok()?;
+            if node.tag_name.eq_ignore_ascii_case("noscript") {
+                return None;
+            }
+            p = node.parent;
+        }
+        if let [child] = style.children.as_slice()
+            && let Ok(text) = tree.get(*child)
+            && text.kind.is_text()
+        {
+            return Some(std::borrow::Cow::Borrowed(text.data.as_str()));
+        }
+        tree.text_content(id).ok().map(std::borrow::Cow::Owned)
+    })
+}
+
+fn coarse_pointer(tree: &DocumentTree) -> bool {
+    tree.document_element()
+        .ok()
+        .flatten()
+        .and_then(|id| tree.get(id).ok()?.get_attribute("data-touch-emulation"))
+        == Some("true")
+}
+
+fn parse_document_sheets<S: AsRef<str>>(
+    sheets: impl Iterator<Item = S>,
+    width: f32,
+    height: f32,
+    coarse: bool,
+) -> Vec<CssRule> {
+    let mut rules = Vec::new();
+    let mut order = StylesheetOrder::default();
+    for sheet in sheets {
+        parse_stylesheet_with_pointer(
+            sheet.as_ref(),
+            &mut order,
+            &mut rules,
+            width,
+            height,
+            coarse,
+            &[],
+        );
     }
     rules
+}
+
+fn collect_stylesheet_rules(tree: &DocumentTree, width: f32, height: f32) -> Vec<CssRule> {
+    parse_document_sheets(stylesheet_texts(tree), width, height, coarse_pointer(tree))
 }
 
 fn split_top_level_commas(input: &str) -> Vec<&str> {
@@ -1003,49 +1175,9 @@ fn compute_node_style_recursive(
             }
         }
 
-        let mut candidate_indices: Vec<usize> = Vec::with_capacity(32);
-        candidate_indices.extend_from_slice(&index.universal);
-        if let Some(tag_rules) = index.by_tag.get(&tag) {
-            candidate_indices.extend_from_slice(tag_rules);
-        }
-        if let Some(id_attr) = node.get_attribute("id") {
-            let id_trimmed = id_attr.trim();
-            if let Some(id_rules) = index.by_id.get(id_trimmed) {
-                candidate_indices.extend_from_slice(id_rules);
-            }
-        }
-        if let Some(class_attr) = node.get_attribute("class") {
-            for cls in class_attr.split_whitespace() {
-                if let Some(cls_rules) = index.by_class.get(cls) {
-                    candidate_indices.extend_from_slice(cls_rules);
-                }
-            }
-        }
-        candidate_indices.sort_unstable();
-        candidate_indices.dedup();
-
-        // Layer order precedes specificity, and reverses for !important.
-        let mut matched = Vec::new();
-        for rule_idx in candidate_indices {
-            let rule = &index.rules[rule_idx];
-            if DocumentQueries::matches(tree, node_id, &rule.selector).unwrap_or(false) {
-                for decl in &rule.declarations {
-                    matched.push((rule.specificity, rule.order, decl, &rule.layer_order));
-                }
-            }
-        }
-        matched.sort_by(|a, b| {
-            a.2.2
-                .cmp(&b.2.2)
-                .then_with(|| {
-                    if a.2.2 { b.3.cmp(a.3) } else { a.3.cmp(b.3) }
-                })
-                .then_with(|| a.0.cmp(&b.0))
-                .then_with(|| a.1.cmp(&b.1))
-        });
-
+        let matched = index.matching_declarations(tree, node, &tag);
         let mut important_props = std::collections::BTreeSet::new();
-        for (_, _, (prop, val, important), _) in matched {
+        for (prop, val, important) in matched {
             if *important {
                 important_props.insert(prop.clone());
             }

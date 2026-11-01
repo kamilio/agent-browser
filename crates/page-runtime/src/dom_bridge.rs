@@ -288,6 +288,9 @@ pub struct DomState {
     pub session_storage: BTreeMap<String, String>,
     pub storage_quota_code_units: usize,
     pub now_ms: u64,
+    focus_styles: agent_browser_layout::style::FocusStyles,
+    focus_checked_revision: Option<u64>,
+    focus_frame_due: Option<(u64, u64)>,
     pub next_timer_id: u64,
     pub max_timers: usize,
     pub timer_queue: BTreeMap<(u64, u64), ScheduledTimer>,
@@ -483,6 +486,9 @@ impl DomState {
             session_storage: BTreeMap::new(),
             storage_quota_code_units: 65_536,
             now_ms: 0,
+            focus_styles: Default::default(),
+            focus_checked_revision: None,
+            focus_frame_due: None,
             next_timer_id: 1,
             max_timers: 1024,
             timer_queue: BTreeMap::new(),
@@ -523,6 +529,7 @@ impl DomState {
     pub fn close(&mut self) {
         self.async_fetch.close();
         self.range_text_check = None;
+        self.focus_styles = Default::default();
         self.events.close();
         self.tree.close();
         self.cookies.clear();
@@ -847,6 +854,10 @@ impl DomState {
         id
     }
 
+    fn next_animation_frame(&self) -> u64 {
+        self.now_ms.saturating_add(16 - self.now_ms % 16)
+    }
+
     fn enqueue_task(
         &mut self,
         delay_ms: u64,
@@ -854,7 +865,11 @@ impl DomState {
         is_raf: bool,
     ) -> (u64, u64) {
         let id = self.allocate_task_id();
-        let due_ms = self.now_ms.saturating_add(delay_ms);
+        let due_ms = if is_raf {
+            self.next_animation_frame()
+        } else {
+            self.now_ms.saturating_add(delay_ms)
+        };
         let key = (due_ms, id);
         self.timer_queue.insert(
             key,
@@ -877,6 +892,51 @@ impl DomState {
         }
     }
 
+    /// Finish a rendering opportunity after callbacks at its deadline, including
+    /// when the document did not request an animation frame.
+    pub(super) fn focus_fixup(&mut self, target_ms: u64) -> Result<Option<NodeId>, DomError> {
+        let revision = self.tree.revision();
+        let dirty = self
+            .tree
+            .focused_element()
+            .filter(|_| self.focus_checked_revision != Some(revision));
+        let (due, cutoff) = match self.focus_frame_due {
+            Some(frame) => frame,
+            None if dirty.is_some() => {
+                let frame = (self.next_animation_frame(), u64::MAX);
+                self.focus_frame_due = Some(frame);
+                frame
+            }
+            None => return Ok(None),
+        };
+        if due > target_ms
+            || self
+                .timer_queue
+                .first_key_value()
+                .is_some_and(|(&key, _)| key <= (due, cutoff))
+        {
+            return Ok(None);
+        }
+        self.focus_frame_due = None;
+        let Some(id) = dirty else { return Ok(None) };
+        self.now_ms = self.now_ms.max(due);
+        self.focus_checked_revision = Some(revision);
+        let connected = self.tree.is_connected(id);
+        if connected
+            && !self.tree.is_disabled(id)
+            && self.focus_styles.is_rendered(
+                &self.tree,
+                id,
+                self.viewport_width,
+                self.viewport_height,
+            )
+        {
+            return Ok(None);
+        }
+        self.tree.set_active_element(None)?;
+        Ok(connected.then_some(id))
+    }
+
     pub fn pop_next_due_timer(&mut self, target_ms: u64) -> Option<ScheduledTimer> {
         let first = self.timer_queue.first_entry()?;
         if first.key().0 > target_ms {
@@ -888,6 +948,16 @@ impl DomState {
         // at the current time, not at an old deadline that starves later timers.
         timer.due_ms = self.now_ms.max(timer.due_ms);
         self.now_ms = timer.due_ms;
+        if timer.is_raf
+            && !self
+                .focus_frame_due
+                .is_some_and(|(due, cutoff)| due == self.now_ms && cutoff != u64::MAX)
+        {
+            // Callbacks already queued for this frame precede fixup. A task
+            // posted by a callback (including a zero-delay timer) follows it.
+            self.focus_frame_due = Some((self.now_ms, self.next_timer_id - 1));
+        }
+
         if let Some(interval) = timer.interval_ms {
             let step = interval.max(1);
             let mut next_due = self.now_ms.saturating_add(step);
@@ -5446,6 +5516,7 @@ pub fn install_dom_bindings<'js>(
                 ctx.clone(),
                 move |_ctx: Ctx<'_>, w: f64, h: f64| -> JsResult<()> {
                     let mut dom = st.borrow_mut();
+                    dom.focus_checked_revision = None;
                     if w > 0.0 {
                         dom.viewport_width = w as f32;
                     }

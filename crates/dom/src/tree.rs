@@ -481,6 +481,7 @@ pub struct DocumentTree {
     unpaired_attributes: BTreeMap<NodeId, Vec<(usize, Vec<u16>)>>,
     observed_attribute_lists: BTreeMap<NodeId, ObservedAttributes>,
     html_bases: Vec<NodeId>,
+    style_nodes: Vec<NodeId>,
     text_code_units: usize,
     revision: u64,
     active_element: Option<NodeId>,
@@ -579,6 +580,7 @@ impl DocumentTree {
             iterators: Vec::new(),
             observed_attribute_lists: BTreeMap::new(),
             html_bases: Vec::new(),
+            style_nodes: Vec::new(),
             text_code_units: 0,
             revision: 0,
             active_element: None,
@@ -617,6 +619,31 @@ impl DocumentTree {
     /// The first connected HTML base with an href, in tree order.
     pub fn first_base_href(&self) -> Option<&str> {
         self.first_base_href_in(self.root)
+    }
+
+    pub fn document_style_elements(&self) -> Vec<NodeId> {
+        let mut ids: Vec<_> = self
+            .style_nodes
+            .iter()
+            .copied()
+            .filter(|&id| {
+                self.get(id).is_ok_and(|n| n.qualified_name() == "style")
+                    && self.contains(self.root, id)
+            })
+            .collect();
+        ids.sort_unstable_by(|&a, &b| {
+            if a == b {
+                std::cmp::Ordering::Equal
+            } else if crate::compare_document_position(self, a, b)
+                & crate::DOCUMENT_POSITION_FOLLOWING
+                != 0
+            {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Greater
+            }
+        });
+        ids
     }
 
     pub fn first_base_href_in(&self, document: NodeId) -> Option<&str> {
@@ -709,6 +736,7 @@ impl DocumentTree {
         self.template_documents.clear();
         self.script_starts.clear();
         self.html_bases.clear();
+        self.style_nodes.clear();
         self.text_code_units = 0;
         self.active_element = None;
         self.hovered_element = None;
@@ -869,6 +897,8 @@ impl DocumentTree {
         };
         if tag_name == "base" && namespace_uri.as_deref() == Some(HTML_NAMESPACE) {
             self.html_bases.push(id);
+        } else if kind == NodeKind::Element && tag_name == "style" {
+            self.style_nodes.push(id);
         }
         let html = if doc == self.root {
             true
@@ -1036,6 +1066,7 @@ impl DocumentTree {
         self.template_documents.extend(parsed.template_documents);
         self.parsed_documents.insert(doc, (parsed.url, parsed.mode));
         self.html_bases.append(&mut parsed.html_bases);
+        self.style_nodes.append(&mut parsed.style_nodes);
         self.script_starts.append(&mut parsed.script_starts);
         self.text_code_units += parsed.text_code_units;
         self.revision += 1;
@@ -2369,7 +2400,11 @@ impl DocumentTree {
                 "Reference is not a child of this parent".into(),
             ));
         }
-        self.insert_or_replace(parent, child, before, false, shadow)?;
+        // Only ordinary removal runs the unfocusing steps.
+        let focused = self.active_element.take();
+        let result = self.insert_or_replace(parent, child, before, false, shadow);
+        self.active_element = focused;
+        result?;
         let mut reactions = Vec::new();
         if connected && !self.custom_elements.is_empty() {
             let mut stack = vec![child];
@@ -2428,6 +2463,10 @@ impl DocumentTree {
             self.check_template_adoption(child_id, doc)?;
         }
         if before_id == Some(child_id) {
+            // Ordinary insertBefore removes the focused subtree even at the same position.
+            if self.clear_focus_in(child_id) {
+                self.revision += 1;
+            }
             // The position is unchanged, but a live iterator observes removal.
             if !self.iterators.is_empty() {
                 self.adjust_iterators_before_removal(child_id);
@@ -2473,6 +2512,7 @@ impl DocumentTree {
                 .parent
                 .replace(parent_id)
             {
+                self.clear_focus_in(inc_id);
                 if !self.parser_form_owners.is_empty() {
                     self.reset_separated_form_owners(inc_id);
                 }
@@ -2518,6 +2558,7 @@ impl DocumentTree {
     fn detach(&mut self, child_id: NodeId) -> Result<Option<NodeId>, DomError> {
         let parent = self.get(child_id)?.parent;
         let radio_states = self.radio_move_states(child_id, None)?;
+        self.clear_focus_in(child_id);
         let mut next = None;
         if parent.is_some() && !self.parser_form_owners.is_empty() {
             self.reset_separated_form_owners(child_id);
@@ -2920,11 +2961,25 @@ impl DocumentTree {
         self.set_text_content(title_el, value)
     }
 
+    fn clear_focus_in(&mut self, subtree: NodeId) -> bool {
+        if self
+            .active_element
+            .is_some_and(|id| self.contains(subtree, id))
+        {
+            self.active_element = None;
+            return true;
+        }
+        false
+    }
+
+    pub fn focused_element(&self) -> Option<NodeId> {
+        self.active_element
+    }
+
     pub fn active_element(&self) -> Result<Option<NodeId>, DomError> {
         self.ensure_open()?;
         if let Some(active) = self.active_element
             && self.is_connected(active)
-            && !self.is_disabled(active)
         {
             return Ok(Some(active));
         }

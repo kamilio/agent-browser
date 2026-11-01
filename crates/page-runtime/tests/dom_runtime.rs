@@ -3491,3 +3491,70 @@ fn autonomous_creation_validates_the_returned_node() {
             throw Error('invalid constructor result upgraded or inspected');
     "#).unwrap();
 }
+
+#[test]
+fn rendering_fixes_focus_after_frame_callbacks_even_without_a_requested_frame() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<div id=p><button id=b>button</button></div>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const seen = [];
+        b.addEventListener('blur', e => seen.push(e instanceof FocusEvent && e.isTrusted && e.relatedTarget === null));
+        document.addEventListener('focusout', e => seen.push(e.target === b && document.activeElement === document.body));
+        b.focus();
+        p.setAttribute('aria-hidden','true');
+        b.style.opacity = '0';
+    "#).unwrap();
+    let frame = Duration::from_millis(16);
+    page.advance_timers(frame, Duration::from_secs(2)).unwrap();
+    eval(&mut page, r#"
+        if (document.activeElement !== b || seen.length) throw Error('transparent content lost focus');
+        requestAnimationFrame(() => {
+            p.hidden = true;
+            setTimeout(() => seen.push(document.activeElement === document.body), 0);
+        });
+        requestAnimationFrame(() => seen.push(document.activeElement === b));
+    "#).unwrap();
+    page.advance_timers(frame, Duration::from_secs(2)).unwrap();
+    eval(
+        &mut page,
+        r#"
+        if (seen.join() !== 'true,true,true,true') throw Error('frame sequence: '+seen);
+        p.hidden = false;
+        b.focus();
+        p.inert = true;
+    "#,
+    )
+    .unwrap();
+    page.advance_timers(frame, Duration::from_secs(2)).unwrap();
+    eval(&mut page, r#"
+        p.inert = false;
+        if (document.activeElement === b || seen.length !== 6) throw Error('focus returned after inert was removed');
+    "#).unwrap();
+}
+
+#[test]
+fn focus_tracks_stylesheet_order_and_text_without_refocusing_revealed_content() {
+    let mut page = PageRuntime::from_html(default_limits(),
+        "<style id=a>button{visibility:hidden}</style><style id=z>button{visibility:visible}</style><button id=b>B</button>",
+        "about:blank", None).unwrap();
+    let frame = Duration::from_millis(16);
+    let timeout = Duration::from_secs(2);
+    eval(&mut page, "b.focus()").unwrap();
+    page.advance_timers(frame, timeout).unwrap();
+    eval(&mut page, "if (document.activeElement !== b) throw Error('wrong initial style'); a.parentNode.moveBefore(z, a);").unwrap();
+    page.advance_timers(frame, timeout).unwrap();
+    eval(&mut page, "if (document.activeElement === b) throw Error('stale sheet order'); a.textContent = 'button{visibility:visible}'; b.focus()").unwrap();
+    page.advance_timers(frame, timeout).unwrap();
+    eval(&mut page, "if (document.activeElement !== b) throw Error('stale sheet text'); a.firstChild.data = 'button{visibility:hidden}';").unwrap();
+    page.advance_timers(frame, timeout).unwrap();
+    eval(
+        &mut page,
+        "a.remove(); if (document.activeElement === b) throw Error('focus came back')",
+    )
+    .unwrap();
+}

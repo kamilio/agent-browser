@@ -2087,6 +2087,12 @@ impl PageRuntime {
                 self.drain_jobs(engine)?;
                 continue;
             }
+            let blurred = dom.borrow_mut().focus_fixup(target_ms)?;
+            if let Some(id) = blurred {
+                self.execute_host_dispatch(EventTargetId::Node(id), "blur", false, false)?;
+                self.execute_host_dispatch(EventTargetId::Node(id), "focusout", true, false)?;
+                continue;
+            }
             let next_timer = {
                 let mut borrow = dom.borrow_mut();
                 if borrow.is_closed() {
