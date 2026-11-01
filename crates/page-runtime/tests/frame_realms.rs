@@ -443,3 +443,82 @@ fn unforgeable_window_getters_use_their_own_realm_and_the_supplied_receiver() {
     )
     .unwrap();
 }
+
+#[test]
+fn inserted_frame_scripts_use_the_owning_document_for_policy_errors_and_current_script() {
+    let mut page = page("<body></body>");
+    page.evaluate(
+        r#"
+        function appendScript(doc, text, nonce) {
+            const s = doc.createElement('script');
+            if (nonce) s.setAttribute('nonce', nonce);
+            s.textContent = text;
+            doc.body.append(s);
+            return s;
+        }
+        const f = document.createElement('iframe');
+        f.srcdoc = '<meta http-equiv="Content-Security-Policy" content="script-src &#39;nonce-abc&#39;"><body><script nonce="abc">window.parser = document.currentScript</script>';
+        document.body.append(f);
+        const w = f.contentWindow, d = w.document, seen = [];
+        if (w.parser !== d.querySelector('script')) throw Error('wrong parser currentScript');
+        w.record = x => seen.push(x);
+        w.nest = () => appendScript(d, 'record(document.currentScript.textContent.startsWith("record(")); throw new Error("child")', 'abc');
+        w.onerror = (message, file, line, column, e) => { seen.push(e instanceof w.Error, file === 'about:srcdoc' && d.currentScript.textContent.includes('throw new Error')); return true; };
+        w.reportError = () => { throw Error('replaced reporter'); };
+        appendScript(d, 'record("blocked script ran")');
+        const code = 'const here=document.currentScript; record(globalThis === window); nest(); record(document.currentScript === here);';
+        w.outer = () => appendScript(d, code, 'abc');
+        appendScript(document, 'const before = document.currentScript; frames[0].outer(); seen.push(before === document.currentScript);');
+        if (d.currentScript !== null || document.currentScript !== null || seen.join() !== 'true,true,true,true,true,true')
+            throw Error(seen.join());
+        appendScript(d, "window.zero = '\0'.charCodeAt(0)", 'abc');
+        if (w.zero !== 0) throw Error('NUL literal did not execute');
+        const failures = [];
+        w.onerror = (m, file, line, col, e) => {
+            failures.push(file === 'about:srcdoc' && line > 0 && (e === 42 || e instanceof w.SyntaxError));
+            return true;
+        };
+        appendScript(d, 'throw 42', 'abc');
+        appendScript(d, 'const =', 'abc');
+        if (failures.join() !== 'true,true') throw Error(failures.join());
+        "#,
+        "frame-insertion.js", TIMEOUT,
+    ).unwrap();
+}
+
+#[test]
+fn inserted_frame_scripts_respect_sandbox_ancestors_and_stale_documents() {
+    let mut page = page("<body></body>");
+    page.evaluate(
+        r#"
+        const seen = [];
+        function frame(doc, sandbox) {
+            const f = doc.createElement('iframe');
+            if (sandbox) f.setAttribute('sandbox', 'allow-same-origin');
+            doc.body.append(f);
+            return f;
+        }
+        function insert(doc, name) {
+            const s = doc.createElement('script');
+            s.textContent = 'top.seenScript(' + JSON.stringify(name) + ')';
+            doc.body.append(s);
+        }
+        window.seenScript = x => seen.push(x);
+        const blocked = frame(document, true);
+        insert(blocked.contentDocument, 'sandbox');
+        insert(frame(blocked.contentDocument).contentDocument, 'sandbox ancestor');
+        const f = frame(document), inner = frame(f.contentDocument);
+        const old = inner.contentDocument;
+        insert(old, 'connected');
+        f.remove();
+        insert(old, 'detached');
+        document.body.append(f);
+        insert(old, 'stale');
+        insert(f.contentDocument, 'reattached');
+        if (seen.join() !== 'connected,reattached') throw Error(seen.join());
+        "#,
+        "frame-lifetime.js",
+        TIMEOUT,
+    )
+    .unwrap();
+}

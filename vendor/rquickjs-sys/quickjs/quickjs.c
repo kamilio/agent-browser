@@ -21294,7 +21294,7 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
     }
     /* A local catch resumes above; only an exception leaving this frame needs
        a source location for its caller or the host. */
-    if (ctx->web_module_map && b->filename) {
+    if ((ctx->web_module_map || ctx->window_document) && b->filename) {
         if (JS_IsError(rt->current_exception)) {
             JSObject *error = JS_VALUE_GET_OBJ(rt->current_exception);
             if (!error->u.error.location || opcode == OP_throw) {
@@ -23071,7 +23071,7 @@ int JS_PRINTF_FORMAT_ATTR(2, 3) js_parse_error(JSParseState *s, JS_PRINTF_FORMAT
     int err_col_num = s->token.col_num;
     if (s->token.ptr && s->token.ptr >= s->token.line_start)
         err_col_num = (int)(s->token.ptr - s->token.line_start) + 1;
-    if (ctx->web_module_map && s->cur_func && JS_IsError(ctx->rt->current_exception))
+    if ((ctx->web_module_map || ctx->window_document) && s->cur_func && JS_IsError(ctx->rt->current_exception))
         js_save_error_location(ctx, JS_VALUE_GET_OBJ(ctx->rt->current_exception),
                                s->cur_func->filename, s->token.line_num, err_col_num);
     build_backtrace(ctx, ctx->rt->current_exception, JS_UNDEFINED, s->filename,

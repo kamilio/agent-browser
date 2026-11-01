@@ -4042,7 +4042,7 @@
         get documentElement() { return this === docObj ? documentNode('documentElement') : wrapNode(host.navOne(this[ID], 'documentElement')); }
         get scrollingElement() { return this.documentElement || this.body; }
         get head() { return this === docObj ? documentNode('head') : this.querySelector('html > head'); }
-        get currentScript() { return this === docObj ? wrapNode(host.docNode('currentScript')) : null; }
+        get currentScript() { return wrapNode(this === docObj ? host.docNode('currentScript') : host.navOne(this[ID], 'currentScript')); }
         get body() {
             if (this === docObj) return documentNode('body');
             const id = host.navOne(this[ID], 'body');
@@ -5205,7 +5205,7 @@
         enumerable: false,
         configurable: true,
     });
-    Object.defineProperty(globalThis, '__agentBrowserReportError', { value(error, location, muted) { reportListenerError(error, location, muted); } });
+    Object.defineProperty(globalThis, '__agentBrowserReportError', { value(error, location, muted, win) { reportListenerError(error, location, muted, win ? frameWindows.get(win) : undefined); } });
     Object.defineProperty(globalThis, '__agentBrowserGetCallback', {
         value(key) { return callbacksByKey.get(key); },
         enumerable: false,

@@ -1734,22 +1734,8 @@ impl PageRuntime {
                     // A percent-decoded URL can contain NUL inside a JS literal or comment.
                     // rquickjs rejects it before evaluation; QuickJS accepts a counted buffer.
                     Err(rquickjs::Error::InvalidString(e)) => {
-                        use rquickjs::qjs;
                         let filename = std::ffi::CString::new(filename)?;
-                        let mut bytes = e.into_vec();
-                        let len = bytes.len();
-                        bytes.push(0);
-                        unsafe {
-                            let raw = ctx.as_raw().as_ptr();
-                            let value = qjs::JS_Eval(raw, bytes.as_ptr().cast(), len as _,
-                                filename.as_ptr(), qjs::JS_EVAL_TYPE_GLOBAL as _);
-                            if qjs::JS_IsException(value) {
-                                Err(rquickjs::Error::Exception)
-                            } else {
-                                qjs::JS_FreeValue(raw, value);
-                                Ok(())
-                            }
-                        }
+                        dom_bridge::eval_classic(&ctx, e.into_vec(), &filename)
                     }
                     result => result,
                 }

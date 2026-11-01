@@ -269,6 +269,7 @@ pub struct DomState {
     pub(crate) pending_scripts: Vec<inserted_scripts::PendingScript>,
     pub(crate) load_waiting_for_scripts: bool,
     pub(crate) current_script: Option<NodeId>,
+    frame_script_stack: Vec<(NodeId, NodeId)>,
     pub(crate) inline_script_positions: Vec<(usize, (usize, usize))>,
     pub(crate) module_bases: HashMap<String, String>,
     blob_urls: HashMap<String, Rc<BlobUrl>>,
@@ -457,6 +458,7 @@ impl DomState {
             pending_scripts: Vec::new(),
             load_waiting_for_scripts: false,
             current_script: None,
+            frame_script_stack: Vec::new(),
             inline_script_positions: Vec::new(),
             module_bases: HashMap::new(),
             blob_urls: HashMap::new(),
@@ -524,6 +526,7 @@ impl DomState {
         self.pending_scripts.clear();
         self.load_waiting_for_scripts = false;
         self.inline_script_positions.clear();
+        self.frame_script_stack.clear();
         self.blob_urls.clear();
         self.virtual_responses.clear();
         self.local_storage.clear();
@@ -1623,6 +1626,36 @@ fn child_mutation_work(
     Ok((scripts, frames))
 }
 
+fn frame_context<'js>(ctx: &Ctx<'js>, win: &Object<'js>, doc: NodeId) -> JsResult<Ctx<'js>> {
+    // The Window and document ID must match. The caller holds their runtime lock.
+    let raw = unsafe {
+        rquickjs::qjs::JS_GetFrameContext(ctx.as_raw().as_ptr(), win.as_raw(), doc.0)
+    };
+    Ok(unsafe { Ctx::from_raw(std::ptr::NonNull::new(raw).ok_or(JsError::Exception)?) })
+}
+
+// QuickJS expects a terminated buffer but parses its explicit length, including NUL in literals.
+pub(crate) fn eval_classic(
+    ctx: &Ctx<'_>,
+    mut source: Vec<u8>,
+    filename: &std::ffi::CStr,
+) -> JsResult<()> {
+    use rquickjs::qjs;
+    let len = source.len();
+    source.push(0);
+    unsafe {
+        let raw = ctx.as_raw().as_ptr();
+        let value = qjs::JS_Eval(
+            raw, source.as_ptr().cast(), len as _, filename.as_ptr(), qjs::JS_EVAL_TYPE_GLOBAL as _,
+        );
+        if qjs::JS_IsException(value) {
+            return Err(JsError::Exception);
+        }
+        qjs::JS_FreeValue(raw, value);
+    }
+    Ok(())
+}
+
 fn parse_frame<'js>(
     state: &Rc<RefCell<DomState>>,
     ctx: &Ctx<'js>,
@@ -1726,28 +1759,13 @@ fn parse_frame<'js>(
                         }
                     }
                     drop(dom);
-                    let child = unsafe { qjs::JS_GetFrameContext(ctx.as_raw().as_ptr(), win.as_raw(), doc.0) };
-                    if child.is_null() { return Err(JsError::Exception); }
-                    let mut bytes = code.into_bytes();
-                    bytes.push(0);
-                    unsafe {
-                        let result = qjs::JS_Eval(
-                            child,
-                            bytes.as_ptr().cast(),
-                            (bytes.len() - 1) as _,
-                            filename.as_ptr(),
-                            qjs::JS_EVAL_TYPE_GLOBAL as _,
-                        );
+                    let child = frame_context(&ctx, &win, doc)?;
+                    state.borrow_mut().frame_script_stack.push((doc, id));
+                    if eval_classic(&child, code.into_bytes(), &filename).is_err() {
                         // A throwing parser script does not skip its successors.
-                        qjs::JS_FreeValue(
-                            child,
-                            if qjs::JS_IsException(result) {
-                                qjs::JS_GetException(child)
-                            } else {
-                                result
-                            },
-                        );
+                        child.catch();
                     }
+                    state.borrow_mut().frame_script_stack.pop();
                     return Ok(true);
                 }
             }
@@ -1859,10 +1877,7 @@ pub fn install_dom_bindings<'js>(
     })?)?;
     host.set("frameEventFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         // Evaluate only the embedded factory. Page eval and Function stay subject to the frame's CSP.
-        let child = unsafe { rquickjs::qjs::JS_GetFrameContext(ctx.as_raw().as_ptr(), win.as_raw(), id) };
-        let child = std::ptr::NonNull::new(child).ok_or(JsError::Exception)?;
-        // The Window keeps the child alive, and the calling context holds the runtime lock.
-        unsafe { Ctx::from_raw(child) }.eval::<Function<'js>, _>(include_str!("event_interfaces.js"))
+        frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("event_interfaces.js"))
     })?)?;
     host.set("bindingCallerWindow", Function::new(ctx.clone(), |ctx: Ctx<'js>| unsafe {
         let global = rquickjs::qjs::JS_GetBindingCallerGlobal(ctx.as_raw().as_ptr());
@@ -2488,6 +2503,8 @@ pub fn install_dom_bindings<'js>(
                             (node.kind != agent_browser_dom::NodeKind::Document)
                                 .then_some(dom.tree.node_document(nid))
                         }),
+                        "currentScript" => Ok(dom.frame_script_stack.iter().rev()
+                            .find(|(doc, _)| *doc == nid).map(|(_, id)| *id)),
                         "body" => dom.tree.document_body(nid),
                         "doctype" | "documentElement" => dom.tree.get(nid).map(|node| {
                             let kind = if op == "doctype" {
@@ -2763,18 +2780,39 @@ pub fn install_dom_bindings<'js>(
             "prepareScripts",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, scripts: Vec<u64>| -> JsResult<()> {
+                move |ctx: Ctx<'js>, host: rquickjs::function::This<Object<'js>>, scripts: Vec<u64>| -> JsResult<()> {
                     for raw in scripts {
                         let id = NodeId(raw);
                         let mut dom = st.borrow_mut();
-                        if !dom.tree.is_connected(id) || !dom.unstarted_scripts.contains(&id) {
+                        if !dom.unstarted_scripts.contains(&id) {
                             continue;
                         }
+                        let doc = dom.tree.node_document(id);
+                        let frame = if doc == dom.tree.root() {
+                            if !dom.tree.is_connected(id) { continue; }
+                            None
+                        } else {
+                            if !dom.tree.contains(doc, id) { continue; }
+                            drop(dom);
+                            let script_window: Function = host.0.get("scriptWindow")?;
+                            let Some(win) = script_window.call::<_, Option<Object>>((doc.0,))? else { continue; };
+                            dom = st.borrow_mut();
+                            // Checking a container's current state can reenter page code.
+                            if !dom.unstarted_scripts.contains(&id)
+                                || dom.tree.node_document(id) != doc
+                                || !dom.tree.contains(doc, id)
+                            {
+                                continue;
+                            }
+                            Some(win)
+                        };
                         let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
                         let attr = |name| inserted_scripts::script_attribute(node, name);
                         let src = node.script_src();
                         let kind = crate::script_kind(node);
                         let module = kind == Some(crate::ScriptKind::Module);
+                        // External and module queues still belong to the top document.
+                        if frame.is_some() && (module || src.is_some()) { continue; }
                         if !module && kind != Some(crate::ScriptKind::Classic) {
                             continue;
                         }
@@ -2801,7 +2839,6 @@ pub fn install_dom_bindings<'js>(
                         if code.is_empty() {
                             continue;
                         }
-                        let doc = dom.tree.node_document(id);
                         let allowed = code.len() <= source_limit
                             && dom.check_inline_script(doc, id, fetch_options.1.as_deref(), &code).map_err(|e| throw_dom_err(&ctx,e))?;
                         dom.unstarted_scripts.remove(&id);
@@ -2813,33 +2850,29 @@ pub fn install_dom_bindings<'js>(
                                 .map_err(|e| throw_dom_err(&ctx, e))?;
                             continue;
                         }
-                        let mut options = rquickjs::context::EvalOptions::default();
-                        options.strict = false;
-                        options.filename = Some(
-                            dom.tree
-                                .url()
-                                .map_err(|e| throw_dom_err(&ctx, e))?
-                                .to_owned(),
-                        );
-                        let outer = dom.current_script.replace(id);
+                        let filename = std::ffi::CString::new(dom.tree.document_url(doc).map_err(|e| throw_dom_err(&ctx, e))?)?;
+                        let child;
+                        let (realm, outer) = if let Some(win) = &frame {
+                            child = frame_context(&ctx, win, doc)?;
+                            dom.frame_script_stack.push((doc, id));
+                            (&child, None)
+                        } else {
+                            (&ctx, dom.current_script.replace(id))
+                        };
                         drop(dom);
-                        let result = (|| -> JsResult<()> {
-                            if let Err(error) =
-                                compile_with_fetch_options(&ctx, Some(&fetch_options), || {
-                                    ctx.eval_with_options::<(), _>(code, options)
-                                })
-                            {
-                                if !matches!(error, JsError::Exception) {
-                                    return Err(error);
-                                }
-                                let thrown = ctx.catch();
-                                ctx.globals()
-                                    .get::<_, Function>("__agentBrowserReportError")?
-                                    .call::<_, ()>((thrown,))?;
-                            }
-                            Ok(())
-                        })();
-                        st.borrow_mut().current_script = outer;
+                        let result = compile_with_fetch_options(realm, Some(&fetch_options), || {
+                            eval_classic(realm, code.into_bytes(), &filename)
+                        }).or_else(|error| {
+                            if !matches!(error, JsError::Exception) { return Err(error); }
+                            let location = st.borrow().error_location(realm, rquickjs::qjs::JS_EXCEPTION);
+                            let thrown = realm.catch();
+                            ctx.globals().get::<_, Function>("__agentBrowserReportError")?.call::<_, ()>((
+                                thrown, location?, false, frame.clone(),
+                            ))
+                        });
+                        let mut dom = st.borrow_mut();
+                        if frame.is_some() { dom.frame_script_stack.pop(); }
+                        else { dom.current_script = outer; }
                         result?;
                     }
                     Ok(())
@@ -5721,6 +5754,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         } while (frame);
         return true;
     }
+    const nodeById = globalThis.__ab_getNodeById, streamOf = WeakMap.prototype.get.bind(host.streamFrames);
+    host.scriptWindow = docId => {
+        const stream = streamOf(nodeById(docId));
+        if (!stream?.scripting) return null;
+        const frame = frameOf(stream.state.window);
+        return frame && currentFrame(frame) && connectedFrame(frame) ? frame.window : null;
+    };
     const scheduledFrames = new Set();
     function pruneFrameTimers() {
         let discarded = false;
@@ -11388,7 +11428,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return commit({url: resolvedUrl, fetchOk, mockHtml: iframeEl._mockHtml,
                 window: win, document: doc, container: doc, activeElement: null});
         }
-        const scriptsAllowed = !sandbox || sandbox.includes('allow-scripts');
+        const scriptsAllowed = (!sandbox || sandbox.includes('allow-scripts')) &&
+            (owner === document || streamOf(owner)?.scripting === true);
         const parser = {nextScript: null, scripting: scriptsAllowed, headers: responseHeaders, inheritedFrom: about ? rangeNodeId(owner) : undefined};
         const frameDoc = responseSource === undefined
             ? host.parsedDocument(htmlText, 'text/html', responseUrl, parser)
