@@ -28,6 +28,11 @@ fn namespaced_svg_attributes_survive_replacement_cloning_and_parsing() {
         use.setAttributeNS('urn:one', 'b:value', 'updated');
         use.setAttributeNS('urn:two', 'a:value', 'two');
         if (use.getAttributeNS('urn:one', 'value') !== 'updated' || use.getAttributeNS('urn:two', 'value') !== 'two') throw Error('Namespace replacement failed');
+        if (!use.matches('*|use[*|value="two"]') || !use.matches('[*|value="updated"]') ||
+            use.matches('[|value], |use') || !use.matches('[|href="#ordinary"]'))
+            throw Error('Selector matched the wrong attribute or element namespace');
+        const plain = document.createElementNS(null, 'use');
+        if (!plain.matches('|use') || !plain.matches('|*')) throw Error('Missing empty-namespace type');
         const clone = use.cloneNode(true);
         if (!use.isEqualNode(clone) || clone.getAttributeNS(ns, 'href') !== '#changed') throw Error('Clone lost namespaces');
         clone.removeAttributeNS(ns, 'href');

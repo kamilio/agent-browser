@@ -95,10 +95,12 @@ pub enum AttrOp {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SimpleSelector {
     Universal,
+    NoNamespace,
     Type(String),
     Id(String),
     Class(String),
     Attribute {
+        any_namespace: bool,
         name: String,
         op: AttrOp,
         value: String,
@@ -155,7 +157,7 @@ impl CompoundSelector {
         let mut total = [0u32, 0u32, 0u32];
         for simple in &self.simples {
             let add = match simple {
-                SimpleSelector::Universal => [0, 0, 0],
+                SimpleSelector::Universal | SimpleSelector::NoNamespace => [0, 0, 0],
                 SimpleSelector::Type(_) => [0, 0, 1],
                 SimpleSelector::Id(_) => [1, 0, 0],
                 SimpleSelector::Class(_)
@@ -402,11 +404,6 @@ impl<'a> SelectorParser<'a> {
             match self.peek() {
                 None | Some(',' | ')' | '>' | '+' | '~') => break,
                 Some(c) if c.is_ascii_whitespace() => break,
-                Some('*') => {
-                    self.next_char();
-                    self.bump_component()?;
-                    simples.push(SimpleSelector::Universal);
-                }
                 Some('#') => {
                     self.next_char();
                     let id = self.parse_identifier()?;
@@ -435,9 +432,19 @@ impl<'a> SelectorParser<'a> {
                             "Type selector must appear first in compound selector".to_owned(),
                         ));
                     }
-                    let tag = self.parse_identifier()?;
+                    if self.input[self.pos..].starts_with("*|") {
+                        self.pos += 2;
+                    } else if self.peek() == Some('|') {
+                        self.pos += 1;
+                        simples.push(SimpleSelector::NoNamespace);
+                    }
+                    if self.peek() == Some('*') {
+                        self.pos += 1;
+                        simples.push(SimpleSelector::Universal);
+                    } else {
+                        simples.push(SimpleSelector::Type(self.parse_identifier()?));
+                    }
                     self.bump_component()?;
-                    simples.push(SimpleSelector::Type(tag));
                 }
             }
         }
@@ -536,11 +543,18 @@ impl<'a> SelectorParser<'a> {
             return Err(DomError::SyntaxError("Expected '['".to_owned()));
         }
         self.skip_whitespace();
+        let any_namespace = self.input[self.pos..].starts_with("*|");
+        if any_namespace {
+            self.pos += 2;
+        } else if self.peek() == Some('|') {
+            self.pos += 1;
+        }
         let name = self.parse_identifier()?;
         self.skip_whitespace();
         if self.peek() == Some(']') {
             self.next_char();
             return Ok(SimpleSelector::Attribute {
+                any_namespace,
                 name,
                 op: AttrOp::Exists,
                 value: String::new(),
@@ -594,6 +608,7 @@ impl<'a> SelectorParser<'a> {
             ));
         }
         Ok(SimpleSelector::Attribute {
+            any_namespace,
             name,
             op,
             value,
@@ -1065,8 +1080,9 @@ fn matches_simple(
 ) -> bool {
     match simple {
         SimpleSelector::Universal => true,
+        SimpleSelector::NoNamespace => node.namespace_uri.is_none(),
         SimpleSelector::Type(tag) => {
-            if node.is_html_element() {
+            if node.in_html_document && node.is_html_element() {
                 node.tag_name.eq_ignore_ascii_case(tag)
             } else {
                 &node.tag_name == tag
@@ -1090,74 +1106,93 @@ fn matches_simple(
             })
         }
         SimpleSelector::Attribute {
+            any_namespace,
             name,
             op,
             value,
             case_insensitive,
         } => {
-            let Some(actual) = node.get_attribute(name) else {
-                return false;
+            let lower;
+            let name = if node.in_html_document && node.is_html_element() && name.bytes().any(|b| b.is_ascii_uppercase()) {
+                lower = name.to_ascii_lowercase();
+                &lower
+            } else {
+                name
             };
-            if *op == AttrOp::Exists {
-                return true;
-            }
-            let ci = case_insensitive.unwrap_or_else(|| {
-                node.is_html_element()
-                    && matches!(
-                        name.to_ascii_lowercase().as_str(),
-                        "type"
-                            | "lang"
-                            | "dir"
-                            | "rel"
-                            | "target"
-                            | "method"
-                            | "enctype"
-                            | "role"
-                            | "align"
-                            | "valign"
-                            | "shape"
-                            | "scope"
-                    )
-            });
-            match op {
-                AttrOp::Exists => true,
-                AttrOp::Equals => str_eq(actual, value, ci),
-                AttrOp::Includes => {
-                    !value.is_empty()
-                        && !value.chars().any(char::is_whitespace)
-                        && actual
-                            .split_ascii_whitespace()
-                            .any(|w| str_eq(w, value, ci))
+            let matches_value = |index: usize| {
+                let actual = node.attributes[index].1.as_str();
+                if *op == AttrOp::Exists {
+                    return true;
                 }
-                AttrOp::DashMatch => {
-                    str_eq(actual, value, ci)
-                        || (actual.as_bytes().get(value.len()) == Some(&b'-')
-                            && str_eq(&actual[..value.len()], value, ci))
-                }
-                AttrOp::Prefix => {
-                    !value.is_empty()
-                        && actual.len() >= value.len()
-                        && actual.is_char_boundary(value.len())
-                        && str_eq(&actual[..value.len()], value, ci)
-                }
-                AttrOp::Suffix => {
-                    !value.is_empty()
-                        && actual.len() >= value.len()
-                        && actual.is_char_boundary(actual.len() - value.len())
-                        && str_eq(&actual[actual.len() - value.len()..], value, ci)
-                }
-                AttrOp::Substring => {
-                    if value.is_empty() {
-                        false
-                    } else if ci {
-                        actual
-                            .to_ascii_lowercase()
-                            .contains(&value.to_ascii_lowercase())
-                    } else {
-                        actual.contains(value.as_str())
+                let ci = case_insensitive.unwrap_or_else(|| {
+                    node.attribute_namespace(index).is_none() && node.is_html_element()
+                        && matches!(
+                            name.to_ascii_lowercase().as_str(),
+                            "type"
+                                | "lang"
+                                | "dir"
+                                | "rel"
+                                | "target"
+                                | "method"
+                                | "enctype"
+                                | "role"
+                                | "align"
+                                | "valign"
+                                | "shape"
+                                | "scope"
+                        )
+                });
+                match op {
+                    AttrOp::Exists => true,
+                    AttrOp::Equals => str_eq(actual, value, ci),
+                    AttrOp::Includes => {
+                        !value.is_empty()
+                            && !value.chars().any(char::is_whitespace)
+                            && actual
+                                .split_ascii_whitespace()
+                                .any(|w| str_eq(w, value, ci))
+                    }
+                    AttrOp::DashMatch => {
+                        str_eq(actual, value, ci)
+                            || (actual.as_bytes().get(value.len()) == Some(&b'-')
+                                && str_eq(&actual[..value.len()], value, ci))
+                    }
+                    AttrOp::Prefix => {
+                        !value.is_empty()
+                            && actual.len() >= value.len()
+                            && actual.is_char_boundary(value.len())
+                            && str_eq(&actual[..value.len()], value, ci)
+                    }
+                    AttrOp::Suffix => {
+                        !value.is_empty()
+                            && actual.len() >= value.len()
+                            && actual.is_char_boundary(actual.len() - value.len())
+                            && str_eq(&actual[actual.len() - value.len()..], value, ci)
+                    }
+                    AttrOp::Substring => {
+                        if value.is_empty() {
+                            false
+                        } else if ci {
+                            actual
+                                .to_ascii_lowercase()
+                                .contains(&value.to_ascii_lowercase())
+                        } else {
+                            actual.contains(value.as_str())
+                        }
                     }
                 }
+            };
+            if !any_namespace {
+                return node.attribute_index_ns(None, name).is_some_and(matches_value);
             }
+            node.attributes.iter().enumerate().any(|(i, (qualified, _))| {
+                let ns = node.attribute_namespace(i);
+                if ns.is_none() {
+                    qualified == name && matches_value(i)
+                } else {
+                    node.attribute_local_name(i) == name && matches_value(i)
+                }
+            })
         }
         SimpleSelector::Pseudo(name) => match name.as_str() {
             "root" => tree.document_element_in(tree.node_document(element)).ok().flatten() == Some(element),
