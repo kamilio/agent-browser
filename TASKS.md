@@ -196,15 +196,21 @@
   runs the resize workload held at 20 ms with all 59 expected widths; synthetic
   PCM held near 41 ms. All 69 offline media checks passed. Full WPT, live Zoom
   and broader performance remain unverified.
-  Prototype `3540217` implements Document.append, needed when a retained named
-  collection follows a replaced child document root. The pinned ParentNode.append
-  WPT rose from 18/25 to 25/25. In 31 paired runs, frame creation, resize and
-  synthetic Zoom PCM differed by less than 0.2 ms on the paired median; 69 offline
-  media checks passed. An uncommitted Window named-properties experiment painted
-  the cross-frame crashtest and raised named-access results from 40/82 to 79/82
-  with both child fixtures supplied. Rejected: 1,000 unrelated attribute writes
-  interleaved with missing Window lookups rose from 15 to 381 ms. Avoid rebuilding
-  names on unrelated edits or running a JS trap for every missing global.
+  Prototype `3540217` implements Document.append (18/25 → 25/25). A discarded
+  Window lookup experiment raised named access from 40/82 to 79/82 and painted
+  the cross-frame crashtest, but missing globals after unrelated writes rose from
+  15 to 381 ms. Avoid a JS trap for each miss. `3c9e89c` now indexes DOM IDs
+  across unrelated edits and resolves matches in the requested tree; 1,000 pairs
+  of present/missing ID queries with attribute edits fell from 37 to 16 ms.
+  `a12f794` validates controls by form owner. The 22 ID and form WPT pages
+  rose from 315/320 to 320/320, and their crashtest paints. Named access remains
+  40/82 and the cross-frame resize crashtest still times out: wire native name
+  membership into Window lookup. Resize (47/58 on 32 pages) and rAF (16/16) held.
+  `2192fd9` preserves archived PCM if the live consumer transfers its buffer.
+  In 51 paired runs, 300 blocks fell from 40 to 27 ms and 1,500 from 146 to
+  84 ms. All 69 offline media checks passed; reference Chrome still aborts on
+  about:blank with “No usable sandbox”. Live Zoom, full WPT and broad performance
+  remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
