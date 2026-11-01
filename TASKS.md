@@ -15,6 +15,18 @@
 
 ## Current status
 
+- `Text.splitText()` preserves UTF-16 data, moves live endpoints and queues
+  the child-list record before the character-data record. At WPT `b05966edb580`
+  the direct fixture rose from 0/6 to 6/6. All 116 Range split checks now run
+  against real splits; their helper previously caught the missing-method error.
+  Nine paired release runs measured 40 → 19 ms per 40,000 Range constructions
+  and 15 → 12 ms per 40,000 element setters. General child insertion, removal,
+  normalization, adoption and edits made directly through Rust still leave
+  stale range endpoints.
+  An initial Zoom call had audio gaps (130/560 ms inbound/outbound). The
+  control and final candidate both passed; the candidate showed both cameras,
+  3.99/4.01 s of audio with no gaps, zero remaining bots and both browser exits.
+
 - StaticRange preserves its original nodes and UTF-16 offsets across DOM edits.
   All 17 upstream constructor checks now pass (0 before); across 19 Range
   fixtures at WPT `b05966edb580`, 34,564/34,571 pass. Nine paired release
@@ -40,7 +52,7 @@
   at WPT `b05966edb580`, including all 10,920 setters, 9,313 boundary
   comparisons, 5,580 point comparisons and 5,733 point-in-range checks.
   One shadow intersection and six Attr content-editing checks still fail.
-  Live ranges pass splitText (116/116) and replaceData (1,146/1,146);
+  Live ranges pass replaceData (1,146/1,146);
   removeChild (2/20), insertBefore (42/76), appendChild (42/70) and
   replaceChild (32/60) still leave stale endpoints. Normalize and adoption
   each fail all four checks.

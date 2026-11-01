@@ -1090,6 +1090,25 @@
             super();
             registerNode(this, host.createDataNode(3, typeof data === 'string' ? data : `${data}`));
         }
+        splitText(offset) {
+            const id = requireNodeId(this), type = id && host.nodeType(id);
+            if (type !== 3 && type !== 4) throw new TypeError('Expected a Text node');
+            if (!arguments.length) throw new TypeError('Expected a split offset');
+            offset >>>= 0;
+            const observed = host.hasMutationObservers;
+            const oldValue = observed ? host.getData(id) : null;
+            const tail = wrapNode(host.splitText(id, offset));
+            if (host.rangeTextCheck?.id === id) host.rangeTextCheck.length = offset;
+            const parent = wrapNode(host.navOne(id, 'parentNode'));
+            host.splitRangePoints(this, tail, offset, parent);
+            if (observed) {
+                if (parent) globalThis.__notifyMutation('childList', parent, {
+                    addedNodes: [tail], previousSibling: this, nextSibling: wrapNode(host.navOne(tail[ID], 'nextSibling'))
+                });
+                globalThis.__notifyMutation('characterData', this, {oldValue});
+            }
+            return tail;
+        }
     }
     class CDATASection extends Text {
         constructor() { throw new TypeError('Illegal constructor'); }

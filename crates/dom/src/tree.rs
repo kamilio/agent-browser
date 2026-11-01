@@ -337,6 +337,7 @@ impl Default for DocumentLimits {
 pub enum DomError {
     Closed,
     InvalidState(String),
+    IndexSize(String),
     InvalidLimits(String),
     InvalidInput(String),
     NotFound(String),
@@ -351,6 +352,7 @@ impl fmt::Display for DomError {
         match self {
             Self::Closed => f.write_str("Document is closed"),
             Self::InvalidState(msg)
+            | Self::IndexSize(msg)
             | Self::InvalidLimits(msg)
             | Self::InvalidInput(msg)
             | Self::NotFound(msg)
@@ -1076,6 +1078,65 @@ impl DocumentTree {
 
     pub fn create_text(&mut self, data: &str) -> Result<NodeId, DomError> {
         self.allocate_node(NodeKind::Text, String::new(), None, data.to_owned(), None)
+    }
+
+    pub fn split_text(&mut self, id: NodeId, offset: usize) -> Result<NodeId, DomError> {
+        let node = self.get(id)?;
+        if !node.kind.is_text() {
+            return Err(DomError::InvalidInput("Expected a Text node".into()));
+        }
+        let parent = node.parent;
+        let invalid_offset = || DomError::IndexSize("Offset exceeds text length".into());
+        let byte = if let Some(units) = self.unpaired_data(id) {
+            if offset > units.len() {
+                return Err(invalid_offset());
+            }
+            None
+        } else if node.data.is_ascii() {
+            if offset > node.data.len() {
+                return Err(invalid_offset());
+            }
+            Some(offset)
+        } else {
+            let mut chars = node.data.chars();
+            let mut remaining = offset;
+            loop {
+                if remaining == 0 {
+                    break Some(node.data.len() - chars.as_str().len());
+                }
+                let width = chars.next().ok_or_else(invalid_offset)?.len_utf16();
+                if remaining < width {
+                    break None;
+                }
+                remaining -= width;
+            }
+        };
+        // Reserve the new node before shortening the original. Both halves
+        // together use exactly the original number of UTF-16 code units.
+        let tail = self.create_text("")?;
+        self.set_node_document(tail, self.node_document(id))?;
+        if let Some(parent) = parent {
+            self.insert(parent, tail, self.next_sibling(id)?)?;
+        }
+        if let Some(byte) = byte {
+            let data = self.get_mut(id)?.data.split_off(byte);
+            self.get_mut(tail)?.data = data;
+        } else {
+            let mut units = self
+                .unpaired_data
+                .remove(&id)
+                .unwrap_or_else(|| self.nodes[&id].data.encode_utf16().collect());
+            let suffix = units.split_off(offset);
+            for (part, units) in [(id, units), (tail, suffix)] {
+                let data = String::from_utf16(&units).unwrap_or_else(|_| {
+                    let lossy = String::from_utf16_lossy(&units);
+                    self.unpaired_data.insert(part, units);
+                    lossy
+                });
+                self.get_mut(part)?.data = data;
+            }
+        }
+        Ok(tail)
     }
 
     pub fn create_processing_instruction(
@@ -2081,6 +2142,9 @@ impl DocumentTree {
             | NodeKind::Comment
             | NodeKind::ProcessingInstruction => Ok(node.data.clone()),
             NodeKind::Element | NodeKind::Fragment => {
+                if let Some(units) = self.text_content_utf16(id)? {
+                    return Ok(String::from_utf16_lossy(&units));
+                }
                 let mut out = String::new();
                 self.collect_text(id, &mut out);
                 Ok(out)
@@ -2101,16 +2165,20 @@ impl DocumentTree {
         while let Some(child) = pending.pop() {
             let node = self.get(child)?;
             if node.kind.is_text() {
-                if let Some(units) = self.unpaired_data(child) {
-                    out.extend_from_slice(units);
-                } else {
-                    out.extend(node.data.encode_utf16());
-                }
+                self.append_text_units(node, &mut out);
             } else {
                 pending.extend(node.children.iter().rev().copied());
             }
         }
         Ok(Some(out))
+    }
+
+    fn append_text_units(&self, node: &DocumentNode, out: &mut Vec<u16>) {
+        if let Some(units) = self.unpaired_data(node.id) {
+            out.extend_from_slice(units);
+        } else {
+            out.extend(node.data.encode_utf16());
+        }
     }
 
     fn collect_text(&self, id: NodeId, out: &mut String) {
@@ -2442,14 +2510,25 @@ impl DocumentTree {
     }
 
     pub fn child_text_content(&self, id: NodeId) -> Result<String, DomError> {
-        Ok(self
+        let children = self
             .get(id)?
             .children
             .iter()
             .map(|id| &self.nodes[id])
-            .filter(|node| node.kind.is_text())
-            .map(|node| node.data.as_str())
-            .collect())
+            .filter(|node| node.kind.is_text());
+        if !self.unpaired_data.is_empty()
+            && children
+                .clone()
+                .any(|node| self.unpaired_data.contains_key(&node.id))
+        {
+            // A split can put the two halves of a surrogate pair in adjacent nodes.
+            let mut units = Vec::new();
+            for node in children {
+                self.append_text_units(node, &mut units);
+            }
+            return Ok(String::from_utf16_lossy(&units));
+        }
+        Ok(children.map(|node| node.data.as_str()).collect())
     }
 
     pub fn control_value(&self, id: NodeId) -> Result<String, DomError> {

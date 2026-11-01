@@ -16,6 +16,51 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn split_text_transfers_utf16_boundaries_and_queues_mutations_in_order() {
+    let mut page =
+        PageRuntime::from_html(default_limits(), "<main></main>", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const main = document.querySelector('main'), t = document.createTextNode('A😀B');
+        const b = document.createElement('b');
+        main.append(t, b);
+        const live = new Range(), after = new Range();
+        live.setStart(t, 2); live.setEnd(t, 4);
+        after.selectNode(t);
+        const copy = after.cloneRange();
+        const fixed = new StaticRange({startContainer:t, startOffset:2, endContainer:main, endOffset:1});
+        const observer = new MutationObserver(() => {});
+        observer.observe(main, {childList:true, characterDataOldValue:true, subtree:true});
+        const suffix = t.splitText(2);
+        if (t.data !== 'A\ud83d' || suffix.data !== '\ude00B' || suffix.nextSibling !== b)
+            throw Error('split in a surrogate pair');
+        if (live.startContainer !== t || live.startOffset !== 2 ||
+            live.endContainer !== suffix || live.endOffset !== 2) throw Error('wrong text boundaries');
+        if (after.endOffset !== 2 || copy.endOffset !== 2 || fixed.endOffset !== 1)
+            throw Error('gap after split');
+        after.setEnd(main, 1);
+        if (copy.endOffset !== 2) throw Error('editing one range moved its clone');
+        after.setEnd(main, {valueOf() { after.setEnd(main, 2); return 1; }});
+        if (after.endOffset !== 1) throw Error('did not restore gap after offset conversion');
+        const [insert, edit, extra] = observer.takeRecords();
+        if (insert.target !== main || insert.addedNodes[0] !== suffix || insert.previousSibling !== t ||
+            insert.nextSibling !== b || edit.target !== t || edit.oldValue !== 'A😀B' || extra)
+            throw Error('unexpected mutation records');
+        const control = document.createElement('textarea');
+        control.defaultValue = 'A😀B';
+        control.firstChild.splitText(2);
+        if ([control.defaultValue, control.value, control.textContent, control.innerHTML].some(s => s !== 'A😀B'))
+            throw Error('split changed the textarea value');
+        const doc = document.implementation.createDocument(null, 'root', null);
+        const detached = doc.createCDATASection('abc');
+        live.setStart(detached, 3);
+        const tail = detached.splitText({valueOf() { detached.data = 'abcd'; live.setStart(detached, 4); return 1; }});
+        if (tail.ownerDocument !== doc || tail.nodeType !== 3 || tail.data !== 'bcd' ||
+            live.startContainer !== detached || live.startOffset !== 1 || live.endOffset !== 1)
+            throw Error('detached split');
+    "#).unwrap();
+}
+
+#[test]
 fn static_range_snapshots_dictionary_members_in_web_idl_order() {
     let mut page = PageRuntime::from_html(
         default_limits(),

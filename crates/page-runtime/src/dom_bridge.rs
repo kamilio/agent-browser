@@ -951,6 +951,7 @@ impl Loader for PageModuleLoader {
 fn throw_dom_err(ctx: &Ctx<'_>, err: DomError) -> JsError {
     match err {
         DomError::InvalidState(msg) => Exception::throw_dom(ctx, "InvalidStateError", &msg),
+        DomError::IndexSize(msg) => Exception::throw_dom(ctx, "IndexSizeError", &msg),
         DomError::Namespace(msg) => Exception::throw_dom(ctx, "NamespaceError", &msg),
         DomError::HierarchyRequest(msg) => Exception::throw_dom(ctx, "HierarchyRequestError", &msg),
         DomError::NotFound(msg) => Exception::throw_dom(ctx, "NotFoundError", &msg),
@@ -2758,6 +2759,19 @@ pub fn install_dom_bindings<'js>(
         )?;
     }
 
+    {
+        let st = state.clone();
+        host.set(
+            "splitText",
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, offset: u32| {
+                st.borrow_mut()
+                    .tree
+                    .split_text(NodeId(id), offset as usize)
+                    .map(|tail| tail.0)
+                    .map_err(|e| throw_dom_err(&ctx, e))
+            })?,
+        )?;
+    }
     {
         let st = state.clone();
         host.set(
@@ -7504,30 +7518,81 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return { root, charOffset: foundOffset, order: foundStep };
     }
 
-    // Index character-data boundaries by node. Editing one node never walks
+    // Index live boundaries by container. Editing one node never walks
     // unrelated ranges, and a retained node does not keep a Range alive.
-    const deadEndpoints = new FinalizationRegistry(({points, ref}) => points.delete(ref));
-    function moveBoundary(point, node, offset, id) {
-        if (point.node !== node) {
-            if (point === hotStart || point === hotEnd) hotStart = hotEnd = hotNode = null;
-            if (point.ref) {
-                host.rangeEndpoints.get(point.node).delete(point.ref);
-                deadEndpoints.unregister(point);
-                point.ref = null;
-            }
-            if (node instanceof CharacterData) {
-                const index = host.rangeEndpoints ??= new WeakMap();
-                let points = index.get(node);
-                if (!points) index.set(node, points = new Set());
-                const ref = point.ref = new WeakRef(point);
-                points.add(ref);
-                deadEndpoints.register(point, {points, ref}, point);
-            }
-            point.id = id;
-            point.node = node;
+    // Ranges at the same child gap share a position. Moving one range selects a
+    // different position; splitting a child adjusts the shared offset once.
+    const parentGaps = new WeakMap();
+    function childGap(node, id, offset) {
+        let zero = parentGaps.get(node);
+        if (!zero) {
+            zero = {node, id, offset: 0};
+            parentGaps.set(node, zero);
         }
-        point.offset = offset;
+        if (!offset) return zero;
+        if (zero.last?.offset === offset) return zero.last;
+        const gaps = zero.gaps ??= new Map();
+        const cached = gaps.get(offset)?.deref();
+        if (cached) return zero.last = cached;
+        if (gaps.size >= (zero.sweep ?? 8)) {
+            for (const [key, ref] of gaps) if (!ref.deref()) gaps.delete(key);
+            zero.sweep = 8 + 2 * gaps.size;
+        }
+        const point = {node, id, offset, zero};
+        gaps.set(offset, new WeakRef(point));
+        return zero.last = point;
     }
+    const deadEndpoints = new FinalizationRegistry(ref => ref.bucket.delete(ref));
+    function moveBoundary(point, node, offset, id) {
+        if (point.node === node && point.offset === offset) return point;
+        if (point.ref && point.node === node) {
+            point.offset = offset;
+            return point;
+        }
+        if (point === hotStart || point === hotEnd) hotStart = hotEnd = hotNode = null;
+        if (point.ref) point.ref.bucket.delete(point.ref);
+        let bucket = host.rangeEndpoints?.get(node);
+        if (!bucket) {
+            if (!id || parentGaps.has(node)) return childGap(node, id, offset);
+            const type = host.nodeType(id);
+            if (type !== 3 && type !== 4 && type !== 7 && type !== 8)
+                return childGap(node, id, offset);
+            (host.rangeEndpoints ??= new WeakMap()).set(node, bucket = new Set());
+        }
+        if (!point.ref) {
+            point = {};
+            point.ref = new WeakRef(point);
+            deadEndpoints.register(point, point.ref);
+        }
+        point.id = id;
+        point.node = node;
+        point.offset = offset;
+        point.ref.bucket = bucket;
+        bucket.add(point.ref);
+        return point;
+    }
+    host.splitRangePoints = (node, tail, offset, parent) => {
+        const points = host.rangeEndpoints?.get(node);
+        if (points) for (const ref of points) {
+            const p = ref.deref();
+            if (p && p.offset > offset) {
+                if (parent) moveBoundary(p, tail, p.offset - offset, host.rangeNodeId(tail));
+                else p.offset = offset;
+            }
+        }
+        const zero = parent && parentGaps.get(parent);
+        if (zero?.gaps) {
+            const index = host.childPosition(host.rangeNodeId(node))[1];
+            const updated = new Map();
+            for (const ref of zero.gaps.values()) {
+                const p = ref.deref();
+                if (!p) continue;
+                if (p.offset > index) p.offset++;
+                updated.set(p.offset, ref);
+            }
+            zero.gaps = updated;
+        }
+    };
     // 2 denotes distinct roots; all other results are signed boundary order.
     function boundaryOrder(node, id, offset, point) {
         if (node === point.node) return Math.sign(offset - point.offset);
@@ -7552,14 +7617,16 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     // Install the same private boundary fields on both Web IDL receivers.
     // Each public constructor owns its receiver; AbstractRange cannot be constructed.
+    let replaceSlots, replaceStart;
     class RangeSlots extends class { constructor(receiver) { return receiver; } } {
         #start; #end;
         constructor(receiver, start, end) {
             super(receiver);
-            this.#start = start;
-            this.#end = end;
+            this.#start = start; this.#end = end;
         }
         static {
+            replaceStart = (range, point) => { range.#start = point; };
+            replaceSlots = (range, start, end) => { range.#start = start; range.#end = end; };
             Object.defineProperties(AbstractRange.prototype, Object.getOwnPropertyDescriptors({
                 get startContainer() { return this.#start.node; },
                 get startOffset() { return this.#start.offset; },
@@ -7588,26 +7655,38 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             new RangeSlots(this, {node: start, offset: startOffset}, {node: end, offset: endOffset});
         }
     }
+    const rangeDocument = globalThis.document;
+    const rangeRoot = {node: rangeDocument, id: host.rangeNodeId(rangeDocument), offset: 0};
     class Range {
-        #start; #end;
+        #start = rangeRoot; #end = rangeRoot;
         constructor() {
-            const node = globalThis.document, id = host.rangeNodeId(node);
-            this.#start = {node, id, offset: 0};
-            this.#end = {node, id, offset: 0};
-            new RangeSlots(this, this.#start, this.#end);
+            new RangeSlots(this, rangeRoot, rangeRoot);
+        }
+        #replace(start, end) {
+            this.#start = start; this.#end = end;
+            replaceSlots(this, start, end);
         }
         get commonAncestorContainer() { return host.rangeCommonAncestor(this.#start.node, this.#end.node); }
         #set(start, node, offset, id) {
             const point = start ? this.#start : this.#end, other = start ? this.#end : this.#start;
             const order = boundaryOrder(node, id, offset, other);
-            if (order === 2 || order === (start ? 1 : -1)) moveBoundary(other, node, offset, id);
-            moveBoundary(point, node, offset, id);
+            const next = moveBoundary(point, node, offset, id);
+            const opposite = order === 2 || order === (start ? 1 : -1) ?
+                moveBoundary(other, node, offset, id) : other;
+            if (next !== point || opposite !== other)
+                this.#replace(start ? next : opposite, start ? opposite : next);
         }
         setStart(node, offset) {
             const p = this.#start;
             if (p === hotStart && node === hotNode && typeof offset === 'number' && (offset >>>= 0) <= textCheck.length) {
                 p.offset = offset;
                 if (offset > hotEnd.offset) hotEnd.offset = offset;
+                return;
+            }
+            // Zero is always a valid offset in the current container. Moving
+            // the start backwards within it cannot cross the end.
+            if (offset === 0 && node === p.node && !p.ref) {
+                if (p.offset) replaceStart(this, this.#start = p.zero);
                 return;
             }
             this.#validatedSet(true, node, offset, arguments.length);
@@ -7623,23 +7702,37 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         #validatedSet(start, node, offset, argc) {
             if (argc < 2) throw new TypeError('Expected a node and offset');
-            const point = start ? this.#start : this.#end, other = start ? this.#end : this.#start;
-            const id = point.node === node ? point.id : host.rangeNodeId(node);
+            const previous = start ? this.#start : this.#end;
+            const id = previous.node === node ? previous.id : host.rangeNodeId(node);
             offset >>>= 0;
-            // Offset conversion can run page code and move either endpoint.
-            const same = point.node === node && other.node === node;
+            // Conversion may run script. Compare against the current positions.
+            const a = this.#start, b = this.#end;
+            if (a.node === node && b.node === node && !a.ref) {
+                if (offset && offset > (id ? host.selectableLength(id) : 0))
+                    throw new DOMException('Offset exceeds node length', 'IndexSizeError');
+                const gap = offset === a.offset ? a : offset === b.offset ? b :
+                    offset ? childGap(node, id, offset) : a.zero;
+                if (gap !== (start ? a : b)) {
+                    if (start && offset <= b.offset) replaceStart(this, this.#start = gap);
+                    else if (start) this.#replace(gap, gap);
+                    else this.#replace(offset < a.offset ? gap : a, gap);
+                }
+                return;
+            }
             if (!id || id !== textCheck.id || offset > textCheck.length) {
                 hotStart = hotEnd = hotNode = null;
                 const length = id ? host.selectableLength(id, textCheck) : 0;
                 if (offset > length) throw new DOMException('Offset exceeds node length', 'IndexSizeError');
             }
-            if (same) {
-                point.offset = offset;
-                if (start ? offset > other.offset : offset < other.offset) other.offset = offset;
+            if (a.node === node && b.node === node) {
+                if (start) { a.offset = offset; if (offset > b.offset) b.offset = offset; }
+                else { b.offset = offset; if (offset < a.offset) a.offset = offset; }
             } else this.#set(start, node, offset, id);
             if (id && id === textCheck.id && this.#start.node === this.#end.node) {
-                hotStart = this.#start; hotEnd = this.#end; hotNode = node;
-            } else hotStart = hotEnd = hotNode = null;
+                if (hotNode !== node || !hotStart) {
+                    hotStart = this.#start; hotEnd = this.#end; hotNode = node;
+                }
+            }
         }
         #relative(start, node, after) {
             const [parent, index, id] = parentPoint(node);
@@ -7651,23 +7744,32 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         setEndAfter(node) { this.#relative(false, node, 1); }
         selectNode(node) {
             const [parent, index, id] = parentPoint(node);
-            moveBoundary(this.#start, parent, index, id);
-            moveBoundary(this.#end, parent, index + 1, id);
+            this.#replace(moveBoundary(this.#start, parent, index, id), moveBoundary(this.#end, parent, index + 1, id));
         }
         selectNodeContents(node) {
             const start = this.#start, end = this.#end;
-            const id = start.node === node ? start.id : host.rangeNodeId(node);
-            const length = id ? host.selectableLength(id) : 0;
             if (start.node === node && end.node === node) {
-                start.offset = 0;
-                end.offset = length;
+                const length = start.id ? host.selectableLength(start.id) : 0;
+                if (start.ref) {
+                    start.offset = 0;
+                    end.offset = length;
+                } else if (start.offset || end.offset !== length) {
+                    this.#replace(start.offset ? start.zero : start,
+                        end.offset === length ? end : childGap(node, start.id, length));
+                }
+                return;
+            }
+            const zero = parentGaps.get(node);
+            const id = zero ? zero.id : host.rangeNodeId(node);
+            const length = id ? host.selectableLength(id) : 0;
+            if (zero && !start.ref && !end.ref) {
+                this.#replace(zero, length ? childGap(node, id, length) : zero);
             } else {
-                moveBoundary(start, node, 0, id);
-                moveBoundary(end, node, length, id);
+                this.#replace(moveBoundary(start, node, 0, id), moveBoundary(end, node, length, id));
             }
         }
         #point(node, offset, membership) {
-            const id = host.rangeNodeId(node);
+            const id = node === this.#start.node ? this.#start.id : host.rangeNodeId(node);
             offset >>>= 0;
             const start = boundaryOrder(node, id, offset, this.#start);
             if (start === 2) {
@@ -7696,8 +7798,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         cloneRange() {
             const range = new Range();
-            moveBoundary(range.#start, this.#start.node, this.#start.offset, this.#start.id);
-            moveBoundary(range.#end, this.#end.node, this.#end.offset, this.#end.id);
+            const start = this.#start, end = this.#end;
+            range.#replace(start.ref ? moveBoundary(rangeRoot, start.node, start.offset, start.id) : start,
+                end.ref ? moveBoundary(rangeRoot, end.node, end.offset, end.id) : end);
             return range;
         }
         static {
@@ -7705,8 +7808,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 if (!(this instanceof Document)) throw new TypeError('Expected a Document');
                 const id = host.rangeNodeId(this);
                 const range = new Range();
-                range.#start.node = range.#end.node = this;
-                range.#start.id = range.#end.id = id;
+                if (id !== rangeRoot.id) { const root = childGap(this, id, 0); range.#replace(root, root); }
                 return range;
             };
         }
@@ -7718,7 +7820,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         collapse(toStart = false) {
             const {node, offset, id} = toStart ? this.#start : this.#end;
-            moveBoundary(toStart ? this.#end : this.#start, node, offset, id);
+            if (toStart) this.#replace(this.#start, moveBoundary(this.#end, node, offset, id));
+            else this.#replace(moveBoundary(this.#start, node, offset, id), this.#end);
         }
         compareBoundaryPoints(how, sourceRange) {
             how = +how & 0xffff;

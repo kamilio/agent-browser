@@ -457,6 +457,31 @@ fn html_serialization_limits_count_escaped_utf16_units() {
 }
 
 #[test]
+fn splitting_text_at_full_capacity_transfers_units_without_losing_data() {
+    let mut tree = DocumentTree::new(
+        "about:blank",
+        Some(DocumentLimits {
+            max_nodes: 3,
+            max_text_code_units: 4,
+            ..DocumentLimits::default()
+        }),
+    )
+    .unwrap();
+    let text = tree.create_text("A😀B").unwrap();
+    let tail = tree.split_text(text, 2).unwrap();
+    assert_eq!(tree.unpaired_data(text), Some([65, 0xd83d].as_slice()));
+    assert_eq!(tree.unpaired_data(tail), Some([0xde00, 66].as_slice()));
+    assert_eq!(tree.text_code_units(), 4);
+    let revision = tree.revision();
+    assert!(matches!(
+        tree.split_text(tail, 1),
+        Err(DomError::ResourceLimit(_))
+    ));
+    assert_eq!(tree.revision(), revision);
+    assert_eq!(tree.unpaired_data(tail), Some([0xde00, 66].as_slice()));
+}
+
+#[test]
 fn character_data_limit_counts_utf16_and_failed_writes_preserve_unpaired_units() {
     let limits = DocumentLimits {
         max_text_code_units: 4,
