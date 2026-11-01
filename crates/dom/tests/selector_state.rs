@@ -94,3 +94,35 @@ fn forgiving_lists_recover_at_component_boundaries_without_ignoring_limits() {
         Err(DomError::ResourceLimit(_))
     ));
 }
+
+#[test]
+fn pseudo_elements_can_share_rules_with_elements_but_never_match_dom_nodes() {
+    use agent_browser_dom::selectors::supports_selector;
+    let tree = parse_html_document("<p class='target'>", "about:blank", None).unwrap();
+    let p = DocumentQueries::query_selector(&tree, tree.root(), "p")
+        .unwrap()
+        .unwrap();
+    for selector in [
+        ":before",
+        "p::after::marker",
+        "p::-webkit-unknown:hover",
+        ":is(::first-line)",
+    ] {
+        assert!(!DocumentQueries::matches(&tree, p, selector).unwrap());
+    }
+    assert!(DocumentQueries::matches(&tree, p, "::before, .target").unwrap());
+    for invalid in [
+        "::before .target",
+        "::before.target",
+        "::-webkit-unknown::before",
+        "p::unknown",
+        ":not(::after)",
+    ] {
+        assert!(
+            DocumentQueries::matches(&tree, p, invalid).is_err(),
+            "{invalid}"
+        );
+    }
+    assert!(!supports_selector("p::-webkit-unknown"));
+    assert!(supports_selector("p::before"));
+}

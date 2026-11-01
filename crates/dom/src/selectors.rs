@@ -108,6 +108,7 @@ pub enum SimpleSelector {
         case_insensitive: Option<bool>,
     },
     Pseudo(String),
+    PseudoElement(String),
     Lang(Vec<String>),
     Nth {
         step: i32,
@@ -159,7 +160,7 @@ impl CompoundSelector {
         for simple in &self.simples {
             let add = match simple {
                 SimpleSelector::Universal | SimpleSelector::NoNamespace => [0, 0, 0],
-                SimpleSelector::Type(_) => [0, 0, 1],
+                SimpleSelector::Type(_) | SimpleSelector::PseudoElement(_) => [0, 0, 1],
                 SimpleSelector::Id(_) => [1, 0, 0],
                 SimpleSelector::Class(_)
                 | SimpleSelector::ClassPrefix(_)
@@ -463,6 +464,41 @@ impl<'a> SelectorParser<'a> {
                 Some(':') => {
                     let pseudo = self.parse_pseudo()?;
                     self.bump_component()?;
+                    if let SimpleSelector::PseudoElement(name) = &pseudo {
+                        let mut marker_allowed = matches!(name.as_str(), "before" | "after");
+                        simples.push(pseudo);
+                        while self.peek() == Some(':') {
+                            let next = self.parse_pseudo()?;
+                            match &next {
+                                SimpleSelector::PseudoElement(name)
+                                    if marker_allowed && name == "marker" => {}
+                                SimpleSelector::Pseudo(name)
+                                    if matches!(
+                                        name.as_str(),
+                                        "hover"
+                                            | "active"
+                                            | "focus"
+                                            | "focus-visible"
+                                            | "focus-within"
+                                    ) => {}
+                                _ => {
+                                    return Err(DomError::SyntaxError(
+                                        "Invalid selector after pseudo-element".to_owned(),
+                                    ));
+                                }
+                            }
+                            marker_allowed = false;
+                            self.bump_component()?;
+                            simples.push(next);
+                        }
+                        self.skip_whitespace();
+                        if !self.is_eof() && self.peek() != Some(',') {
+                            return Err(DomError::SyntaxError(
+                                "Expected end of pseudo-element selector".to_owned(),
+                            ));
+                        }
+                        break;
+                    }
                     simples.push(pseudo);
                 }
                 Some(_) => {
@@ -677,12 +713,35 @@ impl<'a> SelectorParser<'a> {
         if self.next_char() != Some(':') {
             return Err(DomError::SyntaxError("Expected ':'".to_owned()));
         }
-        if self.peek() == Some(':') {
-            return Err(DomError::SyntaxError(
-                "Pseudo-elements are not valid in DOM element queries".to_owned(),
-            ));
+        let double_colon = self.peek() == Some(':');
+        if double_colon {
+            self.pos += 1;
         }
         let name = self.parse_identifier()?.to_ascii_lowercase();
+        let legacy_element = matches!(
+            name.as_str(),
+            "before" | "after" | "first-line" | "first-letter"
+        );
+        if double_colon || legacy_element {
+            if self.nesting == 0
+                && self.peek() != Some('(')
+                && (legacy_element
+                    || matches!(
+                        name.as_str(),
+                        "marker"
+                            | "selection"
+                            | "backdrop"
+                            | "placeholder"
+                            | "file-selector-button"
+                    )
+                    || !self.strict_support && name.starts_with("-webkit-"))
+            {
+                return Ok(SimpleSelector::PseudoElement(name));
+            }
+            return Err(DomError::SyntaxError(format!(
+                "Unsupported pseudo-element ::{name}"
+            )));
+        }
         if self.peek() != Some('(') {
             return match name.as_str() {
                 "root" | "scope" | "empty" | "first-child" | "last-child" | "only-child"
@@ -1133,6 +1192,7 @@ fn matches_simple(
     simple: &SimpleSelector,
 ) -> bool {
     match simple {
+        SimpleSelector::PseudoElement(_) => false,
         SimpleSelector::Universal => true,
         SimpleSelector::NoNamespace => node.namespace_uri.is_none(),
         SimpleSelector::Type(tag) => {
