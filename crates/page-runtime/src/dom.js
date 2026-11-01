@@ -3573,7 +3573,7 @@
                 if (destination && !isDownloadAnchor) {
                     const targetHref = destination.href;
                     if (targetHref.startsWith('javascript:')) {
-                        host.checkJavascriptNavigation(anchorEl[ID], targetHref);
+                        host.checkJavascriptNavigation(anchorEl[ID], targetHref, true);
                     } else if (targetHref.includes('#') && targetHref.split('#')[0] === globalThis.location.href.split('#')[0]) {
                         globalThis.location.hash = targetHref.slice(targetHref.indexOf('#'));
                     } else if (targetHref) {

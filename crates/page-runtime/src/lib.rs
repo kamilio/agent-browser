@@ -1702,7 +1702,29 @@ impl PageRuntime {
             options.strict = false;
             options.filename = Some(filename.to_owned());
             match dom_bridge::compile_with_fetch_options(&ctx, script.map(|(_, opts)| opts), || {
-                ctx.eval_with_options::<(), _>(source, options)
+                match ctx.eval_with_options::<(), _>(source, options) {
+                    // A percent-decoded URL can contain NUL inside a JS literal or comment.
+                    // rquickjs rejects it before evaluation; QuickJS accepts a counted buffer.
+                    Err(rquickjs::Error::InvalidString(e)) => {
+                        use rquickjs::qjs;
+                        let filename = std::ffi::CString::new(filename)?;
+                        let mut bytes = e.into_vec();
+                        let len = bytes.len();
+                        bytes.push(0);
+                        unsafe {
+                            let raw = ctx.as_raw().as_ptr();
+                            let value = qjs::JS_Eval(raw, bytes.as_ptr().cast(), len as _,
+                                filename.as_ptr(), qjs::JS_EVAL_TYPE_GLOBAL as _);
+                            if qjs::JS_IsException(value) {
+                                Err(rquickjs::Error::Exception)
+                            } else {
+                                qjs::JS_FreeValue(raw, value);
+                                Ok(())
+                            }
+                        }
+                    }
+                    result => result,
+                }
             }) {
                 Ok(()) => Ok(()),
                 Err(error) => self.script_exception(&ctx, error, errors),
@@ -1998,6 +2020,11 @@ impl PageRuntime {
                 break;
             };
             fired += 1;
+            let navigation = dom.borrow_mut().take_javascript_navigation(timer.id)?;
+            if let Some((source, filename)) = navigation {
+                self.execute(&source, &filename, ScriptErrors::Report, None)?;
+                continue;
+            }
             engine.context.with(|ctx| {
                 let run_fn: Function = ctx
                     .globals()

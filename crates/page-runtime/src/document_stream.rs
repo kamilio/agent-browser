@@ -239,6 +239,9 @@ pub(super) fn install<'js>(
                         DomError::ResourceLimit("Too many open HTML streams".into()),
                     ));
                 }
+                if doc == state.borrow().tree.root() {
+                    state.borrow_mut().cancel_javascript_navigations();
+                }
                 let sink = Sink {
                     state: state.clone(),
                     doc,

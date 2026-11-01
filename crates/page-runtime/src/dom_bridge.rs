@@ -45,6 +45,12 @@ enum ViolationSource {
     Eval(String),
 }
 
+struct JavascriptNavigation {
+    url: String,
+    element: NodeId,
+    location: (String, i32, i32),
+}
+
 struct ScriptViolation {
     doc: NodeId,
     element: NodeId,
@@ -232,6 +238,7 @@ pub struct DomState {
     pub csp: ContentSecurityPolicy,
     frame_policies: HashMap<NodeId, ContentSecurityPolicy>,
     script_violations: HashMap<u64, ScriptViolation>,
+    javascript_navigations: HashMap<u64, JavascriptNavigation>,
     pub network_policy: NetworkPolicy,
     pub modules: HashMap<String, String>,
     classic_sources: HashMap<String, String>,
@@ -419,6 +426,7 @@ impl DomState {
             csp: ContentSecurityPolicy::new(),
             frame_policies: HashMap::new(),
             script_violations: HashMap::new(),
+            javascript_navigations: HashMap::new(),
             network_policy: NetworkPolicy::default(),
             modules: HashMap::new(),
             classic_sources: HashMap::new(),
@@ -486,6 +494,7 @@ impl DomState {
         self.cookies.clear();
         self.frame_policies.clear();
         self.script_violations.clear();
+        self.javascript_navigations.clear();
         self.modules.clear();
         self.classic_sources.clear();
         self.cross_origin_redirects.clear();
@@ -629,6 +638,50 @@ impl DomState {
         let key = self.enqueue_task(delay_ms, interval_ms, is_raf);
         self.timer_index.insert(key.1, key);
         Ok(key.1)
+    }
+
+    fn cancel_javascript_navigations(&mut self) {
+        if !self.javascript_navigations.is_empty() {
+            self.timer_queue
+                .retain(|(_, id), _| !self.javascript_navigations.contains_key(id));
+            self.javascript_navigations.clear();
+        }
+    }
+
+    pub(super) fn take_javascript_navigation(
+        &mut self,
+        id: u64,
+    ) -> Result<Option<(String, String)>, DomError> {
+        if self.javascript_navigations.is_empty() {
+            return Ok(None);
+        }
+        let Some(nav) = self.javascript_navigations.remove(&id) else {
+            return Ok(None);
+        };
+        let doc = self.tree.root();
+        let mut violations = Vec::new();
+        if !self
+            .csp
+            .check_javascript_url(&nav.url, |p, sample| violations.push((p.clone(), sample)))
+        {
+            let (file, line, column) = nav.location;
+            self.queue_inline_violations(
+                doc,
+                nav.element,
+                &nav.url,
+                violations,
+                (line.max(0) as usize, column.max(0) as usize),
+                ViolationSource::Navigation(strip_csp_url(&file, true)),
+            )?;
+            return Ok(None);
+        }
+        if !self.csp.permits_javascript_url_sink() {
+            return Ok(None);
+        }
+        let source = percent_encoding::percent_decode_str(&nav.url["javascript:".len()..])
+            .decode_utf8_lossy()
+            .into_owned();
+        Ok(Some((source, self.tree.document_url(doc)?.to_owned())))
     }
 
     fn script_policy(&self, doc: NodeId) -> Option<&ContentSecurityPolicy> {
@@ -2385,10 +2438,21 @@ pub fn install_dom_bindings<'js>(
         let st = state.clone();
         host.set(
             "checkJavascriptNavigation",
-            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64, url: String| {
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64, url: String, current: rquickjs::function::Opt<bool>| {
                 let mut dom = st.borrow_mut();
                 let element = NodeId(id);
                 let doc = dom.tree.node_document(element);
+                let mut execute_here = current.0 == Some(true) && doc == dom.tree.root();
+                if execute_here && element != doc {
+                    let node = dom.tree.get(element).map_err(|e| throw_dom_err(&ctx, e))?;
+                    if !node.is_html_element() || !matches!(node.tag_name.as_str(), "a" | "area") ||
+                        (node.tag_name == "area" && !dom.tree.is_connected(element)) {
+                        return Ok(false);
+                    }
+                    let target = node.attribute_index_ns(None, "target").map(|i| node.attributes[i].1.as_str())
+                        .or_else(|| dom.tree.first_base_attribute_in(doc, "target")).unwrap_or("");
+                    execute_here = target.is_empty() || ["_self", "_parent", "_top"].iter().any(|t| target.eq_ignore_ascii_case(t));
+                }
                 let Some(policy) = dom.script_policy(doc) else {
                     return Ok(true);
                 };
@@ -2406,6 +2470,20 @@ pub fn install_dom_bindings<'js>(
                         ViolationSource::Navigation(strip_csp_url(&file, true)),
                     )
                     .map_err(|e| throw_dom_err(&ctx, e))?;
+                }
+                if allowed && execute_here {
+                    // Check, decode and execute the same serialized URL. A frame or
+                    // popup must never fall back to execution in this window.
+                    let Ok(parsed) = ada_url::Url::parse(&url, None) else { return Ok(false); };
+                    if parsed.protocol() != "javascript:" || parsed.href() != url { return Ok(false); }
+                    if dom.javascript_navigations.len() >= dom.max_timers ||
+                        dom.javascript_navigations.values().map(|n| n.url.len()).sum::<usize>()
+                            .saturating_add(url.len()) > source_limit {
+                        return Err(throw_dom_err(&ctx, DomError::ResourceLimit("Pending JavaScript navigation limit exceeded".into())));
+                    }
+                    let location = dom.binding_location(&ctx)?;
+                    let key = dom.enqueue_task(0, None, false);
+                    dom.javascript_navigations.insert(key.1, JavascriptNavigation { url, element, location });
                 }
                 Ok::<_, JsError>(allowed)
             })?,
@@ -10271,7 +10349,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         const raw = String(rawTarget ?? '');
         if (/^[\x00-\x20]*j/i.test(raw)) {
             const target = host.parseURL(raw, oldURL);
-            if (target?.protocol === 'javascript:' && !host.checkJavascriptNavigation(host.rangeNodeId(document), target.href)) return;
+            if (target?.protocol === 'javascript:') { host.checkJavascriptNavigation(host.rangeNodeId(document), target.href, true); return; }
         }
         const next = host.setDocUrl(raw);
         const oldBase = oldURL.split('#')[0];

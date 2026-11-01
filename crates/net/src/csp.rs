@@ -23,13 +23,18 @@ impl ContentSecurityPolicy {
 
     pub fn add_policy_header(&mut self, header_value: &str) {
         for policy in header_value.split(',') {
-            self.add_policy(policy);
+            self.insert_policy(parse_single_policy(policy));
         }
     }
 
     /// A meta element delivers one serialized policy, not an HTTP policy list.
     pub fn add_policy(&mut self, value: &str) {
-        let policy = parse_single_policy(value);
+        let mut policy = parse_single_policy(value);
+        policy.directives.remove("sandbox"); // Only response headers can sandbox the document.
+        self.insert_policy(policy);
+    }
+
+    fn insert_policy(&mut self, policy: SinglePolicy) {
         if !policy.directives.is_empty() {
             self.blocks_eval |= !policy.has_keyword("script-src", "'unsafe-eval'");
             self.policies.push(policy.into());
@@ -58,6 +63,21 @@ impl ContentSecurityPolicy {
         report: impl FnMut(&std::sync::Arc<str>, bool),
     ) -> bool {
         self.check_script_element_sources(nonce, source, false, report)
+    }
+
+    /// Sandbox flags and Trusted Types are independent of script-src. Until a
+    /// default Trusted Types policy is available, a required script sink fails closed.
+    pub fn permits_javascript_url_sink(&self) -> bool {
+        self.policies.iter().all(|p| {
+            p.directives.get("sandbox").is_none_or(|tokens| {
+                tokens
+                    .iter()
+                    .any(|t| t.eq_ignore_ascii_case("allow-scripts"))
+            }) && !p
+                .directives
+                .get("require-trusted-types-for")
+                .is_some_and(|tokens| tokens.iter().any(|t| t == "'script'"))
+        })
     }
 
     pub fn check_javascript_url(

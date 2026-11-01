@@ -530,10 +530,14 @@ impl DocumentTree {
     }
 
     pub fn first_base_href_in(&self, document: NodeId) -> Option<&str> {
-        let href = |node: &DocumentNode| node.attribute_index_ns(None, "href");
+        self.first_base_attribute_in(document, "href")
+    }
+
+    pub fn first_base_attribute_in(&self, document: NodeId, name: &str) -> Option<&str> {
+        let attribute = |node: &DocumentNode| node.attribute_index_ns(None, name);
         let mut bases = self.html_bases.iter().filter_map(|&id| {
             let node = self.nodes.get(&id)?;
-            let index = href(node)?;
+            let index = attribute(node)?;
             self.contains(document, id)
                 .then_some(node.attributes[index].1.as_str())
         });
@@ -545,7 +549,7 @@ impl DocumentTree {
         while let Some(node_id) = stack.pop() {
             let node = self.nodes.get(&node_id)?;
             if node.tag_name == "base" && node.namespace_uri.as_deref() == Some(HTML_NAMESPACE)
-                && let Some(index) = href(node)
+                && let Some(index) = attribute(node)
             {
                 return Some(&node.attributes[index].1);
             }

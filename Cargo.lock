@@ -100,6 +100,7 @@ dependencies = [
  "getrandom 0.4.3",
  "html5ever",
  "memchr",
+ "percent-encoding",
  "rquickjs",
  "tokio",
 ]

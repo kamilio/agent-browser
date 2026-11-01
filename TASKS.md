@@ -15,12 +15,24 @@
 
 ## Current status
 
+- Permitted `javascript:` links and Location assignments targeting the main
+  window now run as queued classic scripts. CSP checks the serialized URL,
+  including at dispatch; execution decodes it once. At WPT `b05966edb580`,
+  30/39 selected assertions pass (20 before), including all six URL parsing
+  and execution cases and all three location side-effect cases. The remaining
+  nine involve popups. Frame and popup execution, document replacement for
+  string results, and Trusted Types default policies and reports remain open.
+  In 15 paired release runs, 12,000 fragment clicks and 50,000 timer
+  registrations/cancellations took 3 ms and 1 ms less; firing 10,000 timers
+  was unchanged (paired medians). Zoom captured both cameras and received
+  4.01/3.99 s inbound/outbound. The outbound recording had a 20 ms gap;
+  the decoded track had none. Departure and both process exits passed.
+
 - Link clicks use the parsed destination, including for CSP and download
   decisions. Invalid links do nothing; invalid `window.open()` URLs throw
   `SyntaxError` before opening a window. Relative popup URLs use the document
   base. At WPT `b05966edb580`, 135/153 selected assertions pass (134 before);
-  the upstream invalid-popup test now passes. Named targets and permitted
-  JavaScript URL execution remain open. In 13 paired release runs, 12,000
+  the upstream invalid-popup test now passes. In 13 paired release runs, 12,000
   ordinary and fragment link clicks took 36 and 34 ms less respectively;
   16,000 relative popup opens took 4 ms less. Zoom captured both cameras,
   received 3.99/4.00 s inbound/outbound without gaps, verified departure and
@@ -29,8 +41,7 @@
 - Blocked `javascript:` navigations now queue CSP events in the initiating
   document. A blocked iframe keeps its active document. At WPT `b05966edb580`,
   12/20 selected fixtures pass (0 before), with 23/31 assertions passing
-  (8 before). The remaining eight require permitted URLs to execute in the
-  target realm; string results still need document replacement.
+  (8 before this change).
   In 15 paired release runs, 45,000 detached iframe writes took 3 ms less
   integrated and 1 ms less clean. Paired medians for frame reads, loads and
   fragment clicks were unchanged or faster; 18,000 event dispatches took

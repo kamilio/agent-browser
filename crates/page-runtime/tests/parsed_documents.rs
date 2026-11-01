@@ -424,6 +424,97 @@ fn blocked_scripts_queue_one_violation_per_policy_in_the_originating_document() 
 }
 
 #[test]
+fn current_window_javascript_urls_run_as_tasks_with_the_active_policy() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<base target='_blank'><body><a></a><iframe></iframe>",
+        "https://example.test/page",
+        None,
+    )
+    .unwrap();
+    page.evaluate(r#"
+        const log = [], main = document, a = document.querySelector('a');
+        a.href = "javascript:log.push('wrong window')";
+        a.getAttribute = () => '_self';
+        a.click();
+        a.target = '_self';
+        a.href = "javascript:var globalBinding = '%00%25+%E2%82%AC%FF?#'; log.push(globalBinding)";
+        a.click();
+        location.replace("javascript:log.push(this === window && document === main)");
+        const f = document.querySelector('iframe'), child = f.contentDocument.createElement('a');
+        child.target = '_self'; child.href = "javascript:log.push('wrong document')"; child.click();
+        if (log.length || location.href !== 'https://example.test/page' || globalThis.__pendingPageNavigation)
+            throw Error('navigation was synchronous or changed location');
+    "#, "start.js", timeout).unwrap();
+    page.advance_timers(Duration::from_millis(1), timeout)
+        .unwrap();
+    page.evaluate(r#"
+        if (log.length !== 2 || globalThis.globalBinding !== '\0%+€�?#' || log[1] !== true) throw Error(JSON.stringify(log));
+        const seen = [];
+        document.addEventListener('securitypolicyviolation', e => seen.push(e));
+        location.href = "javascript:log.push('policy changed')";
+    "#, "https://example.test/registration.js", timeout).unwrap();
+    page.set_csp_header("script-src 'none' 'report-sample'")
+        .unwrap();
+    page.advance_timers(Duration::from_millis(1), timeout)
+        .unwrap();
+    page.evaluate(r#"
+        if (log.length !== 2 || seen.length !== 1 || seen[0].sourceFile !== 'https://example.test/registration.js' ||
+            seen[0].sample !== "javascript:log.push('policy changed')") throw Error('policy at dispatch');
+    "#, "check.js", timeout).unwrap();
+}
+
+#[test]
+fn javascript_navigation_is_canceled_by_document_open_and_respects_script_restrictions() {
+    let timeout = Duration::from_secs(2);
+    for policy in [
+        "",
+        "sandbox allow-same-origin",
+        "require-trusted-types-for 'script'",
+    ] {
+        let mut page = PageRuntime::from_html(
+            Limits {
+                memory_bytes: 24 << 20,
+                stack_bytes: 512 << 10,
+                source_bytes: 1 << 20,
+            },
+            "<body>",
+            "https://example.test/",
+            None,
+        )
+        .unwrap();
+        page.set_csp_header(policy).unwrap();
+        page.evaluate(
+            "location.href = 'javascript:window.ran = true'",
+            "start.js",
+            timeout,
+        )
+        .unwrap();
+        if policy.is_empty() {
+            page.evaluate(
+                "document.open();document.write('<body>replacement');document.close()",
+                "replace.js",
+                timeout,
+            )
+            .unwrap();
+        }
+        page.advance_timers(Duration::from_millis(1), timeout)
+            .unwrap();
+        page.evaluate(
+            "if(window.ran) throw Error('unexpected execution')",
+            "check.js",
+            timeout,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
 fn navigation_uses_parsed_urls_before_queuing_side_effects() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::from_html(
