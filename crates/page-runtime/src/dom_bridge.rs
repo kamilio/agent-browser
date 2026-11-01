@@ -1454,9 +1454,6 @@ fn parse_scripted_frame<'js>(
                     || node.script_src().is_some()
                     || crate::script_kind(node) != Some(crate::ScriptKind::Classic)
                     || crate::skip_classic_script(node)
-                    || dom.frame_policies.get(&doc).is_some_and(|p| {
-                        !p.allows_inline_script(inserted_scripts::script_attribute(node, "nonce"))
-                    })
                 {
                     continue;
                 }
@@ -1464,7 +1461,11 @@ fn parse_scripted_frame<'js>(
                     .tree
                     .child_text_content(id)
                     .map_err(|e| throw_dom_err(&ctx, e))?;
-                if !code.is_empty() && code.len() <= source_limit {
+                if !code.is_empty() && code.len() <= source_limit
+                    && dom.frame_policies.get(&doc).is_none_or(|policy| {
+                        policy.allows_inline_script_source(inserted_scripts::script_attribute(node, "nonce"), &code)
+                    })
+                {
                     return Ok::<_, JsError>(Some(code));
                 }
             }
@@ -2334,7 +2335,6 @@ pub fn install_dom_bindings<'js>(
                             dom.unstarted_scripts.remove(&id);
                             continue;
                         }
-                        let allowed = dom.csp.allows_inline_script(attr("nonce"));
                         let fetch_options = (
                             script_credentials(attr("crossorigin")),
                             attr("nonce").map(str::to_owned),
@@ -2346,8 +2346,10 @@ pub fn install_dom_bindings<'js>(
                         if code.is_empty() {
                             continue;
                         }
+                        let allowed = code.len() <= source_limit
+                            && dom.csp.allows_inline_script_source(attr("nonce"), &code);
                         dom.unstarted_scripts.remove(&id);
-                        if !allowed || code.len() > source_limit {
+                        if !allowed {
                             continue;
                         }
                         if module {

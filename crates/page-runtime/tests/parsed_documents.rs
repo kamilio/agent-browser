@@ -343,3 +343,43 @@ fn frame_inline_scripts_use_the_policy_of_their_document() {
     )
     .unwrap();
 }
+
+#[test]
+fn inline_script_hashes_match_exact_source_in_pages_and_frames() {
+    let timeout = Duration::from_secs(2);
+    let html = r#"<meta charset=utf-8>
+        <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'SHA384-3NMzV2447zyN7QKcY4KuLsrcpW57veWi7RyHztB5MuqNvOa2_F2YEnGDXN3fzPLw' 'sha512-_NRHrlMOCIopetC8QWjXycK0ujgHlYZrEUANTk5-cVoQsa3OwRgIIfjLfw8fYrTwQNtdIoT-0GpH_pPA_TtdVg==' 'nonce-start'">
+        <script>window.hits = (window.hits || 0) + 1; // µ</script>
+        <script> window.hits = (window.hits || 0) + 1; // µ</script>
+        <script type=module>window.hits = (window.hits || 0) + 1; // µ</script>
+        <script type=module> window.hits = (window.hits || 0) + 1; // µ</script>
+        <script type=importmap>{"imports":{"ok":"/ok.js"}}</script>
+        <script type=importmap>{"imports":{"bad":"/bad.js"}}</script>
+        <script type=module nonce=start>
+            import 'ok';
+            try { import.meta.resolve('bad'); } catch (error) { window.rejectedMap = error instanceof TypeError; }
+        </script>
+        <body><iframe srcdoc="<script>window.hits = (window.hits || 0) + 1; // µ</script><script> window.hits = (window.hits || 0) + 1; // µ</script>"></iframe>"#;
+    let mut page = PageRuntime::load_html_with_setup(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        html,
+        "https://example.test/",
+        None,
+        timeout,
+        |page| page.register_module("/ok.js", "window.loaded = true"),
+    )
+    .unwrap();
+    page.evaluate(r#"
+        for (const text of ["window.hits = (window.hits || 0) + 1; // µ", " window.hits = (window.hits || 0) + 1; // µ"]) {
+            const script = document.createElement('script');
+            script.text = text;
+            document.body.appendChild(script);
+        }
+        if (window.hits !== 3 || document.querySelector('iframe').contentWindow.hits !== 1 ||
+            !window.loaded || !window.rejectedMap) throw Error("incorrect script or import map authorization");
+    "#, "verify.js", timeout).unwrap();
+}

@@ -15,6 +15,14 @@
 
 ## Current status
 
+- CSP checks the UTF-8 source of inline scripts and import maps against SHA-256,
+  SHA-384 and SHA-512 hashes. At WPT `b05966edb580`, 15 offline hash and
+  import-map fixtures passed (2 before). The srcdoc violation-reporting
+  fixture still times out waiting for `securitypolicyviolation`. Nine paired
+  optimized runs showed no slowdown for the four common inline-policy checks.
+  Live Zoom captured both cameras and 3.97/4.00 s of audio with no measured
+  gaps; the receiver confirmed departure and both browsers exited.
+
 - Inline classic scripts in HTML frames now check their document’s CSP.
   Fetched frames use response headers; `srcdoc` inherits from its immediate
   parent. A CSP meta in the frame head restricts subsequent scripts.

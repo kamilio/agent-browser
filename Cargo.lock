@@ -78,6 +78,7 @@ dependencies = [
  "bytes",
  "h2",
  "http",
+ "ring",
  "rustls-native-certs",
  "tokio",
  "tokio-rustls",
