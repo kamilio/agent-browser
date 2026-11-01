@@ -1723,7 +1723,7 @@
     function writeAttributeNS(el, op, ns, name, localName, v, attached) {
         const observed = host.hasMutationObservers;
         const typeChange = !ns && name === 'type' && el instanceof HTMLInputElement;
-        const oldValue = observed || typeChange ? el.getAttributeNS(ns, localName) : null;
+        const oldValue = observed || typeChange ? host.attrNS('get', el[ID], ns, localName, '') ?? null : null;
         host.attrNS(op, el[ID], ns, name, v);
         if (attached) attached();
         if ((!ns && name === 'src' && el instanceof HTMLScriptElement) ||
@@ -3612,16 +3612,21 @@
         hasSecondaryDocuments = true;
         return doc;
     }
-    host.parsedDocument = (markup, type, url, frame) => initDocument(
-        Object.create(frame && type !== 'text/html' ? XMLDocument.prototype : Document.prototype), type,
-        host.parseDocument(markup.toWellFormed(), url, type === 'text/html', frame));
+    host.parsedDocument = (markup, type, url, frame, parser) => {
+        markup = markup.toWellFormed();
+        let id;
+        if (frame) [id, parser.scripts] = host.parseFrameMarkup(markup, url);
+        else id = host.parseDocument(markup, url, type === 'text/html', false);
+        return initDocument(Object.create(Document.prototype), type, id);
+    };
     let mainEncoding;
     const responseEncodings = new WeakMap();
-    host.responseDocument = (source, type, url, scripting, label, parentEncoding) => {
+    host.responseDocument = (source, type, url, scripting, label, parentEncoding, parser) => {
         const html = type === 'text/html';
         const result = host.parseResponseDocument(source, url, html, scripting, label, parentEncoding);
         if (!result) return null;
-        const [id, encoding] = result;
+        const [id, encoding, scripts] = result;
+        if (parser) parser.scripts = scripts;
         const doc = initDocument(Object.create(html ? Document.prototype : XMLDocument.prototype), type, id);
         responseEncodings.set(doc, encoding);
         return doc;
@@ -4267,6 +4272,10 @@
         Promise.resolve().then(() => link.dispatchEvent(new Event('load')));
     }
     class HTMLScriptElement extends HTMLElement {
+        get event() { return host.attrNS('get', this[ID], null, 'event', '') ?? ''; }
+        set event(value) { writeAttributeNS(this, 'set', null, 'event', 'event', `${value}`); }
+        get htmlFor() { return host.attrNS('get', this[ID], null, 'for', '') ?? ''; }
+        set htmlFor(value) { writeAttributeNS(this, 'set', null, 'for', 'for', `${value}`); }
         get integrity() { return this.getAttributeNS(null, 'integrity') ?? ''; }
         set integrity(value) { this.setAttributeNS(null, 'integrity', value); }
         get noModule() { return this.hasAttributeNS(null, 'nomodule'); }

@@ -520,3 +520,36 @@ fn modules_parse_embedded_nuls_in_literals_comments_and_invalid_source() {
         "SyntaxError,0"
     );
 }
+
+#[test]
+fn ignored_legacy_handler_is_started_without_requesting_its_source() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        r#"<body><script for="object" event="onclick" src="/unwanted.js"></script><script>
+            const el = document.createElement('script');
+            el.htmlFor='object'; el.event='onclick';
+            if(el.getAttribute('for')!=='object' || el.getAttribute('event')!=='onclick') throw Error('unreflected handler');
+            el.src='/never.js'; document.body.append(el);
+            el.remove(); el.removeAttribute('event'); document.body.append(el);
+            const s=document.createElement('script'); s.setAttributeNS('urn:other','for','object');
+            s.setAttribute('event','onclick'); s.text='window.singleAttributeRan=true';
+            document.body.append(s);
+        </script>"#,
+        "https://example.test/",
+        None,
+        timeout,
+    )
+    .unwrap();
+    page.advance_timers(Duration::ZERO, timeout).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("singleAttributeRan", "result.js", timeout)
+            .unwrap(),
+        "true"
+    );
+    assert!(page.first_missing_offline_resource().unwrap().is_none());
+}

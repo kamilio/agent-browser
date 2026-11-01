@@ -15,6 +15,21 @@
 
 ## Current status
 
+- HTML frames use the parser’s completed script list. Data blocks, external
+  fallback text, unclosed scripts and skipped classic handlers stay inert.
+  At WPT `b05966edb580`, 12 script and import-map fixtures pass 530/530
+  (511 before); reflecting `script.event` and `script.htmlFor` fixed 76 more
+  assertions. Across 17 fixtures the working tree passed 3,786/6,069 and the
+  clean candidate passed 3,222/6,069, both up 95 with no prior pass lost.
+  In nine paired release runs, 800 scripted frame loads took 22 → 19 ms;
+  inert parsing, scriptless frames and dynamic classic insertion had a median
+  paired change of 0 ms. External iframe scripts still need per-frame globals,
+  script policies and loading. A separate QuickJS context preserved lexical
+  bindings and native document identity in an isolated test. Zoom had one
+  110 ms outbound gap; the pre-change control and unchanged candidate repeat
+  each captured both cameras and 4.00 s gap-free both ways, with zero bots
+  remaining and both browsers exited.
+
 - `Range.deleteContents()` now trims CharacterData at UTF-16 offsets, removes
   selected subtrees in document order, and relocates affected live ranges.
   Selection retains its Range, including backward selections, and can delete it.

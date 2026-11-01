@@ -2230,10 +2230,7 @@ pub fn install_dom_bindings<'js>(
                         if !module && kind != Some(crate::ScriptKind::Classic) {
                             continue;
                         }
-                        if kind == Some(crate::ScriptKind::Classic)
-                            && node.is_html_element()
-                            && attr("nomodule").is_some()
-                        {
+                        if !module && crate::skip_classic_script(node) {
                             if src.is_some() || crate::has_script_text(&dom.tree, node) {
                                 dom.unstarted_scripts.remove(&id);
                             }
@@ -4758,6 +4755,27 @@ pub fn install_dom_bindings<'js>(
 
     {
         let st = state.clone();
+        host.set(
+            "frameInlineScript",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, doc: u64, id: u64| {
+                let dom = st.borrow();
+                let id = NodeId(id);
+                let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                if !dom.tree.contains(NodeId(doc), id)
+                    || node.script_src().is_some()
+                    || crate::script_kind(node) != Some(crate::ScriptKind::Classic)
+                    || crate::skip_classic_script(node)
+                {
+                    return Ok(None);
+                }
+                let code = dom
+                    .tree
+                    .child_text_content(id)
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                Ok::<_, JsError>((!code.is_empty() && code.len() <= source_limit).then_some(code))
+            })?,
+        )?;
+        let st = state.clone();
         host.set("parsedDocumentInfo", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, mode: bool| {
             let dom = st.borrow();
             let value = if mode {
@@ -4779,17 +4797,42 @@ pub fn install_dom_bindings<'js>(
             };
             let (text, encoding) = agent_browser_dom::decode_document(bytes, label.as_deref(), html, Some(parent.as_deref().unwrap_or("UTF-8")));
             let mut dom = st.borrow_mut();
-            let doc = if html { dom.tree.parse_secondary_html_document(&text, &url, scripting) }
-                else if parent.is_some() { dom.tree.parse_xml_document(&text, &url) }
-                else {
+            let (doc, scripts) = if html && scripting {
+                dom.tree.parse_frame_html_document(&text, &url).map_err(|e| throw_dom_err(&ctx, e))?
+            } else {
+                let doc = if html {
+                    dom.tree.parse_secondary_html_document(&text, &url, false)
+                } else if parent.is_some() {
+                    dom.tree.parse_xml_document(&text, &url)
+                } else {
                     // XHR exposes no document for malformed XML. Navigation exposes a parser error document.
                     match dom.tree.parse_well_formed_xml_document(&text, &url) {
                         Err(DomError::SyntaxError(_) | DomError::InvalidInput(_) | DomError::HierarchyRequest(_) | DomError::Namespace(_)) => return Ok(None),
                         result => result,
                     }
                 }.map_err(|e| throw_dom_err(&ctx, e))?;
-            Ok(Some(rquickjs::convert::List((doc.0, encoding))))
+                (doc, Vec::new())
+            };
+            let scripts = (!scripts.is_empty()).then(|| scripts.into_iter().map(|id| id.0).collect::<Vec<_>>());
+            Ok(Some(rquickjs::convert::List((doc.0, encoding, scripts))))
         })?)?;
+        let st = state.clone();
+        host.set(
+            "parseFrameMarkup",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, markup: String, url: String| {
+                    let (doc, scripts) = st
+                        .borrow_mut()
+                        .tree
+                        .parse_frame_html_document(&markup, &url)
+                        .map_err(|e| throw_dom_err(&ctx, e))?;
+                    let scripts = (!scripts.is_empty())
+                        .then(|| scripts.into_iter().map(|id| id.0).collect::<Vec<_>>());
+                    Ok::<_, JsError>(rquickjs::convert::List((doc.0, scripts)))
+                },
+            )?,
+        )?;
         let st = state.clone();
         host.set("parseDocument", Function::new(ctx.clone(), move |ctx: Ctx<'_>, markup: String, url: String, html: bool, scripting: bool| {
             let mut dom = st.borrow_mut();
@@ -10383,9 +10426,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 window: win, document: doc, container: doc, listeners: {}, activeElement: null});
         }
         const scriptsAllowed = !sandbox || sandbox.includes('allow-scripts');
+        const parser = {scripts: null};
         const frameDoc = responseSource === undefined
-            ? host.parsedDocument(htmlText, 'text/html', responseUrl, scriptsAllowed)
-            : host.responseDocument(responseSource, 'text/html', responseUrl, scriptsAllowed, charset, owner.characterSet);
+            ? host.parsedDocument(htmlText, 'text/html', responseUrl, scriptsAllowed, parser)
+            : host.responseDocument(responseSource, 'text/html', responseUrl, scriptsAllowed, charset, owner.characterSet, parser);
 
         // A UTF-16 response can contain tags that the UTF-8 preview cannot see.
         const wideEncoding = responseSource !== undefined && frameDoc.characterSet.startsWith('UTF-16');
@@ -10467,10 +10511,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         const streamFrame = {element: iframeEl, state, listeners: frameListeners, scripting: scriptsAllowed, parsing: true};
         host.streamFrames.set(frameDoc, streamFrame);
         commit(state);
-        const scripts = scriptsAllowed && (wideEncoding || /<script/i.test(htmlText)) ? frameDoc.querySelectorAll('script') : [];
-        for (let i = 0; i < scripts.length; i++) {
-            const code = scripts[i].textContent || '';
-            if (!code.trim()) continue;
+        const scripts = parser.scripts;
+        const docId = scripts && rangeNodeId(frameDoc);
+        for (let i = 0; scripts && i < scripts.length; i++) {
+            if (iframeEl._frameState !== state) break;
+            const code = host.frameInlineScript(docId, scripts[i]);
+            if (!code) continue;
             try {
                 const fn = new Function(
                     'globalThis', 'window', 'self', 'document', 'location', 'parent', 'addEventListener', 'fetch',

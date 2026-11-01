@@ -412,9 +412,7 @@ impl PageRuntime {
                         continue;
                     }
                     let Some(kind) = script_kind(node) else { continue };
-                    let skip = kind == ScriptKind::Classic
-                        && attr("nomodule").is_some()
-                        && node.namespace_uri.as_deref() == Some(agent_browser_dom::HTML_NAMESPACE);
+                    let skip = kind == ScriptKind::Classic && skip_classic_script(node);
                     if !skip && kind != ScriptKind::SpeculationRules {
                         let nonce = attr("nonce").map(str::to_owned);
                         let credentials = dom_bridge::script_credentials(attr("crossorigin"));
@@ -2378,6 +2376,31 @@ fn has_script_text(tree: &DocumentTree, node: &agent_browser_dom::DocumentNode) 
     })
 }
 
+fn skip_classic_script(node: &agent_browser_dom::DocumentNode) -> bool {
+    if !node.is_html_element() || node.attributes.is_empty() {
+        return false;
+    }
+    let attr = |name| {
+        node.attribute_index_ns(None, name)
+            .map(|i| node.attributes[i].1.as_str())
+    };
+    if attr("nomodule").is_some() {
+        return true;
+    }
+    let Some(event) = attr("event") else {
+        return false;
+    };
+    let Some(target) = attr("for") else {
+        return false;
+    };
+    let whitespace = [' ', '\t', '\n', '\x0c', '\r'];
+    let event = event.trim_matches(whitespace);
+    !target
+        .trim_matches(whitespace)
+        .eq_ignore_ascii_case("window")
+        || !(event.eq_ignore_ascii_case("onload") || event.eq_ignore_ascii_case("onload()"))
+}
+
 fn script_kind(node: &agent_browser_dom::DocumentNode) -> Option<ScriptKind> {
     let attr = |name| {
         node.attribute_index_ns(None, name)
@@ -2385,6 +2408,11 @@ fn script_kind(node: &agent_browser_dom::DocumentNode) -> Option<ScriptKind> {
     };
     let ty = match attr("type") {
         Some("") => return Some(ScriptKind::Classic),
+        Some(ty) if ty.eq_ignore_ascii_case("module") => return Some(ScriptKind::Module),
+        Some(ty) if ty.eq_ignore_ascii_case("importmap") => return Some(ScriptKind::ImportMap),
+        Some(ty) if ty.eq_ignore_ascii_case("speculationrules") => {
+            return Some(ScriptKind::SpeculationRules);
+        }
         Some(ty) => ty
             .trim_matches([' ', '\t', '\n', '\x0c', '\r'])
             .to_ascii_lowercase(),
@@ -2398,13 +2426,7 @@ fn script_kind(node: &agent_browser_dom::DocumentNode) -> Option<ScriptKind> {
             }
         }
     };
-    match ty.as_str() {
-        "module" => Some(ScriptKind::Module),
-        "importmap" => Some(ScriptKind::ImportMap),
-        "speculationrules" => Some(ScriptKind::SpeculationRules),
-        mime if javascript_mime_essence(mime) => Some(ScriptKind::Classic),
-        _ => None,
-    }
+    javascript_mime_essence(&ty).then_some(ScriptKind::Classic)
 }
 
 #[must_use]

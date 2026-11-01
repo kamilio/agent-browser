@@ -650,6 +650,16 @@ impl DocumentTree {
         let parsed = parse_document(markup, url, Some(self.limits()), None, scripting)?;
         self.import_parsed_document(parsed, true)
     }
+
+    /// Import a script-enabled frame document, preserving the parser's script order.
+    pub fn parse_frame_html_document(
+        &mut self,
+        markup: &str,
+        url: &str,
+    ) -> Result<(NodeId, Vec<NodeId>), DomError> {
+        let (parsed, scripts) = parse_html_document_with_scripts(markup, url, Some(self.limits()))?;
+        Ok((self.import_parsed_document(parsed, true)?, scripts))
+    }
 }
 
 /// Return connected scripts in the order the parser finished their elements.

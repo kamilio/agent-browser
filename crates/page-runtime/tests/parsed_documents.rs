@@ -217,3 +217,59 @@ fn xhr_xml_decoding_errors_and_mime_overrides() {
             h.response.body.textContent !== '機' || h.response.characterSet !== 'UTF-8') throw Error('HTML override');
     "#, "xhr-document-done.js",timeout).unwrap();
 }
+
+#[test]
+fn frame_scripts_require_a_parser_end_tag_and_an_eligible_classic_body() {
+    let timeout = Duration::from_secs(2);
+    let frame = r#"<body><script>window.runs=['first']</script>
+        <script type="text/plain">window.runs.push('data')</script>
+        <script type="module">window.runs.push('wrong-realm module')</script>
+        <script src="">window.runs.push('src fallback')</script>
+        <script nomodule>window.runs.push('nomodule')</script>
+        <script for="window" event="onclick">window.runs.push('handler')</script>
+        <script for=" WindoW " event=" OnLoad() ">window.runs.push('load')</script>
+        <template><script>window.runs.push('template')</script></template>
+        <math><script>window.runs.push('math')</script></math>
+        <svg><script>window.runs.push('svg')</script></svg>
+        <script>window.runs.push('unclosed')"#;
+    let mut page = PageRuntime::load_html_with_setup(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<body><iframe src='/frame'></iframe></body>",
+        "https://example.test/page",
+        None,
+        timeout,
+        |page| {
+            page.register_virtual_response_with_headers(
+                "/frame",
+                200,
+                vec![("Content-Type".into(), "text/html".into())],
+                frame,
+            )
+        },
+    )
+    .unwrap();
+    let script = format!(
+        r#"
+        Object.defineProperty(Object.prototype, 'scripts', {{configurable:true, get() {{ throw Error('inherited parser state'); }} }});
+        try {{
+            const sandboxed = document.createElement('iframe');
+            sandboxed.setAttribute('sandbox','allow-same-origin');
+            sandboxed.srcdoc='<script>parent.window.unexpected=true</script>';
+            document.body.appendChild(sandboxed);
+            if (!sandboxed.contentDocument || window.unexpected) throw Error('sandbox script');
+        }} finally {{ delete Object.prototype.scripts; }}
+        const urlFrame = document.querySelector('iframe');
+        const srcdocFrame = document.createElement('iframe');
+        srcdocFrame.srcdoc = {frame:?}; document.body.appendChild(srcdocFrame);
+        for (const f of [urlFrame,srcdocFrame]) {{
+            if (String(f.contentWindow.runs) !== 'first,load,svg') throw Error(String(f.contentWindow.runs));
+        }}
+    "#
+    );
+    page.evaluate(&script, "frame-scripts.js", timeout).unwrap();
+    assert!(page.first_missing_offline_resource().unwrap().is_none());
+}
