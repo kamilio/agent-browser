@@ -373,6 +373,7 @@ pub fn utf16_code_units(text: &str) -> usize {
 
 pub struct DocumentTree {
     pub(crate) script_starts: Vec<(NodeId, (usize, usize))>,
+    pub(crate) iterators: Vec<std::rc::Weak<crate::node_iterator::NodeIterator>>,
     tree_id: u64,
     url: String,
     mode: DocumentMode,
@@ -478,6 +479,7 @@ impl DocumentTree {
             nodes,
             unpaired_data: BTreeMap::new(),
             unpaired_attributes: BTreeMap::new(),
+            iterators: Vec::new(),
             observed_attribute_lists: BTreeMap::new(),
             html_bases: Vec::new(),
             text_code_units: 0,
@@ -593,6 +595,7 @@ impl DocumentTree {
         self.unpaired_data.clear();
         self.unpaired_attributes.clear();
         self.observed_attribute_lists.clear();
+        self.iterators.clear();
         self.secondary_owners.clear();
         self.parsed_documents.clear();
         self.template_hosts.clear();
@@ -1924,6 +1927,9 @@ impl DocumentTree {
             {
                 self.set_node_document(inc_id, doc)?;
             }
+            if !self.iterators.is_empty() && self.get(inc_id)?.parent.is_some() {
+                self.adjust_iterators_before_removal(inc_id);
+            }
             if let Some(old_parent) = self
                 .nodes
                 .get_mut(&inc_id)
@@ -1957,6 +1963,9 @@ impl DocumentTree {
 
     pub fn remove(&mut self, child_id: NodeId) -> Result<NodeId, DomError> {
         let parent = self.get(child_id)?.parent;
+        if parent.is_some() && !self.iterators.is_empty() {
+            self.adjust_iterators_before_removal(child_id);
+        }
         if let Some(parent_id) = parent
             && let Some(parent_node) = self.nodes.get_mut(&parent_id)
         {

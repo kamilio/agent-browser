@@ -1897,6 +1897,45 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
+            "createNodeIterator",
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>, root: u64, mask: u32| {
+                let cursor = st
+                    .borrow_mut()
+                    .tree
+                    .create_node_iterator(NodeId(root))
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                let st = st.clone();
+                Function::new(
+                    ctx,
+                    move |op: String,
+                          filter: rquickjs::function::Opt<Function<'_>>|
+                          -> JsResult<u64> {
+                        match op.as_str() {
+                            "reference" => return Ok(cursor.reference().0),
+                            "before" => return Ok(u64::from(cursor.before())),
+                            _ => {}
+                        }
+                        cursor.begin();
+                        loop {
+                            let node = cursor.advance(&st.borrow().tree, op == "next", mask);
+                            let Some(node) = node else { return Ok(0) };
+                            // Never hold a tree borrow across a page callback: it may remove this node.
+                            if let Some(ref filter) = filter.0 {
+                                if !filter.call::<_, bool>((node.0,))? {
+                                    continue;
+                                }
+                            }
+                            cursor.accept();
+                            return Ok(node.0);
+                        }
+                    },
+                )
+            })?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
             "navOne",
             Function::new(
                 ctx.clone(),

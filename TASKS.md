@@ -13,6 +13,15 @@
 
 ## Current status
 
+- Live NodeIterator traversal now handles filtering, removal and reparenting,
+  including changes made inside a filter or directly to the Rust tree. At WPT
+  `b05966edb580`, all 795 iterator checks pass (0 before), both NodeFilter
+  checks pass, and the two Fetch body microtask checks now complete and pass.
+  Across 21 paired release runs without iterators, median CPU differences for
+  append, move/remove, HTML replacement and child navigation were +0.09, −0.59,
+  −0.24 and +0.42 ms. Integrated Zoom captured both cameras, 4.00/4.00 s of
+  inbound/outbound audio (maximum gaps 0/0 ms), departure and both browser exits.
+  Next offline gate: TreeWalker still passes only 3/800 checks in ten fixtures.
 - Request and Response now expose `textStream()`, and finite Response streams
   transfer their owned bytes without copying them again. At WPT `b05966edb580`,
   the text-stream window fixture passed 14/14 (4 before); across 30 related
@@ -21,8 +30,6 @@
   CPU than `7bc77d66` and 0.94 ms less than pre-upload `9140c1b9`.
   Integrated Zoom passed both cameras, 4.00/4.01 s inbound/outbound audio
   without gaps, departure and both browser exits. Worker WPT remains open.
-  Next offline gate: three DOM traversal fixtures passed 0/795;
-  `document.createNodeIterator()` is missing.
 - Fetch streams HTTPS request bodies over HTTP/2 with backpressure and abort
   propagation. At WPT `b05966edb580`, the window upload fixture passed 12/12
   against an independent TLS/HTTP/2 peer over pipes (including 401, 421 without

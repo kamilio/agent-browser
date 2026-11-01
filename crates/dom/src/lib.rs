@@ -6,6 +6,7 @@ pub mod entities;
 pub mod events;
 pub mod html;
 mod input_color;
+pub mod node_iterator;
 pub mod selectors;
 pub mod tree;
 mod xml;

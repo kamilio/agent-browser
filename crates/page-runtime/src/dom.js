@@ -3584,6 +3584,51 @@
         try { stream.feed(input.toWellFormed(), false); }
         catch (e) { streams.delete(doc); throw e; }
     }
+    const iteratorKey = Symbol();
+    class NodeIterator {
+        #root; #mask; #filter; #cursor; #accept; #active = false; #attrBefore = true;
+        constructor(key = undefined, root, mask, filter) {
+            if (key !== iteratorKey) throw new TypeError('Illegal constructor');
+            this.#root = root;
+            this.#mask = mask;
+            this.#filter = filter;
+            if (!attrData.has(root)) this.#cursor = host.createNodeIterator(root[ID], mask);
+            if (filter !== null) this.#accept = id => {
+                const node = this.#cursor ? wrapNode(id) : root;
+                this.#active = true;
+                try {
+                    const value = typeof filter === 'function' ? filter(node) : filter.acceptNode(node);
+                    return (+value & 0xffff) === 1;
+                } finally { this.#active = false; }
+            };
+        }
+        get root() { return this.#root; }
+        get whatToShow() { return this.#mask; }
+        get filter() { return this.#filter; }
+        get referenceNode() { return this.#cursor ? wrapNode(this.#cursor('reference')) : this.#root; }
+        get pointerBeforeReferenceNode() { return this.#cursor ? !!this.#cursor('before') : this.#attrBefore; }
+        #traverse(forward) {
+            if (this.#active) throw new DOMException('Recursive NodeIterator filter', 'InvalidStateError');
+            if (this.#cursor) {
+                const op = forward ? 'next' : 'previous';
+                return wrapNode(this.#accept ? this.#cursor(op, this.#accept) : this.#cursor(op));
+            }
+            // Attr wrappers have no native tree position and can only visit themselves.
+            if (this.#attrBefore !== forward || !(this.#mask & 2) || (this.#accept && !this.#accept())) return null;
+            this.#attrBefore = !forward;
+            return this.#root;
+        }
+        nextNode() { return this.#traverse(true); }
+        previousNode() { return this.#traverse(false); }
+        detach() {
+            if (!(#root in this)) throw new TypeError('Expected a NodeIterator');
+        }
+    }
+    for (const name of ['root','whatToShow','filter','referenceNode','pointerBeforeReferenceNode','nextNode','previousNode','detach'])
+        Object.defineProperty(NodeIterator.prototype, name, {enumerable:true});
+    Object.defineProperty(NodeIterator.prototype, Symbol.toStringTag, {value:'NodeIterator', configurable:true});
+    globalThis.NodeIterator = NodeIterator;
+
     class Document extends Node {
         constructor() { super(); initDocument(this, 'application/xml'); }
         open() {
@@ -3838,6 +3883,15 @@
                 if (node.parentNode) node.parentNode.removeChild(node);
             }
             return node;
+        }
+        createNodeIterator(root, whatToShow = 0xffffffff, filter = null) {
+            if (!(this instanceof Document) || nodeCache.get(this[ID]) !== this) throw new TypeError('Expected a Document');
+            if (!attrData.has(root) && (!root || nodeCache.get(root[ID]) !== root))
+                throw new TypeError('Expected a Node');
+            const mask = whatToShow >>> 0;
+            if (filter !== null && typeof filter !== 'object' && typeof filter !== 'function')
+                throw new TypeError('Expected a NodeFilter');
+            return new NodeIterator(iteratorKey, root, mask, filter);
         }
         createTreeWalker(root, whatToShow = 0xFFFFFFFF, filter = null) {
             const nodes = [];
@@ -4640,17 +4694,28 @@
         }
     };
     globalThis.DOMImplementation = DOMImplementation;
+    Object.defineProperty(Document.prototype, 'createNodeIterator', {enumerable:true});
     globalThis.Document = Document;
     globalThis.NodeFilter = {
         SHOW_ALL: 0xFFFFFFFF,
         SHOW_ELEMENT: 1,
+        SHOW_ATTRIBUTE: 2,
         SHOW_TEXT: 4,
+        SHOW_CDATA_SECTION: 8,
+        SHOW_ENTITY_REFERENCE: 16,
+        SHOW_ENTITY: 32,
         SHOW_PROCESSING_INSTRUCTION: 64,
         SHOW_COMMENT: 128,
+        SHOW_DOCUMENT: 256,
+        SHOW_DOCUMENT_TYPE: 512,
+        SHOW_DOCUMENT_FRAGMENT: 1024,
+        SHOW_NOTATION: 2048,
         FILTER_ACCEPT: 1,
         FILTER_REJECT: 2,
         FILTER_SKIP: 3,
     };
+    for (const name of Object.keys(NodeFilter))
+        Object.defineProperty(NodeFilter, name, {writable:false, configurable:false});
 
     const docObj = wrapNode(host.docNode('root'));
     Object.defineProperty(globalThis, 'document', {
