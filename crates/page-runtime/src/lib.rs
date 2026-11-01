@@ -348,7 +348,7 @@ impl PageRuntime {
         // Collect scripts in document tree order
         #[derive(Debug)]
         enum ScriptItem {
-            ImportMap(String, Option<String>),
+            ImportMap(NodeId, String, Option<String>),
             Classic {
                 node_id: NodeId,
                 src: Option<String>,
@@ -408,7 +408,7 @@ impl PageRuntime {
                             && (attr("defer").is_some() || attr("async").is_some());
                         let src = src.map(str::to_owned);
                         if kind == ScriptKind::ImportMap {
-                            sync_list.push(ScriptItem::ImportMap(code, nonce));
+                            sync_list.push(ScriptItem::ImportMap(id, code, nonce));
                         } else if kind == ScriptKind::Module {
                             defer_list.push(ScriptItem::Module {
                                 node_id: id,
@@ -516,10 +516,10 @@ impl PageRuntime {
                 }
             }
             match item {
-                ScriptItem::ImportMap(json_text, nonce) => {
-                    if !page.with_dom(|dom| {
-                        dom.csp.allows_inline_script_source(nonce.as_deref(), &json_text)
-                    })? {
+                ScriptItem::ImportMap(node_id, json_text, nonce) => {
+                    if !page.with_dom_mut(|dom| {
+                        dom.check_inline_script(dom.tree.root(), node_id, nonce.as_deref(), &json_text)
+                    })?? {
                         continue;
                     }
                     if let Err(err) = page.parse_and_register_import_map(&json_text) && !is_live_socket {
@@ -597,9 +597,9 @@ impl PageRuntime {
                             Err(err) => return Err(err),
                         }
                     } else if !code.trim().is_empty() {
-                        let allowed = page.with_dom(|dom| {
-                            dom.csp.allows_inline_script_source(nonce.as_deref(), &code)
-                        })?;
+                        let allowed = page.with_dom_mut(|dom| {
+                            dom.check_inline_script(dom.tree.root(), node_id, nonce.as_deref(), &code)
+                        })??;
                         if !allowed {
                             continue;
                         }
@@ -694,9 +694,9 @@ impl PageRuntime {
                             Err(err) => return Err(err),
                         }
                     } else if !code.trim().is_empty() {
-                        let allowed = page.with_dom(|dom| {
-                            dom.csp.allows_inline_script_source(nonce.as_deref(), &code)
-                        })?;
+                        let allowed = page.with_dom_mut(|dom| {
+                            dom.check_inline_script(dom.tree.root(), node_id, nonce.as_deref(), &code)
+                        })??;
                         if !allowed {
                             continue;
                         }

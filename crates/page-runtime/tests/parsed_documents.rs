@@ -383,3 +383,64 @@ fn inline_script_hashes_match_exact_source_in_pages_and_frames() {
             !window.loaded || !window.rejectedMap) throw Error("incorrect script or import map authorization");
     "#, "verify.js", timeout).unwrap();
 }
+
+#[test]
+fn blocked_scripts_queue_one_violation_per_policy_in_the_originating_document() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html(
+        Limits { memory_bytes: 32 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        r#"<meta http-equiv=Content-Security-Policy content="script-src 'nonce-ok' 'report-sample'">
+           <meta http-equiv=Content-Security-Policy content="default-src 'nonce-ok'"><body>"#,
+        "https://example.test/page#private", None, timeout,
+    ).unwrap();
+    page.evaluate(r#"
+        const observed = [], topEvents = [];
+        document.addEventListener('securitypolicyviolation', e => topEvents.push(e));
+        const f = document.body.appendChild(document.createElement('iframe'));
+        f.srcdoc = '<script>window.blocked = true;</script>';
+        const d = f.contentDocument, w = f.contentWindow, script = d.querySelector('script');
+        w.addEventListener('securitypolicyviolation', e => observed.push([e, e.currentTarget]), {capture:true, once:true});
+        d.addEventListener('securitypolicyviolation', e => observed.push([e, e.currentTarget]));
+        w.onsecuritypolicyviolation = e => observed.push([e, e.currentTarget]);
+        script.remove();
+        const topScript = document.createElement('script');
+        topScript.text = 'throw Error("blocked");' + 'x'.repeat(80);
+        document.body.appendChild(topScript);
+        if (w.blocked || observed.length || topEvents.length) throw Error('violation delivered synchronously');
+    "#, "listen.js", timeout).unwrap();
+    page.advance_timers(Duration::from_millis(10), timeout).unwrap();
+    page.evaluate(r#"
+        if (observed.length !== 5 || observed.some(([e, t], i) =>
+            !(e instanceof w.SecurityPolicyViolationEvent) || !e.isTrusted || !e.bubbles || !e.composed ||
+            e.cancelable || e.target !== d || e.blockedURI !== 'inline' ||
+            t !== [w,d,w,d,w][i])) throw Error('wrong frame target or propagation');
+        if (observed[0][0].sample !== 'window.blocked = true;' || observed[3][0].sample !== '' ||
+            observed[0][0].originalPolicy !== "script-src 'nonce-ok' 'report-sample'" ||
+            observed[3][0].originalPolicy !== "default-src 'nonce-ok'") throw Error('wrong per-policy data');
+        if (topEvents.length !== 2 || topEvents[0].documentURI !== 'https://example.test/page' ||
+            topEvents[0].sourceFile !== topEvents[0].documentURI || topEvents[0].target !== topScript ||
+            topEvents[0].sample !== topScript.text.slice(0,40) || topEvents[1].sample) throw Error('top event');
+    "#, "check.js", timeout).unwrap();
+}
+
+#[test]
+fn pointer_moves_reach_a_nested_frame_window_once() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        r#"<iframe srcdoc="<iframe></iframe>"></iframe>"#, "https://example.test/",
+        None, timeout,
+    ).unwrap();
+    page.evaluate(r#"
+        const outer = document.querySelector('iframe');
+        const inner = outer.contentDocument.querySelector('iframe');
+        const win = inner.contentWindow;
+        let moves = 0;
+        win.addEventListener('pointermove', e => {
+            if (e.currentTarget === win && e.target === inner.contentDocument) moves++;
+        }, {once: true});
+        for (let i = 0; i < 2; i++)
+            __dispatchIframeMouseEvent(outer, 'mouseMoved', 1, 1, 0, {}, 0);
+        if (moves !== 1) throw Error('nested pointer listener fired ' + moves + ' times');
+    "#, "frame-pointer.js", timeout).unwrap();
+}

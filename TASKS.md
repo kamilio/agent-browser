@@ -15,11 +15,24 @@
 
 ## Current status
 
+- Blocked inline scripts and import maps now queue a CSP event per enforcing
+  policy in the document that blocked them. The upstream srcdoc test passes.
+  At WPT `b05966edb580`, 35 CSP and DOM event fixtures passed 188/258 checks
+  (166/254 before; the targeting test now reaches four more assertions).
+  Eleven paired release runs showed no median slowdown in event dispatch,
+  script insertion or frame loading. Violation reports for handlers, eval and
+  JavaScript URLs are still missing.
+  Zoom: an early candidate had a 150 ms outbound recording gap (decoded track:
+  0 ms); its repeat and the control passed. The final build initially had a
+  130 ms inbound gap (Chromium microphone: 240 ms) and 3.78 s outbound.
+  A matched control/final pair then passed: 4.00/4.00 s and 4.01/3.86 s
+  inbound/outbound respectively, with no gaps on the final build. Both cameras
+  and cleanup passed in all six calls. Audio continuity remains intermittent.
+
 - CSP checks the UTF-8 source of inline scripts and import maps against SHA-256,
   SHA-384 and SHA-512 hashes. At WPT `b05966edb580`, 15 offline hash and
-  import-map fixtures passed (2 before). The srcdoc violation-reporting
-  fixture still times out waiting for `securitypolicyviolation`. Nine paired
-  optimized runs showed no slowdown for the four common inline-policy checks.
+  import-map fixtures passed (2 before). Nine paired optimized runs showed
+  no slowdown for the four common inline-policy checks.
   Live Zoom captured both cameras and 3.97/4.00 s of audio with no measured
   gaps; the receiver confirmed departure and both browsers exited.
 

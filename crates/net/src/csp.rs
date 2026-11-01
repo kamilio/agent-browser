@@ -11,6 +11,7 @@ pub struct ContentSecurityPolicy {
 
 #[derive(Clone, Debug, Default)]
 struct SinglePolicy {
+    serialized: std::sync::Arc<str>,
     directives: HashMap<String, Vec<String>>,
 }
 
@@ -44,14 +45,25 @@ impl ContentSecurityPolicy {
     }
 
     pub fn allows_inline_script_source(&self, nonce: Option<&str>, source: &str) -> bool {
+        self.check_inline_script_source(nonce, source, |_, _| {})
+    }
+
+    /// Check every enforcing policy: each one that rejects the source generates its own event.
+    pub fn check_inline_script_source(
+        &self,
+        nonce: Option<&str>,
+        source: &str,
+        mut report: impl FnMut(&std::sync::Arc<str>, bool),
+    ) -> bool {
         if self.policies.is_empty() {
             return true;
         }
         // Each algorithm hashes the original UTF-8 source at most once, even
         // when multiple policies or hash expressions use it.
         let mut digests = [None, None, None];
-        self.policies.iter().all(|policy| {
-            policy.allows_inline("script-src-elem", nonce, |index, expected| {
+        let mut allowed = true;
+        for policy in &self.policies {
+            if !policy.allows_inline("script-src-elem", nonce, |index, expected| {
                 let actual = digests[index].get_or_insert_with(|| {
                     let algorithm = [&SHA256, &SHA384, &SHA512][index];
                     crate::encode_base64_standard(
@@ -66,8 +78,19 @@ impl ContentSecurityPolicy {
                         b => b,
                     })
                     .eq(actual.bytes())
-            })
-        })
+            }) {
+                let sample = policy
+                    .effective_sources("script-src-elem")
+                    .is_some_and(|sources| {
+                        sources
+                            .iter()
+                            .any(|s| s.eq_ignore_ascii_case("'report-sample'"))
+                    });
+                report(&policy.serialized, sample);
+                allowed = false;
+            }
+        }
+        allowed
     }
 
     pub fn allows_inline_handler(&self) -> bool {
@@ -175,7 +198,10 @@ fn parse_single_policy(raw: &str) -> SinglePolicy {
         let values: Vec<String> = tokens.map(str::to_owned).collect();
         directives.insert(directive_name, values);
     }
-    SinglePolicy { directives }
+    SinglePolicy {
+        serialized: raw.trim().into(),
+        directives,
+    }
 }
 
 impl SinglePolicy {

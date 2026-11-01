@@ -96,7 +96,7 @@
         }
         composedPath() {
             const st = this[EV_STATE];
-            return st.dispatching ? st.path.slice() : [];
+            return st.dispatching ? (st.path ? st.path.slice() : [st.target]) : [];
         }
         initEvent(type, bubbles = false, cancelable = false) {
             if (!arguments.length) throw new TypeError('Expected an event type');
@@ -126,6 +126,37 @@
         get() { return this.target; },
         configurable: true,
     });
+
+    const violationFields = ['blockedURI', 'columnNumber', 'disposition', 'documentURI',
+        'effectiveDirective', 'lineNumber', 'originalPolicy', 'referrer', 'sample', 'sourceFile',
+        'statusCode', 'violatedDirective'];
+    class SecurityPolicyViolationEvent extends Event {
+        constructor(type, init = defaultEventInit(arguments.length)) {
+            super(type, init);
+            const state = this[EV_STATE];
+            state.isTrusted = false;
+            for (const key of violationFields) {
+                const value = init?.[key];
+                if (key === 'lineNumber' || key === 'columnNumber') state[key] = value >>> 0;
+                else if (key === 'statusCode') state[key] = value & 0xffff;
+                else if (key === 'disposition') {
+                    const disposition = value === undefined ? 'enforce' : `${value}`;
+                    if (disposition !== 'enforce' && disposition !== 'report') throw new TypeError('Invalid disposition');
+                    state[key] = disposition;
+                } else {
+                    const text = value === undefined ? '' : `${value}`;
+                    state[key] = key === 'sourceFile' || key === 'referrer' || key.endsWith('URI') ? text.toWellFormed() : text;
+                }
+            }
+        }
+    }
+    for (const key of violationFields) {
+        Object.defineProperty(SecurityPolicyViolationEvent.prototype, key, {configurable: true, enumerable: true,
+            get() {
+                if (!(this instanceof SecurityPolicyViolationEvent)) throw new TypeError('Invalid receiver');
+                return this[EV_STATE][key];
+            }});
+    }
 
     class CustomEvent extends Event {
         constructor(type, init = defaultEventInit(arguments.length)) {
@@ -446,7 +477,7 @@
     for (const type of [Event, CustomEvent, UIEvent, CompositionEvent, TextEvent, MouseEvent,
         PointerEvent, WheelEvent, TouchEvent, FocusEvent, KeyboardEvent, InputEvent, SubmitEvent,
         ClipboardEvent, DragEvent, MessageEvent, ErrorEvent, PopStateEvent, HashChangeEvent,
-        StorageEvent, PromiseRejectionEvent]) {
+        StorageEvent, PromiseRejectionEvent, SecurityPolicyViolationEvent]) {
         Object.defineProperty(type.prototype, Symbol.toStringTag, {value: type.name, configurable: true});
     }
     const legacyEventInterfaces = {
@@ -562,35 +593,9 @@
                 st.currentTarget = selfObj;
                 st.eventPhase = 2;
                 st.dispatching = true;
-                st.path = [selfObj];
                 try {
                     for (let capture = captureTargets.has(selfObj); !st.stopped; capture = false) {
-                        const list = listeners.get(st.type);
-                        if (!list) break;
-                        const length = list.length;
-                        const snapshot = length > 1 ? list.slice() : list;
-                        for (let i = 0; i < length; i++) {
-                            const entry = snapshot[i];
-                            if (st.immediate) break;
-                            if (entry.removed || !!entry.capture !== capture) continue;
-                            if (entry.once) {
-                                selfObj.removeEventListener(event.type, entry.listener, { capture: entry.capture });
-                            }
-                            st.passive = !!entry.passive;
-                            try {
-                                const cb = entry.listener;
-                                if (typeof cb === 'function') {
-                                    cb.call(selfObj, event);
-                                } else if (cb) {
-                                    cb.handleEvent(event);
-                                }
-                            } catch (error) {
-                                if (error && error.__cdpSuspendForDialog) throw error;
-                                reportListenerError(error);
-                            } finally {
-                                st.passive = false;
-                            }
-                        }
+                        invokeJsListeners(selfObj, listeners, event, st, capture);
                         if (!capture) break;
                     }
                 } finally {
@@ -602,6 +607,35 @@
                 return !st.canceled;
             }
             return dispatchOnTarget(targetId, event);
+        }
+    }
+
+    function invokeJsListeners(selfObj, listeners, event, st, capture) {
+        const list = listeners.get(st.type);
+        if (!list) return;
+        const length = list.length;
+        const snapshot = length > 1 ? list.slice() : list;
+        for (let i = 0; i < length; i++) {
+            const entry = snapshot[i];
+            if (st.immediate) break;
+            if (entry.removed || !!entry.capture !== capture) continue;
+            if (entry.once) {
+                selfObj.removeEventListener(st.type, entry.listener, { capture: entry.capture });
+            }
+            if (entry.passive) st.passive = true;
+            try {
+                const cb = entry.listener;
+                if (typeof cb === 'function') {
+                    cb.call(selfObj, event);
+                } else if (cb) {
+                    cb.handleEvent(event);
+                }
+            } catch (error) {
+                if (error && error.__cdpSuspendForDialog) throw error;
+                reportListenerError(error);
+            } finally {
+                if (entry.passive) st.passive = false;
+            }
         }
     }
 
@@ -689,20 +723,38 @@
     globalThis.__agentBrowserDispatchHandler = dispatchHandler;
 
     const windowObjects = Object.freeze([globalThis]);
+    function invokeFrameWindow(win, event, st, capture) {
+        if (capture && !captureTargets.has(win)) return;
+        st.currentTarget = win;
+        st.eventPhase = capture ? 1 : 3;
+        if (!capture) {
+            const handler = win['on' + st.type];
+            if (typeof handler === 'function') {
+                try { if (handler.call(win, event) === false) event.preventDefault(); }
+                catch (error) { reportListenerError(error); }
+            }
+        }
+        const listeners = win[JS_LISTENERS];
+        if (listeners && !st.immediate) invokeJsListeners(win, listeners, event, st, capture);
+    }
+
     function dispatchOnTarget(targetId, event) {
         const st = event[EV_STATE];
         if (st.dispatching) throw new Error('Event is already being dispatched');
         const rawPath = host.eventPath(targetId, st.type);
         const objPath = targetId === 0 ? windowObjects : rawPath.map(resolveTargetObject);
         const targetObj = objPath[0];
+        const depth = rawPath.length;
+        const frame = rawPath[depth - 1] && st.type !== 'load' && streamFrames.get(objPath[depth - 1]);
+        if (frame) objPath.push(frame.state.window);
 
         st.target = targetObj;
         st.path = objPath;
         st.dispatching = true;
 
-        const depth = rawPath.length;
         const end = depth + (st.bubbles ? depth : 1);
         try {
+            if (frame && !st.stopped) invokeFrameWindow(frame.state.window, event, st, true);
             for (let i = 0; i < end; i++) {
                 if (st.stopped) break;
                 const capture = i < depth;
@@ -770,6 +822,7 @@
                     st.passive = false;
                 }
             }
+            if (frame && st.bubbles && !st.stopped) invokeFrameWindow(frame.state.window, event, st, false);
         } finally {
             st.dispatching = st.stopped = st.immediate = false;
             st.eventPhase = 0;
@@ -3673,6 +3726,18 @@
         if (doc !== docObj && secondaryTypes.get(doc) !== 'text/html')
             throw new DOMException('Expected an HTML document', 'InvalidStateError');
     }
+    host.dispatchScriptViolation = (docId, elementId, url, policy, sample, line, column) => {
+        const doc = wrapNode(docId);
+        const frame = streamFrames.get(doc);
+        if (frame && (frame.element._frameState !== frame.state || !frame.element.isConnected)) return;
+        const event = new SecurityPolicyViolationEvent('securitypolicyviolation', {
+            bubbles: true, composed: true, documentURI: url, blockedURI: 'inline',
+            effectiveDirective: 'script-src-elem', violatedDirective: 'script-src-elem',
+            originalPolicy: policy, sourceFile: url, sample, lineNumber: line, columnNumber: column,
+        });
+        event[EV_STATE].isTrusted = true;
+        dispatchOnTarget(host.contains(docId, elementId) ? elementId : docId, event);
+    };
     function clearStreamListeners(target) {
         for (const r of target._listenerRecords || [])
             EventTarget.prototype.removeEventListener.call(target, r.type, r.listener, r.useCapture);
@@ -3689,7 +3754,7 @@
         writtenDocuments.add(doc);
         if (frame) {
             frame.state.activeElement = null;
-            for (const type of Object.keys(frame.listeners)) delete frame.listeners[type];
+            frame.state.window[JS_LISTENERS]?.clear();
             for (const name of Object.keys(doc.defaultView)) {
                 if (handlerValues.has(name)) doc.defaultView[name] = null;
             }
@@ -3916,9 +3981,7 @@
                 const active = () => frame.element._frameState === frame.state && frame.element.isConnected;
                 if (!active()) return;
                 const win = this.defaultView, event = new Event('load', {__trusted: true});
-                for (const fn of (frame.listeners.load || []).slice()) {
-                    try { fn.call(win, event); } catch (err) { reportListenerError(err); }
-                }
+                win.dispatchEvent(event);
                 if (typeof win.onload === 'function') {
                     try { win.onload(event); } catch (err) { reportListenerError(err); }
                 }
@@ -4967,6 +5030,7 @@
     globalThis.$RS = globalThis.$RS || function(s, p) {};
     globalThis.self = globalThis;
     globalThis.Event = Event;
+    globalThis.SecurityPolicyViolationEvent = SecurityPolicyViolationEvent;
     globalThis.CustomEvent = CustomEvent;
     globalThis.UIEvent = UIEvent;
     globalThis.CompositionEvent = CompositionEvent;

@@ -37,6 +37,15 @@ pub struct ScheduledTimer {
     pub is_raf: bool,
 }
 
+struct ScriptViolation {
+    doc: NodeId,
+    element: NodeId,
+    policy: std::sync::Arc<str>,
+    sample: String,
+    position: (usize, usize),
+    url: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct VirtualResponse {
     pub status: u16,
@@ -195,6 +204,7 @@ pub struct DomState {
     pub cookies: CookieJar,
     pub csp: ContentSecurityPolicy,
     frame_policies: HashMap<NodeId, ContentSecurityPolicy>,
+    script_violations: HashMap<u64, ScriptViolation>,
     pub network_policy: NetworkPolicy,
     pub modules: HashMap<String, String>,
     classic_sources: HashMap<String, String>,
@@ -353,6 +363,7 @@ impl DomState {
             cookies: CookieJar::default(),
             csp: ContentSecurityPolicy::new(),
             frame_policies: HashMap::new(),
+            script_violations: HashMap::new(),
             network_policy: NetworkPolicy::default(),
             modules: HashMap::new(),
             classic_sources: HashMap::new(),
@@ -419,6 +430,7 @@ impl DomState {
         self.tree.close();
         self.cookies.clear();
         self.frame_policies.clear();
+        self.script_violations.clear();
         self.modules.clear();
         self.classic_sources.clear();
         self.cross_origin_redirects.clear();
@@ -559,6 +571,83 @@ impl DomState {
                 "Active timer limit exceeded".to_owned(),
             ));
         }
+        let key = self.enqueue_task(delay_ms, interval_ms, is_raf);
+        self.timer_index.insert(key.1, key);
+        Ok(key.1)
+    }
+
+    pub(crate) fn check_inline_script(
+        &mut self,
+        doc: NodeId,
+        element: NodeId,
+        nonce: Option<&str>,
+        code: &str,
+    ) -> Result<bool, DomError> {
+        let policy = if doc == self.tree.root() {
+            &self.csp
+        } else if let Some(p) = self.frame_policies.get(&doc) {
+            p
+        } else {
+            return Ok(true);
+        };
+        if policy.is_empty() {
+            return Ok(true);
+        }
+        let mut violations = Vec::new();
+        let allowed = policy.check_inline_script_source(nonce, code, |policy, sample| {
+            violations.push((policy.clone(), sample));
+        });
+        if allowed {
+            return Ok(true);
+        }
+        if self.script_violations.len() + violations.len() > self.max_timers {
+            return Err(DomError::ResourceLimit(
+                "Pending CSP violation limit exceeded".into(),
+            ));
+        }
+        let position = self.tree.script_position(element).unwrap_or_default();
+        let url = self
+            .tree
+            .document_url(doc)
+            .ok()
+            .and_then(|s| ada_url::Url::parse(s, None).ok())
+            .map(|mut url| match url.protocol() {
+                "http:" | "https:" | "ws:" | "wss:" => {
+                    let _ = url.set_username(Some(""));
+                    let _ = url.set_password(Some(""));
+                    url.set_hash(None);
+                    url.href().to_owned()
+                }
+                _ => url.protocol().trim_end_matches(':').to_owned(),
+            })
+            .unwrap_or_default();
+        for (policy, include_sample) in violations {
+            let key = self.enqueue_task(0, None, false);
+            self.script_violations.insert(
+                key.1,
+                ScriptViolation {
+                    doc,
+                    element,
+                    policy,
+                    position,
+                    url: url.clone(),
+                    sample: if include_sample {
+                        code.chars().take(40).collect()
+                    } else {
+                        String::new()
+                    },
+                },
+            );
+        }
+        Ok(false)
+    }
+
+    fn enqueue_task(
+        &mut self,
+        delay_ms: u64,
+        interval_ms: Option<u64>,
+        is_raf: bool,
+    ) -> (u64, u64) {
         let id = self.next_timer_id;
         self.next_timer_id += 1;
         let due_ms = self.now_ms.saturating_add(delay_ms);
@@ -572,8 +661,7 @@ impl DomState {
                 is_raf,
             },
         );
-        self.timer_index.insert(id, key);
-        Ok(id)
+        key
     }
 
     pub fn cancel_timer(&mut self, id: u64) -> bool {
@@ -1461,11 +1549,17 @@ fn parse_scripted_frame<'js>(
                     .tree
                     .child_text_content(id)
                     .map_err(|e| throw_dom_err(&ctx, e))?;
-                if !code.is_empty() && code.len() <= source_limit
-                    && dom.frame_policies.get(&doc).is_none_or(|policy| {
-                        policy.allows_inline_script_source(inserted_scripts::script_attribute(node, "nonce"), &code)
-                    })
-                {
+                if !code.is_empty() && code.len() <= source_limit {
+                    if dom.frame_policies.contains_key(&doc) {
+                        let nonce =
+                            inserted_scripts::script_attribute(node, "nonce").map(str::to_owned);
+                        if !dom
+                            .check_inline_script(doc, id, nonce.as_deref(), &code)
+                            .map_err(|e| throw_dom_err(&ctx, e))?
+                        {
+                            continue;
+                        }
+                    }
                     return Ok::<_, JsError>(Some(code));
                 }
             }
@@ -2346,8 +2440,9 @@ pub fn install_dom_bindings<'js>(
                         if code.is_empty() {
                             continue;
                         }
+                        let doc = dom.tree.node_document(id);
                         let allowed = code.len() <= source_limit
-                            && dom.csp.allows_inline_script_source(attr("nonce"), &code);
+                            && dom.check_inline_script(doc, id, fetch_options.1.as_deref(), &code).map_err(|e| throw_dom_err(&ctx,e))?;
                         dom.unstarted_scripts.remove(&id);
                         if !allowed {
                             continue;
@@ -3610,6 +3705,15 @@ pub fn install_dom_bindings<'js>(
                 },
             )?,
         )?;
+    }
+
+    {
+        let st = state.clone();
+        host.set("takeScriptViolation", Function::new(ctx.clone(), move |id: u64| {
+            st.borrow_mut().script_violations.remove(&id).map(|v| rquickjs::convert::List((
+                v.doc.0, v.element.0, v.url, v.policy.to_string(), v.sample, v.position.0, v.position.1,
+            )))
+        })?)?;
     }
 
     {
@@ -5146,7 +5250,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     Object.defineProperty(globalThis, '__agentBrowserRunTimer', {
         value(id, timestampMs) {
             const entry = timerCallbacks.get(id);
-            if (!entry) return;
+            if (!entry) {
+                const violation = host.takeScriptViolation(id);
+                if (violation) host.dispatchScriptViolation(...violation);
+                return;
+            }
             if (!entry.repeat) {
                 timerCallbacks.delete(id);
             }
@@ -10497,7 +10605,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             Object.defineProperties(doc, {defaultView: {value: win}, location: {value: parsedLoc}});
             host.frameWindows.add(win);
             return commit({url: resolvedUrl, fetchOk, mockHtml: iframeEl._mockHtml,
-                window: win, document: doc, container: doc, listeners: {}, activeElement: null});
+                window: win, document: doc, container: doc, activeElement: null});
         }
         const scriptsAllowed = !sandbox || sandbox.includes('allow-scripts');
         const parser = {nextScript: null, headers: responseHeaders, inheritedFrom: about ? rangeNodeId(owner) : undefined};
@@ -10532,8 +10640,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
         }
 
-        const frameListeners = Object.create(null);
         const frameWin = {
+            __proto__: EventTarget.prototype,
+            SecurityPolicyViolationEvent,
             navigator: globalThis.navigator,
             getComputedStyle: globalThis.getComputedStyle,
             location: parsedLoc,
@@ -10544,11 +10653,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 postMessage(data, options, transfer) {
                     postToWindow(data, options, transfer, frameWin, parsedLoc.href);
                 }
-            },
-            addEventListener(type, cb) {
-                const t = String(type);
-                if (!frameListeners[t]) frameListeners[t] = [];
-                frameListeners[t].push(cb);
             },
             fetch(input, init) {
                 const target = typeof input === 'string' ? new globalThis.URL(input, parsedLoc.href).href : input;
@@ -10568,7 +10672,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             container: frameDoc,
             window: frameWin,
             document: frameDoc,
-            listeners: frameListeners,
             activeElement: autoEl || null,
         };
         Object.defineProperty(frameDoc, 'activeElement', {
@@ -10582,7 +10685,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             globalThis.__iframeFocusedOwner = iframeEl;
             globalThis.__iframeFocusedElement = autoEl;
         }
-        const streamFrame = {element: iframeEl, state, listeners: frameListeners, scripting: scriptsAllowed, parsing: true};
+        const streamFrame = {element: iframeEl, state, scripting: scriptsAllowed, parsing: true};
         host.streamFrames.set(frameDoc, streamFrame);
         commit(state);
         const nextScript = parser.nextScript;
@@ -10655,8 +10758,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const ns = globalThis.__ensureIframeLoaded(nf, state.url);
                 const evName = mType === 'mouseMoved' ? 'mousemove' : (mType === 'mousePressed' ? 'mousedown' : (mType === 'mouseReleased' ? 'mouseup' : mType));
                 const hasListener = ns && (
-                    (ns.listeners[evName] && ns.listeners[evName].length > 0) ||
-                    (mType === 'mouseMoved' && ns.listeners['pointermove'] && ns.listeners['pointermove'].length > 0)
+                    ns.window[host.jsListenerKey]?.get(evName)?.length ||
+                    (mType === 'mouseMoved' && ns.window[host.jsListenerKey]?.get('pointermove')?.length)
                 );
                 if (mType !== 'mouseMoved' || hasListener || t > 0 || l > 0) {
                     return globalThis.__dispatchIframeMouseEvent(nf, mType, localX - l, localY - t, buttons, modProps, clickCount, state.url);
@@ -10690,16 +10793,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 cancelable: true,
                 __trusted: true,
             }, modProps || {}));
-            try { Object.defineProperty(e, 'target', { value: targetNode, configurable: true }); } catch (_) {}
-            try { Object.defineProperty(e, 'currentTarget', { value: state.window, configurable: true }); } catch (_) {}
-            if (targetNode && typeof targetNode.dispatchEvent === 'function') {
-                try { targetNode.dispatchEvent(e); } catch (_) {}
-            } else {
-                const list = state.listeners[type] || [];
-                for (let i = 0; i < list.length; i++) {
-                    try { list[i].call(state.window, e); } catch (_) {}
-                }
-            }
+            if (targetNode) targetNode.dispatchEvent(e);
             return e;
         };
 

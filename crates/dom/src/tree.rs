@@ -914,6 +914,7 @@ impl DocumentTree {
         self.template_documents.extend(parsed.template_documents);
         self.parsed_documents.insert(doc, (parsed.url, parsed.mode));
         self.html_bases.append(&mut parsed.html_bases);
+        self.script_starts.append(&mut parsed.script_starts);
         self.text_code_units += parsed.text_code_units;
         self.revision += 1;
         Ok(doc)
