@@ -58,9 +58,15 @@
   Eight constructor assertions pass separately (four before); the service-worker
   assertion still needs a live harness. In 31 paired release runs, 500 simulated
   PCM capture blocks fell from 107 to 46 ms; port and frame medians held or improved.
-  Child EventTarget and the initial property descriptors of frame constructors remain
-  open. Keep the prototype off main pending overall performance and live Zoom:
-  reference Chrome still aborts at startup with no usable sandbox.
+  Child HTML windows now have their own EventTarget and MessagePort inherits from it.
+  Across the four inactive-listener WPT pages, 22/28 pass (4/28 before), including
+  all three nested/removal/navigation cases. The six failures cover callbacks from
+  inactive frames, child AbortSignal/AbortController and adopted element prototypes.
+  Child Window prototype inheritance and initial constructor descriptors remain open.
+  In 31 paired release runs, 6,000 child-port deliveries fell from 31 to 27 ms and
+  500 simulated PCM blocks from 47 to 46 ms. After 500 frame creations/removals,
+  20,000 dispatches on a top-document node rose from 46 to 50 ms. Keep the prototype
+  off main pending performance and live Zoom; reference Chrome lacks a usable sandbox.
 
 - Window `queueMicrotask` reports callback exceptions in queue order and ignores
   callback return values. At WPT `b05966edb580`, 8/9 Window microtask assertions
