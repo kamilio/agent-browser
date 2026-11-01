@@ -19,6 +19,104 @@ fn page(html: &str) -> PageRuntime {
 }
 
 #[test]
+fn named_window_access_follows_frame_and_element_lifetimes() {
+    let mut page = page("<iframe name='first'></iframe><form name='group'></form><img id='group'>");
+    page.evaluate(r#"
+        'use strict';
+        const f = document.querySelector('iframe'), old = f.contentWindow;
+        const group = window.group, img = document.querySelector('img');
+        if (first !== old || old.name !== 'first' || group.length !== 2) throw Error('initial names');
+        try { absentName; throw Error('missing identifier resolved'); }
+        catch (e) { if (!(e instanceof ReferenceError)) throw e; }
+        window.group = 42;
+        if (group[1] !== img || window.group !== 42) throw Error('shadow');
+        delete window.group;
+        document.body.prepend(img);
+        if (group[0] !== img || window.group[0] !== img) throw Error('tree order');
+        old.name = '\ud800';
+        if ('first' in window || window['\ud800'] !== old || '\ufffd' in window ||
+            f.name !== 'first' || old.name !== '\ud800') throw Error('independent DOMStrings');
+        f.srcdoc = '<body>';
+        const next = f.contentWindow;
+        old.name = 'stale';
+        if (next === old || next.name !== '\ud800' || 'stale' in window) throw Error('navigation');
+        f.setAttribute('name', 'attr');
+        if (window.attr !== next || '\ud800' in window || next.name !== 'attr') throw Error('attribute change');
+        next.name = 'removed';
+        f.remove();
+        document.body.append(f);
+        if ('removed' in window || f.contentWindow.name !== 'attr') throw Error('new browsing context');
+    "#, "window-names.js", TIMEOUT).unwrap();
+}
+
+#[test]
+fn named_properties_use_the_childs_intrinsics_and_only_enumerate_the_tag() {
+    let mut page = page("<iframe></iframe>");
+    page.evaluate(r#"
+        'use strict';
+        const w = document.querySelector('iframe').contentWindow, proto = w.EventTarget.prototype;
+        w.EventTarget = null;
+        const named = Object.getPrototypeOf(w.Window.prototype);
+        const item = w.document.createElement('div');
+        item.id = 'match'; w.document.body.append(item);
+        if (!(w.Window instanceof w.Function) || Object.getPrototypeOf(named) !== proto || named.match !== item ||
+            Reflect.ownKeys(named).length !== 1 || Reflect.ownKeys(named)[0] !== Symbol.toStringTag ||
+            Reflect.defineProperty(named, 'match', {value: 1})) throw Error('descriptor');
+        try { named.match = 1; throw Error('writable on named properties object'); }
+        catch (e) { if (!(e instanceof TypeError)) throw e; }
+        w.Object.prototype.match = 'inherited';
+        if (Object.hasOwn(named, 'match') || named.match !== 'inherited') throw Error('child prototype');
+        delete w.Object.prototype.match;
+        if (named.match !== item) throw Error('hidden after delete');
+    "#, "window-properties.js", TIMEOUT).unwrap();
+}
+
+#[test]
+fn missing_frame_globals_recheck_both_dom_membership_and_the_observed_realm() {
+    let mut page = page("<iframe></iframe><iframe></iframe>");
+    page.evaluate(r#"
+        const [a, b] = document.querySelectorAll('iframe');
+        const w = a.contentWindow, other = b.contentWindow;
+        if ('late' in w || other.late !== undefined) throw Error('initial lookup');
+        const element = w.document.createElement('p'); element.id = 'late';
+        if (w.late !== undefined) throw Error('detached element');
+        w.document.body.append(element);
+        if (w.late !== element || 'late' in other) throw Error('tree scope');
+        b.contentDocument.body.append(element);
+        if ('late' in w || other.late !== element) throw Error('adoption');
+        if (other.afterInit !== undefined || w.afterInit !== undefined) throw Error('initial global');
+        other.Object.prototype.afterInit = 42;
+        if (other.afterInit !== 42 || w.afterInit !== undefined) throw Error('prototype visibility');
+    "#, "frame-name-invalidation.js", TIMEOUT).unwrap();
+}
+
+#[test]
+fn named_lookup_keeps_a_disconnected_prototype_alive_through_page_callbacks() {
+    let mut page = page("<body>");
+    page.evaluate(r#"
+        for (const op of ['get', 'has', 'set']) {
+            const f = document.createElement('iframe'); document.body.append(f);
+            const w = f.contentWindow;
+            const node = w.document.createElement('p'); node.id = 'needle'; w.document.body.append(node);
+            const proto = w.Window.prototype;
+            const receiver = Object.create(Object.getPrototypeOf(proto));
+            Object.setPrototypeOf(proto, null);
+            Object.setPrototypeOf(w.EventTarget.prototype, new Proxy({needle: 17}, {
+                has(target, key) {
+                    if (key === 'needle') Object.setPrototypeOf(receiver, null);
+                    return Reflect.has(target, key);
+                }
+            }));
+            const result = op === 'get' ? receiver.needle : op === 'has' ? 'needle' in receiver :
+                Reflect.set(receiver, 'needle', 23) && receiver.needle === 23;
+            if (result !== (op === 'get' ? 17 : true) || Object.getPrototypeOf(receiver) !== null)
+                throw Error(op);
+            f.remove();
+        }
+    "#, "disconnect-named-prototype.js", TIMEOUT).unwrap();
+}
+
+#[test]
 fn child_event_targets_share_listener_registration_but_keep_their_own_realm() {
     let mut page = page("<iframe></iframe>");
     page.evaluate(r#"

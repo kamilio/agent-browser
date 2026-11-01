@@ -806,7 +806,7 @@
     function detachFrames(frames) {
         for (const id of frames) {
             const f = nodeCache.get(id) ?? wrapNode(id);
-            if (f._frameState) host.setFrameDocument(id, 0);
+            if (f._frameState) host.setFrameDocument(id, 0, true);
             delete f._frameState;
             if (globalThis.__iframeFocusedOwner === f) {
                 globalThis.__iframeFocusedOwner = null;
@@ -1959,9 +1959,6 @@
             if (flags & 2) host.pruneFrameTimers?.();
             if ((flags & 4) && customSelector && !(this instanceof HTMLTemplateElement))
                 for (const el of this.querySelectorAll(customSelector)) upgradeElement(el);
-            if (typeof globalThis.__syncNamedWindowIds === 'function') {
-                globalThis.__syncNamedWindowIds();
-            }
             if (target) {
                 globalThis.__notifyMutation('childList', target, {
                     addedNodes: target.childNodes,
@@ -5669,7 +5666,6 @@
     };
     globalThis.__ab_getNodeById = id => wrapNode(id);
 
-    Object.setPrototypeOf(globalThis, EventTarget.prototype);
     globalThis.window = globalThis;
     globalThis.top = globalThis;
     globalThis.parent = globalThis;
@@ -5786,6 +5782,39 @@
         Object.defineProperty(NodeFilter, name, {writable:false, configurable:false});
 
     const docObj = wrapNode(host.docNode('root'));
+    const setWindowPrototype = Object.setPrototypeOf;
+    function windowInterface(doc, proto, Window) {
+        const id = requireNodeId(doc);
+        const named = host.windowProperties(proto, key => {
+            const ids = host.windowNamedItems(id, key);
+            if (ids === null) return null;
+            let first = 0, count = 0;
+            for (let i = 0; i < ids.length; i++) {
+                if (ids[i] < 0) {
+                    const win = frameState(mutationNode(-ids[i]))?.window;
+                    if (win) return win;
+                } else { first = ids[i]; count++; }
+            }
+            if (count === 1) return mutationNode(first);
+            if (count) return controlCollection(HTMLCollection, () => {
+                const ids = host.windowNamedItems(id, key), items = [];
+                if (ids === null) return items;
+                for (let i = 0; i < ids.length; i++) {
+                    if (ids[i] > 0) items[items.length] = mutationNode(ids[i]);
+                }
+                return items;
+            });
+        });
+        setWindowPrototype(Window.prototype, named);
+        return named;
+    }
+    host.windowInterface = windowInterface;
+    class Window {
+        constructor() { throw new TypeError('Illegal constructor'); }
+    }
+    setWindowPrototype(Window.prototype, EventTarget.prototype);
+    Object.setPrototypeOf(globalThis, Window.prototype);
+    Object.defineProperty(globalThis, 'Window', {value:Window, writable:true, configurable:true});
     Object.defineProperty(globalThis, 'document', {
         configurable: true,
         enumerable: true,

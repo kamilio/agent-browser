@@ -6,6 +6,7 @@ use std::{
     cell::Cell,
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fmt,
+    rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -338,6 +339,14 @@ impl DocumentNode {
         self.get_attribute(name).is_some()
     }
 
+    fn has_window_name(&self) -> bool {
+        self.is_html_element()
+            && matches!(
+                self.tag_name.as_str(),
+                "embed" | "form" | "img" | "object" | "iframe"
+            )
+    }
+
     pub fn is_html_element(&self) -> bool {
         self.kind == NodeKind::Element && self.namespace_uri.as_deref() == Some(HTML_NAMESPACE)
     }
@@ -479,6 +488,9 @@ pub struct DocumentTree {
     // Membership does not depend on attachment or tree order. Check scope at lookup.
     id_lookup_work: Cell<usize>,
     ids: std::cell::OnceCell<HashMap<String, BTreeSet<NodeId>>>,
+    window_names: std::cell::OnceCell<HashMap<String, BTreeSet<NodeId>>>,
+    window_name_revision: Rc<Cell<u64>>,
+    frame_names: HashMap<NodeId, (String, Option<Vec<u16>>)>,
     // Native rendering uses scalar text; the DOM also preserves unpaired UTF-16 units.
     unpaired_data: BTreeMap<NodeId, Vec<u16>>,
     // Retain original DOMStrings only where the scalar attribute value lost a surrogate.
@@ -591,6 +603,9 @@ impl DocumentTree {
             nodes,
             id_lookup_work: Cell::new(0),
             ids: Default::default(),
+            window_names: Default::default(),
+            frame_names: Default::default(),
+            window_name_revision: Default::default(),
             unpaired_data: BTreeMap::new(),
             unpaired_attributes: BTreeMap::new(),
             iterators: Vec::new(),
@@ -740,7 +755,11 @@ impl DocumentTree {
         }
         self.closed = true;
         self.nodes.clear();
+        self.window_name_revision
+            .set(self.window_name_revision.get() + 1);
+        self.frame_names.clear();
         self.ids.take();
+        self.window_names.take();
         *self.order.get_mut() = Default::default();
         self.unpaired_data.clear();
         self.unpaired_attributes.clear();
@@ -783,6 +802,155 @@ impl DocumentTree {
             .ok_or_else(|| DomError::NotFound(format!("Unknown DOM node {id}")))
     }
 
+    fn id_index(&self) -> &HashMap<String, BTreeSet<NodeId>> {
+        self.ids.get_or_init(|| {
+            let mut map = HashMap::<String, BTreeSet<NodeId>>::new();
+            for n in self.nodes.values() {
+                if let Some(key) = n.input_attribute("id").filter(|s| !s.is_empty()) {
+                    map.entry(key.to_owned()).or_default().insert(n.id);
+                }
+            }
+            map
+        })
+    }
+
+    pub fn window_name_revision(&self) -> Rc<Cell<u64>> {
+        self.window_name_revision.clone()
+    }
+
+    pub fn frame_name(&self, frame: NodeId) -> (&str, Option<&[u16]>) {
+        if let Some((name, units)) = self.frame_names.get(&frame) {
+            return (name, units.as_deref());
+        }
+        if let Some(n) = self.nodes.get(&frame)
+            && let Some(i) = n.attribute_index_ns(None, "name")
+        {
+            return (&n.attributes[i].1, self.attribute_unpaired_units(frame, i));
+        }
+        ("", None)
+    }
+
+    /// A browsing context has its own target name until the iframe attribute is
+    /// set again or the context is discarded.
+    pub fn set_frame_name(
+        &mut self,
+        frame: NodeId,
+        name: Option<(String, Option<Vec<u16>>)>,
+    ) -> Result<(), DomError> {
+        if name.is_none() && !self.frame_names.contains_key(&frame) {
+            return Ok(());
+        }
+        let attr = self
+            .nodes
+            .get(&frame)
+            .ok_or_else(|| DomError::NotFound(format!("Unknown DOM node {frame}")))?
+            .input_attribute("name")
+            .unwrap_or("");
+        let units = self.text_code_units
+            - self
+                .frame_names
+                .get(&frame)
+                .map_or(0, |n| utf16_code_units(&n.0))
+            + name.as_ref().map_or(0, |n| utf16_code_units(&n.0));
+        if units > self.limits.max_text_code_units {
+            return Err(DomError::ResourceLimit(
+                "DOM text code unit limit exceeded".to_owned(),
+            ));
+        }
+        self.text_code_units = units;
+        let old = self.frame_names.remove(&frame);
+        let previous = old.as_ref().map_or(attr, |n| n.0.as_str());
+        let next = name.as_ref().map_or(attr, |n| n.0.as_str());
+        self.window_name_revision
+            .set(self.window_name_revision.get() + 1);
+        if previous != next
+            && let Some(index) = self.window_names.get_mut()
+        {
+            remove_indexed_id(index, previous, frame);
+            if !next.is_empty() {
+                index.entry(next.to_owned()).or_default().insert(frame);
+            }
+        }
+        if let Some(name) = name {
+            self.frame_names.insert(frame, name);
+        }
+        Ok(())
+    }
+
+    /// Negative handles denote named child browsing contexts; positive handles
+    /// denote element matches. None means neither index contains the key in any tree scope.
+    pub fn window_named_items(
+        &self,
+        doc: NodeId,
+        key: &str,
+        units: Option<&[u16]>,
+    ) -> Result<Option<Vec<i64>>, DomError> {
+        self.get(doc)?;
+        let mut found = Vec::new();
+        if key.is_empty() {
+            return Ok(None);
+        }
+        let names = self.window_names.get_or_init(|| {
+            let mut map = HashMap::<String, BTreeSet<NodeId>>::new();
+            for n in self.nodes.values() {
+                if !n.has_window_name() {
+                    continue;
+                }
+                let (key, _) = self.frame_name(n.id);
+                if !key.is_empty() {
+                    map.entry(key.to_owned()).or_default().insert(n.id);
+                }
+            }
+            map
+        });
+        let ids = self.id_index().get(key);
+        let names = names.get(key);
+        if ids.is_none() && names.is_none() {
+            return Ok(None);
+        }
+        for (attr, candidates) in [("id", ids), ("name", names)] {
+            let Some(candidates) = candidates else {
+                continue;
+            };
+            for &id in candidates {
+                let n = &self.nodes[&id];
+                let frame = attr == "name" && n.tag_name == "iframe";
+                let exact = if frame {
+                    self.frame_name(id).1 == units
+                } else {
+                    n.attribute_index_ns(None, attr)
+                        .is_some_and(|i| self.attribute_unpaired_units(id, i) == units)
+                };
+                if !exact || self.form_tree_scope(id)? != (doc, false) {
+                    continue;
+                }
+                if !frame
+                    && attr == "name"
+                    && ids.is_some_and(|ids| ids.contains(&id))
+                    && n.attribute_index_ns(None, "id")
+                        .is_some_and(|i| self.attribute_unpaired_units(id, i) == units)
+                {
+                    continue;
+                }
+                found.push(if frame { -(id.0 as i64) } else { id.0 as i64 });
+            }
+        }
+        found.sort_unstable_by(|a, b| {
+            let (a, b) = (NodeId(a.unsigned_abs()), NodeId(b.unsigned_abs()));
+            if a == b {
+                std::cmp::Ordering::Equal
+            } else if crate::compare_document_position(self, a, b)
+                & crate::DOCUMENT_POSITION_FOLLOWING
+                != 0
+            {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Greater
+            }
+        });
+        Ok(Some(found))
+    }
+
     pub fn element_by_id_in(
         &self,
         root: NodeId,
@@ -802,15 +970,7 @@ impl DocumentTree {
         // A single early hit in a small subtree should not index the whole arena.
         let cold = self.ids.get().is_none() && self.id_lookup_work.get() < self.nodes.len();
         if !cold {
-            let ids = self.ids.get_or_init(|| {
-                let mut map = HashMap::<String, BTreeSet<NodeId>>::new();
-                for n in self.nodes.values() {
-                    if let Some(key) = n.input_attribute("id").filter(|s| !s.is_empty()) {
-                        map.entry(key.to_owned()).or_default().insert(n.id);
-                    }
-                }
-                map
-            });
+            let ids = self.id_index();
             let Some(candidates) = ids.get(value) else {
                 return Ok(None);
             };
@@ -1149,6 +1309,8 @@ impl DocumentTree {
                 "Parsed document exceeds available DOM limits".into(),
             ));
         }
+        self.window_name_revision
+            .set(self.window_name_revision.get() + 1);
         let doc = parsed.root;
         for (id, mut node) in parsed.nodes {
             node.in_html_document = html;
@@ -1156,6 +1318,12 @@ impl DocumentTree {
                 && let Some(key) = node.input_attribute("id").filter(|s| !s.is_empty())
             {
                 ids.entry(key.to_owned()).or_default().insert(id);
+            }
+            if node.has_window_name()
+                && let Some(names) = self.window_names.get_mut()
+                && let Some(key) = node.input_attribute("name").filter(|s| !s.is_empty())
+            {
+                names.entry(key.to_owned()).or_default().insert(id);
             }
             self.nodes.insert(id, node);
             self.secondary_owners
@@ -1309,7 +1477,10 @@ impl DocumentTree {
             if let Err(err) = self.set_initial_attribute(id, name, value) {
                 self.active_radios.remove(&id);
                 self.explicit_form_controls.remove(&id);
+                self.window_name_revision
+                    .set(self.window_name_revision.get() + 1);
                 self.ids.take();
+                self.window_names.take();
                 self.nodes.remove(&id);
                 return Err(err);
             }
@@ -1858,6 +2029,15 @@ impl DocumentTree {
             new_units += utf16_code_units(stored_name) + stored_namespace.map_or(0, utf16_code_units);
             0
         };
+        let old_units = if is_html && stored_name == "name" && node.tag_name == "iframe" {
+            old_units
+                + self
+                    .frame_names
+                    .get(&element)
+                    .map_or(0, |n| utf16_code_units(&n.0))
+        } else {
+            old_units
+        };
         if self.text_code_units + new_units > self.limits.max_text_code_units + old_units {
             return Err(DomError::ResourceLimit(
                 "DOM text code unit limit exceeded".to_owned(),
@@ -1900,11 +2080,27 @@ impl DocumentTree {
         let ordinary_namespace = stored_namespace.is_none();
         self.text_code_units = self.text_code_units + new_units - old_units;
         let node_mut = self.nodes.get_mut(&element).unwrap();
-        if ordinary_namespace
-            && stored_name == "id"
-            && let Some(ids) = self.ids.get_mut()
-        {
-            let old = index.map(|i| node_mut.attributes[i].1.as_str()).unwrap_or("");
+        let frame_name =
+            if stored_name == "name" && ordinary_namespace && node_mut.tag_name == "iframe" {
+                self.frame_names.remove(&element)
+            } else {
+                None
+            };
+        let index_to_update = match stored_name {
+            "id" if ordinary_namespace => self.ids.get_mut(),
+            "name" if ordinary_namespace && node_mut.has_window_name() => {
+                self.window_names.get_mut()
+            }
+            _ => None,
+        };
+        if let Some(ids) = index_to_update {
+            self.window_name_revision
+                .set(self.window_name_revision.get() + 1);
+            let old = frame_name
+                .as_ref()
+                .map(|n| n.0.as_str())
+                .or_else(|| index.map(|i| node_mut.attributes[i].1.as_str()))
+                .unwrap_or("");
             if old != value {
                 remove_indexed_id(ids, old, element);
                 if !value.is_empty() {
@@ -2196,6 +2392,15 @@ impl DocumentTree {
         if namespace.is_none() && name == "id" && let Some(ids) = self.ids.get_mut()
         {
             remove_indexed_id(ids, &value, element);
+        }
+        if name == "name" && namespace.is_none() && node.has_window_name() {
+            let old = self.frame_names.remove(&element);
+            if let Some((name, _)) = &old {
+                self.text_code_units -= utf16_code_units(name);
+            }
+            if let Some(names) = self.window_names.get_mut() {
+                remove_indexed_id(names, old.as_ref().map_or(&value, |n| &n.0), element);
+            }
         }
         if is_html && name == "form" {
             self.explicit_form_controls.remove(&element);

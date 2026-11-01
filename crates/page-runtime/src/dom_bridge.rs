@@ -2232,13 +2232,105 @@ pub fn install_dom_bindings<'js>(
     }
     let globals = ctx.globals();
     let host = Object::new(ctx.clone())?;
+    extern "C" fn release_named_revision(revision: *const u64) {
+        // Each named-properties object owns one strong reference to this page's counter.
+        drop(unsafe { Rc::from_raw(revision.cast::<std::cell::Cell<u64>>()) });
+    }
+    let revision = state.borrow().tree.window_name_revision();
+    host.set(
+        "windowProperties",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, proto: Object<'js>, resolve: Function<'js>| unsafe {
+                // Cell<u64> has the layout of u64. Rust and QuickJS access it on the same thread.
+                let owner = Rc::into_raw(revision.clone()).cast::<u64>();
+                let obj = rquickjs::qjs::JS_NewWindowProperties(
+                    ctx.as_raw().as_ptr(),
+                    proto.as_raw(),
+                    resolve.as_raw(),
+                    owner,
+                    release_named_revision,
+                );
+                if rquickjs::qjs::JS_IsException(obj) {
+                    release_named_revision(owner);
+                    return Err(JsError::Exception);
+                }
+                Ok(rquickjs::Value::from_raw(ctx, obj))
+            },
+        )?,
+    )?;
     let st = state.clone();
-    host.set("newFrameWindow", Function::new(ctx.clone(), move |ctx: Ctx<'js>, fields: Object<'js>, accessors: Object<'js>, id: u64, attribute: Function<'js>| unsafe {
+    host.set(
+        "windowNamedItems",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, root: u64, key: rquickjs::String<'js>| {
+                let buffer = key.clone().to_cstring()?;
+                let dom = st.borrow();
+                let items = match std::str::from_utf8(js_string_bytes(&buffer)) {
+                    Ok(key) => dom.tree.window_named_items(NodeId(root), key, None),
+                    Err(_) => {
+                        let units = string_units(&ctx, &key)?;
+                        dom.tree.window_named_items(
+                            NodeId(root),
+                            &String::from_utf16_lossy(&units),
+                            Some(&units),
+                        )
+                    }
+                }
+                .map_err(|e| throw_dom_err(&ctx, e))?;
+                match items {
+                    Some(items) => event_array(ctx, items.into_iter()),
+                    None => Ok(rquickjs::Value::new_null(ctx)),
+                }
+            },
+        )?,
+    )?;
+    let st = state.clone();
+    host.set(
+        "frameName",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>,
+                  doc: u64,
+                  value: rquickjs::function::Opt<rquickjs::String<'js>>| {
+                let mut dom = st.borrow_mut();
+                let doc = NodeId(doc);
+                let container = dom.frame_containers.get(&doc).map(|&(_, id)| id);
+                if let Some(id) = container
+                    && dom.current_documents.get(&id) == Some(&doc)
+                {
+                    if let Some(value) = value.0 {
+                        let name = match value.to_string() {
+                            Ok(name) => (name, None),
+                            Err(JsError::Utf8(_)) => {
+                                let units = string_units(&ctx, &value)?;
+                                (String::from_utf16_lossy(&units), Some(units))
+                            }
+                            Err(e) => return Err(e),
+                        };
+                        dom.tree
+                            .set_frame_name(id, Some(name))
+                            .map_err(|e| throw_dom_err(&ctx, e))?;
+                        return Ok(rquickjs::Value::new_undefined(ctx));
+                    }
+                    let (name, units) = dom.tree.frame_name(id);
+                    if let Some(units) = units {
+                        return js_utf16(ctx, units);
+                    }
+                    return Ok(rquickjs::String::from_str(ctx, name)?.into_value());
+                }
+                Ok(rquickjs::String::from_str(ctx, "")?.into_value())
+            },
+        )?,
+    )?;
+    let st = state.clone();
+    host.set("newFrameWindow", Function::new(ctx.clone(), move |ctx: Ctx<'js>, fields: Object<'js>, accessors: Object<'js>, id: u64, attribute: Function<'js>, prototype: Function<'js>, names: Object<'js>| unsafe {
         let reporter = if st.borrow().frame_policies.get(&NodeId(id)).is_some_and(|p| !p.allows_eval()) {
             Some(eval_reporter(&ctx, st.clone(), NodeId(id))?)
         } else { None };
         let win = rquickjs::qjs::JS_NewFrameWindow(ctx.as_raw().as_ptr(), fields.as_raw(), accessors.as_raw(), id, attribute.as_raw(),
-            reporter.as_ref().map_or(rquickjs::qjs::JS_UNDEFINED, |f| f.as_raw()));
+            reporter.as_ref().map_or(rquickjs::qjs::JS_UNDEFINED, |f| f.as_raw()), prototype.as_raw(), names.as_raw());
         if rquickjs::qjs::JS_IsException(win) { return Err(JsError::Exception); }
         Ok(rquickjs::Value::from_raw(ctx, win))
     })?)?;
@@ -2253,6 +2345,11 @@ pub fn install_dom_bindings<'js>(
     })?)?;
     host.set("frameResizeFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("resize_interfaces.js"))
+    })?)?;
+    host.set("frameWindowConstructor", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
+        frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(
+            "(TypeError => class Window { constructor() { throw new TypeError('Illegal constructor'); } })"
+        )
     })?)?;
     host.set("frameTargetFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("event_target.js"))
@@ -2853,17 +2950,19 @@ pub fn install_dom_bindings<'js>(
             st.borrow().active_event_target(EventTargetId::Node(NodeId(id)))
         })?)?;
         let st = state.clone();
-        host.set("setFrameDocument", Function::new(ctx.clone(), move |container: u64, doc: u64| {
+        host.set("setFrameDocument", Function::new(ctx.clone(), move |ctx: Ctx<'js>, container: u64, doc: u64, discard: rquickjs::function::Opt<bool>| -> JsResult<()> {
             let mut dom = st.borrow_mut();
             dom.last_event_activity.set(None);
             let container = NodeId(container);
             if doc == 0 {
                 dom.current_documents.remove(&container);
+                if discard.0 == Some(true) { dom.tree.set_frame_name(container, None).map_err(|e| throw_dom_err(&ctx, e))?; }
             } else {
                 dom.current_documents.insert(container, NodeId(doc));
                 let owner = dom.tree.node_document(container);
                 dom.frame_containers.insert(NodeId(doc), (owner, container));
             }
+            Ok(())
         })?)?;
         let st = state.clone();
         host.set(
@@ -6405,20 +6504,21 @@ pub fn install_dom_bindings<'js>(
         ctx.eval::<(), _>(include_str!("../../../vendor/web-streams-polyfill/polyfill.js"))?;
         ctx.eval::<(), _>(HOST_EVENT_HELPERS_SCRIPT)?;
     }
-    // The DOM bootstrap has now installed the initial Window prototype.
-    if unsafe { rquickjs::qjs::JS_MarkPageWindow(ctx.as_raw().as_ptr()) } < 0 {
-        return Err(JsError::Exception);
-    }
     #[cfg(native_bootstrap)]
     {
         // As with page-init, this module contains only this build's trusted QuickJS bytecode.
         let init = unsafe {
             Module::load(ctx.clone(), include_bytes!(concat!(env!("OUT_DIR"), "/web-apis.qjs")))
         }?;
-        init.eval()?.1.finish::<()>()
+        init.eval()?.1.finish::<()>()?;
     }
     #[cfg(not(native_bootstrap))]
-    install_web_apis_from_source(ctx)
+    install_web_apis_from_source(ctx)?;
+    // The Window prototype and its unforgeable window/top accessors are now installed.
+    if unsafe { rquickjs::qjs::JS_MarkPageWindow(ctx.as_raw().as_ptr()) } < 0 {
+        return Err(JsError::Exception);
+    }
+    Ok(())
 }
 
 #[cfg(not(native_bootstrap))]

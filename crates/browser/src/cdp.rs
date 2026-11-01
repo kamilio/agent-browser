@@ -2889,7 +2889,6 @@ fn handle_cdp_ws_rpc(
                     let html_with_init = prepend_cdp_init_scripts(target, &decoded_body);
                     let _ = target.session.navigate_html(&cur_url, &html_with_init);
                     target.apply_bindings_and_init_scripts();
-                    let _ = target.session.evaluate("if (typeof globalThis.__syncNamedWindowIds === 'function') globalThis.__syncNamedWindowIds();");
                     target.sync_metadata();
                 }
                 post_events.extend(target.drain_binding_events(&effective_session_id));

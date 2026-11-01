@@ -161,6 +161,31 @@ fn implied_end_tags_respect_nested_scopes() {
 }
 
 #[test]
+fn frame_target_names_share_the_text_budget_and_release_it_on_attribute_changes() {
+    let mut tree = DocumentTree::new(
+        "about:blank",
+        Some(DocumentLimits {
+            max_text_code_units: 20,
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    let f = tree.create_element("iframe").unwrap();
+    tree.set_attribute(f, "name", "attr").unwrap();
+    tree.set_frame_name(f, Some(("a".repeat(12), None))).unwrap();
+    assert!(matches!(
+        tree.set_frame_name(f, Some(("b".repeat(13), None))),
+        Err(DomError::ResourceLimit(_))
+    ));
+    assert_eq!(tree.frame_name(f).0, "aaaaaaaaaaaa");
+    tree.set_attribute(f, "name", "bbbbbbbbbbbbbbbb").unwrap();
+    assert_eq!(tree.text_code_units(), 20);
+    tree.set_frame_name(f, Some((String::new(), None))).unwrap();
+    tree.remove_attribute(f, "name").unwrap();
+    assert_eq!(tree.text_code_units(), 0);
+}
+
+#[test]
 fn secondary_doctype_identifiers_respect_the_shared_text_budget() {
     let mut tree = DocumentTree::new(
         "about:blank",

@@ -37,7 +37,8 @@ extern "C" {
     pub fn JS_SetSupportedImportAttribute(ctx: *mut JSContext, name: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
     pub fn JS_PrepareStringTimer(ctx: *mut JSContext, source: JSValue, filename: JSValue, frame_reporter: JSValue) -> JSValue;
     pub fn JS_MarkPageWindow(ctx: *mut JSContext) -> i32;
-    pub fn JS_NewFrameWindow(ctx: *mut JSContext, fields: JSValue, accessors: JSValue, document: u64, attribute: JSValue, reporter: JSValue) -> JSValue;
+    pub fn JS_NewWindowProperties(ctx: *mut JSContext, proto: JSValue, resolve: JSValue, revision: *const u64, release: extern "C" fn(*const u64)) -> JSValue;
+    pub fn JS_NewFrameWindow(ctx: *mut JSContext, fields: JSValue, accessors: JSValue, document: u64, attribute: JSValue, reporter: JSValue, prototype_factory: JSValue, page_names: JSValue) -> JSValue;
     pub fn JS_GetFrameContext(ctx: *mut JSContext, win: JSValue, document: u64) -> *mut JSContext;
     pub fn JS_SetFrameEvalReporter(ctx: *mut JSContext, win: JSValue, document: u64, reporter: JSValue) -> ::core::ffi::c_int;
     pub fn JS_GetFrameBuiltins(ctx: *mut JSContext, win: JSValue, document: u64) -> JSValue;

@@ -142,6 +142,7 @@ enum {
     JS_CLASS_ARGUMENTS,         /* u.array       | length */
     JS_CLASS_MAPPED_ARGUMENTS,  /*               | length */
     JS_CLASS_DATE,              /* u.object_data */
+    JS_CLASS_WINDOW_PROPERTIES,
     JS_CLASS_FRAME_WINDOW,       /* u.opaque: JSFrameWindow */
     JS_CLASS_MODULE_NS,
     JS_CLASS_C_FUNCTION,        /* u.cfunc */
@@ -2292,7 +2293,7 @@ typedef struct JSClassShortDef {
 typedef struct {
     uint64_t document;
     JSContext *child;
-    JSValue builtins, reporter, attribute;
+    JSValue builtins, reporter, attribute, prototype_factory, page_names;
 } JSFrameWindow;
 
 static void js_frame_window_free(JSRuntime *rt, JSValueConst obj)
@@ -2300,6 +2301,8 @@ static void js_frame_window_free(JSRuntime *rt, JSValueConst obj)
     JSFrameWindow *f = JS_GetOpaque(obj, JS_CLASS_FRAME_WINDOW);
     if (f) {
         if (f->child) JS_FreeContext(f->child);
+        JS_FreeValueRT(rt, f->page_names);
+        JS_FreeValueRT(rt, f->prototype_factory);
         JS_FreeValueRT(rt, f->attribute);
         JS_FreeValueRT(rt, f->builtins);
         JS_FreeValueRT(rt, f->reporter);
@@ -2311,11 +2314,75 @@ static void js_frame_window_mark(JSRuntime *rt, JSValueConst obj, JS_MarkFunc *m
     JSFrameWindow *f = JS_GetOpaque(obj, JS_CLASS_FRAME_WINDOW);
     if (f) {
         if (f->child) mark(rt, &f->child->header);
+        JS_MarkValue(rt, f->page_names, mark);
+        JS_MarkValue(rt, f->prototype_factory, mark);
         JS_MarkValue(rt, f->attribute, mark);
         JS_MarkValue(rt, f->builtins, mark);
         JS_MarkValue(rt, f->reporter, mark);
     }
 }
+
+typedef struct {
+    JSValue resolve;
+    const uint64_t *revision;
+    void (*release)(const uint64_t *);
+    uint64_t version;
+    uint8_t fresh_frame_slots;
+    JSAtom miss[8];
+} JSWindowProperties;
+
+static void window_properties_free(JSRuntime *rt, JSValueConst obj)
+{
+    JSWindowProperties *n = JS_GetOpaque(obj, JS_CLASS_WINDOW_PROPERTIES);
+    if (n) {
+        JS_FreeValueRT(rt, n->resolve);
+        for (int i = 0; i < countof(n->miss); i++)
+            JS_FreeAtomRT(rt, n->miss[i]);
+        n->release(n->revision);
+        js_free_rt(rt, n);
+    }
+}
+
+static void window_properties_mark(JSRuntime *rt, JSValueConst obj, JS_MarkFunc *mark)
+{
+    JSWindowProperties *n = JS_GetOpaque(obj, JS_CLASS_WINDOW_PROPERTIES);
+    if (n) {
+        JS_MarkValue(rt, n->resolve, mark);
+    }
+}
+
+static inline bool window_properties_cached_miss(JSObject *p, JSAtom prop)
+{
+    JSWindowProperties *n = p->u.opaque;
+    return n->miss[prop % countof(n->miss)] == prop && n->version == *n->revision;
+}
+
+/* The index spans all documents. Only the untouched-frame probe also rules
+   out intrinsic prototype properties, which may differ between realms. */
+static void remember_window_miss(JSContext *ctx, JSWindowProperties *n, JSAtom atom,
+                                 uint64_t version, bool fresh_frame)
+{
+    if (version != *n->revision)
+        return;
+    if (version != n->version) {
+        for (int i = 0; i < countof(n->miss); i++) {
+            JS_FreeAtom(ctx, n->miss[i]);
+            n->miss[i] = JS_ATOM_NULL;
+        }
+        n->fresh_frame_slots = 0;
+        n->version = version;
+    }
+    unsigned slot = atom % countof(n->miss);
+    if (n->miss[slot] != atom) {
+        JS_FreeAtom(ctx, n->miss[slot]);
+        n->miss[slot] = JS_DupAtom(ctx, atom);
+        n->fresh_frame_slots &= ~(1u << slot);
+    }
+    if (fresh_frame)
+        n->fresh_frame_slots |= 1u << slot;
+}
+
+static const JSClassExoticMethods window_properties_methods;
 
 static JSClassShortDef const js_std_class_def[] = {
     { JS_ATOM_Object, NULL, NULL },                             /* JS_CLASS_OBJECT */
@@ -2328,6 +2395,7 @@ static JSClassShortDef const js_std_class_def[] = {
     { JS_ATOM_Arguments, js_array_finalizer, js_array_mark },   /* JS_CLASS_ARGUMENTS */
     { JS_ATOM_Arguments, js_mapped_arguments_finalizer, js_mapped_arguments_mark }, /* JS_CLASS_MAPPED_ARGUMENTS */
     { JS_ATOM_Date, js_object_data_finalizer, js_object_data_mark }, /* JS_CLASS_DATE */
+    { JS_ATOM_Object, window_properties_free, window_properties_mark },
     { JS_ATOM_Object, js_frame_window_free, js_frame_window_mark }, /* JS_CLASS_FRAME_WINDOW */
     { JS_ATOM_Object, NULL, NULL },                             /* JS_CLASS_MODULE_NS */
     { JS_ATOM_Function, js_c_function_finalizer, js_c_function_mark }, /* JS_CLASS_C_FUNCTION */
@@ -2455,6 +2523,7 @@ JSRuntime *JS_NewRuntime2(const JSMallocFunctions *mf, void *opaque)
     if (init_class_range(rt, js_std_class_def, JS_CLASS_OBJECT,
                          countof(js_std_class_def)) < 0)
         goto fail;
+    rt->class_array[JS_CLASS_WINDOW_PROPERTIES].exotic = &window_properties_methods;
     rt->class_array[JS_CLASS_ARGUMENTS].exotic = &js_arguments_exotic_methods;
     rt->class_array[JS_CLASS_MAPPED_ARGUMENTS].exotic = &js_arguments_exotic_methods;
     rt->class_array[JS_CLASS_STRING].exotic = &js_string_exotic_methods;
@@ -5876,7 +5945,12 @@ static JSShape *js_new_shape_with2(JSContext *ctx, JSObject *proto,
     JSShape *sh;
     int i;
 
-    sh = js_new_shape2(ctx, proto, JS_PROP_INITIAL_HASH_SIZE, prop_count);
+    /* Preallocated layouts never pass through resize_properties while being
+       filled. Size their hash table as if the properties had grown normally. */
+    uint32_t hash_size = JS_PROP_INITIAL_HASH_SIZE;
+    while (hash_size < (uint32_t)prop_count)
+        hash_size *= 2;
+    sh = js_new_shape2(ctx, proto, hash_size, prop_count);
     if (sh)
         for (i = 0; i < prop_count; i++)
             if (add_shape_property(ctx, &sh, NULL, props[i].atom, props[i].flags))
@@ -8928,6 +9002,68 @@ static inline __exception int js_poll_interrupts(JSContext *ctx)
     }
 }
 
+static inline bool fresh_frame_cached_miss(JSObject *p, JSAtom prop)
+{
+    JSFrameWindow *f = p->u.opaque;
+    JSWindowProperties *n = JS_VALUE_GET_OBJ(f->page_names)->u.opaque;
+    unsigned slot = prop % countof(n->miss);
+    return !f->child && (n->fresh_frame_slots & (1u << slot)) &&
+           n->miss[slot] == prop && n->version == *n->revision;
+}
+
+/* Empty frames need no child realm until their inherited bindings are used. */
+static int frame_window_init_proto(JSContext *ctx, JSObject *p, JSAtom prop)
+{
+    JSFrameWindow *f = p->u.opaque;
+    JSValue window = JS_MKPTR(JS_TAG_OBJECT, p);
+    bool probe = prop != JS_ATOM_NULL && !f->child;
+    JSWindowProperties *names = JS_VALUE_GET_OBJ(f->page_names)->u.opaque;
+    uint64_t version = *names->revision;
+    if (probe && fresh_frame_cached_miss(p, prop))
+        return 0;
+    JSValue factory = f->prototype_factory;
+    if (JS_IsUndefined(factory)) {
+        JS_ThrowTypeError(ctx, "Recursive Window prototype initialization");
+        return -1;
+    }
+    f->prototype_factory = JS_UNDEFINED;
+    JSValue args[2] = { window, JS_UNDEFINED };
+    if (probe) args[1] = JS_AtomToValue(ctx, prop);
+    JSValue proto = JS_IsException(args[1]) ? JS_EXCEPTION :
+                    JS_Call(ctx, factory, JS_UNDEFINED, probe ? 2 : 1, args);
+    JS_FreeValue(ctx, args[1]);
+    f->prototype_factory = factory;
+    if (probe && JS_IsNull(proto)) {
+        remember_window_miss(ctx, names, prop, version, true);
+        return 0;
+    }
+    if (JS_IsException(proto))
+        return -1;
+    if (!JS_IsObject(proto) || js_shape_prepare_update(ctx, p, NULL)) {
+        if (!JS_IsObject(proto))
+            JS_ThrowTypeError(ctx, "Invalid Window prototype");
+        JS_FreeValue(ctx, proto);
+        return -1;
+    }
+    p->shape->proto = JS_VALUE_GET_OBJ(proto);
+    p->shape->proto->is_prototype = true;
+    p->is_exotic = false;
+    set_value(ctx, &f->prototype_factory, JS_UNDEFINED);
+    return 0;
+}
+
+/* The frame can itself be an inherited prototype. A callback can sever that
+   link, so hold it until we have our own reference to the next prototype. */
+static JSValue frame_window_prototype(JSContext *ctx, JSObject *p, JSAtom prop)
+{
+    JSValue window = js_dup(JS_MKPTR(JS_TAG_OBJECT, p));
+    JSValue result = JS_EXCEPTION;
+    if (!frame_window_init_proto(ctx, p, prop))
+        result = p->shape->proto ? js_dup(JS_MKPTR(JS_TAG_OBJECT, p->shape->proto)) : JS_NULL;
+    JS_FreeValue(ctx, window);
+    return result;
+}
+
 /* return -1 (exception) or true/false */
 static int JS_SetPrototypeInternal(JSContext *ctx, JSValueConst obj,
                                    JSValueConst proto_val, bool throw_flag)
@@ -8960,10 +9096,12 @@ static int JS_SetPrototypeInternal(JSContext *ctx, JSValueConst obj,
 
     if (unlikely(p->class_id == JS_CLASS_PROXY))
         return js_proxy_setPrototypeOf(ctx, obj, proto_val, throw_flag);
+    if (unlikely(p->class_id == JS_CLASS_FRAME_WINDOW && !p->shape->proto) && frame_window_init_proto(ctx, p, JS_ATOM_NULL))
+        return -1;
     sh = p->shape;
     if (sh->proto == proto)
         return true;
-    if (p->is_window_proxy || p == JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])) {
+    if (p->is_window_proxy || p->class_id == JS_CLASS_WINDOW_PROPERTIES || p == JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])) {
         if (throw_flag) {
             JS_ThrowTypeError(ctx, "cannot change immutable prototype");
             return -1;
@@ -8989,6 +9127,14 @@ static int JS_SetPrototypeInternal(JSContext *ctx, JSValueConst obj,
                 } else {
                     return false;
                 }
+            }
+            if (unlikely(p1->class_id == JS_CLASS_FRAME_WINDOW && !p1->shape->proto)) {
+                JSValue next = frame_window_prototype(ctx, p1, JS_ATOM_NULL);
+                if (JS_IsException(next))
+                    return -1;
+                JS_FreeValue(ctx, next);
+                p1 = proto;
+                continue;
             }
             /* Note: for Proxy objects, proto is NULL */
             p1 = p1->shape->proto;
@@ -9062,6 +9208,8 @@ JSValue JS_GetPrototype(JSContext *ctx, JSValueConst obj)
         if (unlikely(p->class_id == JS_CLASS_PROXY)) {
             val = js_proxy_getPrototypeOf(ctx, obj);
         } else {
+            if (unlikely(p->class_id == JS_CLASS_FRAME_WINDOW && !p->shape->proto) && frame_window_init_proto(ctx, p, JS_ATOM_NULL))
+                return JS_EXCEPTION;
             p = p->shape->proto;
             if (!p)
                 val = JS_NULL;
@@ -9122,8 +9270,8 @@ static int JS_OrdinaryIsInstanceOf(JSContext *ctx, JSValueConst val,
     for(;;) {
         proto1 = p->shape->proto;
         if (!proto1) {
-            /* slow case if proxy in the prototype chain */
-            if (unlikely(p->class_id == JS_CLASS_PROXY)) {
+            /* Some prototype links must be resolved on demand. */
+            if (unlikely(p->class_id == JS_CLASS_PROXY || p->class_id == JS_CLASS_FRAME_WINDOW)) {
                 JSValue obj1;
                 obj1 = js_dup(JS_MKPTR(JS_TAG_OBJECT, (JSObject *)p));
                 for(;;) {
@@ -9487,6 +9635,10 @@ static JSValue JS_GetPropertyInternal(JSContext *ctx, JSValueConst obj,
     }
 
     for(;;) {
+        if (unlikely(p->class_id == JS_CLASS_WINDOW_PROPERTIES) && window_properties_cached_miss(p, prop)) {
+            p = p->shape->proto;
+            continue;
+        }
         prs = find_own_property(&pr, p, prop);
         if (prs) {
             /* found */
@@ -9530,6 +9682,16 @@ static JSValue JS_GetPropertyInternal(JSContext *ctx, JSValueConst obj,
             }
         }
         if (unlikely(p->is_exotic)) {
+            if (p->class_id == JS_CLASS_FRAME_WINDOW) {
+                JSValue proto = frame_window_prototype(ctx, p, prop);
+                if (JS_IsException(proto))
+                    return JS_EXCEPTION;
+                if (JS_IsNull(proto))
+                    break;
+                JSValue result = JS_GetPropertyInternal(ctx, proto, prop, this_obj, throw_ref_error);
+                JS_FreeValue(ctx, proto);
+                return result;
+            }
             /* exotic behaviors */
             if (p->fast_array) {
                 if (__JS_AtomIsTaggedInt(prop)) {
@@ -9571,6 +9733,16 @@ static JSValue JS_GetPropertyInternal(JSContext *ctx, JSValueConst obj,
                            freed in the called function */
                         obj1 = js_dup(JS_MKPTR(JS_TAG_OBJECT, p));
                         ret = em->get_own_property(ctx, &desc, obj1, prop);
+                        if (!ret && unlikely(JS_REF_COUNT(p) == 1) && p->shape->proto) {
+                            JSValue result = JS_GetPropertyInternal(ctx, JS_MKPTR(JS_TAG_OBJECT, p->shape->proto),
+                                                                    prop, this_obj, throw_ref_error);
+                            JS_FreeValue(ctx, obj1);
+                            return result;
+                        }
+                        if (!ret && !p->shape->proto) {
+                            JS_FreeValue(ctx, obj1);
+                            break;
+                        }
                         JS_FreeValue(ctx, obj1);
                         if (ret < 0)
                             return JS_EXCEPTION;
@@ -10207,7 +10379,7 @@ int JS_PreventExtensions(JSContext *ctx, JSValueConst obj)
     p = JS_VALUE_GET_OBJ(obj);
     if (unlikely(p->class_id == JS_CLASS_PROXY))
         return js_proxy_preventExtensions(ctx, obj);
-    if (p->is_window_proxy)
+    if (p->is_window_proxy || p->class_id == JS_CLASS_WINDOW_PROPERTIES)
         return false;
     if (is_typed_array(p->class_id)) {
         JSTypedArray *ta = p->u.typed_array;
@@ -10246,6 +10418,12 @@ int JS_HasProperty(JSContext *ctx, JSValueConst obj, JSAtom prop)
         /* JS_GetOwnPropertyInternal can free the prototype */
         js_dup(JS_MKPTR(JS_TAG_OBJECT, p));
         ret = JS_GetOwnPropertyInternal(ctx, NULL, p, prop);
+        if (!ret && unlikely(JS_REF_COUNT(p) == 1)) {
+            JSObject *proto = p->shape->proto;
+            ret = proto ? JS_HasProperty(ctx, JS_MKPTR(JS_TAG_OBJECT, proto), prop) : false;
+            JS_FreeValue(ctx, JS_MKPTR(JS_TAG_OBJECT, p));
+            return ret;
+        }
         JS_FreeValue(ctx, JS_MKPTR(JS_TAG_OBJECT, p));
         if (ret != 0)
             return ret;
@@ -10256,6 +10434,14 @@ int JS_HasProperty(JSContext *ctx, JSValueConst obj, JSAtom prop)
                     return -1;
                 return false;
             }
+        }
+        if (unlikely(p->class_id == JS_CLASS_FRAME_WINDOW && !p->shape->proto)) {
+            JSValue proto = frame_window_prototype(ctx, p, prop);
+            if (JS_IsException(proto))
+                return -1;
+            ret = JS_HasProperty(ctx, proto, prop);
+            JS_FreeValue(ctx, proto);
+            return ret;
         }
         p = p->shape->proto;
         if (!p)
@@ -11012,6 +11198,17 @@ retry:
                         obj1 = js_dup(JS_MKPTR(JS_TAG_OBJECT, p1));
                         ret = em->get_own_property(ctx, &desc,
                                                    obj1, prop);
+                        if (!ret && unlikely(JS_REF_COUNT(p1) == 1)) {
+                            JSObject *proto = p1->shape->proto;
+                            if (proto) {
+                                ret = JS_SetPropertyInternal2(ctx, JS_MKPTR(JS_TAG_OBJECT, proto), prop,
+                                                              val, this_obj, flags);
+                                JS_FreeValue(ctx, obj1);
+                                return ret;
+                            }
+                            JS_FreeValue(ctx, obj1);
+                            break;
+                        }
                         JS_FreeValue(ctx, obj1);
                         if (ret < 0)
                             goto fail;
@@ -11033,7 +11230,7 @@ retry:
                                 if (likely(p == p1)) {
                                     ret = JS_DefineProperty(ctx, this_obj, prop, val,
                                                             JS_UNDEFINED, JS_UNDEFINED,
-                                                            JS_PROP_HAS_VALUE);
+                                                            JS_PROP_HAS_VALUE | (flags & (JS_PROP_THROW | JS_PROP_THROW_STRICT)));
                                     JS_FreeValue(ctx, val);
                                     return ret;
                                 } else {
@@ -11044,6 +11241,16 @@ retry:
                     }
                 }
             }
+        }
+        if (unlikely(p1->class_id == JS_CLASS_FRAME_WINDOW && !p1->shape->proto)) {
+            JSValue proto = frame_window_prototype(ctx, p1, prop);
+            if (JS_IsException(proto))
+                goto fail;
+            if (JS_IsNull(proto))
+                break;
+            ret = JS_SetPropertyInternal2(ctx, proto, prop, val, this_obj, flags);
+            JS_FreeValue(ctx, proto);
+            return ret;
         }
         p1 = p1->shape->proto;
     prototype_lookup:
@@ -11121,7 +11328,7 @@ retry:
         }
         ret = JS_DefineProperty(ctx, this_obj, prop, val,
                                 JS_UNDEFINED, JS_UNDEFINED,
-                                JS_PROP_HAS_VALUE);
+                                JS_PROP_HAS_VALUE | (flags & (JS_PROP_THROW | JS_PROP_THROW_STRICT)));
     } else {
         if (unlikely(!p->extensible)) {
             ret = JS_ThrowTypeErrorOrFalse(ctx, flags, "object is not extensible");
@@ -12143,10 +12350,15 @@ static JSValue JS_GetGlobalVar(JSContext *ctx, JSAtom prop,
 
     /* fast path */
     p = JS_VALUE_GET_OBJ(ctx->global_obj);
+    if (js_window_returns_receiver(ctx->rt, p, prop))
+        return js_dup(ctx->global_obj);
     prs = find_own_property(&pr, p, prop);
     if (prs) {
         if (likely((prs->flags & JS_PROP_TMASK) == 0))
             return js_dup(pr->u.value);
+    } else if (!p->is_exotic && p->shape->proto) {
+        return JS_GetPropertyInternal(ctx, JS_MKPTR(JS_TAG_OBJECT, p->shape->proto),
+                                      prop, ctx->global_obj, throw_ref_error);
     }
     return JS_GetPropertyInternal(ctx, ctx->global_obj, prop,
                                  ctx->global_obj, throw_ref_error);
@@ -18591,6 +18803,14 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                             break;
                         }
                         if (unlikely(p->is_exotic)) {
+                            if (p->class_id == JS_CLASS_FRAME_WINDOW && fresh_frame_cached_miss(p, atom)) {
+                                val = JS_UNDEFINED;
+                                break;
+                            }
+                            if (p->class_id == JS_CLASS_WINDOW_PROPERTIES && window_properties_cached_miss(p, atom)) {
+                                p = p->shape->proto;
+                                continue;
+                            }
                             obj = JS_MKPTR(JS_TAG_OBJECT, p);
                             goto get_length_slow_path;
                         }
@@ -19923,6 +20143,14 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                             break;
                         }
                         if (unlikely(p->is_exotic)) {
+                            if (p->class_id == JS_CLASS_FRAME_WINDOW && fresh_frame_cached_miss(p, atom)) {
+                                val = JS_UNDEFINED;
+                                break;
+                            }
+                            if (p->class_id == JS_CLASS_WINDOW_PROPERTIES && window_properties_cached_miss(p, atom)) {
+                                p = p->shape->proto;
+                                continue;
+                            }
                             /* XXX: should avoid the slow path for arrays
                                and typed arrays by ensuring that 'prop' is
                                not numeric */
@@ -19971,6 +20199,14 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                             break;
                         }
                         if (unlikely(p->is_exotic)) {
+                            if (p->class_id == JS_CLASS_FRAME_WINDOW && fresh_frame_cached_miss(p, atom)) {
+                                val = JS_UNDEFINED;
+                                break;
+                            }
+                            if (p->class_id == JS_CLASS_WINDOW_PROPERTIES && window_properties_cached_miss(p, atom)) {
+                                p = p->shape->proto;
+                                continue;
+                            }
                             /* XXX: should avoid the slow path for arrays
                                and typed arrays by ensuring that 'prop' is
                                not numeric */
@@ -21402,9 +21638,108 @@ int JS_MarkPageWindow(JSContext *ctx)
     return 0;
 }
 
-JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, JSValueConst accessors, uint64_t document, JSValueConst attribute, JSValueConst reporter)
+/* Window's virtual data properties are never listed by [[OwnPropertyKeys]].
+   Only cache absence. A DOM mutation must be visible to the next global read. */
+static int window_properties_get(JSContext *ctx, JSPropertyDescriptor *desc,
+                                 JSValueConst obj, JSAtom atom)
 {
-    if (!ctx->rt->window_atom || !ctx->rt->top_atom || !JS_IsFunction(ctx, attribute) ||
+    JSWindowProperties *n = JS_VALUE_GET_OBJ(obj)->u.opaque;
+    JSValue value;
+    int flags = JS_PROP_CONFIGURABLE;
+    if (atom == JS_ATOM_Symbol_toStringTag) {
+        value = desc ? JS_NewString(ctx, "WindowProperties") : JS_UNDEFINED;
+    } else {
+        if (JS_AtomGetKind(ctx, atom) != JS_ATOM_KIND_STRING)
+            return false;
+        uint64_t version = *n->revision;
+        unsigned slot = atom % countof(n->miss);
+        if (version == n->version && n->miss[slot] == atom)
+            return false;
+        JSValue key = JS_AtomToString(ctx, atom);
+        if (JS_IsException(key))
+            return -1;
+        value = JS_Call(ctx, n->resolve, JS_UNDEFINED, 1, &key);
+        JS_FreeValue(ctx, key);
+        /* Only a name absent from both indexes survives unrelated tree edits. */
+        if (JS_IsUndefined(value))
+            return false;
+        if (JS_IsNull(value)) {
+            remember_window_miss(ctx, n, atom, version, false);
+            return false;
+        }
+        if (JS_IsException(value))
+            return -1;
+        JSObject *proto = JS_VALUE_GET_OBJ(obj)->shape->proto;
+        int hidden = JS_HasProperty(ctx, JS_MKPTR(JS_TAG_OBJECT, proto), atom);
+        if (hidden) {
+            JS_FreeValue(ctx, value);
+            return hidden < 0 ? -1 : false;
+        }
+        flags |= JS_PROP_WRITABLE;
+    }
+    if (JS_IsException(value))
+        return -1;
+    if (desc) {
+        desc->flags = flags;
+        desc->value = value;
+        desc->getter = desc->setter = JS_UNDEFINED;
+    } else {
+        JS_FreeValue(ctx, value);
+    }
+    return true;
+}
+
+static int window_properties_keys(JSContext *ctx, JSPropertyEnum **tab, uint32_t *len, JSValueConst obj)
+{
+    *tab = js_mallocz(ctx, sizeof(**tab));
+    if (!*tab)
+        return -1;
+    (*tab)->atom = JS_DupAtom(ctx, JS_ATOM_Symbol_toStringTag);
+    *len = 1;
+    return 0;
+}
+
+static int window_properties_delete(JSContext *ctx, JSValueConst obj, JSAtom prop)
+{
+    return false;
+}
+
+static int window_properties_define(JSContext *ctx, JSValueConst obj, JSAtom prop,
+                                   JSValueConst val, JSValueConst get, JSValueConst set, int flags)
+{
+    return JS_ThrowTypeErrorOrFalse(ctx, flags, "cannot define a WindowProperties property");
+}
+
+static const JSClassExoticMethods window_properties_methods = {
+    .get_own_property = window_properties_get,
+    .get_own_property_names = window_properties_keys,
+    .delete_property = window_properties_delete,
+    .define_own_property = window_properties_define,
+};
+
+JSValue JS_NewWindowProperties(JSContext *ctx, JSValueConst proto, JSValueConst resolve,
+                               const uint64_t *revision, void (*release)(const uint64_t *))
+{
+    if (!JS_IsObject(proto) || !JS_IsFunction(ctx, resolve))
+        return JS_ThrowTypeError(ctx, "Invalid WindowProperties bindings");
+    JSValue obj = JS_NewObjectProtoClass(ctx, proto, JS_CLASS_WINDOW_PROPERTIES);
+    if (JS_IsException(obj))
+        return obj;
+    JSWindowProperties *n = js_mallocz(ctx, sizeof(*n));
+    if (!n) {
+        JS_FreeValue(ctx, obj);
+        return JS_EXCEPTION;
+    }
+    n->resolve = js_dup(resolve);
+    n->revision = revision;
+    n->release = release;
+    JS_SetOpaqueInternal(obj, n);
+    return obj;
+}
+
+JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, JSValueConst accessors, uint64_t document, JSValueConst attribute, JSValueConst reporter, JSValueConst prototype_factory, JSValueConst page_names)
+{
+    if (!JS_GetOpaque(page_names, JS_CLASS_WINDOW_PROPERTIES) || !JS_IsFunction(ctx, prototype_factory) || !ctx->rt->window_atom || !ctx->rt->top_atom || !JS_IsFunction(ctx, attribute) ||
         !JS_IsObject(fields) || JS_VALUE_GET_OBJ(fields)->class_id != JS_CLASS_OBJECT ||
         !JS_IsObject(accessors) || JS_VALUE_GET_OBJ(accessors)->class_id != JS_CLASS_OBJECT || !document)
         return JS_ThrowTypeError(ctx, "Invalid frame window");
@@ -21413,7 +21748,7 @@ JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, JSValueConst acce
     JSShape *base = initial->shape, *extra = bindings->shape;
     size_t fields_count = (size_t)base->prop_count + extra->prop_count;
     JSShape *cached = ctx->frame_window_shape;
-    bool matches = cached && cached->proto == base->proto && cached->prop_count > fields_count &&
+    bool matches = cached && cached->prop_count > fields_count &&
         (get_shape_prop(cached)[fields_count].flags & JS_PROP_TMASK) == JS_PROP_AUTOINIT;
     for (int i = 0; matches && i < base->prop_count; i++) {
         JSShapeProperty a = get_shape_prop(base)[i], b = get_shape_prop(cached)[i];
@@ -21457,7 +21792,7 @@ JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, JSValueConst acce
                 }
                 props[n++] = (JSShapeProperty){ .atom = ctx->rt->window_atom, .flags = JS_PROP_ENUMERABLE | JS_PROP_GETSET };
                 props[n++] = (JSShapeProperty){ .atom = ctx->rt->top_atom, .flags = JS_PROP_ENUMERABLE | JS_PROP_GETSET };
-                shape = js_new_shape_with2(ctx, base->proto, n, props);
+                shape = js_new_shape_with2(ctx, NULL, n, props);
                 js_free(ctx, props);
             }
         }
@@ -21476,6 +21811,9 @@ JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, JSValueConst acce
         return window;
     }
     JSObject *p = JS_VALUE_GET_OBJ(window);
+    p->is_exotic = true; /* property reads must resolve the deferred prototype on a miss */
+    f->page_names = js_dup(page_names);
+    f->prototype_factory = js_dup(prototype_factory);
     f->document = document;
     f->builtins = JS_UNDEFINED;
     f->attribute = js_dup(attribute);

@@ -5627,10 +5627,16 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     host.frameEvents = frameEvents;
     const makeChildTarget = host.makeChildTarget;
     delete host.makeChildTarget;
+    const frameTargets = new WeakMap();
+    const getTarget = frameTargets.get.bind(frameTargets), setTarget = frameTargets.set.bind(frameTargets);
     function frameTarget(frame) {
-        return frame.eventTarget ??= makeChildTarget(frame, messageBuiltins(frame));
+        const cached = getTarget(frame.window);
+        if (cached) return cached;
+        const target = makeChildTarget(frame, messageBuiltins(frame));
+        setTarget(frame.window, target);
+        return target;
     }
-    const frameOf = WeakMap.prototype.get.bind(host.frameWindows);
+    const frameOf = WeakMap.prototype.get.bind(host.frameWindows), registerWindow = WeakMap.prototype.set.bind(host.frameWindows);
     function windowAttribute(receiver, top) {
         if (receiver === timerWindow) return receiver;
         const frame = frameOf(receiver);
@@ -5653,7 +5659,53 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     });
     windowAccessors.window.configurable = windowAccessors.top.configurable = false;
     Object.defineProperties(timerWindow, windowAccessors);
+    let pageName = '';
+    const nameDescriptor = {
+        configurable: true, enumerable: true,
+        get() {
+            'use strict';
+            if (this == null || this === timerWindow) return pageName;
+            const frame = frameOf(this);
+            if (!frame) throw new postErrors.TypeError('Expected a Window');
+            return host.frameName(frame.documentId);
+        },
+        set(value) {
+            'use strict';
+            if (this == null || this === timerWindow) { pageName = `${value}`; return; }
+            const frame = frameOf(this);
+            if (!frame) throw new postErrors.TypeError('Expected a Window');
+            host.frameName(frame.documentId, `${value}`);
+        },
+    };
+    Object.defineProperty(timerWindow, 'name', nameDescriptor);
+    const frameInterfaces = new WeakMap();
+    const frameInterfaceOf = frameInterfaces.get.bind(frameInterfaces), setFrameInterface = frameInterfaces.set.bind(frameInterfaces);
+    function frameWindowInterface(win) {
+        const cached = frameInterfaceOf(win);
+        if (cached) return cached;
+        const frame = frameOf(win);
+        const Window = host.frameWindowConstructor(win, frame.documentId)(messageBuiltins(frame).TypeError);
+        host.windowInterface(frame.document, frameTarget(frame).prototype, Window);
+        setFrameInterface(win, Window);
+        return Window;
+    }
+    // An untouched realm has only the initial interface and Object prototype keys.
+    // A negative DOM index result rules out the name in every document.
+    const prototypeKeys = new Set([...Reflect.ownKeys(Object.prototype), ...Reflect.ownKeys(EventTarget.prototype), Symbol.toStringTag]);
+    const initialPrototypeKey = prototypeKeys.has.bind(prototypeKeys);
+    function frameWindowPrototype(win, key) {
+        if (key !== undefined && !initialPrototypeKey(key) &&
+            (typeof key === 'symbol' || host.windowNamedItems(frameOf(win).documentId, key) === null))
+            return null;
+        return frameWindowInterface(win).prototype;
+    }
     const frameAccessors = Object.create(null);
+    Object.defineProperty(frameAccessors, 'Window', {
+        configurable: true, get() { return frameWindowInterface(this); },
+        set(value) { Object.defineProperty(this, 'Window', {configurable:true, writable:true, value}); }
+    });
+    Object.defineProperty(frameAccessors, 'name', nameDescriptor);
+    host.installFrameHandlers(frameAccessors);
     for (const key of ['DOMRectReadOnly','ResizeObserver','ResizeObserverEntry','ResizeObserverSize']) {
         Object.defineProperty(frameAccessors, key, {configurable:true,
             get() {
@@ -5701,15 +5753,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             invokeTimer(listen, frame.window, ['message', frame.messageListener]);
         }
     };
-    let framePrototype;
-    function windowPrototype() {
-        if (!framePrototype) {
-            framePrototype = Object.create(EventTarget.prototype);
-            host.installFrameHandlers(framePrototype);
-        }
-        return framePrototype;
-    }
-
     const fireFrameLoad = host.fireFrameLoad;
     delete host.fireFrameLoad;
     host.loadFrame = function(iframeEl, parentBaseUrl, initialInsertion) {
@@ -5752,7 +5795,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             try {
                 const origin = new globalThis.URL(resolvedUrl).origin;
                 if (origin === 'null' || origin !== globalThis.location.origin) {
-                    if (cached) host.setFrameDocument(rangeNodeId(iframeEl), 0);
+                    host.setFrameDocument(rangeNodeId(iframeEl), 0, true);
                     iframeEl._frameState = null;
                     return null;
                 }
@@ -5768,7 +5811,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 responseUrl = res[0] || resolvedUrl;
                 const origin = new globalThis.URL(responseUrl).origin;
                 if (origin === 'null' || origin !== globalThis.location.origin) {
-                    if (cached) host.setFrameDocument(rangeNodeId(iframeEl), 0);
+                    host.setFrameDocument(rangeNodeId(iframeEl), 0, true);
                     iframeEl._frameState = null;
                     return null;
                 }
@@ -5808,7 +5851,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             state.owner = owner;
             const win = state.window;
             const frame = {__proto__: null, window: win, document: state.document, html: !xmlType, url: responseUrl, element: iframeEl, state, schedule: null, parent: owner === document ? null : host.frameWindows.get(owner.defaultView)};
-            host.frameWindows.set(win, frame);
+            registerWindow(win, frame);
             frame.documentId = rangeNodeId(state.document);
             host.setFrameDocument(rangeNodeId(iframeEl), frame.documentId);
             host.registerFrameTarget(win, frame);
@@ -5832,6 +5875,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const doc = host.responseDocument(responseSource, xmlType, responseUrl, charset, owner.characterSet);
             const win = {__proto__: EventTarget.prototype, document: doc, location: parsedLoc, Node, Element, DOMException, Document, XMLDocument};
             Object.defineProperties(win, windowAccessors);
+            Object.defineProperty(win, 'name', nameDescriptor);
             win.self = win;
             Object.defineProperties(doc, {defaultView: {value: win}, location: {value: parsedLoc}});
             const state = commit({url: resolvedUrl, fetchOk, mockHtml: iframeEl._mockHtml,
@@ -5847,7 +5891,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             : host.responseDocument(responseSource, 'text/html', responseUrl, charset, owner.characterSet, parser);
 
         const frameWin = newFrameWindow({
-            __proto__: windowPrototype(),
+            __proto__: null, HTMLCollection,
+            self: undefined, postMessage: undefined, structuredClone: undefined, reportError: undefined,
+            setTimeout: undefined, setInterval: undefined, clearTimeout: undefined, clearInterval: undefined,
             queueMicrotask: globalThis.queueMicrotask,
             SecurityPolicyViolationEvent,
             navigator: globalThis.navigator,
@@ -5859,7 +5905,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const target = typeof input === 'string' ? new globalThis.URL(input, parsedLoc.href).href : input;
                 return globalThis.fetch(target, init);
             },
-        }, frameAccessors, rangeNodeId(frameDoc), windowAttribute);
+        }, frameAccessors, rangeNodeId(frameDoc), windowAttribute, frameWindowPrototype, pageNames);
         hasFrameWindow = true;
         frameWin.self = frameWin;
 
@@ -7252,8 +7298,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return bitmap;
     };
 
-    const __namedWindowIds = new Set();
-    
     if (typeof globalThis.Uint8Array === 'function' && !globalThis.Uint8Array.__fastStringFromInstalled) {
         const origFrom = globalThis.Uint8Array.from.bind(globalThis.Uint8Array);
         globalThis.Uint8Array.from = function(source, mapFn, thisArg) {
@@ -7270,38 +7314,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         globalThis.Uint8Array.__fastStringFromInstalled = true;
     }
 
-    globalThis.__syncNamedWindowIds = function() {
-        if (!globalThis.document || typeof globalThis.document.querySelectorAll !== "function") return;
-        for (const oldId of Array.from(__namedWindowIds)) {
-            if (!globalThis.document.getElementById(oldId)) {
-                try { delete globalThis[oldId]; } catch (_) {}
-                __namedWindowIds.delete(oldId);
-            }
-        }
-        for (const el of globalThis.document.querySelectorAll("[id]")) {
-            const id = el.getAttribute("id");
-            if (id && !(id in globalThis)) {
-                try {
-                    Object.defineProperty(globalThis, id, {
-                        get() { return globalThis.document.getElementById(id) || undefined; },
-                        set(val) {
-                            __namedWindowIds.delete(id);
-                            Object.defineProperty(globalThis, id, {
-                                value: val,
-                                writable: true,
-                                enumerable: true,
-                                configurable: true,
-                            });
-                        },
-                        configurable: true,
-                    });
-                    __namedWindowIds.add(id);
-                } catch (_) {}
-            }
-        }
-    };
-    globalThis.__syncNamedWindowIds();
-
 "#, include_str!("structured_clone.js"), r#"
+    const pageNames = host.windowInterface(document, EventTarget.prototype, Window);
 })();
 "#);
