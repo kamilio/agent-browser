@@ -10899,8 +10899,13 @@ static int set_array_length(JSContext *ctx, JSObject *p, JSValue val,
         uint32_t old_len = p->u.array.count;
         if (len < old_len) {
             for(i = len; i < old_len; i++) {
-                JS_FreeValue(ctx, p->u.array.u.values[i]);
-                p->u.array.u.values[i] = JS_UNDEFINED;
+                JSValue old = p->u.array.u.values[i];
+                /* Like pop, reducing count hides the slot. Clear references
+                   before releasing them: a native finalizer can run here. */
+                if (JS_VALUE_HAS_REF_COUNT(old)) {
+                    p->u.array.u.values[i] = JS_UNDEFINED;
+                    JS_FreeValue(ctx, old);
+                }
             }
             p->u.array.count = len;
         }

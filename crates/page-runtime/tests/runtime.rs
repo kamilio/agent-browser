@@ -87,6 +87,25 @@ fn spread_arguments_remain_snapshots_during_calls_and_construction() {
 }
 
 #[test]
+fn regrowing_a_truncated_dense_array_exposes_holes() {
+    run(&mut page(), r#"
+        const a = [0, 42, 1.5, true, 'discard', {}, Symbol(), null];
+        const proto = Object.create(Array.prototype, {2:{get() { return 'inherited'; }}});
+        Object.setPrototypeOf(a, proto);
+        a.length = 1;
+        a.length = 8;
+        if (a[0] !== 0 || a[2] !== 'inherited') throw Error('prototype lookup');
+        for (let i=1; i<a.length; i++) {
+            if (Object.hasOwn(a, i) || (i !== 2 && a[i] !== undefined))
+                throw Error('truncated element reappeared at ' + i);
+        }
+        a.length = 0;
+        a.push('fresh');
+        if (a.length !== 1 || a[0] !== 'fresh') throw Error('reused slot');
+    "#).unwrap();
+}
+
+#[test]
 fn classic_globals_persist_and_pages_are_isolated() {
     let mut first = page();
     let mut second = page();
