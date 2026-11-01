@@ -3567,15 +3567,17 @@
                     details.dispatchEvent(new Event('toggle', { bubbles: false, cancelable: false, __trusted: trusted }));
                 }
                 const anchorEl = typeof this.closest === 'function' ? this.closest('a[href], area[href]') : (this.localName === 'a' && this.href ? this : null);
-                const isDownloadAnchor = Boolean(anchorEl && anchorEl.href && (anchorEl.hasAttribute('download') || /\/file($|\/|\?)/i.test(String(anchorEl.href||'')) || /\.(txt|pdf|zip|csv|webm|png|jpg|jpeg|bin)($|\?)/i.test(String(anchorEl.href || ''))));
-                if (anchorEl && !isDownloadAnchor) {
-                    const targetHref = anchorEl.href;
+                const destination = anchorEl && hyperlink(anchorEl).url;
+                const isDownloadAnchor = destination && (anchorEl.hasAttribute('download') ||
+                    (destination.protocol !== 'javascript:' && (/\/file($|\/|\?)/i.test(destination.href) || /\.(txt|pdf|zip|csv|webm|png|jpg|jpeg|bin)($|\?)/i.test(destination.href))));
+                if (destination && !isDownloadAnchor) {
+                    const targetHref = destination.href;
                     if (targetHref.startsWith('javascript:')) {
                         host.checkJavascriptNavigation(anchorEl[ID], targetHref);
                     } else if (targetHref.includes('#') && targetHref.split('#')[0] === globalThis.location.href.split('#')[0]) {
                         globalThis.location.hash = targetHref.slice(targetHref.indexOf('#'));
-                    } else if (anchorEl.href) {
-                        globalThis.__navGen = (globalThis.__navGen || 0) + 1; globalThis.__pendingPageNavigation = { method: 'GET', url: anchorEl.href, gen: globalThis.__navGen };
+                    } else if (targetHref) {
+                        globalThis.__navGen = (globalThis.__navGen || 0) + 1; globalThis.__pendingPageNavigation = { method: 'GET', url: targetHref, gen: globalThis.__navGen };
                     }
                 }
                 if (this.localName === 'label') {
@@ -3598,7 +3600,7 @@
                 } else if (isDownloadAnchor) {
                     globalThis.__cdpDownloadsQueue = globalThis.__cdpDownloadsQueue || [];
                     let dataB64 = '';
-                    const hrefStr = String(anchorEl.href || '');
+                    const hrefStr = destination.href;
                     if (hrefStr.startsWith('blob:') && globalThis.__blobObjectMap && globalThis.__blobObjectMap.has(hrefStr)) {
                         const blobObj = globalThis.__blobObjectMap.get(hrefStr);
                         const bytes = blobObj && blobObj._bytes instanceof Uint8Array

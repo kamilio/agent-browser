@@ -15,6 +15,17 @@
 
 ## Current status
 
+- Link clicks use the parsed destination, including for CSP and download
+  decisions. Invalid links do nothing; invalid `window.open()` URLs throw
+  `SyntaxError` before opening a window. Relative popup URLs use the document
+  base. At WPT `b05966edb580`, 135/153 selected assertions pass (134 before);
+  the upstream invalid-popup test now passes. Named targets and permitted
+  JavaScript URL execution remain open. In 13 paired release runs, 12,000
+  ordinary and fragment link clicks took 36 and 34 ms less respectively;
+  16,000 relative popup opens took 4 ms less. Zoom captured both cameras,
+  received 3.99/4.00 s inbound/outbound without gaps, verified departure and
+  exited both browser processes.
+
 - Blocked `javascript:` navigations now queue CSP events in the initiating
   document. A blocked iframe keeps its active document. At WPT `b05966edb580`,
   12/20 selected fixtures pass (0 before), with 23/31 assertions passing

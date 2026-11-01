@@ -6442,15 +6442,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         [Symbol.iterator]() { return this._map.entries(); }
     }
     globalThis.close = function() {};
-    host.openWindow = globalThis.open = function(url, _target, _features) {
-        let resolvedUrl = String(url || 'about:blank');
-        if (resolvedUrl && resolvedUrl !== 'about:blank') {
-            try {
-                resolvedUrl = new globalThis.URL(resolvedUrl, globalThis.location ? globalThis.location.href : 'http://localhost/').href;
-            } catch (_) {}
-            if (resolvedUrl.startsWith('javascript:') && !host.checkJavascriptNavigation(host.rangeNodeId(document), resolvedUrl))
-                resolvedUrl = 'about:blank';
-            if (/\.(txt|pdf|zip|csv|webm|png|jpg|jpeg|bin)($|\?)/i.test(resolvedUrl) || /\/file($|\/|\?)/i.test(resolvedUrl)) {
+    host.openWindow = globalThis.open = function(url = '', _target, _features) {
+        let resolvedUrl = `${url}` || 'about:blank';
+        if (resolvedUrl !== 'about:blank') {
+            const parsed = host.parseURL(resolvedUrl, host.docStr('baseURI'));
+            if (!parsed) throw new DOMException('Invalid window URL', 'SyntaxError');
+            resolvedUrl = parsed.href;
+            if (parsed.protocol === 'javascript:') {
+                if (!host.checkJavascriptNavigation(host.rangeNodeId(document), resolvedUrl)) resolvedUrl = 'about:blank';
+            } else if (/\.(txt|pdf|zip|csv|webm|png|jpg|jpeg|bin)($|\?)/i.test(resolvedUrl) || /\/file($|\/|\?)/i.test(resolvedUrl)) {
                 globalThis.__cdpDownloadsQueue = globalThis.__cdpDownloadsQueue || [];
                 const lastSeg = resolvedUrl.split('/').pop().split('?')[0] || 'download';
                 globalThis.__cdpDownloadsQueue.push({

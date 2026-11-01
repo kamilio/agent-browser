@@ -424,6 +424,33 @@ fn blocked_scripts_queue_one_violation_per_policy_in_the_originating_document() 
 }
 
 #[test]
+fn navigation_uses_parsed_urls_before_queuing_side_effects() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 32 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<base href='/assets/'><body><a></a>", "https://example.test/page", None,
+    ).unwrap();
+    page.set_csp_header("script-src 'none' 'report-sample'").unwrap();
+    page.evaluate(r#"
+        const a = document.querySelector('a'), samples = [];
+        document.addEventListener('securitypolicyviolation', e => samples.push(e.sample));
+        a.href = 'javascript://bad:port/test'; a.click();
+        try { open(a.href); throw Error('accepted invalid URL') }
+        catch (e) { if (!(e instanceof DOMException) || e.name !== 'SyntaxError') throw e; }
+        if (globalThis.__cdpOpenedWindowsQueue?.length || globalThis.__pendingPageNavigation)
+            throw Error('invalid input queued navigation');
+        a.href = 'javascript:void 0;//file.pdf';
+        Object.defineProperty(a, 'href', {get(){throw Error('read script-defined href')}});
+        a.click();
+        if (globalThis.__cdpDownloadsQueue?.length) throw Error('queued a download');
+        if (open('child').location.href !== 'https://example.test/assets/child') throw Error('wrong base');
+    "#, "navigate.js", timeout).unwrap();
+    page.advance_timers(Duration::from_millis(5), timeout).unwrap();
+    page.evaluate("if (samples.join() !== 'javascript:void 0;//file.pdf') throw Error(samples)",
+                  "check.js", timeout).unwrap();
+}
+
+#[test]
 fn javascript_navigation_reports_in_the_initiator_and_retains_the_active_document() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::load_html_with_setup(
