@@ -115,6 +115,15 @@
   In 31 paired runs, 5,000 registered creations improved by 2 ms (median paired
   difference); ordinary creation, element cloning, markup replacement and Zoom PCM
   held steady. All 66 offline Zoom media checks passed; live media remains unverified.
+  On prototype `5ffb512`, child-frame parsing pauses at scripts and resumes in
+  the live tree. At WPT `b05966edb`, two foster-parenting pages now pass:
+  46/60 assertions across 23 related pages (44 before). All 61 html5lib URL
+  variants held at 1,698/1,945. Top-level parser timing, frame document.write
+  and adoption-agency cases remain open. In 31 paired release runs, two
+  scripted-frame workloads cost 1 ms more; synthetic Zoom PCM held steady.
+  Deferring child DOMException setup saved 7 ms on scripted frames but cost
+  9 ms on the following form workload, so it was discarded. All 66 offline
+  Zoom checks passed; reference Chrome still lacks a sandbox for the live call.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
