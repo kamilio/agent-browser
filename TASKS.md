@@ -355,6 +355,13 @@
   1,349/1,349. All 69 offline Zoom checks passed. Across 31 paired release runs,
   gallery medians were 40→39 ms and PCM 81→73 ms; retained reads stayed at 9 ms,
   above the earlier 1 ms baseline. Full WPT, performance and live Zoom remain open.
+  Prototype `4372e1f5` exposes supported names and aliases on computed styles.
+  Of 463 upstream CSS pages using the computed-value helper, the same 447 reported:
+  131→680 of 16,395 assertions passed, with no lost passes; fully passing pages
+  rose from 1 to 19. In 22 paired release runs, 36,000 style reads took 189→84 ms,
+  gallery layout 35→29 ms and synthetic PCM 16.9→16.6 ms (medians). Offline
+  media and Zoom checks passed; live Zoom and broad performance remain unverified.
+  Color parsing and serialization account for the largest remaining group here.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
