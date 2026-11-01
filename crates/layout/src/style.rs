@@ -396,7 +396,7 @@ impl ComputedStyle {
             return self.properties.get(trimmed).cloned().unwrap_or_default();
         }
         let key = trimmed.to_ascii_lowercase();
-        let key = self.physical_size_property(&key);
+        let key = self.physical_size_property(canonical_css_property(&key));
         match key {
             "display" => return match self.display {
                 Display::Block => "block".to_owned(),

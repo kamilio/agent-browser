@@ -1366,10 +1366,18 @@
         return prop.startsWith('webkit') && prop[6] >= 'A' && prop[6] <= 'Z' ? '-' + prop : prop;
     }
 
+    const toKebab = prop => String(prop).startsWith('--')
+        ? String(prop)
+        : String(prop).replace(/[A-Z]/g, m => '-' + m.toLowerCase());
+    host.stylePropertyName = prop => toKebab(styleAttributeName(prop));
+    host.hasStyleProperty = (target, prop) => {
+        if (prop in target) return true;
+        if (typeof prop !== 'string') return false;
+        const name = host.stylePropertyName(prop);
+        return !name.startsWith('--') && host.cssSupports(name, 'inherit');
+    };
+
     function createStyleDeclaration(element) {
-        const toKebab = prop => String(prop).startsWith('--')
-            ? String(prop)
-            : String(prop).replace(/[A-Z]/g, m => '-' + m.toLowerCase());
         const parseMap = () => {
             const raw = element.getAttribute('style') || '';
             const map = new Map();
@@ -1447,10 +1455,7 @@
             },
         };
         return new Proxy(base, {
-            has(target, prop) {
-                return prop in target || typeof prop === 'string' && !prop.startsWith('--') &&
-                    host.cssSupports(toKebab(styleAttributeName(prop)), 'inherit');
-            },
+            has: host.hasStyleProperty,
             get(target, prop) {
                 if (prop in target) {
                     const v = target[prop];

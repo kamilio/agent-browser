@@ -2509,8 +2509,21 @@ fn supports_rules_and_script_select_the_same_layout() {
             try { CSS.supports(...args) } catch (e) { error = e }
             if (!(error instanceof TypeError)) throw Error('missing TypeError');
         }
-        if (!('backgroundColor' in tile.style) || !('background-color' in tile.style) ||
-            '--theme' in tile.style || 'unknownThing' in tile.style) throw Error('style attributes');
+        const computed = getComputedStyle(tile);
+        tile.style.textDecorationLine = 'underline';
+        if (computed.webkitTextDecorationLine !== 'underline' ||
+            computed.getPropertyValue('-webkit-text-decoration-line') !== 'underline')
+            throw Error('computed alias did not reflect the declaration');
+        tile.style.cssFloat = 'left';
+        tile.style.setProperty('--Theme', 'gold');
+        for (const style of [tile.style, computed]) {
+            for (const prop of ['backgroundColor', 'background-color', 'cssFloat', 'webkitTextDecorationLine'])
+                if (!(prop in style)) throw Error('missing style attribute ' + prop);
+            for (const prop of ['unknownThing', '--Theme', '-Theme', Symbol.iterator])
+                if (prop in style) throw Error('unexpected style attribute ' + String(prop));
+            if (style.cssFloat !== 'left' || style.getPropertyValue('--Theme') !== 'gold')
+                throw Error('style attribute value');
+        }
     "#).unwrap();
 }
 

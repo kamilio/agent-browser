@@ -1743,22 +1743,22 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
             const sym = Object.getOwnPropertySymbols(element)[0];
             const id = sym ? element[sym] : 0;
+            const val = id ? host.getComputedProperty(id, String(prop)) : '';
+            if (val && !String(val).includes('var(')) return val;
             const inlineVal = element.style && typeof element.style.getPropertyValue === 'function'
                 ? element.style.getPropertyValue(String(prop))
                 : '';
-            const val = id ? host.getComputedProperty(id, String(prop)) : '';
-            if (val && !String(val).includes('var(')) return val;
             if (inlineVal && !String(inlineVal).includes('var(')) return inlineVal;
             return val || inlineVal || (prop === 'cursor' ? 'auto' : '');
         };
         return new Proxy({
             getPropertyValue(prop) { return getProp(prop); }
         }, {
+            has: host.hasStyleProperty,
             get(target, prop) {
                 if (prop in target) return target[prop];
                 if (typeof prop === 'string') {
-                    const kebab = prop.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
-                    return getProp(kebab);
+                    return getProp(host.stylePropertyName(prop));
                 }
                 return undefined;
             }
