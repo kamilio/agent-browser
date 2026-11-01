@@ -28,10 +28,17 @@
   versus 10 ms on the existing asynchronous build and 8 ms on the synchronous baseline.
   Promise jobs now retain the registering window. The upstream sender page passes
   11/11 assertions (previously none completed); detached-frame jobs still pass 14/14.
-  Child Event and CustomEvent have their own constructors, and CustomEvent.html passes
-  3/3 (was 2/3). In 31 paired runs, 3,000 parser scripts had equal 13 ms medians,
-  but 12,000 took 53 ms versus 52 ms. Keep the branch off main pending child clone
-  prototypes, built-in descriptors and deletion, performance, and live Zoom validation.
+  Child Event and CustomEvent have their own constructors; CustomEvent.html passes
+  3/3 (was 2/3). Child JavaScript built-ins are now own data properties, including
+  before the first script runs. The two WindowProxy prototype/extensibility pages
+  pass 10/10, and the initial frame load pages pass 12/12 (five synchronous
+  insertion assertions failed before). In 31 paired release runs, medians matched:
+  11 ms for 500 blank frames, 17 ms for 500,000 pairs of ordinary reads, 12 ms for
+  500,000 Array reads, and 12 ms for 3,000 parser scripts. With a load listener on
+  every blank frame, delivery took 15 ms versus 14 ms before; 12,000 scripts took
+  49 ms versus 50 ms. Delivering 2,000 messages still took 12 ms (9 ms on the
+  existing asynchronous build). Keep the branch off main: window/top fail 4/8
+  unforgeable-property assertions; child clone prototypes, speed and live Zoom remain open.
 
 - Window `queueMicrotask` reports callback exceptions in queue order and ignores
   callback return values. At WPT `b05966edb580`, 8/9 Window microtask assertions
