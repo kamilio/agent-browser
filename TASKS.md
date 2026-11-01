@@ -253,8 +253,17 @@
   cleared and no new subtest failures appeared. All 336 selected Test262 runs and
   69 offline Zoom checks passed. In 71 paired runs, median gallery time fell from
   17.38 to 15.58 ms; 1,500 PCM blocks took 65.58→31.59 ms with spread and
-  29.22→29.01 ms with literal arguments. Linked CSS still does not reach layout:
-  supplying flexbox.css leaves a probe at display:block; embedding it centers the child.
+  29.22→29.01 ms with literal arguments.
+  Prototype `13b52de` loads linked CSS in document order, including in frames;
+  `84d3fb3` fixes flex shorthand parsing and fixed-width block contributions.
+  Across 590 comparable offline flexbox and CSSOM View pages, passes rose from
+  2,464 to 2,508 of 6,035; no new subtest failures or harness status regressions.
+  All 342 selected native tests and 69 offline Zoom checks passed. Across two
+  series of 51 paired release runs, gallery and numeric attribute loop medians
+  held on pages without sheets. Both PCM input forms (1,500 blocks) and 60,000
+  string attribute writes took 1 ms longer in the timed loop.
+  Keep these changes off main pending performance and live Zoom. Linked-sheet
+  CSSOM, imports, font loading, and several absolute flex offsets remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
