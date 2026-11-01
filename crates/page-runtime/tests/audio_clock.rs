@@ -139,3 +139,25 @@ fn recording_pause_does_not_replay_waiting_live_audio() {
         "if (__zoomLivePcmQueue.length) throw Error('Paused input replayed on resume');",
     );
 }
+
+#[test]
+fn closed_context_does_not_consume_the_next_recorders_audio() {
+    let mut page = page();
+    eval(&mut page, r#"
+        globalThis.__isLiveZoomRwg = true;
+        globalThis.__zoomLivePcmQueue = [];
+        const received = [];
+        function recorder(label) {
+            const ctx = new AudioContext({sampleRate:16000});
+            const w = new AudioWorkletNode(ctx, 'capture-pcm', {processorOptions:{liveAudio:true}});
+            w.port.onmessage = e => { if (e.data.live) received.push(label + ':' + new Int16Array(e.data.pcm)[0]); };
+            return ctx;
+        }
+        const old = recorder('old');
+        recorder('new');
+        old.close();
+        __zoomLivePcmQueue.push(...Array(1600).fill(27));
+        __notetakerTickCapture();
+        if (received.join() !== 'new:27') throw Error(received);
+    "#);
+}

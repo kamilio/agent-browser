@@ -2208,11 +2208,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         close() {
             this.state = 'closed';
             for (const w of this._captureWorklets) {
+                activeCaptureWorklets.delete(w);
                 if (w && w._tickTimer) {
                     globalThis.clearInterval(w._tickTimer);
                     w._tickTimer = null;
                 }
             }
+            this._captureWorklets.clear();
             activeAudioContexts.delete(this);
             return Promise.resolve();
         }
@@ -6916,16 +6918,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
 
     const activeCaptureWorklets = new Set();
-    globalThis.__notetakerTickCapture = () => {
-        for (const w of activeCaptureWorklets) {
-            if (!w || w._stopped) continue;
-            if (w._paused) {
-                w._emitPortData({ paused: true });
-                continue;
-            }
-            w._emitInitialCaptureChunk();
-        }
-    };
+    function tickCapture(w) {
+        if (w._paused) w._emitPortData({ paused: true });
+        else w._emitInitialCaptureChunk();
+    }
+    globalThis.__notetakerTickCapture = () => activeCaptureWorklets.forEach(tickCapture);
 
     globalThis.AudioWorkletNode = class AudioWorkletNode extends AudioNode {
         constructor(context, name, options = {}) {
@@ -6951,10 +6948,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this._liveArchiveOffset = 0;
             this._emitInitialCaptureChunk = (isFinalTail = false) => {
                 if (this._stopped) return;
-                if (globalThis.__isLiveZoomRwg && Array.isArray(globalThis.__zoomLivePcmQueue)) {
+                const queue = globalThis.__isLiveZoomRwg && globalThis.__zoomLivePcmQueue;
+                if (Array.isArray(queue)) {
                     // Real received PCM has its own sample clock. Never pad a
                     // partially received sentence with a synthetic second of silence.
-                    const queue = globalThis.__zoomLivePcmQueue;
                     while (queue.length >= 1600 || (isFinalTail && queue.length)) {
                         const count = Math.min(1600, queue.length, 16000 - this._liveArchiveOffset);
                         const wholeQueue = count === queue.length;
@@ -7049,6 +7046,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         this._emitInitialCaptureChunk(true);
                     }
                     this._stopped = true;
+                    activeCaptureWorklets.delete(this);
+                    context?._captureWorklets?.delete(this);
                     this._emitPortData({ ended: true });
                     return;
                 }
