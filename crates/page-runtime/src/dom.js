@@ -14,7 +14,10 @@
         host.setHoveredNode(el && (ID in el) ? el[ID] : 0);
     };
     globalThis.__setViewportSize = function(w, h) {
-        host.setViewportSize(Number(w) || 1280, Number(h) || 720);
+        const width = Number(w) || 1280, height = Number(h) || 720;
+        host.setViewportSize(width, height);
+        if (width > 0) globalThis.innerWidth = width;
+        if (height > 0) globalThis.innerHeight = height;
     };
     const EV_STATE = Symbol('eventState');
     const nodeCache = new Map(), cachedNode = nodeCache.get.bind(nodeCache);
@@ -445,6 +448,10 @@
         st.target = signal;
         dispatchJsListeners(signal, event, st, listeners, list);
     };
+    host.dispatchViewportEvent = (target, event) => {
+        event[EV_STATE].isTrusted = true;
+        dispatchJsTarget(target, event, event[EV_STATE]);
+    };
     host.dispatchMessage = (target, event) => {
         const id = target === eventWindow ? 0 : target[ID];
         return id === undefined ? dispatchJsTarget(target, event, event[EV_STATE]) : dispatchOnTarget(id, event);
@@ -499,7 +506,8 @@
                 if (typeof cb === 'function') {
                     cb.call(selfObj, event);
                 } else if (cb) {
-                    cb.handleEvent(event);
+                    if (entry.callObject) entry.callObject(cb, event);
+                    else cb.handleEvent(event);
                 }
             } catch (error) {
                 if (error && error.__cdpSuspendForDialog) throw error;
@@ -5174,6 +5182,10 @@
         constructor() { return constructCustom(new.target, HTMLIFrameElement); }
         get contentWindow() { return frameState(this)?.window ?? null; }
         get contentDocument() { return frameState(this)?.document ?? null; }
+        get width() { return this.getAttribute('width') ?? ''; }
+        set width(value) { this.setAttribute('width', value); }
+        get height() { return this.getAttribute('height') ?? ''; }
+        set height(value) { this.setAttribute('height', value); }
         get srcdoc() { return this.getAttribute('srcdoc') ?? ''; }
         set srcdoc(value) { this.setAttribute('srcdoc', value); }
     }
@@ -5438,19 +5450,20 @@
     const removeHandler = EventTarget.prototype.removeEventListener;
     function setHandlerValue(values, target, prop, value) {
         values.set(target, value);
-        if (prop === 'onload') {
+        if (prop === 'onload' || prop === 'onresize') {
             const frame = frameForWindow(target);
             if (!frame) return;
-            if (value != null && !frame.loadHandler) {
-                frame.loadHandler = event => {
-                    const fn = target.onload;
+            const slot = prop === 'onload' ? 'loadHandler' : 'resizeHandler', type = prop.slice(2);
+            if (value != null && !frame[slot]) {
+                frame[slot] = event => {
+                    const fn = target[prop];
                     if (typeof fn === 'function' && activeEventHandler(frame.documentId, fn) &&
                         fn.call(target, event) === false) event.preventDefault();
                 };
-                addHandler.call(target, 'load', frame.loadHandler);
-            } else if (value == null && frame.loadHandler) {
-                removeHandler.call(target, 'load', frame.loadHandler);
-                frame.loadHandler = null;
+                addHandler.call(target, type, frame[slot]);
+            } else if (value == null && frame[slot]) {
+                removeHandler.call(target, type, frame[slot]);
+                frame[slot] = null;
             }
             return;
         }

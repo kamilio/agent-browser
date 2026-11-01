@@ -1374,3 +1374,40 @@ fn nested_frame_geometry_uses_the_content_viewport_and_stops_at_detached_frames(
         .unwrap();
     assert_eq!(result, "100,25,40,25,0,0");
 }
+
+#[test]
+fn child_viewport_media_notifications_precede_animation_and_skip_obsolete_windows() {
+    let mut page = page("<iframe style='width:160px;height:80px;padding:3px;border:2px solid'></iframe>");
+    page.evaluate(r#"
+        const el = document.querySelector('iframe'), w = el.contentWindow;
+        const first = w.matchMedia('(width: 160px)'), second = w.matchMedia('(min-width: 100px)');
+        const order = [];
+        if (w.innerWidth !== 160 || w.innerHeight !== 80 || !first.matches ||
+            !(first instanceof w.MediaQueryList) || !(first instanceof w.EventTarget)) throw Error('frame viewport');
+        second.onchange = e => order.push('second:' + e.matches);
+        first.addEventListener('change', e => {
+            if (!(e instanceof w.MediaQueryListEvent) || !e.isTrusted || second.matches)
+                throw Error('stale list or event realm');
+            order.push('first:' + e.matches);
+        });
+        w.onresize = () => order.push('resize:' + w.innerWidth);
+        el.style.width = '80px';
+        if (first.matches || order.length) throw Error('match must update before notification');
+        requestAnimationFrame(() => order.push('raf'));
+    "#, "resize.js", TIMEOUT).unwrap();
+    page.advance_timers(Duration::from_millis(16), TIMEOUT).unwrap();
+    page.evaluate(r#"
+        if (order.join() !== 'resize:80,first:false,second:false,raf') throw Error(order);
+        el.style.display = 'none';
+        if (w.innerWidth || w.innerHeight || w.matchMedia('(min-width: 1px)').matches ||
+            !w.matchMedia('(width: 0px)').matches) throw Error('hidden frame viewport');
+        el.style.display = 'inline';
+        w.innerWidth = 999;
+        if (!w.matchMedia('(width: 80px)').matches) throw Error('expando changed media viewport');
+        delete w.innerWidth;
+        el.style.width = '160px'; el.remove();
+        if (w.innerHeight !== 0) throw Error('detached viewport');
+    "#, "detach.js", TIMEOUT).unwrap();
+    page.advance_timers(Duration::from_millis(32), TIMEOUT).unwrap();
+    page.evaluate("if (order.length !== 4) throw Error(order)", "obsolete.js", TIMEOUT).unwrap();
+}

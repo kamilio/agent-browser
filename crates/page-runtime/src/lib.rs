@@ -2133,6 +2133,19 @@ impl PageRuntime {
                 self.drain_jobs(engine)?;
                 continue;
             }
+            let media = dom.borrow_mut().take_media_delivery(target_ms);
+            if let Some(callback) = media {
+                fired += 1;
+                engine.context.with(|ctx| {
+                    callback
+                        .restore(&ctx)
+                        .and_then(|f| f.call::<_, ()>(()))
+                        .catch(&ctx)
+                        .map_err(|e| RuntimeError::JavaScript(e.to_string()))
+                })?;
+                self.drain_jobs(engine)?;
+                continue;
+            }
             let render = dom.borrow_mut().rendering_due(target_ms);
             if render {
                 let deliver = dom.borrow_mut().take_resize_delivery();

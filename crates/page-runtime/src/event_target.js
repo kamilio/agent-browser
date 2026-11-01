@@ -3,6 +3,7 @@
     getCallbackKey, callbackIds, setListenerDocuments, Event, messages, isChildEvent, EV_STATE, dispatchJsTarget, dispatchOnTarget, dispatchMouseClick
 }, eventWindow, frame, errors) => {
     const TypeError = errors?.TypeError ?? globalThis.TypeError;
+    function callObject(listener, event) { listener.handleEvent(event); }
     function checkListener(listener) {
         if (listener != null && typeof listener !== 'object' && typeof listener !== 'function') {
             throw new TypeError('Expected an event listener');
@@ -40,11 +41,13 @@
                 if (list?.some(e => e.listener === listener && e.capture === capture)) return;
                 if (capture) captureTargets.add(selfObj);
                 const entry = {__proto__:null, listener, capture, once, passive: !!passive};
+                if (frame && typeof listener !== 'function') entry.callObject = callObject;
                 setListenerDocuments(entry, selfObj, listener);
                 if (list?.length) list.push(entry);
                 else {
                     listeners.set(type, [entry]);
                     if (type === 'abort') host.observeAbort(selfObj, true);
+                    if (type === 'change' || type === 'resize') host.observeViewport?.(selfObj, type, true);
                 }
                 return;
             }
@@ -85,7 +88,10 @@
                 if (entry) {
                     entry.removed = true;
                     listeners.set(type, list.filter(e => e !== entry));
-                    if (type === 'abort' && list.length === 1) host.observeAbort(selfObj, false);
+                    if (list.length === 1) {
+                        if (type === 'abort') host.observeAbort(selfObj, false);
+                        if (type === 'change' || type === 'resize') host.observeViewport?.(selfObj, type, false);
+                    }
                 }
                 return;
             }

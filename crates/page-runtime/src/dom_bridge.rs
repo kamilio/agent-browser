@@ -292,6 +292,9 @@ pub struct DomState {
     pub now_ms: u64,
     focus_styles: agent_browser_layout::style::FocusStyles,
     focus_checked_revision: Option<u64>,
+    media_delivery: Option<rquickjs::Persistent<Function<'static>>>,
+    media_revision: Option<u64>,
+    media_due: Option<u64>,
     resize_delivery: Option<rquickjs::Persistent<Function<'static>>>,
     resize_revision: Option<u64>,
     render_frame_due: Option<(u64, u64)>,
@@ -497,6 +500,9 @@ impl DomState {
             now_ms: 0,
             focus_styles: Default::default(),
             focus_checked_revision: None,
+            media_delivery: None,
+            media_revision: None,
+            media_due: None,
             resize_delivery: None,
             resize_revision: None,
             render_frame_due: None,
@@ -541,11 +547,16 @@ impl DomState {
             if frames_unchanged && !self.frame_layouts.is_empty() {
                 self.frame_layout_key = Some((current, *width, *height));
             }
-            if frames_unchanged && self.resize_revision == Some(previous)
+            if frames_unchanged
                 && *width == self.viewport_width.to_bits()
                 && *height == self.viewport_height.to_bits()
             {
-                self.resize_revision = Some(current);
+                if self.resize_revision == Some(previous) {
+                    self.resize_revision = Some(current);
+                }
+                if self.media_revision == Some(previous) {
+                    self.media_revision = Some(current);
+                }
             }
         }
     }
@@ -634,6 +645,7 @@ impl DomState {
 
     pub fn close(&mut self) {
         self.async_fetch.close();
+        self.media_delivery = None;
         self.resize_delivery = None;
         self.range_text_check = None;
         self.focus_styles = Default::default();
@@ -1023,6 +1035,29 @@ impl DomState {
         } else {
             false
         }
+    }
+
+    // Resize and media-query notifications precede rAF, unlike ResizeObserver.
+    pub(super) fn take_media_delivery(
+        &mut self,
+        target_ms: u64,
+    ) -> Option<rquickjs::Persistent<Function<'static>>> {
+        let callback = self.media_delivery.as_ref()?;
+        let rev = self.tree.revision();
+        if self.media_revision == Some(rev) {
+            return None;
+        }
+        let due = self.media_due.unwrap_or_else(|| self.next_animation_frame());
+        self.media_due = Some(due);
+        if due > target_ms || self.timer_queue.first_key_value()
+            .is_some_and(|((t, _), task)| *t < due || (*t == due && !task.is_raf))
+        {
+            return None;
+        }
+        self.now_ms = self.now_ms.max(due);
+        self.media_revision = Some(rev);
+        self.media_due = None;
+        Some(callback.clone())
     }
 
     /// Finish a rendering opportunity after callbacks at its deadline, including
@@ -2340,6 +2375,9 @@ pub fn install_dom_bindings<'js>(
     host.set("frameEventFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         // Evaluate only the embedded factory. Page eval and Function stay subject to the frame's CSP.
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("event_interfaces.js"))
+    })?)?;
+    host.set("frameMediaFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
+        frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("media_query_list.js"))
     })?)?;
     host.set("frameResizeFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("resize_interfaces.js"))
@@ -5946,6 +5984,21 @@ pub fn install_dom_bindings<'js>(
     // 13b. Layout & Computed Style helpers
     {
         let st = state.clone();
+        host.set("setMediaDelivery", Function::new(ctx.clone(), move |ctx: Ctx<'js>, callback: Option<Function<'js>>| {
+            let mut dom = st.borrow_mut();
+            dom.media_delivery = callback.map(|f| rquickjs::Persistent::save(&ctx, f));
+            dom.media_revision = None;
+            dom.media_due = None;
+        })?)?;
+        let st = state.clone();
+        host.set("frameViewport", Function::new(ctx.clone(), move |document: u64| {
+            let mut dom = st.borrow_mut();
+            let dimensions = dom.ensure_frame_layout(NodeId(document))
+                .map(|id| &dom.frame_layouts[&id])
+                .map_or((0., 0.), |layout| (layout.viewport_width, layout.viewport_height));
+            rquickjs::convert::List(dimensions)
+        })?)?;
+        let st = state.clone();
         host.set(
             "setResizeDelivery",
             Function::new(
@@ -6118,6 +6171,7 @@ pub fn install_dom_bindings<'js>(
                 move |_ctx: Ctx<'_>, w: f64, h: f64| -> JsResult<()> {
                     let mut dom = st.borrow_mut();
                     dom.resize_revision = None;
+                    dom.media_revision = None;
                     dom.focus_checked_revision = None;
                     if w > 0.0 {
                         dom.viewport_width = w as f32;

@@ -30,5 +30,17 @@ fn match_media_and_styles_agree_on_negation_and_fractional_breakpoints() {
         if (matchMedia('(max-width:559.98px)').matches) throw Error('Fractional breakpoint rounded');
         globalThis.innerWidth = 400;
         if (!matchMedia('not all and (min-width:560px)').matches) throw Error('Stale viewport');
+        const pointer = matchMedia('(any-pointer: coarse)'), root = document.documentElement;
+        if (pointer.matches) throw Error('unexpected coarse pointer');
+        root.setAttribute('data-touch-emulation', 'true');
+        if (!pointer.matches) throw Error('retained pointer did not update');
+        root.removeAttribute('data-touch-emulation');
+        if (pointer.matches) throw Error('stale coarse pointer');
+        const narrow = matchMedia('(width: 333px)'), notices = [];
+        narrow.onchange = e => notices.push(e.matches);
+        __setViewportSize(333, 720);
+        if (!narrow.matches || notices.length) throw Error('top viewport notification timing');
     "#, "media-query.js", Duration::from_secs(2)).unwrap();
+    page.advance_timers(Duration::from_millis(16), Duration::from_secs(2)).unwrap();
+    page.evaluate("if (notices.join() !== 'true') throw Error(notices)", "render.js", Duration::from_secs(2)).unwrap();
 }

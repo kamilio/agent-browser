@@ -5246,39 +5246,107 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         },
     };
     Object.defineProperty(CSS.supports, 'length', {value: 1});
-    // Sites repeatedly ask about the same breakpoints. Reuse their native result
-    // only while viewport and pointer inputs match, and bound retained page text.
+    // Share results for identical queries within one window. A retained list keeps
+    // its own reference if the bounded cache releases the entry.
     const mediaQueries = new Map();
-    let mediaWidth, mediaHeight, mediaPointer;
-    globalThis.matchMedia = (query) => {
-        const raw = String(query ?? '');
-        const vw = Number(globalThis.innerWidth || 1280);
-        const vh = Number(globalThis.innerHeight || 720);
-        const coarse = Boolean(globalThis.__touchEmulationEnabled || (document.documentElement && document.documentElement.getAttribute("data-touch-emulation") === "true"));
-        if (vw !== mediaWidth || vh !== mediaHeight || coarse !== mediaPointer) {
-            mediaQueries.clear();
-            mediaWidth = vw; mediaHeight = vh; mediaPointer = coarse;
+    let pointerRevision, pointerFromDocument;
+    const mediaOwners = new WeakMap(), mediaWatches = new Map(), resizeWatches = new Map();
+    let mediaDelivery = false, mediaOrder = 0;
+    function watchDelivery() {
+        const needed = mediaWatches.size !== 0 || resizeWatches.size !== 0;
+        if (needed !== mediaDelivery) host.setMediaDelivery((mediaDelivery = needed) ? deliverMedia : null);
+    }
+    host.observeViewport = (target, type, added) => {
+        if (type === 'resize') {
+            const frame = frameOf(target);
+            if (!frame) return;
+            if (added) resizeWatches.set(target, host.frameViewport(frame.documentId));
+            else resizeWatches.delete(target);
+        } else {
+            const state = mediaOwners.get(target);
+            if (!state) return;
+            if (added) {
+                state.last = mediaOps.matches(frameOf(state.window), state.query);
+                mediaWatches.set(target, state);
+            } else mediaWatches.delete(target);
         }
-        let result = mediaQueries.get(raw);
-        if (!result) {
-            result = host.matchMedia(raw, vw, vh, coarse);
-            if (raw.length <= 512) {
-                if (mediaQueries.size >= 64) mediaQueries.clear();
-                mediaQueries.set(raw, result);
+        watchDelivery();
+    };
+    function deliverMedia() {
+        for (const [win, last] of [...resizeWatches]) {
+            if (!resizeWatches.has(win)) continue;
+            const frame = frameOf(win);
+            if (!currentFrame(frame) || !connectedFrame(frame)) { resizeWatches.delete(win); continue; }
+            const size = host.frameViewport(frame.documentId);
+            if (size[0] !== last[0] || size[1] !== last[1]) {
+                resizeWatches.set(win, size);
+                host.dispatchViewportEvent(frame.window, new (frame.html ? frameEvents(frame).Event : Event)('resize'));
             }
         }
-        const [media, matches] = result;
-        return {
-            media,
-            matches,
-            onchange: null,
-            addListener() {},
-            removeListener() {},
-            addEventListener() {},
-            removeEventListener() {},
-            dispatchEvent() { return true; },
-        };
+        for (const [list, state] of [...mediaWatches].sort((a,b) => a[1].order - b[1].order)) {
+            if (!mediaWatches.has(list)) continue;
+            const {query, last} = state, frame = frameOf(state.window);
+            if (frame && (!currentFrame(frame) || !connectedFrame(frame))) { mediaWatches.delete(list); continue; }
+            const matches = mediaOps.matches(frame, query), media = query.media;
+            if (matches !== last) {
+                state.last = matches;
+                const {MediaQueryListEvent} = mediaInterfaces(frame);
+                host.dispatchViewportEvent(list, new MediaQueryListEvent('change', {media, matches}));
+            }
+        }
+        watchDelivery();
+    }
+    const mediaOps = {
+        register(list, frame, raw) {
+            const cache = frame ? (frame.mediaQueries ??= new Map()) : mediaQueries;
+            let query = cache.get(raw);
+            if (!query) {
+                query = {__proto__:null, raw, pointer:/pointer|hover|\\|\/\*/i.test(raw), media:undefined};
+                if (raw.length <= 512) {
+                    if (cache.size >= 64) cache.clear();
+                    cache.set(raw, query);
+                }
+            }
+            mediaOwners.set(list, {window:frame?.window ?? null, query, order:++mediaOrder});
+            return query;
+        },
+        serialize(query) { return query.media ??= host.parseMedia(query.raw).join(', '); },
+        receiver(win, frame) {
+            if (win == null) return frame;
+            if (win === timerWindow) return null;
+            return frameOf(win);
+        },
+        match(frame, query) { return mediaInterfaces(frame).matchMedia.call(frame?.window ?? timerWindow, query); },
+        matches(frame, query) {
+            const size = frame && host.frameViewport(frame.documentId);
+            const vw = frame ? size[0] : globalThis.innerWidth, vh = frame ? size[1] : globalThis.innerHeight;
+            let coarse = false;
+            if (query.pointer) {
+                const revision = host.treeRevision();
+                if (revision !== pointerRevision) {
+                    pointerRevision = revision;
+                    pointerFromDocument = document.documentElement?.getAttribute('data-touch-emulation') === 'true';
+                }
+                coarse = Boolean(globalThis.__touchEmulationEnabled || pointerFromDocument);
+            }
+            if (query.width !== vw || query.height !== vh || query.coarse !== coarse) {
+                const result = host.matchMedia(query.raw, Number(vw ?? 1280), Number(vh ?? 720), coarse);
+                query.media = result[0]; query.matches = result[1];
+                query.width = vw; query.height = vh; query.coarse = coarse;
+            }
+            return query.matches;
+        },
     };
+    const makePageMedia = ("#, include_str!("media_query_list.js"), r#");
+    const pageMedia = makePageMedia(EventTarget, Event, mediaOps, null);
+    Object.assign(globalThis, pageMedia);
+    const frameMediaFactory = host.frameMediaFactory;
+    delete host.frameMediaFactory;
+    function mediaInterfaces(frame) {
+        if (!frame) return pageMedia;
+        return frame.mediaInterfaces ??= frame.html ? frameMediaFactory(frame.window, frame.documentId)(
+            frameTarget(frame), frameEvents(frame).Event, mediaOps, frame) : makePageMedia(EventTarget, Event, mediaOps, frame);
+    }
     globalThis.__webAuthnNextReqId = globalThis.__webAuthnNextReqId || 1;
     globalThis.__webAuthnPendingProxyRequests = globalThis.__webAuthnPendingProxyRequests || [];
     globalThis.__webAuthnPendingPromises = globalThis.__webAuthnPendingPromises || new Map();
@@ -5713,6 +5781,20 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         configurable: true, get() { return frameWindowInterface(this); },
         set(value) { Object.defineProperty(this, 'Window', {configurable:true, writable:true, value}); }
     });
+    const frameViewportAccessors = Object.getOwnPropertyDescriptors({
+        get innerWidth() { return Math.round(host.frameViewport(frameOf(this).documentId)[0]); },
+        set innerWidth(value) { Object.defineProperty(this, 'innerWidth', {value, configurable:true, enumerable:true, writable:true}); },
+        get innerHeight() { return Math.round(host.frameViewport(frameOf(this).documentId)[1]); },
+        set innerHeight(value) { Object.defineProperty(this, 'innerHeight', {value, configurable:true, enumerable:true, writable:true}); },
+    });
+    Object.defineProperties(frameAccessors, frameViewportAccessors);
+    for (const name of Object.keys(pageMedia)) {
+        Object.defineProperty(frameAccessors, name, {configurable:true, get() {
+            const value = mediaInterfaces(frameOf(this))[name];
+            Object.defineProperty(this, name, {value, writable:true, configurable:true});
+            return value;
+        }, set(value) { Object.defineProperty(this, name, {value, writable:true, configurable:true}); }});
+    }
     Object.defineProperty(frameAccessors, 'name', nameDescriptor);
     host.installFrameHandlers(frameAccessors);
     for (const key of ['DOMRect','DOMRectList','SVGRect','DOMRectReadOnly','ResizeObserver','ResizeObserverEntry','ResizeObserverSize']) {
@@ -5884,11 +5966,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const doc = host.responseDocument(responseSource, xmlType, responseUrl, charset, owner.characterSet);
             const win = {__proto__: EventTarget.prototype, document: doc, location: parsedLoc, Node, Element, DOMException, Document, XMLDocument};
             Object.defineProperties(win, windowAccessors);
+            Object.defineProperties(win, frameViewportAccessors);
             Object.defineProperty(win, 'name', nameDescriptor);
             win.self = win;
             Object.defineProperties(doc, {defaultView: {value: win}, location: {value: parsedLoc}});
             const state = commit({url: resolvedUrl, fetchOk, mockHtml: iframeEl._mockHtml,
                 window: win, document: doc, container: doc, activeElement: null});
+            Object.assign(win, mediaInterfaces(frameOf(win)));
             queueLoad(state);
             return state;
         }
