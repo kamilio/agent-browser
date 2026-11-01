@@ -383,6 +383,15 @@
   Across 61 paired release runs, medians (ms) were gallery 48.1→48.3, ordinary
   colors 32.3→32.5, canvas 28.8→28.6, CSS math 23.8→23.7 and synthetic PCM 18.3→18.2.
   Offline Zoom checks passed. Full WPT, broad performance and live Zoom remain open.
+  Prototype `8cadca26` preserves CSS declaration boundaries, priorities and mutation
+  notifications. Against `9f317744`, 244 of 266 CSSOM pages reported: 1,131→1,170
+  of 1,972 assertions passed, with no lost passes. A separate 475-page computed CSS
+  sweep stayed at 9,987/20,029. Two gains and two lost passes were on CSS if()/random():
+  the old parser merged adjacent properties, and neither build evaluates those functions.
+  In 41 paired release runs, 5,000 unchanged writes took 32.9→23.7 ms. In 31 longer
+  pairs, gallery layout took 277.4→273.0 ms and synthetic PCM 50.5→48.8 ms (medians).
+  Offline Zoom checks passed; reference Chrome aborted on about:blank (no usable sandbox).
+  Full WPT, broad performance and live Zoom remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
