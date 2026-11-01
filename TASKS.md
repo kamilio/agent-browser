@@ -67,6 +67,12 @@
   Top-window dispatch, blank frames and child object allocation held steady.
   Synthetic PCM took 45 ms versus 44 ms, with a median paired difference of zero.
   Child Window prototype inheritance and initial constructor descriptors remain open.
+  Inline event handlers now compile in their element's document realm and report
+  syntax errors there. Across 13 handler WPT pages, 34/45 assertions pass (17/45
+  before); the lexical-scope page now finishes. Listener ordering, DOM property
+  exposure and form.elements collection identity still fail. In 31 paired release
+  runs the median paired difference was zero for compilation, reads, dispatch
+  with and without a handler, blank frames and synthetic PCM capture.
   Native and scripted dispatch now tolerate indexed setters on Array.prototype.
   In 31 paired release runs after 500 frame creations/removals, 20,000 dispatches
   took 42 ms on a detached node and 55 ms on a connected node (46/70 ms before;
