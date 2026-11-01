@@ -424,6 +424,35 @@ fn blocked_scripts_queue_one_violation_per_policy_in_the_originating_document() 
 }
 
 #[test]
+fn zero_delay_intervals_keep_registration_order_across_windows_and_handler_types() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 24 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<iframe></iframe>",
+        "https://example.test/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
+        const log = [], f = document.querySelector('iframe').contentWindow;
+        const a = setInterval("log.push('string'); clearInterval(a)", -1);
+        const b = f.setInterval(() => { log.push('frame'); f.clearInterval(b); });
+        setTimeout(() => log.push('timeout'), 0);
+        const c = setInterval(() => { log.push('interval'); clearInterval(c); }, 0);
+        "#,
+        "schedule.js",
+        timeout,
+    ).unwrap();
+    page.advance_timers(Duration::ZERO, timeout).unwrap();
+    page.evaluate(
+        "if (log.join() !== 'string,frame,timeout,interval') throw Error(log)",
+        "check.js",
+        timeout,
+    ).unwrap();
+}
+
+#[test]
 fn callable_timers_belong_to_the_active_frame_window() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::from_html(

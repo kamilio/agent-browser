@@ -4177,7 +4177,7 @@ pub fn install_dom_bindings<'js>(
                 if !path.connected(&dom.tree) {
                     return Ok(-(dom.allocate_task_id() as i64));
                 }
-                let ms = delay.max(i32::from(repeat)) as u64;
+                let ms = delay.max(0) as u64;
                 let id = dom.schedule_timer(ms, repeat.then_some(ms), false)
                     .map_err(|e| throw_dom_err(&ctx, e))?;
                 Ok(id as i64)
@@ -4248,7 +4248,7 @@ pub fn install_dom_bindings<'js>(
     ] {
         let st = state.clone();
         host.set(name, Function::new(ctx.clone(), move |ctx: Ctx<'_>, delay: i32| {
-            let ms = delay.max(i32::from(repeat)) as u64;
+            let ms = delay.max(0) as u64;
             st.borrow_mut().schedule_timer(ms, repeat.then_some(ms), is_raf)
                 .map(|id| id as i64).map_err(|e| throw_dom_err(&ctx, e))
         })?)?;
@@ -5661,7 +5661,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     function scheduleStringTimer(receiver, count, handler, delay, repeat) {
         if (!count) throw new TypeError('Timer requires a handler');
         const source = `${handler}`;
-        const ms = Math.max(repeat ? 1 : 0, delay | 0);
+        const ms = delay | 0;
         let frame;
         if (receiver != null && receiver !== timerWindow) {
             if (!host.frameWindows.has(receiver) || host.streamFrames.get(receiver.document)?.state.window !== receiver)

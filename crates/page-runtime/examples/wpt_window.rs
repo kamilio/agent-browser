@@ -187,6 +187,7 @@ fn run(
         };
         match meta.trim().split_once('=') {
             Some(("global", globals)) if globals.split(',').any(|g| g.trim() == "window") => {}
+            Some(("spec", _)) => {}
             Some(("title", text)) => title = Some(text),
             Some(("timeout", "long")) => timeout = Duration::from_secs(60),
             Some(("variant", v)) if v.is_empty() || v.starts_with(['?', '#']) => {

@@ -17,16 +17,17 @@
 
 - Callable iframe timeouts and intervals now use their owning window, ignore
   another window’s clear calls, and discard timers when the frame or an
-  ancestor is removed. At WPT `b05966edb580`, 22/24 timer assertions pass
-  (21 before); the two cross-realm exception assertions still fail. One more
-  fixture is blocked by runner metadata. Child script realms and string timer
-  execution in frames remain open. Paired release medians were unchanged for
-  9,000 chained callbacks, 24 batches of 400 timers and 3,000 text edits with
-  400 timers pending. Reading a cached iframe window 300,000 times through
-  `document.body.firstChild` took 180 ms less.
-  Zoom captured both cameras and received 4.01/4.00 s inbound/outbound
-  without gaps, including the decoded outbound track. The receiver verified
-  departure and both browser processes exited.
+  ancestor is removed. Zero-delay intervals now first fire in registration
+  order with timeouts, including string handlers. All 17 upstream timer
+  fixtures run at WPT `b05966edb580`: 24/26 assertions pass (22/24 before
+  the runner accepted `META: spec`). Both remaining failures require reporting
+  exceptions in the callback’s realm. Frame string execution and the HTML
+  nesting-level clamp remain open. In 17 paired release runs, registering
+  and cancelling 50,000 intervals took 34 ms in the top window and 42 ms in
+  a frame; firing and cancelling 10,000 took 13 ms, all unchanged.
+  Zoom captured both cameras and received 4.01/4.00 s inbound/outbound.
+  Maximum gaps were 0/0 ms (0 ms on the outbound decoded track). The receiver
+  verified departure and both browser processes exited.
 
 - Permitted `javascript:` links and Location assignments targeting the main
   window now run as queued classic scripts. CSP checks the serialized URL,
