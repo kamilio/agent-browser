@@ -59,8 +59,13 @@
   assertion still needs a live harness. In 31 paired release runs, 500 simulated
   PCM capture blocks fell from 107 to 46 ms; port and frame medians held or improved.
   Child HTML windows now have their own EventTarget and MessagePort inherits from it.
-  Across the four inactive-listener WPT pages, 24/28 pass (22/28 before child abort
-  signals). Three callback-realm assertions and one adopted element prototype still fail.
+  Across the four inactive-listener WPT pages, 27/28 pass (24/28 before checking
+  the callback's document); the adopted element prototype still fails. Across 25
+  related Window pages, 128/134 pass (125 before). In 31 paired release runs,
+  20,000 dispatches to a child callback on a top-window EventTarget rose from
+  14 to 16 ms; on an EventTarget in that child they fell from 16 to 15 ms.
+  Top-window dispatch, blank frames and child object allocation held steady.
+  Synthetic PCM took 45 ms versus 44 ms, with a median paired difference of zero.
   Child Window prototype inheritance and initial constructor descriptors remain open.
   Native and scripted dispatch now tolerate indexed setters on Array.prototype.
   In 31 paired release runs after 500 frame creations/removals, 20,000 dispatches
