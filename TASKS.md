@@ -78,8 +78,14 @@
   clicks fell from 95 to 77 ms, 24,000 ordinary dispatches held at 42 ms, and
   synthetic Zoom PCM took 26 vs 27 ms. All 66 offline Zoom media tests without
   socket listeners passed; reference Chrome still aborts before joining the room.
-  Parser-assigned form owners in malformed tables remain open. In 31 paired release
-  runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
+  Parser-owned controls now pass 13/13 assertions on eight table, template and
+  fragment pages (six passed before, and one page aborted). Across 23 related
+  pages, 168/176 pass. Seven failures concern label.form; one parser script sees
+  a later input before reparenting its container. In 31 paired release runs,
+  parsing 18,000 malformed-table inputs held at 13 ms and synthetic PCM at 27 ms.
+  A separate comparison took 80 vs 79 ms for 150,000 ordinary attribute writes
+  both before and after importing a large document. Keep the prototype off main.
+  In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
   one series and +1 ms in the repeat. Keep the performance gate open.
