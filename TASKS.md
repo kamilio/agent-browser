@@ -232,6 +232,13 @@
   table hit testing remain open. In 31 paired runs, 400 tables took 20.22→20.02 ms,
   the flex gallery 19.14→18.75 ms and 300/1,500 PCM blocks 27.88→27.61/84.45→83.71 ms.
   All 69 offline Zoom tests passed; reference Chrome aborted before joining (no usable sandbox).
+  Prototype `b5917f0` measures HTML offsets from the selected ancestor's padding edge.
+  The 13 offset pages rose from 18/66 to 55/66, and shadow offsets from 2/22 to 4/22.
+  Across 199 compared pages at `b05966edb`, 662/1,847 rose to 701/1,847 with no
+  new failures. In 31 paired runs 120,000 mixed offset reads fell from 58.33 to
+  36.49 ms; the gallery and 300/1,500 PCM blocks held steady. All 69 offline
+  Zoom checks passed. Absolute positioning, inline spacing, CSS zoom and slot
+  geometry still cause offset failures; full WPT, broad performance and live Zoom remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
