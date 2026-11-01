@@ -2657,3 +2657,25 @@ fn generated_control_list_style_type_resolves_open_state() {
         "disclosure-closed"
     );
 }
+
+#[test]
+fn content_and_border_box_sizes_place_flex_siblings_at_the_outer_edge() {
+    let tree = parse_html_document(
+        "<style>body{display:flex} .item{width:100px;height:40px;padding:5px;border:1px solid} #border{box-sizing:border-box}</style><body><div class=item id=content></div><div class=item id=border></div>",
+        "about:blank",
+        None,
+    ).unwrap();
+    let layout = LayoutTree::compute(&tree, 400.0, 200.0);
+    let rect = |id| {
+        layout.rect_of(
+            DocumentQueries::get_element_by_id(&tree, tree.root(), id)
+                .unwrap()
+                .unwrap(),
+        )
+    };
+    let content = rect("content");
+    let border = rect("border");
+    assert_eq!((content.width, content.height), (112.0, 52.0));
+    assert_eq!((border.width, border.height), (100.0, 40.0));
+    assert_eq!(content.right(), border.x);
+}

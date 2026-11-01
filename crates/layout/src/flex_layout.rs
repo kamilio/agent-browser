@@ -122,17 +122,16 @@ pub(crate) fn measure_intrinsic_widths(
                 let edges = s.padding.horizontal() + s.border.horizontal();
                 size.min += edges;
                 size.max += edges;
-                // The existing box model stores definite widths as border-box widths.
                 // Percentage widths have an indefinite containing block here.
-                if let Some(width) = s.width {
+                if let Some(width) = s.width.map(|w| s.outer_size(w, edges)) {
                     size.min = size.min.min(width);
                     size.max = width;
                 }
-                if let Some(max) = s.max_width {
+                if let Some(max) = s.max_width.map(|w| s.outer_size(w, edges)) {
                     size.min = size.min.min(max);
                     size.max = size.max.min(max);
                 }
-                size.min = size.min.max(s.min_width);
+                size.min = size.min.max(s.outer_size(s.min_width, edges));
                 size.max = size.max.max(size.min);
             }
         }
@@ -222,14 +221,16 @@ pub(crate) fn resolve_rows(
             let edges = cs.padding.horizontal() + cs.border.horizontal();
             let specified = cs
                 .width
-                .or_else(|| cs.width_pct.map(|pct| width * pct / 100.0));
+                .or_else(|| cs.width_pct.map(|pct| width * pct / 100.0))
+                .map(|w| cs.outer_size(w, edges));
             let basis = cs
                 .properties
                 .get("flex-basis")
                 .and_then(|value| value.strip_suffix('%'))
                 .and_then(|pct| pct.parse::<f32>().ok())
                 .map(|pct| width * pct / 100.0)
-                .or(cs.flex_basis);
+                .or(cs.flex_basis)
+                .map(|w| cs.outer_size(w, edges));
             let automatic_min = specified.map_or(size.min, |w| size.min.min(w));
             let scrollable = cs
                 .properties
@@ -237,15 +238,17 @@ pub(crate) fn resolve_rows(
                 .or_else(|| cs.properties.get("overflow"))
                 .is_some_and(|v| matches!(v.as_str(), "hidden" | "auto" | "scroll"));
             let min = if cs.properties.get("min-width").is_some_and(|v| v != "auto") || scrollable {
-                cs.min_width
+                cs.outer_size(cs.min_width, edges)
             } else {
-                automatic_min.max(cs.min_width)
+                automatic_min.max(cs.outer_size(cs.min_width, edges))
             };
             FlexLineItemInput {
                 // Flex bases are content sizes; padding/borders never shrink away.
                 base_size: (basis.or(specified).unwrap_or(size.max) - edges).max(0.0) as f64,
                 min_size: (min - edges).max(0.0) as f64,
-                max_size: cs.max_width.map(|max| (max - edges).max(0.0) as f64),
+                max_size: cs
+                    .max_width
+                    .map(|max| (cs.outer_size(max, edges) - edges).max(0.0) as f64),
                 grow: cs.flex_grow as f64,
                 shrink: cs
                     .properties

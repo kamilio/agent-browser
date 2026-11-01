@@ -237,6 +237,21 @@ impl Default for ComputedStyle {
 }
 
 impl ComputedStyle {
+    pub(crate) fn outer_size(&self, size: f32, edges: f32) -> f32 {
+        if edges == 0.0 {
+            return size;
+        }
+        if self
+            .properties
+            .get("box-sizing")
+            .is_some_and(|v| v == "border-box")
+        {
+            size.max(edges)
+        } else {
+            size + edges
+        }
+    }
+
     pub fn is_visible(&self) -> bool {
         self.display != Display::None
             && self.visibility == Visibility::Visible
@@ -1033,6 +1048,15 @@ fn compute_node_style_recursive(
 
         let mut style = default_style_for_tag(&tag, parent_style);
 
+        // Preserve the native controls' UA border boxes; author declarations below override them.
+        if matches!(
+            tag.as_str(),
+            "button" | "select" | "table" | "input" | "textarea"
+        ) {
+            style
+                .properties
+                .insert("box-sizing".into(), "border-box".into());
+        }
         let is_hidden_wiki_menu = node.get_attribute("id").is_some_and(|id| {
             matches!(
                 id,

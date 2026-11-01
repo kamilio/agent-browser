@@ -447,9 +447,17 @@ fn layout_node(
                 .get("right")
                 .and_then(|v| v.trim().strip_suffix("px").or(Some(v.trim())))
                 .and_then(|v| v.trim().parse::<f32>().ok());
+            let edges_w = style.padding.horizontal() + style.border.horizontal();
+            let edges_h = style.padding.vertical() + style.border.vertical();
+            let min_w = style.outer_size(style.min_width, edges_w);
+            let max_w = style.max_width.map(|w| style.outer_size(w, edges_w));
             let explicit_w = resolved_width
-                .or(style.width)
-                .or_else(|| style.width_pct.map(|pct| available_width * (pct / 100.0)))
+                .or_else(|| {
+                    style
+                        .width
+                        .or_else(|| style.width_pct.map(|pct| available_width * (pct / 100.0)))
+                        .map(|w| style.outer_size(w, edges_w))
+                })
                 .or_else(|| {
                     if !matches!(style.position, Position::Absolute | Position::Fixed) {
                         return None;
@@ -477,8 +485,8 @@ fn layout_node(
                     }
                     _ => (available_width - style.margin.horizontal()).max(style.min_width),
                 })
-                .max(style.min_width);
-            if let Some(mw) = style.max_width.filter(|_| resolved_width.is_none()) {
+                .max(min_w);
+            if let Some(mw) = max_w.filter(|_| resolved_width.is_none()) {
                 content_avail_w = content_avail_w.min(mw);
             }
 
@@ -848,9 +856,10 @@ fn layout_node(
             );
             let mut total_h = style
                 .height
+                .map(|h| style.outer_size(h, edges_h))
                 .unwrap_or(content_h + style.padding.vertical() + style.border.vertical())
-                .max(style.min_height);
-            if let Some(mh) = style.max_height {
+                .max(style.outer_size(style.min_height, edges_h));
+            if let Some(mh) = style.max_height.map(|h| style.outer_size(h, edges_h)) {
                 total_h = total_h.min(mh);
             }
 
@@ -870,8 +879,8 @@ fn layout_node(
                         }
                     }
                 })
-                .max(style.min_width);
-            if let Some(mw) = style.max_width.filter(|_| resolved_width.is_none()) {
+                .max(min_w);
+            if let Some(mw) = max_w.filter(|_| resolved_width.is_none()) {
                 total_w = total_w.min(mw);
             }
 
@@ -882,7 +891,10 @@ fn layout_node(
                     if cs.display != Display::None {
                         if let Some(cr) = boxes.get_mut(&child) {
                             if let Some(hp) = cs.height_pct {
-                                cr.height = total_h * (hp / 100.0);
+                                cr.height = cs.outer_size(
+                                    (total_h - edges_h).max(0.0) * (hp / 100.0),
+                                    cs.padding.vertical() + cs.border.vertical(),
+                                );
                             }
                         }
                     }
@@ -920,9 +932,25 @@ fn layout_node(
                                         if gcs.display != Display::None {
                                             if let Some(hp) = gcs.height_pct {
                                                 if let Some(gcr) = boxes.get_mut(&gc) {
-                                                    gcr.height = new_child_h * (hp / 100.0);
+                                                    gcr.height = gcs.outer_size(
+                                                        (new_child_h
+                                                            - cs.padding.vertical()
+                                                            - cs.border.vertical())
+                                                        .max(0.0)
+                                                            * (hp / 100.0),
+                                                        gcs.padding.vertical()
+                                                            + gcs.border.vertical(),
+                                                    );
                                                     if let Some(wp) = gcs.width_pct {
-                                                        gcr.width = new_child_w * (wp / 100.0);
+                                                        gcr.width = gcs.outer_size(
+                                                            (new_child_w
+                                                                - cs.padding.horizontal()
+                                                                - cs.border.horizontal())
+                                                            .max(0.0)
+                                                                * (wp / 100.0),
+                                                            gcs.padding.horizontal()
+                                                                + gcs.border.horizontal(),
+                                                        );
                                                     }
                                                 }
                                             }
