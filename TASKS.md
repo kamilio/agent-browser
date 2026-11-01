@@ -15,6 +15,13 @@
 
 ## Current status
 
+- Window `queueMicrotask` reports callback exceptions in queue order and ignores
+  callback return values. At WPT `b05966edb580`, 8/9 Window microtask assertions
+  pass (7/9 before); timers remain at 24/26. All three failures need child realms.
+  The median for 100,000 chained microtasks fell from 61 to 18 ms in 17 paired
+  release runs. Zoom captured both cameras and received 4.00/3.97 s of audio
+  inbound/outbound with no measured gaps; departure and both exits were verified.
+
 - Child windows and worker globals call `onerror` with five arguments for an
   `ErrorEvent`; returning true cancels it. An ordinary error event passes one
   argument. With explicit iframe lookup, the frameset probes pass 3/3

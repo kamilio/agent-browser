@@ -5603,11 +5603,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     // 1. Timers, queueMicrotask, requestAnimationFrame, performance.now
     const timerCallbacks = Object.create(null);
 
+    const enqueueMicrotask = globalThis.queueMicrotask;
     globalThis.queueMicrotask = function(callback) {
         if (typeof callback !== 'function') {
             throw new TypeError('queueMicrotask requires a callback function');
         }
-        Promise.resolve().then(() => callback());
+        enqueueMicrotask(() => {
+            try { callback(); }
+            catch (error) { globalThis.__agentBrowserReportError(error); }
+        });
     };
 
     const timerWindow = globalThis;

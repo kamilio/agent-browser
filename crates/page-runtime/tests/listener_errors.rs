@@ -143,3 +143,43 @@ fn child_window_error_handlers_distinguish_error_events_from_ordinary_events() {
         }
     "#, "child-errors.js", timeout).unwrap();
 }
+
+#[test]
+fn microtasks_report_throws_in_order_and_ignore_callback_return_values() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<body>",
+        "https://events.example/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
+        const seen = [], reason = {};
+        window.onerror = (_, file, line, column, error) => {
+            seen.push(error === reason ? 'error' : 'wrong error');
+            return true;
+        };
+        queueMicrotask(() => { throw reason; });
+        Promise.resolve().then(() => seen.push('promise'));
+        queueMicrotask(function() {
+            'use strict';
+            seen.push(this === undefined ? 'callback' : 'wrong receiver');
+            return {get then() { seen.push('read then'); }};
+        });
+    "#,
+        "microtasks.js",
+        timeout,
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("seen.join()", "results.js", timeout)
+            .unwrap(),
+        "error,promise,callback"
+    );
+}
