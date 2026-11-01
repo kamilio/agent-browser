@@ -191,15 +191,27 @@ fn branch(
             && ident(name.trim())
         {
             let name = name.trim();
-            format!(
-                "{}: {}",
-                if name.starts_with("--") {
-                    name.to_owned()
-                } else {
-                    name.to_ascii_lowercase()
-                },
-                value.trim()
-            )
+            let name = if name.starts_with("--") {
+                name.to_owned()
+            } else {
+                name.to_ascii_lowercase()
+            };
+            let value = value.trim();
+            if matches!(
+                name.as_str(),
+                "aspect-ratio"
+                    | "min-aspect-ratio"
+                    | "max-aspect-ratio"
+                    | "device-aspect-ratio"
+                    | "min-device-aspect-ratio"
+                    | "max-device-aspect-ratio"
+            ) && let Some((num, den)) = value.split_once('/')
+                && crate::parse_media_ratio(value).is_some()
+            {
+                format!("{name}: {} / {}", num.trim(), den.trim())
+            } else {
+                format!("{name}: {value}")
+            }
         } else if ident(inner) && !inner.starts_with("--") {
             inner.to_ascii_lowercase()
         } else {
@@ -300,7 +312,7 @@ fn feature(expr: &str, vp: &MediaViewport, coarse: bool) -> Option<bool> {
             let actual = match n {
                 "width" => vp.width,
                 "height" => vp.height,
-                "aspect-ratio" => vp.width / vp.height.max(1.0),
+                "aspect-ratio" => vp.width / vp.height,
                 "resolution" => vp.device_pixel_ratio,
                 "color" => 8.,
                 "monochrome" | "color-index" => 0.,
@@ -314,14 +326,14 @@ fn feature(expr: &str, vp: &MediaViewport, coarse: bool) -> Option<bool> {
                 "width" | "height" => crate::parse_media_length(v)?,
                 "aspect-ratio" => crate::parse_media_ratio(v)?,
                 "resolution" => crate::parse_media_resolution(v)?,
-                _ => v.parse::<u32>().ok()? as f32,
+                _ => v.parse::<i32>().ok()? as f32,
             };
             return Some(if name.starts_with("min-") {
                 actual >= target
             } else if name.starts_with("max-") {
                 actual <= target
             } else {
-                (actual - target).abs() < 0.0001
+                actual == target
             });
         }
     };

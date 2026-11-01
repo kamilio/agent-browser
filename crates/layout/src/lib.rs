@@ -2642,34 +2642,50 @@ pub fn evaluate_css_media_query(query: &str, viewport: &MediaViewport) -> bool {
 }
 
 fn parse_media_length(s: &str) -> Option<f32> {
-    if let Some(rem) = s.strip_suffix("rem").or_else(|| s.strip_suffix("em")) {
-        return rem.parse::<f32>().ok().map(|v| v * 16.0);
-    }
-    if let Some(px) = s.strip_suffix("px") {
-        return px.parse().ok();
-    }
-    s.parse::<f32>().ok().filter(|v| *v == 0.)
+    let number = s.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let scale = match &s[number.len()..] {
+        "px" => 1.,
+        "em" | "rem" => 16.,
+        "in" => 96.,
+        "cm" => 96. / 2.54,
+        "mm" => 96. / 25.4,
+        "q" => 96. / 101.6,
+        "pt" => 96. / 72.,
+        "pc" => 16.,
+        "" => return number.parse::<f32>().ok().filter(|n| *n == 0.),
+        _ => return None,
+    };
+    number
+        .parse::<f32>()
+        .ok()
+        .filter(|n| n.is_finite())
+        .map(|n| n * scale)
 }
 
 fn parse_media_ratio(s: &str) -> Option<f32> {
-    if let Some((num, den)) = s.split_once('/') {
-        let n = num.trim().parse::<f32>().ok()?;
-        let d = den.trim().parse::<f32>().ok()?;
-        if d > 0.0 { Some(n / d) } else { None }
-    } else {
-        s.trim().parse::<f32>().ok()
-    }
+    let number = |s: &str| {
+        s.trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|n| n.is_finite() && *n >= 0.)
+    };
+    let (num, den) = s.split_once('/').unwrap_or((s, "1"));
+    Some(number(num)? / number(den)?)
 }
 
 fn parse_media_resolution(s: &str) -> Option<f32> {
-    let t = s.trim();
-    if let Some(dppx) = t.strip_suffix("dppx").or_else(|| t.strip_suffix('x')) {
-        return dppx.trim().parse::<f32>().ok();
-    }
-    if let Some(dpi) = t.strip_suffix("dpi") {
-        return dpi.trim().parse::<f32>().ok().map(|v| v / 96.0);
-    }
-    None
+    let number = s.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let scale = match &s[number.len()..] {
+        "x" | "dppx" => 1.,
+        "dpi" => 1. / 96.,
+        "dpcm" => 2.54 / 96.,
+        _ => return None,
+    };
+    number
+        .parse::<f32>()
+        .ok()
+        .filter(|n| n.is_finite() && *n >= 0.)
+        .map(|n| n * scale)
 }
 
 /// Resolves the used `display` value for a `<button>` element (`src/button-layout.ts` `buttonUsedDisplay`).
