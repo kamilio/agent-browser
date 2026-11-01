@@ -3466,3 +3466,28 @@ fn checked_radios_reassociate_on_id_changes_and_preserve_exact_domstrings() {
 
     "#).unwrap();
 }
+
+#[test]
+fn autonomous_creation_validates_the_returned_node() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        let returned, calls = 0, traps = 0;
+        class Example extends HTMLElement {
+            constructor() { super(); calls++; return returned || this; }
+        }
+        customElements.define('x-example', Example);
+        const ns = 'http://www.w3.org/1999/xhtml';
+        returned = new Example();
+        if (document.createElementNS(ns, 'p:x-example') !== returned || returned.prefix !== 'p')
+            throw Error('alternative constructor result lost');
+        if (document.createElement('X-EXAMPLE') !== returned || returned.prefix !== null)
+            throw Error('old prefix retained');
+        try { document.createElementNS(ns, 'xml:x-example'); throw Error('accepted prefix'); }
+        catch (e) { if (e.name !== 'NamespaceError' || calls !== 3) throw e; }
+        returned = new Proxy(returned, {getOwnPropertyDescriptor() { traps++; }});
+        const failed = document.createElement('x-example');
+        customElements.upgrade(failed);
+        if (!(failed instanceof HTMLUnknownElement) || calls !== 4 || traps !== 0)
+            throw Error('invalid constructor result upgraded or inspected');
+    "#).unwrap();
+}

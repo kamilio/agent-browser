@@ -1170,6 +1170,14 @@ impl DocumentTree {
         qualified_name: &str,
     ) -> Result<NodeId, DomError> {
         let ns = namespace_uri.filter(|s| !s.is_empty());
+        let (prefix, local) = Self::validate_qualified_name(ns, qualified_name)?;
+        self.create_element_from_parts(ns, prefix.map(|_| qualified_name), local.to_owned())
+    }
+
+    pub fn validate_qualified_name<'a>(
+        ns: Option<&str>,
+        qualified_name: &'a str,
+    ) -> Result<(Option<&'a str>, &'a str), DomError> {
         let (prefix, local) = match qualified_name.split_once(':') {
             Some((prefix, local)) => {
                 if prefix.is_empty()
@@ -1195,7 +1203,15 @@ impl DocumentTree {
                 "Invalid namespace for {qualified_name:?}"
             )));
         }
-        self.create_element_from_parts(ns, prefix.map(|_| qualified_name), local.to_owned())
+        Ok((prefix, local))
+    }
+
+    /// The requested prefix becomes observable only after the constructor has returned.
+    pub fn set_constructed_prefix(&mut self, id: NodeId, prefix: Option<&str>) -> Result<(), DomError> {
+        let node = self.get_mut(id)?;
+        node.prefixed_name = prefix.map(|p| format!("{p}:{}", node.tag_name).into_boxed_str());
+        self.revision += 1;
+        Ok(())
     }
 
     /// Parser tokens and clones already have a local name and an optional prefix.

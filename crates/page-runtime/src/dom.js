@@ -4091,18 +4091,21 @@
         createElement(tag, options = undefined) {
             if (!arguments.length) throw new TypeError('Missing local name');
             tag = typeof tag === 'string' ? tag : `${tag}`;
-            if (this === docObj && options === undefined) return wrapNode(host.createElement(tag), tag);
+            if (this === docObj && options === undefined && (!customSelector || htmlInterfaces[tag]))
+                return wrapNode(host.createElement(tag), tag);
             const is = typeof options === 'string' ? undefined : options?.is;
+            const name = is === undefined ? null : `${is}`;
             if (this === docObj) {
-                const name = is === undefined ? null : `${is}`;
-                if (name === null) return wrapNode(host.createElement(tag), tag);
-                const el = wrapNode(host.createElement(tag));
-                if (!_ceDefs.has(el.localName) || _ceDefs.get(el.localName).extends) host.setIsValue(el[ID], name);
-                if (customSelector) upgradeElement(el);
+                const def = customSelector && tag.includes('-') && _ceDefs.get(asciiLowerName(tag));
+                if (def && !def.extends) return createAutonomous(def, null);
+                const el = wrapNode(host.createElement(tag), tag);
+                if (name !== null) {
+                    host.setIsValue(el[ID], name);
+                    if (customSelector) upgradeElement(el);
+                }
                 return el;
             }
             const type = secondaryTypes.get(this) ?? host.getContent(this[ID], 'documentType');
-            const name = is === undefined ? null : `${is}`;
             const el = owned(this, wrapNode(type === 'text/html' ? host.createElement(tag) :
                 host.createNode('xmlElement', type === 'application/xhtml+xml' ? htmlNS : '', tag)));
             if (name !== null && el instanceof HTMLElement) host.setIsValue(el[ID], name);
@@ -4112,8 +4115,16 @@
             if (arguments.length < 2) throw new TypeError('Expected namespace and qualified name');
             ns = ns == null ? '' : `${ns}`; tag = `${tag}`;
             const is = typeof options === 'string' ? undefined : options?.is, name = is === undefined ? null : `${is}`;
+            if (this === docObj && ns === htmlNS && customSelector && tag.includes('-')) {
+                const colon = tag.indexOf(':');
+                const def = _ceDefs.get(tag.slice(colon + 1));
+                if (def && !def.extends) {
+                    if (colon >= 0) host.validateHtmlQName(tag);
+                    return createAutonomous(def, colon < 0 ? null : tag.slice(0, colon));
+                }
+            }
             const el = owned(this, wrapNode(host.createNode('elementNS', ns, tag)));
-            if (name !== null && el instanceof HTMLElement && (this !== docObj || !_ceDefs.has(el.localName) || _ceDefs.get(el.localName).extends)) host.setIsValue(el[ID], name);
+            if (name !== null && el instanceof HTMLElement) host.setIsValue(el[ID], name);
             if (this === docObj && customSelector && el instanceof HTMLElement) upgradeElement(el);
             return el;
         }
@@ -4868,11 +4879,39 @@
             Object.setPrototypeOf(el, proto);
             return el;
         }
-        const el = wrapNode(host.createElement(def.extends ?? def.name));
+        const tag = def.extends ?? def.name;
+        const el = wrapNode(host.createElement(tag), tag);
         if (def.extends) host.setIsValue(el[ID], def.name);
         Object.setPrototypeOf(el, proto);
         customStates.set(el, {def});
         host.finishCustomElement(el[ID], def.formAssociated);
+        return el;
+    }
+    const ownDescriptor = Object.getOwnPropertyDescriptor;
+    function createAutonomous(def, prefix) {
+        if (!def.legacy) {
+            try {
+                // Fresh creation calls the constructor without pushing an existing node
+                // onto the upgrade stack. The returned node may be a different instance.
+                const result = new def.ctor();
+                const id = customStates.has(result) ? result[ID] :
+                    result && typeof result === 'object' && host.cloneClass(result) !== 'Proxy'
+                        ? ownDescriptor(result, ID)?.value : undefined;
+                if (!id || cachedNode(id) !== result) throw new TypeError('Constructor must return an HTML element');
+                host.checkCreatedElement(id, def.name, prefix);
+                return result;
+            } catch (error) {
+                reportListenerError(error);
+            }
+        }
+        const id = prefix === null ? host.createElement(def.name) :
+            host.createNode('elementNS', htmlNS, prefix + ':' + def.name);
+        const el = wrapNode(id, def.name);
+        if (def.legacy) upgradeCustomElement(el, def);
+        else {
+            Object.setPrototypeOf(el, HTMLUnknownElement.prototype);
+            customStates.set(el, {def:null});
+        }
         return el;
     }
     const upgradeCustomElement = (el, def) => {
@@ -5450,10 +5489,6 @@
         const obj = Object.create(proto);
         if (proto === HTMLBodyElement.prototype || proto === HTMLFrameSetElement.prototype) bodyHandlers.add(obj);
         registerNode(obj, id);
-        if (proto === HTMLElement.prototype && fresh && customSelector) {
-            const def = _ceDefs.get(local);
-            if (def && !def.extends) upgradeCustomElement(obj, def);
-        }
         return obj;
     }
     globalThis.__agentBrowserEditText = function(el, text, start, end) {

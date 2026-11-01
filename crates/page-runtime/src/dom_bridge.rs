@@ -1963,10 +1963,35 @@ pub fn install_dom_bindings<'js>(
         if rquickjs::qjs::JS_IsException(value) { return Err(JsError::Exception); }
         Ok(rquickjs::Value::from_raw(ctx, value))
     })?)?;
+    host.set("validateHtmlQName", Function::new(ctx.clone(), |ctx: Ctx<'js>, name: String| {
+        DocumentTree::validate_qualified_name(Some(agent_browser_dom::HTML_NAMESPACE), &name)
+            .map(|_| ()).map_err(|e| match e {
+                DomError::InvalidInput(msg) => Exception::throw_dom(&ctx, "InvalidCharacterError", &msg),
+                other => throw_dom_err(&ctx, other),
+            })
+    })?)?;
     let st = state.clone();
+    host.set("checkCreatedElement", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, local: String, prefix: Option<String>| {
+        let mut dom = st.borrow_mut();
+        let tree = &mut dom.tree;
+        let id = NodeId(id);
+        let node = tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+        if !node.is_html_element() {
+            return Err(Exception::throw_type(&ctx, "Constructor must return an HTML element"));
+        }
+        if !node.attributes.is_empty() || !node.children.is_empty() || node.parent.is_some()
+            || tree.node_document(id) != tree.root() || node.tag_name != local {
+            return Err(Exception::throw_dom(&ctx, "NotSupportedError", "Constructor returned an element with unexpected state"));
+        }
+        if node.prefix() != prefix.as_deref() {
+            tree.set_constructed_prefix(id, prefix.as_deref()).map_err(|e| throw_dom_err(&ctx, e))?;
+        }
+        Ok(())
+    })?)?;
     host.set("validCustomName", Function::new(ctx.clone(), |name: String| {
         agent_browser_dom::tree::valid_custom_element_name(&name)
     })?)?;
+    let st = state.clone();
     host.set("registerUpgradeTag", Function::new(ctx.clone(), move |tag: String| {
         st.borrow_mut().upgrade_tags.insert(tag);
     })?)?;
