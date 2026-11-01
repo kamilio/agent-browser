@@ -40,6 +40,7 @@ pub struct ScheduledTimer {
 #[derive(Clone)]
 enum ViolationSource {
     ScriptElement,
+    Navigation(String),
     Handler(String),
     Eval(String),
 }
@@ -348,6 +349,25 @@ impl DomState {
         self.map_script_location(filename, line, column)
     }
 
+    fn binding_location(&self, ctx: &Ctx<'_>) -> JsResult<(String, i32, i32)> {
+        let (mut line, mut column) = (0, 0);
+        let filename = unsafe {
+            rquickjs::Value::from_raw(
+                ctx.clone(),
+                rquickjs::qjs::JS_GetBindingCallerLocationOutside(
+                    ctx.as_raw().as_ptr(),
+                    c"agent-browser:page-init".as_ptr(),
+                    &mut line,
+                    &mut column,
+                ),
+            )
+        };
+        Ok(self
+            .map_script_location(filename, line, column)?
+            .map(|loc| loc.0)
+            .unwrap_or_default())
+    }
+
     fn map_script_location(
         &self,
         filename: rquickjs::Value<'_>,
@@ -611,6 +631,14 @@ impl DomState {
         Ok(key.1)
     }
 
+    fn script_policy(&self, doc: NodeId) -> Option<&ContentSecurityPolicy> {
+        if doc == self.tree.root() {
+            Some(&self.csp)
+        } else {
+            self.frame_policies.get(&doc)
+        }
+    }
+
     pub(crate) fn check_inline_script(
         &mut self,
         doc: NodeId,
@@ -618,11 +646,7 @@ impl DomState {
         nonce: Option<&str>,
         code: &str,
     ) -> Result<bool, DomError> {
-        let policy = if doc == self.tree.root() {
-            &self.csp
-        } else if let Some(p) = self.frame_policies.get(&doc) {
-            p
-        } else {
+        let Some(policy) = self.script_policy(doc) else {
             return Ok(true);
         };
         if policy.is_empty() {
@@ -2359,6 +2383,36 @@ pub fn install_dom_bindings<'js>(
 
     {
         let st = state.clone();
+        host.set(
+            "checkJavascriptNavigation",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64, url: String| {
+                let mut dom = st.borrow_mut();
+                let element = NodeId(id);
+                let doc = dom.tree.node_document(element);
+                let Some(policy) = dom.script_policy(doc) else {
+                    return Ok(true);
+                };
+                let mut violations = Vec::new();
+                let allowed = policy
+                    .check_javascript_url(&url, |p, sample| violations.push((p.clone(), sample)));
+                if !allowed {
+                    let (file, line, column) = dom.binding_location(&ctx)?;
+                    dom.queue_inline_violations(
+                        doc,
+                        element,
+                        &url,
+                        violations,
+                        (line.max(0) as usize, column.max(0) as usize),
+                        ViolationSource::Navigation(strip_csp_url(&file, true)),
+                    )
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                }
+                Ok::<_, JsError>(allowed)
+            })?,
+        )?;
+    }
+    {
+        let st = state.clone();
         host.set("canReuseMainFrame", Function::new(ctx.clone(), move |id: u64| {
             let dom = st.borrow();
             let id = NodeId(id);
@@ -2676,21 +2730,7 @@ pub fn install_dom_bindings<'js>(
                 } else {
                     String::new()
                 };
-                let (mut line, mut column) = (0, 0);
-                let filename = unsafe {
-                    rquickjs::Value::from_raw(
-                        ctx.clone(),
-                        rquickjs::qjs::JS_GetBindingCallerLocation(
-                            ctx.as_raw().as_ptr(),
-                            &mut line,
-                            &mut column,
-                        ),
-                    )
-                };
-                let (file, line, column) = dom
-                    .map_script_location(filename, line, column)?
-                    .map(|loc| loc.0)
-                    .unwrap_or_default();
+                let (file, line, column) = dom.binding_location(&ctx)?;
                 dom.queue_inline_violations(
                     doc,
                     element,
@@ -3916,6 +3956,7 @@ pub fn install_dom_bindings<'js>(
             st.borrow_mut().script_violations.remove(&id).map(|v| {
                 let (file, directive) = match v.source {
                     ViolationSource::ScriptElement => (None, "script-src-elem"),
+                    ViolationSource::Navigation(file) => (Some(file), "script-src-elem"),
                     ViolationSource::Handler(file) => (Some(file), "script-src-attr"),
                     ViolationSource::Eval(file) => (Some(file), "script-src"),
                 };
@@ -6407,6 +6448,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             try {
                 resolvedUrl = new globalThis.URL(resolvedUrl, globalThis.location ? globalThis.location.href : 'http://localhost/').href;
             } catch (_) {}
+            if (resolvedUrl.startsWith('javascript:') && !host.checkJavascriptNavigation(host.rangeNodeId(document), resolvedUrl))
+                resolvedUrl = 'about:blank';
             if (/\.(txt|pdf|zip|csv|webm|png|jpg|jpeg|bin)($|\?)/i.test(resolvedUrl) || /\/file($|\/|\?)/i.test(resolvedUrl)) {
                 globalThis.__cdpDownloadsQueue = globalThis.__cdpDownloadsQueue || [];
                 const lastSeg = resolvedUrl.split('/').pop().split('?')[0] || 'download';
@@ -10225,7 +10268,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     const applyLocationChange = (rawTarget, replace = false) => {
         const oldURL = host.docStr('url');
-        const next = host.setDocUrl(String(rawTarget ?? ''));
+        const raw = String(rawTarget ?? '');
+        if (/^[\x00-\x20]*j/i.test(raw)) {
+            const target = host.parseURL(raw, oldURL);
+            if (target?.protocol === 'javascript:' && !host.checkJavascriptNavigation(host.rangeNodeId(document), target.href)) return;
+        }
+        const next = host.setDocUrl(raw);
         const oldBase = oldURL.split('#')[0];
         const nextBase = next.split('#')[0];
         if (oldBase && oldBase === nextBase && (next.includes('#') || oldURL.includes('#'))) {
@@ -10827,13 +10875,23 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         if (iframeEl._frameState && iframeEl._frameState.fetchOk && iframeEl._frameState.url === resolvedUrl && iframeEl._frameState.mockHtml === iframeEl._mockHtml) {
             return iframeEl._frameState;
         }
+        if (resolvedUrl.startsWith('javascript:')) {
+            // Reading contentDocument is not another navigation. Opaque targets
+            // stay opaque; a newly inserted frame has an initial about:blank.
+            if (cached !== undefined) return cached;
+            host.checkJavascriptNavigation(host.rangeNodeId(iframeEl), resolvedUrl);
+            resolvedUrl = 'about:blank';
+        }
         const about = resolvedUrl.startsWith('about:');
         let htmlText = '', responseHeaders, xmlType, responseUrl = resolvedUrl, responseSource, charset;
         let fetchOk = true;
         if (!about) {
             try {
                 const origin = new globalThis.URL(resolvedUrl).origin;
-                if (origin === 'null' || origin !== globalThis.location.origin) return null;
+                if (origin === 'null' || origin !== globalThis.location.origin) {
+                    iframeEl._frameState = null;
+                    return null;
+                }
             } catch (_) { return null; }
         }
         if (typeof iframeEl._mockHtml === 'string') {
@@ -10845,7 +10903,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const res = host.resolveAndCheckConnect(resolvedUrl, 'GET', undefined, '');
                 responseUrl = res[0] || resolvedUrl;
                 const origin = new globalThis.URL(responseUrl).origin;
-                if (origin === 'null' || origin !== globalThis.location.origin) return null;
+                if (origin === 'null' || origin !== globalThis.location.origin) {
+                    iframeEl._frameState = null;
+                    return null;
+                }
                 responseHeaders = res[5];
                 htmlText = String(res[2] || '');
                 const contentType = /^content-type:[ \t]*([^\r\n]+)/im.exec(res[5] || '');

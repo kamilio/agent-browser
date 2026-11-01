@@ -15,6 +15,19 @@
 
 ## Current status
 
+- Blocked `javascript:` navigations now queue CSP events in the initiating
+  document. A blocked iframe keeps its active document. At WPT `b05966edb580`,
+  12/20 selected fixtures pass (0 before), with 23/31 assertions passing
+  (8 before). The remaining eight require permitted URLs to execute in the
+  target realm; string results still need document replacement.
+  In 15 paired release runs, 45,000 detached iframe writes took 3 ms less
+  integrated and 1 ms less clean. Paired medians for frame reads, loads and
+  fragment clicks were unchanged or faster; 18,000 event dispatches took
+  1 ms more integrated and 3 ms less clean. In isolation, 180,000 dispatches
+  took 12 ms less integrated and 37 ms less clean (paired medians).
+  Zoom captured both cameras and received 3.98/4.00 s inbound/outbound with
+  no measured gaps. The receiver verified departure and both browsers exited.
+
 - String timers check the receiver's enforcing CSP at registration; a denial
   returns 0 and queues a violation in that document. Approved top-window
   strings run as classic scripts at dispatch, even after CSP tightens.
@@ -24,7 +37,7 @@
   clean HEAD, 7 in the integrated tree). All 12 HTML timer fixtures and all
   six cross-realm assertions pass.
   Permitted frame and worker strings still need their own execution realms;
-  JavaScript URL violation reports and report-only CSP remain open.
+  report-only CSP remains open.
   Fifteen paired release runs on each build showed no median slowdown for
   scheduling/canceling 50,000 callable timers, firing 10,000 or running eval.
   Zoom captured both cameras and received 3.92/3.88 s inbound/outbound with
@@ -62,7 +75,7 @@
   At WPT `b05966edb580`, 35 CSP and DOM event fixtures passed 188/258 checks
   (166/254 before; the targeting test now reaches four more assertions).
   Eleven paired release runs showed no median slowdown in event dispatch,
-  script insertion or frame loading. JavaScript URL violations remain unreported.
+  script insertion or frame loading.
   Zoom: an early candidate had a 150 ms outbound recording gap (decoded track:
   0 ms); its repeat and the control passed. The final build initially had a
   130 ms inbound gap (Chromium microphone: 240 ms) and 3.78 s outbound.

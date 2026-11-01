@@ -1240,6 +1240,7 @@ JS_EXTERN int JS_SetSupportedImportAttribute(JSContext *ctx, const char *name);
 /* Pass JS_EXCEPTION to read the current throw site before JS_GetException consumes it. */
 JS_EXTERN JSValue JS_PrepareStringTimer(JSContext *ctx, JSValueConst source, JSValueConst filename, JSValueConst frame_reporter);
 JS_EXTERN void JS_SetEvalReporter(JSContext *ctx, JSValueConst reporter);
+JS_EXTERN JSValue JS_GetBindingCallerLocationOutside(JSContext *ctx, const char *module, int *line, int *column);
 JS_EXTERN JSValue JS_GetBindingCallerLocation(JSContext *ctx, int *line, int *column);
 JS_EXTERN JSValue JS_GetErrorLocation(JSContext *ctx, JSValueConst error, int *line, int *column);
 JS_EXTERN void JS_EnableWebModuleMap(JSContext *ctx);

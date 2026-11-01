@@ -1758,13 +1758,24 @@
     globalThis.NamedNodeMap = NamedNodeMap;
     function frameSourceChanged(el, name, value) {
         if (name === 'src' && el.hasAttribute('srcdoc')) return;
-        const hadState = Boolean(el._frameState);
-        delete el._frameState;
+        const connected = el.isConnected;
+        // A javascript: navigation targets the active child document. It must
+        // not tear that document down or announce an ordinary frame load.
+        if (connected && /^[\x00-\x20]*j/i.test(value) && (name === 'src' || !el.hasAttribute('srcdoc'))) {
+            const url = host.parseURL(value, el.baseURI);
+            if (url?.protocol === 'javascript:') {
+                if (el._frameState) host.checkJavascriptNavigation(el[ID], url.href);
+                else if (el._frameState === undefined) globalThis.__ensureIframeLoaded?.(el);
+                return;
+            }
+        }
+        const previous = el._frameState;
+        if (previous !== undefined) delete el._frameState;
         if (globalThis.__iframeFocusedOwner === el) {
             globalThis.__iframeFocusedOwner = null;
             globalThis.__iframeFocusedElement = null;
         }
-        if (hadState) {
+        if (previous) {
             globalThis.__cdpFrameEventsQueue = globalThis.__cdpFrameEventsQueue || [];
             globalThis.__cdpFrameEventsQueue.push({
                 type: 'frameNavigated',
@@ -1772,7 +1783,7 @@
                 url: value,
             });
         }
-        if (el.isConnected) globalThis.__ensureIframeLoaded?.(el);
+        if (connected) globalThis.__ensureIframeLoaded?.(el);
     }
     function writeAttributeNS(el, op, ns, name, localName, v, attached) {
         const observed = host.hasMutationObservers;
@@ -3559,9 +3570,11 @@
                 const isDownloadAnchor = Boolean(anchorEl && anchorEl.href && (anchorEl.hasAttribute('download') || /\/file($|\/|\?)/i.test(String(anchorEl.href||'')) || /\.(txt|pdf|zip|csv|webm|png|jpg|jpeg|bin)($|\?)/i.test(String(anchorEl.href || ''))));
                 if (anchorEl && !isDownloadAnchor) {
                     const targetHref = anchorEl.href;
-                    if (targetHref.includes('#') && targetHref.split('#')[0] === globalThis.location.href.split('#')[0]) {
+                    if (targetHref.startsWith('javascript:')) {
+                        host.checkJavascriptNavigation(anchorEl[ID], targetHref);
+                    } else if (targetHref.includes('#') && targetHref.split('#')[0] === globalThis.location.href.split('#')[0]) {
                         globalThis.location.hash = targetHref.slice(targetHref.indexOf('#'));
-                    } else if (anchorEl.href && !anchorEl.href.startsWith('javascript:')) {
+                    } else if (anchorEl.href) {
                         globalThis.__navGen = (globalThis.__navGen || 0) + 1; globalThis.__pendingPageNavigation = { method: 'GET', url: anchorEl.href, gen: globalThis.__navGen };
                     }
                 }

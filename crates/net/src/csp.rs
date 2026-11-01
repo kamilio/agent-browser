@@ -55,6 +55,24 @@ impl ContentSecurityPolicy {
         &self,
         nonce: Option<&str>,
         source: &str,
+        report: impl FnMut(&std::sync::Arc<str>, bool),
+    ) -> bool {
+        self.check_script_element_sources(nonce, source, false, report)
+    }
+
+    pub fn check_javascript_url(
+        &self,
+        url: &str,
+        report: impl FnMut(&std::sync::Arc<str>, bool),
+    ) -> bool {
+        self.check_script_element_sources(None, url, true, report)
+    }
+
+    fn check_script_element_sources(
+        &self,
+        nonce: Option<&str>,
+        source: &str,
+        navigation: bool,
         mut report: impl FnMut(&std::sync::Arc<str>, bool),
     ) -> bool {
         if self.policies.is_empty() {
@@ -65,7 +83,12 @@ impl ContentSecurityPolicy {
         let mut digests = [None, None, None];
         let mut allowed = true;
         for policy in &self.policies {
+            let allow_hashes =
+                !navigation || policy.has_keyword("script-src-elem", "'unsafe-hashes'");
             if !policy.allows_inline("script-src-elem", nonce, |index, expected| {
+                if !allow_hashes {
+                    return false;
+                }
                 let actual = digests[index].get_or_insert_with(|| {
                     let algorithm = [&SHA256, &SHA384, &SHA512][index];
                     crate::encode_base64_standard(

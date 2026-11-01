@@ -8229,7 +8229,8 @@ static void js_save_error_location(JSContext *ctx, JSObject *p, JSAtom file, int
 
 /* Find the page call site outside the JS implementation of a host binding.
    Read the saved bytecode PC without invoking a page-provided stack formatter. */
-static JSValue js_caller_location(JSContext *ctx, bool skip_binding, int *line, int *column)
+static JSValue js_caller_location(JSContext *ctx, bool skip_binding, JSAtom other_binding,
+                                  int *line, int *column)
 {
     JSAtom binding_file = JS_ATOM_NULL;
     for (JSStackFrame *sf = ctx->rt->current_stack_frame; sf; sf = sf->prev_frame) {
@@ -8241,7 +8242,7 @@ static JSValue js_caller_location(JSContext *ctx, bool skip_binding, int *line, 
         JSFunctionBytecode *b = p->u.func.function_bytecode;
         if (binding_file == JS_ATOM_NULL)
             binding_file = b->filename;
-        if ((!skip_binding || b->filename != binding_file) && sf->cur_pc) {
+        if ((!skip_binding || (b->filename != binding_file && b->filename != other_binding)) && sf->cur_pc) {
             *line = find_line_num(ctx, b, sf->cur_pc - b->byte_code_buf - 1, column);
             return JS_AtomToString(ctx, b->filename);
         }
@@ -8251,7 +8252,18 @@ static JSValue js_caller_location(JSContext *ctx, bool skip_binding, int *line, 
 
 JSValue JS_GetBindingCallerLocation(JSContext *ctx, int *line, int *column)
 {
-    return js_caller_location(ctx, true, line, column);
+    return js_caller_location(ctx, true, JS_ATOM_NULL, line, column);
+}
+
+JSValue JS_GetBindingCallerLocationOutside(JSContext *ctx, const char *module,
+                                          int *line, int *column)
+{
+    JSAtom atom = JS_NewAtom(ctx, module);
+    if (atom == JS_ATOM_NULL)
+        return JS_EXCEPTION;
+    JSValue file = js_caller_location(ctx, true, atom, line, column);
+    JS_FreeAtom(ctx, atom);
+    return file;
 }
 
 void JS_SetEvalReporter(JSContext *ctx, JSValueConst reporter)
@@ -38725,7 +38737,7 @@ static no_inline JSValue js_report_blocked_eval(JSContext *ctx, JSValueConst val
 {
     if (!JS_IsNull(reporter)) {
         int line = 0, column = 0;
-        JSValue file = js_caller_location(ctx, timer, &line, &column);
+        JSValue file = js_caller_location(ctx, timer, JS_ATOM_NULL, &line, &column);
         if (JS_IsException(file))
             return JS_EXCEPTION;
         /* Forty scalar values fit in at most eighty UTF-16 units. Never copy

@@ -424,6 +424,63 @@ fn blocked_scripts_queue_one_violation_per_policy_in_the_originating_document() 
 }
 
 #[test]
+fn javascript_navigation_reports_in_the_initiator_and_retains_the_active_document() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html_with_setup(
+        Limits { memory_bytes: 32 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<body><iframe id='f' src='/child'></iframe><iframe id='opaque' src='https://other.test/child'></iframe>",
+        "https://example.test/page", None, timeout, |page| {
+            page.register_virtual_response_with_headers("/child", 200,
+                vec![("Content-Type".into(), "text/html".into()), ("Content-Security-Policy".into(), "script-src 'none'".into())],
+                "<body>original</body>")
+        }
+    ).unwrap();
+    // This is the upstream hash for "javascript:navigated();". A matching hash
+    // without 'unsafe-hashes' cannot authorize URL navigation.
+    page.set_csp_header("script-src-elem 'unsafe-hashes' 'sha256-l0Wxf12cHMZT6UQ2zsQ7AcFSb6Y198d37Ki8zWITecM=', default-src 'sha256-l0Wxf12cHMZT6UQ2zsQ7AcFSb6Y198d37Ki8zWITecM=' 'report-sample'").unwrap();
+    page.evaluate(
+        r#"
+        const f = document.getElementById('f'), old = f.contentDocument;
+        const opaque = document.getElementById('opaque'), seen = [], wrong = [];
+        document.addEventListener('securitypolicyviolation', e => seen.push(e));
+        old.addEventListener('securitypolicyviolation', e => wrong.push(e));
+        const url = 'javascript:navigated();';
+        const initial = document.createElement('iframe');
+        initial.src = url;
+        document.body.appendChild(initial);
+        if (initial.contentDocument.URL !== 'about:blank') throw Error('initial document replaced');
+        f.src = 'JaVa\nScRiPt:navigated();';
+        f.src = url;
+        if (old !== f.contentDocument || f.contentWindow.document !== old ||
+            old.body.textContent !== 'original' || old.URL !== 'https://example.test/child')
+            throw Error('blocked navigation replaced the active child');
+        opaque.src = url;
+        if (opaque.contentDocument !== null || opaque.contentWindow !== null)
+            throw Error('an opaque target became readable');
+        const a = document.createElement('a'); a.href = url;
+        a.addEventListener('click', e => e.preventDefault());
+        document.body.appendChild(a); a.click();
+        location.assign(url);
+        if (seen.length || location.href !== 'https://example.test/page')
+            throw Error('synchronous event or location change');
+    "#,
+        "https://example.test/nav.js?private",
+        timeout,
+    )
+    .unwrap();
+    page.advance_timers(Duration::from_millis(5), timeout)
+        .unwrap();
+    page.evaluate(r#"
+        if (wrong.length || seen.length !== 4 || seen.some((e, i) => !e.isTrusted ||
+            e.target !== (i === 0 ? initial : i < 3 ? f : document) || e.blockedURI !== 'inline' ||
+            e.effectiveDirective !== 'script-src-elem' || !e.originalPolicy.startsWith('default-src') ||
+            e.sample !== url || e.documentURI !== document.URL ||
+            e.sourceFile !== 'https://example.test/nav.js' || e.lineNumber <= 0))
+            throw Error('incorrect navigation reports: '+JSON.stringify(seen.map(e=>[e.sample,e.sourceFile,e.lineNumber])));
+    "#, "check.js", timeout).unwrap();
+}
+
+#[test]
 fn string_timers_check_policy_at_registration_and_run_as_global_scripts() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::from_html(
