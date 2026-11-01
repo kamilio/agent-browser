@@ -281,3 +281,31 @@ fn promise_jobs_remember_the_registering_window_even_when_another_window_settles
         "fulfilled:registrar,rejected:registrar,pending-fulfill:registrar,explicit:resolver,pending-reject:registrar,explicit:resolver,thenable:registrar,last:top"
     );
 }
+
+#[test]
+fn child_event_interfaces_use_the_child_realm_and_dispatch_to_either_window() {
+    let mut page = page(
+        "<meta http-equiv='Content-Security-Policy' content=\"script-src 'self'\"><iframe></iframe>",
+    );
+    let result = page.evaluate_to_string(r#"
+        const w = frames[0], CE = w.CustomEvent, E = w.Event;
+        const detail = {}, event = new CE('child', {detail, __trusted:true});
+        let caught, seen = [];
+        try { new CE(); } catch(e) { caught = e; }
+        addEventListener('child', e => seen.push(e === event && !e.isTrusted && e.detail === detail));
+        w.addEventListener('child', e => seen.push(e.target === w && e instanceof E));
+        dispatchEvent(event);
+        w.dispatchEvent(event);
+        w.CustomEvent = null;
+        const legacy = w.document.createEvent('CustomEvent');
+        legacy.initCustomEvent('legacy', true, true, detail);
+        [CE !== CustomEvent, E !== Event, CE instanceof w.Function, caught instanceof w.TypeError,
+         !(event instanceof Event), Object.getPrototypeOf(CE.prototype) === E.prototype,
+         Object.getPrototypeOf(E.prototype) === w.Object.prototype,
+         legacy instanceof CE, legacy.detail === detail, ...seen].join()
+    "#, "events.js", TIMEOUT).unwrap();
+    assert_eq!(
+        result,
+        "true,true,true,true,true,true,true,true,true,true,true"
+    );
+}

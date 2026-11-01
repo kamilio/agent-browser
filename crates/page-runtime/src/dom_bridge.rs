@@ -1873,6 +1873,13 @@ pub fn install_dom_bindings<'js>(
         if rquickjs::qjs::JS_IsException(builtins) { return Err(JsError::Exception); }
         Ok(rquickjs::Value::from_raw(ctx, builtins))
     })?)?;
+    host.set("frameEventFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, eval: Function<'js>, id: u64| {
+        // Evaluate only the embedded factory. Page eval and Function stay subject to the frame's CSP.
+        let child = unsafe { rquickjs::qjs::JS_GetWindowScriptContext(ctx.as_raw().as_ptr(), eval.as_raw(), id) };
+        let child = std::ptr::NonNull::new(child).ok_or(JsError::Exception)?;
+        // The intrinsic keeps the child alive, and the calling context holds the runtime lock.
+        unsafe { Ctx::from_raw(child) }.eval::<Function<'js>, _>(include_str!("event_interfaces.js"))
+    })?)?;
     host.set("bindingCallerWindow", Function::new(ctx.clone(), |ctx: Ctx<'js>| unsafe {
         let global = rquickjs::qjs::JS_GetBindingCallerGlobal(ctx.as_raw().as_ptr());
         rquickjs::Value::from_raw(ctx, global)
@@ -5612,7 +5619,9 @@ pub fn install_dom_bindings<'js>(
     }
     #[cfg(not(native_bootstrap))]
     {
-        ctx.eval::<(), _>(include_str!("dom.js"))?;
+        ctx.eval::<(), _>(concat!(
+            include_str!("dom.js"), "(", include_str!("event_interfaces.js"), ");"
+        ))?;
         ctx.eval::<(), _>(include_str!("file_list.js"))?;
         ctx.eval::<(), _>(include_str!("../../../vendor/web-streams-polyfill/polyfill.js"))?;
         ctx.eval::<(), _>(HOST_EVENT_HELPERS_SCRIPT)?;
@@ -11220,6 +11229,28 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         return frame.realmEval;
     }
+    const makeChildEvents = host.makeChildEvents;
+    delete host.makeChildEvents;
+    function frameEvents(frame) {
+        if (!frame.events) {
+            const intrinsic = activateFrame(frame);
+            frame.events = makeChildEvents(intrinsic, rangeNodeId(frame.document), frame.TypeError);
+        }
+        return frame.events;
+    }
+    host.frameEvents = frameEvents;
+    const frameEventProperties = Object.create(null);
+    for (const key of ['Event','CustomEvent']) {
+        frameEventProperties[key] = {configurable:true,
+            get() {
+                const frame = host.frameWindows.get(this);
+                const value = frameEvents(frame)[key];
+                Object.defineProperty(this, key, {configurable:true, writable:true, value});
+                return value;
+            },
+            set(value) { Object.defineProperty(this, key, {configurable:true, writable:true, value}); }
+        };
+    }
     let framePrototype;
     function lazyFramePrototype() {
         if (framePrototype) return framePrototype;
@@ -11416,6 +11447,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 return globalThis.fetch(target, init);
             },
         };
+        Object.defineProperties(frameWin, frameEventProperties);
         frameWin.globalThis = frameWin;
         frameWin.window = frameWin;
         frameWin.self = frameWin;
