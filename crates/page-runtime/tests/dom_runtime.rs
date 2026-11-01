@@ -3167,3 +3167,72 @@ fn external_scripts_resolve_against_the_base_allowed_by_csp() {
         );
     }
 }
+
+#[test]
+fn parser_classic_scripts_use_registered_http_responses_before_cached_source() {
+    let mut page = PageRuntime::load_html_with_setup(
+        default_limits(),
+        r#"<script>let events = [];</script>
+           <script src="/gone.js?q#part" onload="events.push('load')" onerror="events.push('404')"></script>
+           <script src="/busy.js" onerror="events.push('503')"></script>
+           <script src="/redirect.js"></script>
+           <script src="/bad-mime.js" onerror="events.push('mime')"></script>"#,
+        "https://status.test/", None, Duration::from_secs(2), |page| {
+            page.register_module("/gone.js?q#part", "events.push('stale')")?;
+            page.register_virtual_response("/gone.js?q", 404, "events.push('body')")?;
+            page.register_virtual_response("/busy.js", 503, "")?;
+            page.register_module("/redirect.js", "events.push('stale')")?;
+            page.register_virtual_response_with_headers(
+                "/redirect.js", 302, vec![("Location".into(), "/actual.js".into())], "",
+            )?;
+            page.register_virtual_response_with_headers(
+                "/actual.js", 200, vec![("Content-Type".into(), "text/javascript;charset=windows-1252".into())],
+                b"events.push('\x80')",
+            )?;
+            page.register_virtual_response_with_headers(
+                "/bad-mime.js", 200, vec![("Content-Type".into(), "image/png".into())], "events.push('wrong')",
+            )
+        }
+    ).unwrap();
+    eval(
+        &mut page,
+        "if (events.join() !== '404,503,€,mime') throw Error(events)",
+    )
+    .unwrap();
+    assert_eq!(page.first_missing_offline_resource().unwrap(), None);
+}
+
+#[test]
+fn parser_classic_script_errors_respect_the_fetched_response_origin() {
+    let mut page = PageRuntime::load_html_with_setup(
+        default_limits(),
+        r#"<script>
+             const secret = {}, seen = [];
+             onerror = (message, source, line, column, error) => {
+               seen.push(error === secret ? 'visible' : message);
+               return true;
+             };
+           </script>
+           <script src="/redirect.js"></script>
+           <script crossorigin="anonymous" src="https://other.test/throw.js"></script>"#,
+        "https://status.test/",
+        None,
+        Duration::from_secs(2),
+        |page| {
+            page.register_virtual_response_with_headers(
+                "/redirect.js",
+                302,
+                vec![("Location".into(), "https://other.test/throw.js".into())],
+                "",
+            )?;
+            page.register_virtual_response_with_headers(
+                "https://other.test/throw.js",
+                200,
+                vec![("Access-Control-Allow-Origin".into(), "*".into())],
+                "throw secret",
+            )
+        },
+    )
+    .unwrap();
+    eval(&mut page, "if (seen.join() !== 'Script error.,visible') throw Error(seen)").unwrap();
+}

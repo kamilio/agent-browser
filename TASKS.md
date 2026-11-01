@@ -15,6 +15,17 @@
 
 ## Current status
 
+- Parser-created classic scripts honor registered HTTP responses before cached
+  source. At WPT `b05966edb580`, the offline runner passes both script status
+  assertions (404 and 503). Replaying wptserve’s missing-file 404 passes all
+  three script-element error assertions; unspecified offline files still fail.
+  All 21 previously passing neighboring assertions still pass. Two pages need
+  named iframe windows. In 17 paired release runs of 100 scripts, median
+  differences were +0.13 ms (parser), +0.33 ms (parser with registered HTTP
+  responses) and +0.15 ms (inserted). Zoom captured both cameras, received
+  3.98/4.00 s inbound/outbound without gaps, verified departure and exited
+  both browsers.
+
 - `reportError(value)` dispatches synchronously on the receiving window,
   preserves the thrown value and reads diagnostics without invoking getters.
   An uncanceled dedicated-worker report reaches the owning Worker object.

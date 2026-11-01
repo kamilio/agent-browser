@@ -71,7 +71,6 @@ impl DomState {
         timeout: Duration,
         dependency: bool,
     ) -> Result<String, agent_browser_net::NetError> {
-        use agent_browser_net::NetError;
         let fetch_url = href.split('#').next().unwrap_or(href);
         if !self.virtual_responses.contains_key(fetch_url)
             && let Some(code) = self
@@ -82,7 +81,7 @@ impl DomState {
             return Ok(code.clone());
         }
         let document = self.document_parsed_url()?;
-        let mut request = ScriptRequest {
+        let request = ScriptRequest {
             module: true,
             url: href.to_owned(),
             origin: document.origin(),
@@ -96,14 +95,45 @@ impl DomState {
             requested_module_url: None,
             state: State::Waiting,
         };
+        self.fetch_script_sync(request, limit, timeout, dependency)
+            .map(|loaded| loaded.code)
+    }
+
+    pub(crate) fn fetch_registered_classic(
+        &mut self,
+        id: NodeId,
+        document: ParsedUrl,
+        url: String,
+        limit: usize,
+        timeout: Duration,
+    ) -> Result<Loaded, agent_browser_net::NetError> {
+        use agent_browser_net::NetError;
+        let node = self
+            .tree
+            .get(id)
+            .map_err(|e| NetError::InvalidUrl(e.to_string()))?;
+        let request = ScriptRequest::for_element(node, document, url, false);
+        self.fetch_script_sync(request, limit, timeout, false)
+    }
+
+    fn fetch_script_sync(
+        &mut self,
+        mut request: ScriptRequest,
+        limit: usize,
+        timeout: Duration,
+        dependency: bool,
+    ) -> Result<Loaded, agent_browser_net::NetError> {
+        use agent_browser_net::NetError;
         let deadline = Instant::now() + timeout;
         loop {
-            if let Some((url, headers)) = request.prepare(self, limit, true) {
+            if matches!(request.state, State::Waiting)
+                && let Some((url, headers)) = request.prepare(self, limit, true)
+            {
                 if dependency && self.module_http_requests >= 6
                     || crate::is_non_essential_tracker_script(&request.url)
                 {
                     return Err(NetError::InvalidUrl(
-                        "Module request limit or tracker policy".into(),
+                        "Script request limit or tracker policy".into(),
                     ));
                 }
                 if dependency {
@@ -112,7 +142,7 @@ impl DomState {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if remaining.is_zero() {
                     return Err(NetError::InvalidUrl(
-                        "Module fetch deadline exceeded".into(),
+                        "Script fetch deadline exceeded".into(),
                     ));
                 }
                 let response = LiveSocketTransport::new(remaining)
@@ -122,12 +152,11 @@ impl DomState {
             }
             match request.state {
                 State::Waiting => continue, // redirect
-                State::Ready(_, Some(loaded)) => {
-                    return Ok(loaded.code);
-                }
+                State::Ready(_, Some(loaded)) => return Ok(loaded),
                 _ => {
                     return Err(NetError::InvalidUrl(format!(
-                        "Failed to fetch JavaScript module: {href}"
+                        "Failed to fetch script: {}",
+                        request.url
                     )));
                 }
             }
@@ -152,7 +181,6 @@ impl DomState {
         let document = self
             .document_parsed_url()
             .map_err(|e| agent_browser_dom::DomError::InvalidInput(e.to_string()))?;
-        let integrity = parse_integrity_metadata(attr("integrity").unwrap_or(""));
         let url = (!src.is_empty())
             .then(|| ada_url::Url::parse(src, Some(&self.document_base().ok()?)).ok())
             .flatten();
@@ -164,40 +192,21 @@ impl DomState {
             PreparedKind::ExternalModule
         };
         let ordered = !node.force_async && attr("async").is_none();
-        let mut script = ScriptRequest {
-            module,
-            url: url
-                .as_ref()
-                .map_or_else(String::new, |url| url.href().to_owned()),
-            origin: document.origin(),
+        let mut script = ScriptRequest::for_element(
+            node,
             document,
-            cors: attr("crossorigin")
-                .map(|v| {
-                    if v.eq_ignore_ascii_case("use-credentials") {
-                        FetchCredentials::Include
-                    } else {
-                        FetchCredentials::SameOrigin
-                    }
-                })
-                .or(module.then_some(FetchCredentials::SameOrigin)),
-            nonce: attr("nonce").map(str::to_owned),
-            charset: attr("charset")
-                .and_then(|s| encoding_rs::Encoding::for_label(s.as_bytes()))
-                .unwrap_or(encoding_rs::UTF_8),
-            integrity: integrity.as_ref().ok().cloned().flatten(),
-            opaque: false,
-            redirects: 0,
-            requested_module_url: None,
-            state: State::Waiting,
-        };
+            url.as_ref()
+                .map_or_else(String::new, |url| url.href().to_owned()),
+            module,
+        );
         if let Some(code) = inline_code {
             script.url = format!("<inserted-module-{}>", id.0);
             let base = self.document_base()?.into_owned();
             self.module_bases.insert(script.url.clone(), base);
             script.ready(code, Instant::now());
-        } else if url.is_none() || integrity.is_err() {
+        } else if url.is_none() {
             script.state = State::Ready(Instant::now(), None);
-        } else {
+        } else if matches!(script.state, State::Waiting) {
             let capacity = self
                 .pending_scripts
                 .iter()
@@ -267,6 +276,45 @@ impl DomState {
 }
 
 impl ScriptRequest {
+    fn for_element(
+        node: &agent_browser_dom::DocumentNode,
+        document: ParsedUrl,
+        url: String,
+        module: bool,
+    ) -> Self {
+        let attr = |name| script_attribute(node, name);
+        let integrity = parse_integrity_metadata(attr("integrity").unwrap_or(""));
+        let state = if integrity.is_err() {
+            State::Ready(Instant::now(), None)
+        } else {
+            State::Waiting
+        };
+        Self {
+            module,
+            url,
+            origin: document.origin(),
+            document,
+            cors: attr("crossorigin")
+                .map(|v| {
+                    if v.eq_ignore_ascii_case("use-credentials") {
+                        FetchCredentials::Include
+                    } else {
+                        FetchCredentials::SameOrigin
+                    }
+                })
+                .or(module.then_some(FetchCredentials::SameOrigin)),
+            nonce: attr("nonce").map(str::to_owned),
+            charset: attr("charset")
+                .and_then(|s| encoding_rs::Encoding::for_label(s.as_bytes()))
+                .unwrap_or(encoding_rs::UTF_8),
+            integrity: integrity.ok().flatten(),
+            opaque: false,
+            redirects: 0,
+            requested_module_url: None,
+            state,
+        }
+    }
+
     fn prepare(
         &mut self,
         dom: &mut DomState,

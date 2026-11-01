@@ -556,8 +556,13 @@ impl PageRuntime {
                         if is_live_socket && script_budget_start.elapsed() >= total_live_budget {
                             continue;
                         }
-                        match page.resolve_and_load_script(&src_spec, nonce.as_deref(), None) {
-                            Ok(Some((resolved_href, ext_code))) => {
+                        match page.resolve_and_load_script(
+                            node_id,
+                            &src_spec,
+                            nonce.as_deref(),
+                            None,
+                        ) {
+                            Ok(Some((resolved_href, ext_code, muted))) => {
                                 let eval_timeout = if is_live_socket {
                                     total_live_budget
                                         .saturating_sub(script_budget_start.elapsed())
@@ -572,7 +577,11 @@ impl PageRuntime {
                                     &ext_code,
                                     &resolved_href,
                                     eval_timeout,
-                                    ScriptErrors::ExternalClassic(&resolved_href),
+                                    match muted {
+                                        Some(true) => ScriptErrors::Muted,
+                                        Some(false) => ScriptErrors::Report,
+                                        None => ScriptErrors::ExternalClassic(&resolved_href),
+                                    },
                                     Some((node_id, &(credentials, nonce))),
                                 ) && !is_live_socket
                                 {
@@ -647,6 +656,7 @@ impl PageRuntime {
                             continue;
                         }
                         match page.resolve_and_load_script(
+                            node_id,
                             &src_spec,
                             nonce.as_deref(),
                             Some(credentials),
@@ -662,7 +672,7 @@ impl PageRuntime {
                                 if is_live_socket && eval_timeout.is_zero() {
                                     break;
                                 }
-                                let fetched = if let Some((href, source)) = script {
+                                let fetched = if let Some((href, source, _)) = script {
                                     match page.evaluate_module_with_reporting(
                                         &source,
                                         &href,
@@ -1060,19 +1070,31 @@ impl PageRuntime {
 
     fn resolve_and_load_script(
         &mut self,
+        node_id: NodeId,
         specifier: &str,
         nonce: Option<&str>,
         credentials: Option<agent_browser_net::FetchCredentials>,
-    ) -> Result<Option<(String, String)>, RuntimeError> {
+    ) -> Result<Option<(String, String, Option<bool>)>, RuntimeError> {
         let module = credentials.is_some();
         let limit = self.limits.source_bytes;
-        self.with_dom_mut(|dom| -> Result<Option<(String, String)>, NetError> {
+        self.with_dom_mut(|dom| {
             let doc_url = dom.document_parsed_url()?;
             let base = dom
                 .document_base()
                 .map_err(|e| NetError::InvalidUrl(e.to_string()))?;
             let url = ada_url::Url::parse(specifier, Some(&base))
                 .map_err(|e| NetError::InvalidUrl(e.to_string()))?;
+            let timeout = Duration::from_millis(900);
+            if !module
+                && !dom.virtual_responses.is_empty()
+                && matches!(url.protocol(), "http:" | "https:")
+                && dom.virtual_responses.contains_key(url.href().split('#').next().unwrap())
+            {
+                let loaded = dom.fetch_registered_classic(
+                    node_id, doc_url, url.href().to_owned(), limit, timeout,
+                )?;
+                return Ok(Some((loaded.url, loaded.code, Some(loaded.muted))));
+            }
             let resolved = ParsedUrl::parse(url.href())?;
             if !matches!(resolved.scheme.as_str(), "blob" | "data") {
                 dom.network_policy.check_subresource(&doc_url, &resolved)?;
@@ -1084,7 +1106,7 @@ impl PageRuntime {
             }
             if resolved.scheme == "data" {
                 let source = data_script_source(&href, module, limit, None, encoding_rs::UTF_8)?;
-                return Ok(Some((href, source)));
+                return Ok(Some((href, source, None)));
             }
             if resolved.scheme == "blob" {
                 let code = if module {
@@ -1094,23 +1116,21 @@ impl PageRuntime {
                         NetError::InvalidUrl("Revoked or unknown Blob script URL".into())
                     })?
                 };
-                return Ok(Some((href, code)));
+                return Ok(Some((href, code, None)));
             }
             if let Some(credentials) = credentials {
-                let timeout = Duration::from_millis(900);
-                let code =
-                    dom.fetch_http_module(&href, nonce, credentials, limit, timeout, false)?;
-                return Ok(Some((href, code)));
+                let code = dom.fetch_http_module(&href, nonce, credentials, limit, timeout, false)?;
+                return Ok(Some((href, code, None)));
             }
             if let Some(code) = dom.script_source(&href) {
-                return Ok(Some((href, code)));
+                return Ok(Some((href, code, None)));
             }
             if dom.live_socket_enabled {
                 if let Ok(cache) = live_script_cache().lock()
                     && let Some((cached, crossed_origin)) = cache.get(&href).cloned()
                 {
                     dom.remember_script(href.clone(), cached.clone(), crossed_origin);
-                    return Ok(Some((href, cached)));
+                    return Ok(Some((href, cached, None)));
                 }
                 let client = agent_browser_net::HttpClient::new_local_dev();
                 let mut transport =
@@ -1127,8 +1147,7 @@ impl PageRuntime {
                     headers,
                     None,
                     0,
-                ) && resp.status >= 200
-                    && resp.status < 400
+                ) && (200..300).contains(&resp.status)
                 {
                     let crossed_origin = resp.redirected_across_origins();
                     let body = resp.body_text();
@@ -1136,7 +1155,7 @@ impl PageRuntime {
                         cache.insert(href.clone(), body.clone(), crossed_origin);
                     }
                     dom.remember_script(href.clone(), body.clone(), crossed_origin);
-                    return Ok(Some((href, body)));
+                    return Ok(Some((href, body, None)));
                 }
             }
             if !dom.live_socket_enabled {

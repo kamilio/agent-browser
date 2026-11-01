@@ -1,4 +1,4 @@
-//! Run upstream static testharness HTML pages and classic window scripts offline, with optional static fetch fixtures:
+//! Run upstream static testharness HTML pages and classic window scripts offline, with optional static fetch fixtures (including ?pipe=status(404)):
 //! cargo run --example wpt_window -- tmp/wpt --resource url/resources/IdnaTestV2.json tmp/wpt/url/IdnaTestV2.any.js
 use agent_browser_dom::html::parse_html_document_with_scripts;
 use agent_browser_page_runtime::{DocumentQueries, Limits, PageRuntime};
@@ -79,23 +79,31 @@ fn static_file(root: &Path, path: &Path) -> Result<PathBuf, Box<dyn Error>> {
     Ok(file)
 }
 
-// wptserve serves the static file unchanged unless a query selects a response pipeline.
-fn static_request_path(url: &str) -> Result<&str, Box<dyn Error>> {
+// wptserve uses the last nonempty pipe query value. A lone status() changes
+// only the status code; other pipelines still require the HTTP server.
+fn static_request(url: &str) -> Result<(&str, u16), Box<dyn Error>> {
     let url = url.split('#').next().unwrap_or(url);
-    if let Some((path, query)) = url.split_once('?') {
-        if form_urlencoded::parse(query.as_bytes()).any(|(key, _)| key == "pipe") {
-            return Err(format!("response pipeline needs the WPT HTTP server: {url}").into());
-        }
-        Ok(path)
-    } else {
-        Ok(url)
-    }
+    let (path, query) = url.split_once('?').unwrap_or((url, ""));
+    let pipe = form_urlencoded::parse(query.as_bytes())
+        .filter(|(key, value)| key == "pipe" && !value.is_empty())
+        .map(|(_, value)| value)
+        .last();
+    let Some(pipe) = pipe else {
+        return Ok((path, 200));
+    };
+    let status = pipe
+        .strip_prefix("status(")
+        .and_then(|s| s.strip_suffix(')'))
+        .and_then(|s| s.parse::<u16>().ok())
+        .filter(|status| (200..=599).contains(status))
+        .ok_or_else(|| format!("response pipeline needs the WPT HTTP server: {url}"))?;
+    Ok((path, status))
 }
 
 fn run(
     root: &Path,
     harness: &str,
-    resources: &[(String, Vec<u8>)],
+    resources: &[(String, u16, Vec<u8>)],
     path: &Path,
 ) -> Result<bool, Box<dyn Error>> {
     let path = path.canonicalize()?;
@@ -127,6 +135,7 @@ fn run(
         }
         let base = ada_url::Url::parse(tree.first_base_href().unwrap_or(&url), Some(&url))
             .map_err(|e| e.to_string())?;
+        let mut page_resources = Vec::new();
         let mut scripts = Vec::new();
         for id in script_ids {
             let Some(src) = tree.get(id)?.script_src() else {
@@ -136,11 +145,20 @@ fn run(
             if script.protocol() == "data:" {
                 continue;
             }
-            if script.origin().as_str() != "http://web-platform.test" || !script.search().is_empty()
-            {
+            if script.origin().as_str() != "http://web-platform.test" {
                 return Err(format!("script needs the WPT HTTP server: {src}").into());
             }
             let relative = script.pathname().trim_start_matches('/');
+            if !script.search().is_empty() {
+                let (_, status) = static_request(script.href())?;
+                let body = fs::read(static_file(root, &root.join(relative))?)?;
+                page_resources.push((
+                    script.href().split('#').next().unwrap().to_owned(),
+                    status,
+                    body,
+                ));
+                continue;
+            }
             if !matches!(
                 relative,
                 "resources/testharness.js" | "resources/testharnessreport.js"
@@ -161,7 +179,7 @@ fn run(
                 &source,
                 encoding,
                 harness,
-                resources,
+                resources.iter().chain(&page_resources),
                 &scripts,
                 timeout,
             )?;
@@ -244,7 +262,7 @@ fn run(
             &html,
             "UTF-8",
             harness,
-            resources,
+            resources.iter(),
             &scripts,
             timeout,
         )?;
@@ -252,12 +270,12 @@ fn run(
     Ok(ok)
 }
 
-fn run_page(
+fn run_page<'a>(
     url: &str,
     html: &str,
     encoding: &'static str,
     harness: &str,
-    resources: &[(String, Vec<u8>)],
+    resources: impl Iterator<Item = &'a (String, u16, Vec<u8>)>,
     scripts: &[(String, String)],
     timeout: Duration,
 ) -> Result<bool, Box<dyn Error>> {
@@ -278,17 +296,18 @@ fn run_page(
             for (src, code) in scripts {
                 page.register_module(src, code)?;
             }
-            for (src, body) in resources {
+            for (src, status, body) in resources {
                 let path = src.split(['?', '#']).next().unwrap_or(src);
                 let mime = static_content_type(path);
-                if mime == "text/javascript"
+                if (200..300).contains(status)
+                    && mime == "text/javascript"
                     && let Ok(code) = std::str::from_utf8(body)
                 {
                     page.register_module(src, code)?;
                 }
                 page.register_virtual_response_with_headers(
                     src,
-                    200,
+                    *status,
                     vec![("Content-Type".into(), mime.into())],
                     body,
                 )?;
@@ -335,8 +354,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     while let Some(arg) = args.next() {
         if arg == "--resource" {
             let name = args.next().ok_or("missing resource path")?;
-            let body = fs::read(static_file(&root, &root.join(static_request_path(&name)?))?)?;
-            resources.push((format!("/{name}"), body));
+            let (path, status) = static_request(&name)?;
+            let body = fs::read(static_file(&root, &root.join(path))?)?;
+            resources.push((
+                format!("/{}", name.split('#').next().unwrap()),
+                status,
+                body,
+            ));
         } else {
             paths.push(arg)
         }
@@ -369,18 +393,29 @@ fn a_missing_fixture_cannot_pass_as_an_empty_response() {
         globalThis.__wptOK = xhr.status === 200 && xhr.responseText === "";
         globalThis.__wptResults = String(__wptOK);
     </script>"#;
-    let run = |resources: &[(String, Vec<u8>)]| {
+    let run = |resources: &[(String, u16, Vec<u8>)]| {
         run_page(
             "fixture.html",
             html,
             "UTF-8",
             "",
-            resources,
+            resources.iter(),
             &[],
             Duration::from_secs(2),
         )
         .unwrap()
     };
     assert!(!run(&[]));
-    assert!(run(&[("/empty.txt".into(), Vec::new())]));
+    assert!(run(&[("/empty.txt".into(), 200, Vec::new())]));
+}
+
+#[test]
+fn status_pipeline_preserves_the_resource_and_rejects_other_transformations() {
+    assert_eq!(
+        static_request("x.js?pipe=header(a,b)&%70ipe=status%28404%29#ignored").unwrap(),
+        ("x.js", 404)
+    );
+    assert_eq!(static_request("x.js?tag=a&pipe=").unwrap(), ("x.js", 200));
+    assert!(static_request("x.js?pipe=status(404)|header(X-Test,yes)").is_err());
+    assert!(static_request("x.js?pipe=status(1000)").is_err());
 }
