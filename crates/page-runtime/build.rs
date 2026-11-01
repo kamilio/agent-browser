@@ -1,6 +1,9 @@
 use rquickjs::{Context, Module, Runtime};
 use std::{env, fs, path::PathBuf};
 
+#[path = "src/web_apis.rs"]
+mod web_apis;
+
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(native_bootstrap)");
     println!("cargo:rerun-if-changed=src/dom.js");
@@ -9,15 +12,24 @@ fn main() {
     println!("cargo:rerun-if-changed=src/file_list.js");
     println!("cargo:rerun-if-changed=src/host_events.js");
     println!("cargo:rerun-if-changed=../../vendor/web-streams-polyfill/polyfill.js");
+    for path in [
+        "web_apis.rs",
+        "message_ports.js",
+        "abort_interfaces.js",
+        "video_frame.js",
+        "structured_clone.js",
+    ] {
+        println!("cargo:rerun-if-changed=src/{path}");
+    }
     if env::var_os("HOST") != env::var_os("TARGET") {
         return;
     }
     let runtime = Runtime::new().unwrap();
     let context = Context::full(&runtime).unwrap();
-    let code = context.with(|ctx| {
-        Module::declare(
-            ctx,
-            "agent-browser:page-init",
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    for (name, source) in [
+        (
+            "page-init",
             concat!(
                 include_str!("src/dom.js"),
                 "(",
@@ -31,15 +43,16 @@ fn main() {
                 "\n;",
                 include_str!("src/host_events.js")
             ),
-        )
-        .unwrap()
-        .write(Default::default())
-        .unwrap()
-    });
-    fs::write(
-        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("page-init.qjs"),
-        code,
-    )
-    .unwrap();
+        ),
+        ("web-apis", web_apis::WEB_APIS_BOOTSTRAP_SCRIPT),
+    ] {
+        let bytes = context.with(|ctx| {
+            Module::declare(ctx, format!("agent-browser:{name}"), source)
+                .unwrap()
+                .write(Default::default())
+                .unwrap()
+        });
+        fs::write(out.join(format!("{name}.qjs")), bytes).unwrap();
+    }
     println!("cargo:rustc-cfg=native_bootstrap");
 }
