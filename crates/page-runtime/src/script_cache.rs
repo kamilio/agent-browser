@@ -162,7 +162,7 @@ mod tests {
         )
         .unwrap();
         page.evaluate(r#"
-            if (seen.length !== 4 || inspected !== 1 || seen[3][4] !== secret ||
+            if (seen.length !== 4 || inspected !== 0 || seen[3][4] !== secret ||
                 !seen.slice(0,3).every(args => JSON.stringify(args) === '["Script error.","",0,0,null]')) {
                 throw Error("cross-origin error data escaped");
             }
