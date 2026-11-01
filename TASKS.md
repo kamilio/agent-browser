@@ -323,6 +323,14 @@
   and PCM held at 41 and 8 ms; 15,000 repeated matchMedia calls took 33→32 ms
   and 12,000 sheet toggles with a width read took 43→41 ms. Subframe viewport
   sizing, media query math, full WPT, broader performance and live Zoom remain open.
+  Prototype `f5db55a` exposes child viewport dimensions and live media queries.
+  Frame resize and media change events fire before animation callbacks. At WPT
+  `b05966edb`, CSSOM View and Media Queries passed 1,769/3,110 assertions
+  versus 1,705, with no new failures on the same 220 reporting pages (268 tried).
+  All 155 selected Rust and 69 offline Zoom checks passed. In 19 paired release
+  runs gallery took 42→41 ms, PCM stayed at 8 ms, and 15,000 matchMedia calls
+  took 31→12 ms. Frame relayout took 20→21 ms; 100,000 retained matches reads
+  took 1→12 ms. Those timings, full WPT and live Zoom remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
