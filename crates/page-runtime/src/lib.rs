@@ -2227,7 +2227,7 @@ impl PageRuntime {
                             .events
                             .remove_listener_by_id(step_target, listener.id);
                     }
-                    a
+                    a && borrow.active_event_target(step_target)
                 };
                 if !active {
                     continue;

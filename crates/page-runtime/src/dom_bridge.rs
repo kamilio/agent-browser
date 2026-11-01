@@ -254,6 +254,9 @@ pub struct DomState {
     pub events: DocumentEvents,
     pub cookies: CookieJar,
     pub csp: ContentSecurityPolicy,
+    frame_containers: HashMap<NodeId, (NodeId, NodeId)>,
+    last_event_activity: std::cell::Cell<Option<(NodeId, u64, bool)>>,
+    current_documents: HashMap<NodeId, NodeId>,
     frame_policies: HashMap<NodeId, ContentSecurityPolicy>,
     script_violations: HashMap<u64, ScriptViolation>,
     javascript_navigations: HashMap<u64, JavascriptNavigation>,
@@ -443,6 +446,9 @@ impl DomState {
             events: DocumentEvents::new(true, 4096),
             cookies: CookieJar::default(),
             csp: ContentSecurityPolicy::new(),
+            frame_containers: HashMap::new(),
+            last_event_activity: Default::default(),
+            current_documents: HashMap::new(),
             frame_policies: HashMap::new(),
             script_violations: HashMap::new(),
             javascript_navigations: HashMap::new(),
@@ -512,6 +518,9 @@ impl DomState {
         self.events.close();
         self.tree.close();
         self.cookies.clear();
+        self.frame_containers.clear();
+        self.current_documents.clear();
+        self.last_event_activity.set(None);
         self.frame_policies.clear();
         self.script_violations.clear();
         self.javascript_navigations.clear();
@@ -537,6 +546,36 @@ impl DomState {
 
     pub fn is_closed(&self) -> bool {
         self.tree.is_closed() || self.events.is_closed()
+    }
+
+    pub(crate) fn active_event_target(&self, target: EventTargetId) -> bool {
+        let EventTargetId::Node(node) = target else {
+            return true;
+        };
+        if self.frame_containers.is_empty() {
+            return true;
+        }
+        let revision = self.tree.revision();
+        if let Some((last, rev, active)) = self.last_event_activity.get()
+            && last == node && rev == revision
+        {
+            return active;
+        }
+        // Adoption can change this between two listeners. Navigation can replace
+        // a document even when its iframe is still in the same tree.
+        let mut doc = self.tree.node_document(node);
+        let mut active = true;
+        while let Some(&(owner, container)) = self.frame_containers.get(&doc) {
+            if self.current_documents.get(&container) != Some(&doc)
+                || !self.tree.contains(owner, container)
+            {
+                active = false;
+                break;
+            }
+            doc = owner;
+        }
+        self.last_event_activity.set(Some((node, revision, active)));
+        active
     }
 
     pub fn document_parsed_url(&self) -> Result<ParsedUrl, NetError> {
@@ -1879,6 +1918,9 @@ pub fn install_dom_bindings<'js>(
         // Evaluate only the embedded factory. Page eval and Function stay subject to the frame's CSP.
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("event_interfaces.js"))
     })?)?;
+    host.set("frameTargetFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
+        frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("event_target.js"))
+    })?)?;
     host.set("framePortFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("message_ports.js"))
     })?)?;
@@ -2347,6 +2389,23 @@ pub fn install_dom_bindings<'js>(
         )?;
     }
     {
+        let st = state.clone();
+        host.set("activeEventNode", Function::new(ctx.clone(), move |id: u64| {
+            st.borrow().active_event_target(EventTargetId::Node(NodeId(id)))
+        })?)?;
+        let st = state.clone();
+        host.set("setFrameDocument", Function::new(ctx.clone(), move |container: u64, doc: u64| {
+            let mut dom = st.borrow_mut();
+            dom.last_event_activity.set(None);
+            let container = NodeId(container);
+            if doc == 0 {
+                dom.current_documents.remove(&container);
+            } else {
+                dom.current_documents.insert(container, NodeId(doc));
+                let owner = dom.tree.node_document(container);
+                dom.frame_containers.insert(NodeId(doc), (owner, container));
+            }
+        })?)?;
         let st = state.clone();
         host.set(
             "setNodeDocument",
@@ -4214,12 +4273,13 @@ pub fn install_dom_bindings<'js>(
             "eventPath",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, target_raw: i64, event_type: String| -> JsResult<Vec<i64>> {
+                move |ctx: Ctx<'_>, target_raw: i64, load: bool| -> JsResult<Vec<i64>> {
                     let target = parse_target_id(&ctx, target_raw)?;
                     let dom = st.borrow();
+                    // Only load has a distinct path (it stops at the Document).
                     let path = dom
                         .events
-                        .compute_path(&dom.tree, target, &event_type)
+                        .compute_path(&dom.tree, target, if load { "load" } else { "" })
                         .map_err(|e| throw_dom_err(&ctx, e))?;
                     Ok(path.into_iter().map(encode_target_id).collect())
                 },
@@ -4255,8 +4315,7 @@ pub fn install_dom_bindings<'js>(
                             [
                                 l.id as i64,
                                 l.callback_key as i64,
-                                i64::from(l.options.once),
-                                i64::from(l.options.passive),
+                                i64::from(l.options.once) | (i64::from(l.options.passive) << 1),
                             ]
                         })
                         .collect())
@@ -4285,7 +4344,7 @@ pub fn install_dom_bindings<'js>(
                     if active && once {
                         dom.events.remove_listener_by_id(target, listener_id as u64);
                     }
-                    Ok(active)
+                    Ok(active && dom.active_event_target(target))
                 },
             )?,
         )?;
@@ -5640,7 +5699,7 @@ pub fn install_dom_bindings<'js>(
     #[cfg(not(native_bootstrap))]
     {
         ctx.eval::<(), _>(concat!(
-            include_str!("dom.js"), "(", include_str!("event_interfaces.js"), ");"
+            include_str!("dom.js"), "(", include_str!("event_interfaces.js"), ",", include_str!("event_target.js"), ");"
         ))?;
         ctx.eval::<(), _>(include_str!("file_list.js"))?;
         ctx.eval::<(), _>(include_str!("../../../vendor/web-streams-polyfill/polyfill.js"))?;
@@ -8463,7 +8522,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         if (!frame?.html) return pagePorts;
         const events = frameEvents(frame);
         return events.portInterfaces ??= framePortFactory(frame.window, rangeNodeId(frame.document))(
-            portBase, messageBuiltins(frame).TypeError, portOps, frame);
+            frameTarget(frame), messageBuiltins(frame).TypeError, portOps, frame);
     }
     function messagePortsArray(frame) {
         return frame?.html ? new (messageBuiltins(frame).Array)() : [];
@@ -8483,7 +8542,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             state.scheduled = false;
             if (!state.started) return;
             const frame = state.frame;
-            if (frame && (!currentFrame(frame) || !connectedFrame(frame))) return;
+            if (frame && !host.activeEventNode(frame.documentId)) return;
             const message = state.first;
             state.first = message.next;
             if (!state.first) state.last = null;
@@ -11225,7 +11284,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         return lastMessageOrigin;
     }
-    const dispatchMessage = Function.prototype.call.bind(EventTarget.prototype.dispatchEvent);
+    const dispatchMessage = host.dispatchMessage;
+    delete host.dispatchMessage;
     const listen = EventTarget.prototype.addEventListener, unlisten = EventTarget.prototype.removeEventListener;
     const newFrameWindow = host.newFrameWindow, frameBuiltins = host.frameBuiltins;
     delete host.newFrameWindow;
@@ -11298,6 +11358,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return events;
     }
     host.frameEvents = frameEvents;
+    const makeChildTarget = host.makeChildTarget;
+    delete host.makeChildTarget;
+    function frameTarget(frame) {
+        return frame.eventTarget ??= makeChildTarget(frame, messageBuiltins(frame));
+    }
     const frameOf = WeakMap.prototype.get.bind(host.frameWindows);
     function windowAttribute(receiver, top) {
         if (receiver === timerWindow) return receiver;
@@ -11322,11 +11387,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     windowAccessors.window.configurable = windowAccessors.top.configurable = false;
     Object.defineProperties(timerWindow, windowAccessors);
     const frameAccessors = Object.create(null);
-    for (const key of ['Event','CustomEvent','MessageEvent','MessagePort','MessageChannel']) {
+    for (const key of ['EventTarget','Event','CustomEvent','MessageEvent','MessagePort','MessageChannel']) {
         Object.defineProperty(frameAccessors, key, {configurable:true,
             get() {
                 const frame = host.frameWindows.get(this);
-                const value = (key === 'MessagePort' || key === 'MessageChannel' ? portInterfaces(frame) : frameEvents(frame))[key];
+                const value = key === 'EventTarget' ? frameTarget(frame) : (key === 'MessagePort' || key === 'MessageChannel' ? portInterfaces(frame) : frameEvents(frame))[key];
                 Object.defineProperty(this, key, {configurable:true, writable:true, value});
                 return value;
             },
@@ -11398,6 +11463,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             try {
                 const origin = new globalThis.URL(resolvedUrl).origin;
                 if (origin === 'null' || origin !== globalThis.location.origin) {
+                    if (cached) host.setFrameDocument(rangeNodeId(iframeEl), 0);
                     iframeEl._frameState = null;
                     return null;
                 }
@@ -11413,6 +11479,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 responseUrl = res[0] || resolvedUrl;
                 const origin = new globalThis.URL(responseUrl).origin;
                 if (origin === 'null' || origin !== globalThis.location.origin) {
+                    if (cached) host.setFrameDocument(rangeNodeId(iframeEl), 0);
                     iframeEl._frameState = null;
                     return null;
                 }
@@ -11445,6 +11512,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const win = state.window;
             const frame = {__proto__: null, window: win, document: state.document, html: !xmlType, url: responseUrl, element: iframeEl, state, schedule: null, parent: owner === document ? null : host.frameWindows.get(owner.defaultView)};
             host.frameWindows.set(win, frame);
+            frame.documentId = rangeNodeId(state.document);
+            host.setFrameDocument(rangeNodeId(iframeEl), frame.documentId);
+            host.registerFrameTarget(win, frame);
             host.installReportError(frame);
             win.postMessage = messageMethod(frame);
             win.structuredClone = cloneMethod(frame);

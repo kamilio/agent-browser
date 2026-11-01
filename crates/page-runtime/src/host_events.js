@@ -11,7 +11,7 @@
         const currentTargetObj = stepTargetId === 0 ? globalThis : globalThis.__agentBrowserWrapNode(stepTargetId);
         st.currentTarget = currentTargetObj;
         st.eventPhase = phase;
-        const fn = globalThis.__agentBrowserDispatchHandler(currentTargetObj, st.type);
+        const fn = globalThis.__agentBrowserDispatchHandler(currentTargetObj, st.type, stepTargetId);
         if (typeof fn === 'function') {
             const ret = fn.call(currentTargetObj, ev);
             if (ret === false) ev.preventDefault();

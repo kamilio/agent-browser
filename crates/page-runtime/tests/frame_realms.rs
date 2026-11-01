@@ -1,4 +1,4 @@
-use agent_browser_page_runtime::{Limits, PageRuntime};
+use agent_browser_page_runtime::{EventTargetId, Limits, PageRuntime};
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(2);
@@ -16,6 +16,57 @@ fn page(html: &str) -> PageRuntime {
         TIMEOUT,
     )
     .unwrap()
+}
+
+#[test]
+fn child_event_targets_share_listener_registration_but_keep_their_own_realm() {
+    let mut page = page("<iframe></iframe>");
+    page.evaluate(r#"
+        const frame = document.querySelector('iframe'), w = frame.contentWindow;
+        const C = w.EventTarget, target = new C(), seen = [];
+        w.EventTarget = w.Map = null;
+        if (target instanceof EventTarget || Object.getPrototypeOf(C.prototype) !== w.Object.prototype ||
+            !(C.prototype.dispatchEvent instanceof w.Function) ||
+            Object.getPrototypeOf(w.MessagePort.prototype) !== C.prototype) throw Error('wrong realm');
+        try { target.dispatchEvent(null); throw Error('accepted null'); }
+        catch (e) { if (!(e instanceof w.TypeError)) throw e; }
+        EventTarget.prototype.addEventListener.call(target, 'x', () => {
+            seen.push('first');
+            frame.remove();
+        });
+        target.addEventListener('x', {get handleEvent() {seen.push('second')}});
+        const ev = new Event('x');
+        if (!target.dispatchEvent(ev) || ev.target !== target || ev.currentTarget !== null ||
+            seen.join() !== 'first') throw Error('inactive dispatch: ' + seen);
+    "#, "child-event-target.js", TIMEOUT).unwrap();
+}
+
+#[test]
+fn host_dispatch_rechecks_the_node_document_after_a_listener_adopts_the_target() {
+    let mut page = page("<button></button><iframe></iframe>");
+    let button = page.query_selector("button").unwrap().unwrap();
+    page.evaluate(
+        r#"
+        const b = document.querySelector('button'), f = document.querySelector('iframe'), seen = [];
+        b.addEventListener('click', () => {
+            seen.push('first');
+            f.contentDocument.body.append(b);
+            f.remove();
+        }, true);
+        b.onclick = () => seen.push('inline');
+        b.addEventListener('click', () => seen.push('second'));
+    "#,
+        "host-adoption.js",
+        TIMEOUT,
+    )
+    .unwrap();
+    page.dispatch_event(EventTargetId::Node(button), "click", true, true, TIMEOUT)
+        .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("seen.join()", "seen.js", TIMEOUT)
+            .unwrap(),
+        "first"
+    );
 }
 
 #[test]

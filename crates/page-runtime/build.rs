@@ -5,6 +5,7 @@ fn main() {
     println!("cargo:rustc-check-cfg=cfg(native_bootstrap)");
     println!("cargo:rerun-if-changed=src/dom.js");
     println!("cargo:rerun-if-changed=src/event_interfaces.js");
+    println!("cargo:rerun-if-changed=src/event_target.js");
     println!("cargo:rerun-if-changed=src/file_list.js");
     println!("cargo:rerun-if-changed=src/host_events.js");
     println!("cargo:rerun-if-changed=../../vendor/web-streams-polyfill/polyfill.js");
@@ -21,6 +22,8 @@ fn main() {
                 include_str!("src/dom.js"),
                 "(",
                 include_str!("src/event_interfaces.js"),
+                ",",
+                include_str!("src/event_target.js"),
                 ");\n",
                 include_str!("src/file_list.js"),
                 "\n;",

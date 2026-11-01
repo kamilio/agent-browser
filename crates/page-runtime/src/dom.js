@@ -1,4 +1,4 @@
-(makeEventInterfaces => {
+((makeEventInterfaces, makeEventTarget) => {
     const host = globalThis.__agentBrowserHost;
     delete globalThis.__agentBrowserHost;
     Object.defineProperty(globalThis, '__agentBrowserHostRef', {
@@ -32,12 +32,6 @@
             callbacksByKey.set(key, fnOrObj);
         }
         return key;
-    }
-
-    function checkListener(listener) {
-        if (listener != null && typeof listener !== 'object' && typeof listener !== 'function') {
-            throw new TypeError('Expected an event listener');
-        }
     }
 
     const defineEventProperty = Object.defineProperty, eventTag = Symbol.toStringTag;
@@ -177,7 +171,7 @@
             clientX |= 0;
             clientY |= 0;
             button = button << 16 >> 16;
-            if (related !== null && !(related instanceof EventTarget) && !frameWindows.has(related)) {
+            if (related !== null && !(related instanceof EventTarget) && !ownerOf(related)) {
                 throw new TypeError('Expected an EventTarget');
             }
             if (!initializeUIEvent(this, type, bubbles, cancelable, view, detail)) return;
@@ -403,129 +397,60 @@
     const eventWindow = globalThis;
     const JS_LISTENERS = Symbol('jsListeners');
     host.jsListenerKey = JS_LISTENERS;
-    class EventTarget {
-        addEventListener(type, listener, options = undefined) {
-            if (arguments.length < 2) throw new TypeError('Expected a type and listener');
-            if (typeof type !== 'string') type = `${type}`;
-            checkListener(listener);
-            let capture, once = false, passive, signal;
-            if (options != null && (typeof options === 'object' || typeof options === 'function')) {
-                capture = !!options.capture;
-                once = !!options.once;
-                passive = options.passive;
-                signal = options.signal;
-                if (signal !== undefined && !host.isAbortSignal(signal)) throw new TypeError('Expected an AbortSignal');
-            } else {
-                capture = !!options;
-            }
-            if (listener == null || signal?.aborted) return;
-            const selfObj = this ?? eventWindow;
-            const targetId = selfObj === eventWindow ? 0 : selfObj[ID];
-            if (passive !== undefined) passive = !!passive;
-            if (signal) {
-                signal.addEventListener('abort', () => {
-                    selfObj.removeEventListener(type, listener, capture);
-                }, { once: true });
-            }
-            if (targetId === undefined) {
-                if (!selfObj[JS_LISTENERS]) selfObj[JS_LISTENERS] = new Map();
-                const list = selfObj[JS_LISTENERS].get(type) || [];
-                if (!list.some(e => e.listener === listener && e.capture === capture)) {
-                    if (capture) captureTargets.add(selfObj);
-                    list.push({ listener, capture, once, passive: !!passive });
-                    selfObj[JS_LISTENERS].set(type, list);
-                }
-                return;
-            }
-            if (capture && type === 'load') capturesLoad = true;
-            const key = getCallbackKey(listener);
-            passive = host.addListener(targetId, type, key, capture, once, passive);
-            (capture ? captureTargets : bubbleTargets).add(selfObj);
-            if (!selfObj._listenerRecords) selfObj._listenerRecords = [];
-            if (!selfObj._listenerRecords.some(r => r.type === type && r.listener === listener && r.useCapture === capture)) {
-                selfObj._listenerRecords.push({
-                    type,
-                    listener,
-                    useCapture: capture,
-                    passive,
-                    once,
-                });
-            }
+    const targetOwners = new WeakMap(), workerErrors = new WeakMap();
+    const ownerOf = targetOwners.get.bind(targetOwners), setOwner = targetOwners.set.bind(targetOwners);
+    let hasFrameTargets = false;
+    host.registerFrameTarget = (win, frame) => {
+        hasFrameTargets = true;
+        setOwner(win, frame);
+    };
+    const targetOps = {
+        __proto__:null, host, pageWindow:eventWindow, ID, JS_LISTENERS, setOwner, Map,
+        captureTargets, bubbleTargets, markLoadCapture() { capturesLoad = true; },
+        getCallbackKey, callbackIds, Event, messages, isChildEvent, EV_STATE, dispatchJsTarget, dispatchOnTarget,
+    };
+    const EventTarget = makeEventTarget(targetOps, eventWindow);
+    const childTargetFactory = host.frameTargetFactory;
+    delete host.frameTargetFactory;
+    host.makeChildTarget = (frame, errors) => childTargetFactory(frame.window, frame.documentId)(targetOps, frame.window, frame, errors);
+
+    // Host messages arrive as newly initialized events. Public dispatch validates its argument first.
+    host.dispatchMessage = (target, event) => {
+        const id = target === eventWindow ? 0 : target[ID];
+        return id === undefined ? dispatchJsTarget(target, event, event[EV_STATE]) : dispatchOnTarget(id, event);
+    };
+    function dispatchJsTarget(selfObj, event, st) {
+        st.target = selfObj;
+        const listeners = selfObj[JS_LISTENERS];
+        if (st.type === 'error' && (frameWindows.has(selfObj) || workerErrors.has(selfObj)))
+            return dispatchGlobalError(selfObj, listeners, event, st);
+        let list = listeners?.get(st.type);
+        if (!list?.length) {
+            st.stopped = st.immediate = false;
+            return !st.canceled;
         }
-        removeEventListener(type, listener, options = undefined) {
-            if (arguments.length < 2) throw new TypeError('Expected a type and listener');
-            if (typeof type !== 'string') type = `${type}`;
-            checkListener(listener);
-            const capture = options != null && (typeof options === 'object' || typeof options === 'function')
-                ? !!options.capture : !!options;
-            if (listener == null) return;
-            const selfObj = this ?? eventWindow;
-            const targetId = selfObj === eventWindow ? 0 : selfObj[ID];
-            if (selfObj._listenerRecords) {
-                selfObj._listenerRecords = selfObj._listenerRecords.filter(
-                    r => !(r.type === type && r.listener === listener && r.useCapture === capture)
-                );
+        st.currentTarget = selfObj;
+        st.eventPhase = 2;
+        st.dispatching = true;
+        try {
+            if (!st.stopped && (list.length === 1 ? list[0].capture : captureTargets.has(selfObj))) {
+                invokeJsListeners(selfObj, list, event, st, true);
+                list = listeners.get(st.type);
             }
-            if (targetId === undefined) {
-                if (!selfObj[JS_LISTENERS]) return;
-                const list = selfObj[JS_LISTENERS].get(type);
-                if (!list) return;
-                const entry = list.find(e => e.listener === listener && e.capture === capture);
-                if (entry) {
-                    entry.removed = true;
-                    selfObj[JS_LISTENERS].set(type, list.filter(e => e !== entry));
-                }
-                return;
-            }
-            const key = callbackIds.get(listener);
-            if (!key) return;
-            host.removeListener(targetId, type, key, capture);
+            if (!st.stopped) invokeJsListeners(selfObj, list, event, st, false);
+        } finally {
+            st.currentTarget = null;
+            st.eventPhase = 0;
+            st.path = null;
+            st.dispatching = st.stopped = st.immediate = false;
         }
-        dispatchEvent(event) {
-            if (!(event instanceof Event) && !messages.get(event) && !isChildEvent(event)) {
-                throw new TypeError('Expected an Event instance');
-            }
-            const st = event[EV_STATE];
-            if (st.initialized === false || st.dispatching) {
-                throw new DOMException('Event is uninitialized or already dispatching', 'InvalidStateError');
-            }
-            if (st.isTrusted && st.target != null) st.isTrusted = false;
-            const selfObj = this ?? eventWindow;
-            const targetId = selfObj === eventWindow ? 0 : selfObj[ID];
-            if (targetId === undefined) {
-                st.target = selfObj;
-                const listeners = selfObj[JS_LISTENERS];
-                if (st.type === 'error' && (frameWindows.has(selfObj) || workerErrors.has(selfObj)))
-                    return dispatchGlobalError(selfObj, listeners, event, st);
-                let list = listeners?.get(st.type);
-                if (!list?.length) {
-                    st.stopped = st.immediate = false;
-                    return !st.canceled;
-                }
-                st.currentTarget = selfObj;
-                st.eventPhase = 2;
-                st.dispatching = true;
-                try {
-                    if (!st.stopped && (list.length === 1 ? list[0].capture : captureTargets.has(selfObj))) {
-                        invokeJsListeners(selfObj, list, event, st, true);
-                        list = listeners.get(st.type);
-                    }
-                    if (!st.stopped) invokeJsListeners(selfObj, list, event, st, false);
-                } finally {
-                    st.currentTarget = null;
-                    st.eventPhase = 0;
-                    st.path = null;
-                    st.dispatching = st.stopped = st.immediate = false;
-                }
-                return !st.canceled;
-            }
-            return dispatchOnTarget(targetId, event);
-        }
+        return !st.canceled;
     }
 
     function invokeJsListeners(selfObj, list, event, st, capture) {
         if (!list) return;
         const length = list.length;
+        const owner = hasFrameTargets && ownerOf(selfObj);
         const snapshot = length > 1 ? list.slice() : list;
         for (let i = 0; i < length; i++) {
             const entry = snapshot[i];
@@ -534,6 +459,7 @@
             if (entry.once) {
                 selfObj.removeEventListener(st.type, entry.listener, { capture: entry.capture });
             }
+            if (owner && !host.activeEventNode(owner.documentId)) continue;
             if (entry.passive) st.passive = true;
             try {
                 const cb = entry.listener;
@@ -584,7 +510,8 @@
         try {
             if (listeners && captureTargets.has(target)) invokeJsListeners(target, listeners.get(st.type), event, st, true);
             if (!st.stopped) {
-                const handler = target.onerror;
+                const owner = frameWindows.get(target);
+                const handler = (!owner || host.activeEventNode(owner.documentId)) && target.onerror;
                 if (typeof handler === 'function') {
                     try {
                         if (globalErrorHandlerCanceled(target, handler, event)) event.preventDefault();
@@ -601,7 +528,7 @@
     }
     // Diagnostics already have converted fields; only initialize the underlying event.
     const toErrorString = String, constructEvent = Reflect.construct, reportedErrorArgs = ['error', {__proto__: null, cancelable: true, __trusted: true}];
-    const workerErrors = new WeakMap(), topErrorState = {window: eventWindow, reporting: false, workerReport: null};
+    const topErrorState = {window: eventWindow, reporting: false, workerReport: null};
     function reportListenerError(error, location, muted = false, state = topErrorState, caller = false) {
         let message = 'Script error.';
         if (!muted) {
@@ -689,7 +616,13 @@
         if (fn !== undefined || !(target instanceof Element)) return fn;
         return attributeHandler(target, prop);
     }
-    globalThis.__agentBrowserDispatchHandler = dispatchHandler;
+    function activeEventNode(id) {
+        return !hasFrameTargets || !id || host.activeEventNode(id);
+    }
+    globalThis.__agentBrowserDispatchHandler = (target, type, id) => {
+        const handler = dispatchHandler(target, type);
+        return typeof handler === 'function' && activeEventNode(id) ? handler : null;
+    };
 
     const windowObjects = Object.freeze([globalThis]);
     function invokeFrameWindow(win, event, st, capture) {
@@ -698,7 +631,7 @@
         st.eventPhase = capture ? 1 : 3;
         if (!capture) {
             const handler = win['on' + st.type];
-            if (typeof handler === 'function') {
+            if (typeof handler === 'function' && host.activeEventNode(frameWindows.get(win).documentId)) {
                 try {
                     if (st.type === 'error' ? globalErrorHandlerCanceled(win, handler, event) : handler.call(win, event) === false)
                         event.preventDefault();
@@ -712,7 +645,7 @@
     function dispatchOnTarget(targetId, event) {
         const st = event[EV_STATE];
         if (st.dispatching) throw new Error('Event is already being dispatched');
-        const rawPath = host.eventPath(targetId, st.type);
+        const rawPath = host.eventPath(targetId, st.type === 'load');
         const depth = rawPath.length;
         const objPath = targetId === 0 ? windowObjects : depth === 1 ? rawPath : rawPath.map(resolveTargetObject);
         if (targetId !== 0 && depth === 1) objPath[0] = resolveTargetObject(targetId);
@@ -740,7 +673,7 @@
                     ? host.snapshotListeners(stepTargetId, st.type, capture ? 1 : 3) : null;
                 if (!capture) {
                     const inlineFn = dispatchHandler(currentTargetObj, st.type);
-                    if (typeof inlineFn === 'function') {
+                    if (typeof inlineFn === 'function' && activeEventNode(stepTargetId)) {
                         try {
                             if (stepTargetId === 0 && st.type === 'error'
                                 ? globalErrorHandlerCanceled(currentTargetObj, inlineFn, event)
@@ -763,12 +696,13 @@
                 }
 
                 if (!snapshot) continue;
-                for (let j = 0; j < snapshot.length; j += 4) {
+                for (let j = 0; j < snapshot.length; j += 3) {
                     if (st.immediate) break;
-                    if (!host.consumeListener(stepTargetId, snapshot[j], snapshot[j + 2] !== 0)) continue;
+                    const flags = snapshot[j + 2];
+                    if (!host.consumeListener(stepTargetId, snapshot[j], (flags & 1) !== 0)) continue;
                     const cb = callbacksByKey.get(snapshot[j + 1]);
                     if (!cb) continue;
-                    st.passive = snapshot[j + 3] !== 0;
+                    st.passive = (flags & 2) !== 0;
                     try {
                         if (typeof cb === 'function') {
                             cb.call(currentTargetObj, event);
@@ -809,6 +743,7 @@
     function detachFrames(frames) {
         for (const id of frames) {
             const f = nodeCache.get(id) ?? wrapNode(id);
+            if (f._frameState) host.setFrameDocument(id, 0);
             delete f._frameState;
             if (globalThis.__iframeFocusedOwner === f) {
                 globalThis.__iframeFocusedOwner = null;
@@ -1753,6 +1688,7 @@
             globalThis.__iframeFocusedElement = null;
         }
         if (previous) {
+            host.setFrameDocument(el[ID], 0);
             host.pruneFrameTimers?.();
             globalThis.__cdpFrameEventsQueue = globalThis.__cdpFrameEventsQueue || [];
             globalThis.__cdpFrameEventsQueue.push({
