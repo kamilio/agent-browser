@@ -2,6 +2,41 @@ use agent_browser_page_runtime::{Limits, PageRuntime};
 use std::time::Duration;
 
 #[test]
+fn color_mix_uses_the_cascaded_foreground_and_matches_canvas_pixels() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<body style='color:magenta'><canvas style='background:color-mix(in srgb, currentColor, black);color:inherit'></canvas>",
+        "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const canvas = document.querySelector('canvas'), style = getComputedStyle(canvas);
+        const mix = 'color-mix(in srgb, black, currentColor)';
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = mix;
+        if (!CSS.supports('color', mix) || style.backgroundColor !== 'color(srgb 0.5 0 0.5)' ||
+            ctx.fillStyle !== style.backgroundColor) throw Error('current color in a mix');
+        ctx.fillRect(0, 0, 1, 1);
+        if (String(ctx.getImageData(0, 0, 1, 1).data) !== '128,0,128,255') throw Error('mixed pixel');
+        canvas.style.color = 'color-mix(in srgb, currentColor 50%, blue 50%)';
+        if (style.color !== 'color(srgb 0.5 0 1)' || style.backgroundColor !== 'color(srgb 0.25 0 0.5)')
+            throw Error('foreground inheritance or background did not update');
+        ctx.fillStyle = mix;
+        if (ctx.fillStyle !== style.backgroundColor) throw Error('stale canvas color');
+        ctx.fillStyle = 'color-mix(in srgb, color(srgb 1 none 0 / none), color(srgb 0 0 1 / 0.5))';
+        if (ctx.fillStyle !== 'color(srgb 0.5 0 0.5 / 0.5)') throw Error('borrow alpha before mixing');
+        ctx.fillStyle = 'green';
+        ctx.fillStyle = 'color-mix(in srgb, red 25%, color-mix(in srgb, blue, blue) 25%)';
+        if (ctx.fillStyle !== 'color(srgb 0.5 0 0.5 / 0.5)') throw Error('nested mix alpha');
+        if (CSS.supports('color', 'color-mix(in srgb longer hue, red, blue)') ||
+            CSS.supports('color', 'color-mix(red 1.%, blue)') ||
+            CSS.supports('color', 'color-mix(red 101%, blue)') ||
+            CSS.supports('color', 'color-mix(in srgb, red, )')) throw Error('invalid mix');
+        const nested = 'color-mix(in srgb, red, '.repeat(90) + 'white' + ')'.repeat(90);
+        if (CSS.supports('color', nested)) throw Error('nesting limit');
+    "#, "mix.js", Duration::from_secs(2)).unwrap();
+}
+
+#[test]
 fn frame_copy_and_canvas_readback_match_reference_colors() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::from_html(

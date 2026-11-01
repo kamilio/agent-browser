@@ -503,7 +503,7 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                 .get("border-color")
                 .map(String::as_str)
                 .unwrap_or(&style.color);
-            let border_rgba = parse_rgba(border_color_str);
+            let border_rgba = paint_color(border_color_str, Some(&style.color));
             if border_rgba[3] > 0 {
                 if style.border.top > 0.0 {
                     fb.fill_rect(
@@ -707,7 +707,7 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                     let accent_rgba = style
                         .properties
                         .get("accent-color")
-                        .map(|c| parse_rgba(c))
+                        .map(|c| paint_color(c, Some(&style.color)))
                         .unwrap_or([0, 102, 204, 255]);
                     fb.fill_rect(
                         Rect {
@@ -771,7 +771,7 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                         .properties
                         .get("text-decoration-color")
                         .filter(|c| !c.eq_ignore_ascii_case("currentcolor"))
-                        .map(|c| parse_rgba(c))
+                        .map(|c| paint_color(c, Some(&p_style.color)))
                         .unwrap_or(fg);
                     let thickness = p_style
                         .properties
@@ -825,7 +825,11 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
 }
 
 pub fn parse_rgba(raw: &str) -> [u8; 4] {
-    crate::style::parse_absolute_color(raw)
+    paint_color(raw, None)
+}
+
+fn paint_color(raw: &str, current: Option<&str>) -> [u8; 4] {
+    crate::style::parse_color(raw, current)
         .map_or([0; 4], |c| crate::style::srgb_pixel(c).to_u8_array())
 }
 

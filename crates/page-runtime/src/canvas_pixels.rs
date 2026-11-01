@@ -1,9 +1,13 @@
 //! Draw unpremultiplied RGBA samples onto the canvas backing store.
 use rquickjs::{TypedArray, convert::List};
 
-pub(crate) fn style(raw: String, p3: bool) -> Option<List<(String, u32, u32)>> {
+pub(crate) fn style(
+    raw: String,
+    p3: bool,
+    current: rquickjs::function::Opt<String>,
+) -> Option<List<(String, u32, u32)>> {
     use color::{ColorSpaceTag, DisplayP3};
-    let color = agent_browser_layout::style::parse_absolute_color(&raw)?;
+    let color = agent_browser_layout::style::parse_color(&raw, current.0.as_deref())?;
     let srgb = agent_browser_layout::style::srgb_pixel(color);
     let rgba = [srgb.r, srgb.g, srgb.b, srgb.a];
     let css = if color.flags.named()
@@ -23,7 +27,7 @@ pub(crate) fn style(raw: String, p3: bool) -> Option<List<(String, u32, u32)>> {
             )
         }
     } else {
-        color.to_string()
+        agent_browser_layout::style::serialize_css_color(color, &raw)
     };
     let pixel = if p3 {
         color

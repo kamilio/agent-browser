@@ -258,6 +258,7 @@ fn absolute_colors_agree_in_supports_computed_style_and_paint() {
             [255, 0, 0],
         ),
         ("lightgrey", "rgb(211, 211, 211)", [211, 211, 211]),
+        ("color-mix(in srgb, red, blue)", "color(srgb 0.5 0 0.5)", [128, 0, 128]),
     ] {
         assert!(supports_css_value("background-color", css));
         let html = format!(

@@ -3264,9 +3264,10 @@
                 if (typeof value === 'object' && value !== null && 'r' in value && 'g' in value && 'b' in value)
                     value = `rgb(${value.r*100}% ${value.g*100}% ${value.b*100}% / ${value.a ?? 1})`;
                 else value = String(value);
-                if (value.toLowerCase() === 'currentcolor') value = getComputedStyle(canvas).color || 'black';
                 if (value === previous[0]) return previous;
-                return host.canvasStyle(value,space==='display-p3') ?? previous;
+                const parsed = host.canvasStyle(value,space==='display-p3');
+                if (parsed || !/\bcurrentcolor\b/i.test(value)) return parsed ?? previous;
+                return host.canvasStyle(value,space==='display-p3',getComputedStyle(canvas).color || 'black') ?? previous;
             };
             const states = [];
             const opaqueFrames = new WeakSet();

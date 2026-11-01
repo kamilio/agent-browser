@@ -1,3 +1,4 @@
+mod color_mix;
 mod flex_layout;
 mod translation;
 pub mod box_model;
@@ -3178,7 +3179,7 @@ pub fn parse_grid_declarations(property: &str, value: &str) -> Option<Vec<(&'sta
 }
 
 fn is_valid_css_color(lower: &str) -> bool {
-    style::parse_absolute_color(lower).is_some()
+    style::parse_color(lower, Some("black")).is_some()
 }
 
 /// Normalizes a CSS border width value (`src/css-border.ts` `normalizeBorderWidth`).

@@ -417,7 +417,7 @@ impl ComputedStyle {
                         && !v.eq_ignore_ascii_case(initial)
                     {
                         parts.push(if name == "text-decoration-color" {
-                            normalize_css_color(v)
+                            normalize_color(v, Some(&self.color))
                         } else {
                             v.clone()
                         });
@@ -435,7 +435,7 @@ impl ComputedStyle {
         }
         if let Some(val) = self.properties.get(key) {
             if key == "text-decoration-color" {
-                return if val.eq_ignore_ascii_case("currentcolor") { self.color.clone() } else { normalize_css_color(val) };
+                return if val.eq_ignore_ascii_case("currentcolor") { self.color.clone() } else { normalize_color(val, Some(&self.color)) };
             }
             return val.clone();
         }
@@ -1572,6 +1572,15 @@ pub(crate) fn compute_element_style(
         }
     }
 
+    // The foreground may be declared after its use in a background mix.
+    let bg = &style.background_color;
+    if (bg.eq_ignore_ascii_case("currentcolor") || bg.get(..10).is_some_and(|s| s.eq_ignore_ascii_case("color-mix(")))
+        && let Some(c) = parse_color(bg, Some(&style.color))
+    {
+        style.background_color = serialize_css_color(c, bg);
+        style.properties.insert("background-color".into(), style.background_color.clone());
+    }
+
     // Width/height HTML attributes fallback for img/svg/canvas/input
     if style.width.is_none() && style.width_pct.is_none() {
         if let Some(w_attr) = node.get_attribute("width") {
@@ -1795,7 +1804,7 @@ fn apply_declaration_with_viewport(
         style.color = if val.eq_ignore_ascii_case("inherit") || val.eq_ignore_ascii_case("currentcolor") {
             parent_style.map_or_else(|| "rgb(0, 0, 0)".to_owned(), |p| p.color.clone())
         } else {
-            normalize_css_color(val)
+            normalize_color(val, Some(parent_style.map_or("black", |p| p.color.as_str())))
         };
         style.properties.insert(prop.to_owned(), style.color.clone());
         return;
@@ -2177,14 +2186,36 @@ pub fn parse_grid_columns_count(raw: &str) -> usize {
 }
 
 pub fn parse_absolute_color(raw: &str) -> Option<color::DynamicColor> {
+    parse_color(raw, None)
+}
+
+pub fn parse_color(raw: &str, current: Option<&str>) -> Option<color::DynamicColor> {
+    color_value(raw, current, 0)
+}
+
+pub(super) fn color_value(
+    raw: &str,
+    current: Option<&str>,
+    depth: usize,
+) -> Option<color::DynamicColor> {
     let ws = [' ', '\t', '\n', '\r', '\x0c'];
     let mut raw = raw.trim_matches(ws);
     while let Some(comment) = raw.strip_prefix("/*") {
         raw = comment.split_once("*/")?.1.trim_start_matches(ws);
     }
+    if raw.eq_ignore_ascii_case("currentcolor") {
+        return parse_absolute_color(current?);
+    }
     let normalized;
     if let Some((name, args)) = raw.split_once('(') {
         let args = args.strip_suffix(')').unwrap_or(args);
+        if name.eq_ignore_ascii_case("color-mix") {
+            return if depth < 32 {
+                crate::color_mix::mix(args, current, depth + 1)
+            } else {
+                None
+            };
+        }
         if args.contains(',') {
             // Legacy RGB channels must use the same units; HSL saturation and
             // lightness require percentages. Neither accepts missing components.
@@ -2222,7 +2253,7 @@ pub fn parse_absolute_color(raw: &str) -> Option<color::DynamicColor> {
             raw = &normalized;
         }
     }
-    let (end, color) = color::parse_color_prefix(raw).ok().or_else(|| {
+    let (end, mut color) = color::parse_color_prefix(raw).ok().or_else(|| {
         let name = raw.to_ascii_lowercase();
         if name.contains("grey") {
             color::parse_color_prefix(&name.replace("grey", "gray")).ok()
@@ -2232,6 +2263,23 @@ pub fn parse_absolute_color(raw: &str) -> Option<color::DynamicColor> {
     })?;
     if end != raw.len() {
         return None;
+    }
+    if matches!(
+        color.cs,
+        color::ColorSpaceTag::Lch | color::ColorSpaceTag::Oklch
+    ) {
+        color.components[2] = color.components[2].rem_euclid(360.0);
+        // CSS Color 4 maps 100% LCH chroma to 150; color 0.3 uses 125.
+        if color.cs == color::ColorSpaceTag::Lch
+            && raw
+                .split_once('(')?
+                .1
+                .split_ascii_whitespace()
+                .nth(1)
+                .is_some_and(|c| c.ends_with('%'))
+        {
+            color.components[1] *= 1.2;
+        }
     }
     Some(color)
 }
@@ -2267,20 +2315,35 @@ pub fn srgb_pixel(color: color::DynamicColor) -> color::Rgba8 {
 }
 
 pub fn normalize_css_color(raw: &str) -> String {
-    use color::ColorSpaceTag::{Hsl, Hwb, Srgb};
+    normalize_color(raw, None)
+}
+
+fn normalize_color(raw: &str, current: Option<&str>) -> String {
     match raw {
         "white" => return "rgb(255, 255, 255)".into(),
         "black" => return "rgb(0, 0, 0)".into(),
         "transparent" => return "rgba(0, 0, 0, 0)".into(),
         _ => {}
     }
-    let Some(mut color) = parse_absolute_color(raw) else {
+    let Some(color) = parse_color(raw, current) else {
         return raw.trim().to_owned();
     };
-    if !color.flags.named() || !matches!(color.cs, Srgb | Hsl | Hwb) {
+    serialize_css_color(color, raw)
+}
+
+pub fn serialize_css_color(mut color: color::DynamicColor, raw: &str) -> String {
+    use color::ColorSpaceTag::{Hsl, Hwb, Srgb};
+    let missing = color.flags.missing();
+    if !color.flags.named() {
+        if matches!(color.cs, Hsl | Hwb) && missing.is_empty() {
+            return color.convert(Srgb).to_string();
+        }
+        if !matches!(color.cs, Hsl | Hwb) {
+            return color.to_string();
+        }
+    } else if !matches!(color.cs, Srgb | Hsl | Hwb) {
         return color.to_string();
     }
-    let missing = color.flags.missing();
     if !missing.is_empty() {
         if color.cs == Srgb {
             color.flags.discard_name();
