@@ -16,6 +16,29 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn typed_array_set_observes_coercion_after_a_dense_integer_prefix() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        for (const Type of [Int16Array, Uint16Array]) {
+            const dst = new Type(5);
+            const input = [65537, { valueOf() {
+                if (dst[1] !== 1) throw Error('prefix write was reordered');
+                input[2] = -2;
+                return 3;
+            } }, 4];
+            dst.set(input, 1);
+            if (String(dst) !== String(new Type([0, 1, 3, -2, 0]))) throw Error('stale input');
+            const rab = new ArrayBuffer(8, {maxByteLength: 16});
+            const view = new Type(rab);
+            let last = false;
+            view.set([7, { valueOf() { rab.resize(4); return 8 } },
+                { valueOf() { last = true; return 9 } }]);
+            if (String(view) !== '7,8' || !last) throw Error('resize skipped conversion');
+        }
+    "#).unwrap();
+}
+
+#[test]
 fn setting_an_existing_physical_size_supersedes_its_logical_peer() {
     let mut page = PageRuntime::from_html(
         default_limits(),

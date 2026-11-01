@@ -61764,7 +61764,22 @@ static JSValue js_typed_array_set_internal(JSContext *ctx,
             goto fail;
         }
     }
-    for(i = 0; i < src_len; i++) {
+    i = 0;
+    if ((p->class_id == JS_CLASS_INT16_ARRAY || p->class_id == JS_CLASS_UINT16_ARRAY) &&
+        src_p->class_id == JS_CLASS_ARRAY && src_p->fast_array &&
+        src_p->u.array.count == src_len && !p->u.typed_array->buffer->u.array_buffer->shared &&
+        !typed_array_is_oob(p) && !typed_array_is_immutable(p) &&
+        offset <= (int64_t)p->u.array.count - src_len) {
+        /* Dense integer reads and their 16-bit conversion cannot invoke JS.
+           Resume ordinary indexed access before the first observable conversion. */
+        for (; i < src_len; i++) {
+            val = src_p->u.array.u.values[i];
+            if (JS_VALUE_GET_TAG(val) != JS_TAG_INT)
+                break;
+            p->u.array.u.uint16_ptr[offset + i] = JS_VALUE_GET_INT(val);
+        }
+    }
+    for(; i < src_len; i++) {
         val = JS_GetPropertyUint32(ctx, src_obj, i);
         if (JS_IsException(val))
             goto fail;
