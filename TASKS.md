@@ -139,6 +139,16 @@
   278/281. In 31 paired runs from matching builds, six harness pages took
   63.9→64.1 ms; synthetic Zoom PCM had a 0 ms paired difference (+1 ms against
   the saved binary). All 69 offline media checks passed; live Zoom remains open.
+  Prototype `4fde8da` preserves a loaded iframe and its pending timer during
+  `moveBefore`. At WPT `b05966edb` the core page rose from 3/32 to 32/32;
+  52 move pages reported 83/132 passing assertions (3/131 before), and both
+  targeted crashtests painted. Ten observer/registry pages rose from 128/183
+  to 141/183. CSS transitions, focus in hidden/inert destinations and shadow
+  tree behavior remain incomplete. In 31 paired release runs, 8,000 observed
+  edits held at 32 ms and synthetic Zoom PCM at 27 ms. For 40,000 moves,
+  `moveBefore` cost 6 ms more than the old `insertBefore` fallback. All 69
+  offline media checks passed; live Zoom and the overall performance gate remain
+  open. Reference Chrome aborted on about:blank with “No usable sandbox”.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
