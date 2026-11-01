@@ -280,6 +280,14 @@
   Zoom checks passed. Across 23 paired runs, 80,000 ordinary escapes took
   83→68 ms; 40,000 special escapes took 33→28 ms. Gallery queries, shadow ID
   lookups and simulated PCM held steady. Live Zoom remains unverified.
+  Prototype through `8c54675` fixes a UTF-8 attribute-selector panic, namespace
+  matching, forgiving lists, class prefixes and pseudo-element groups. Stylesheet
+  matching now uses parsed selectors. At WPT `b05966edb`, 1,656 comparable
+  pages (1,836 attempted) rose from 6,095 to 6,153 of 20,765 subtests with no
+  new failures, coverage loss or harness status changes. All 305 selected Rust
+  tests and 69 offline Zoom checks passed. In 19 paired runs, 180 relayouts
+  of a 48-tile gallery fell from 57 to 45 ms; 6,000 PCM blocks held at 8 ms.
+  CSSOM rule access, full performance coverage and live Zoom remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
