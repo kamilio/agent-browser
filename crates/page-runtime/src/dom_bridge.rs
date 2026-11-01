@@ -248,6 +248,13 @@ impl BlobUrl {
     }
 }
 
+struct ParserBlank {
+    owner: NodeId,
+    base: Rc<str>,
+    policy: ContentSecurityPolicy,
+    sandbox: Option<String>,
+}
+
 pub struct DomState {
     pub(crate) range_text_check: Option<rquickjs::Persistent<Object<'static>>>,
     pub(crate) async_fetch: crate::async_fetch::AsyncFetchResponses,
@@ -258,6 +265,10 @@ pub struct DomState {
     frame_containers: HashMap<NodeId, (NodeId, NodeId)>,
     last_event_activity: std::cell::Cell<Option<(NodeId, u64, bool)>>,
     current_documents: HashMap<NodeId, NodeId>,
+    // Parser-created blank frames inherit these at insertion, even if first read later.
+    parser_blanks: HashMap<NodeId, ParserBlank>,
+    parser_frame_load_listeners: bool,
+    last_blank_base: Option<Rc<str>>,
     frame_policies: HashMap<NodeId, ContentSecurityPolicy>,
     // Inherited by about:blank/srcdoc; relative <base> URLs resolve against it.
     about_base_urls: HashMap<NodeId, String>,
@@ -468,6 +479,9 @@ impl DomState {
             frame_containers: HashMap::new(),
             last_event_activity: Default::default(),
             current_documents: HashMap::new(),
+            parser_blanks: HashMap::new(),
+            parser_frame_load_listeners: false,
+            last_blank_base: None,
             frame_policies: HashMap::new(),
             about_base_urls: HashMap::new(),
             cloned_base_urls: HashMap::new(),
@@ -655,6 +669,8 @@ impl DomState {
         self.frame_layouts.clear();
         self.frame_containers.clear();
         self.current_documents.clear();
+        self.parser_blanks.clear();
+        self.last_blank_base = None;
         self.last_event_activity.set(None);
         self.frame_policies.clear();
         self.about_base_urls.clear();
@@ -907,6 +923,42 @@ impl DomState {
             .decode_utf8_lossy()
             .into_owned();
         Ok(Some((source, self.tree.document_url(doc)?.to_owned())))
+    }
+
+    pub(super) fn prepare_parser_blank(&mut self, id: NodeId) -> Result<bool, DomError> {
+        let owner = self.tree.node_document(id);
+        let node = self.tree.get(id)?;
+        if self.current_documents.contains_key(&id)
+            || self.parser_blanks.contains_key(&id)
+            || !node.is_initial_blank_iframe()
+            || !self.tree.contains(owner, id)
+        {
+            return Ok(false);
+        }
+        let notify =
+            self.parser_frame_load_listeners || node.attribute_index_ns(None, "onload").is_some();
+        let sandbox = node
+            .attribute_index_ns(None, "sandbox")
+            .map(|i| node.attributes[i].1.clone());
+        let base = self.base_for_document(owner)?;
+        let base = self
+            .last_blank_base
+            .as_ref()
+            .filter(|s| s.as_ref() == base.as_ref())
+            .cloned()
+            .unwrap_or_else(|| Rc::from(base.as_ref()));
+        let policy = self.script_policy(owner).cloned().unwrap_or_default();
+        self.last_blank_base = Some(base.clone());
+        self.parser_blanks.insert(
+            id,
+            ParserBlank {
+                owner,
+                base,
+                policy,
+                sandbox,
+            },
+        );
+        Ok(notify)
     }
 
     fn script_policy(&self, doc: NodeId) -> Option<&ContentSecurityPolicy> {
@@ -2034,21 +2086,20 @@ fn parse_frame<'js>(
     markup: String,
     url: &str,
     scripting: bool,
-    inherited_from: Option<NodeId>,
+    container: Option<NodeId>,
     headers: Option<&str>,
     source_limit: usize,
-) -> JsResult<(NodeId, Option<Function<'js>>)> {
+) -> JsResult<(NodeId, Option<Function<'js>>, bool)> {
     let mut dom = state.borrow_mut();
-    let mut policy = inherited_from
-        .and_then(|owner| {
-            if owner == dom.tree.root() {
-                Some(&dom.csp)
-            } else {
-                dom.frame_policies.get(&owner)
-            }
-        })
-        .cloned()
-        .unwrap_or_default();
+    let inherited_from = container.map(|id| dom.tree.node_document(id));
+    let snapshot = container.and_then(|id| dom.parser_blanks.remove(&id)).filter(|blank| {
+        Some(blank.owner) == inherited_from && url.split(['?', '#']).next() == Some("about:blank")
+    });
+    let initial_load_fired = snapshot.is_some();
+    let (base, mut policy) = match snapshot {
+        Some(blank) => (Some(blank.base), blank.policy),
+        None => (None, inherited_from.and_then(|doc| dom.script_policy(doc)).cloned().unwrap_or_default()),
+    };
     for (key, value) in headers
         .into_iter()
         .flat_map(str::lines)
@@ -2068,17 +2119,17 @@ fn parse_frame<'js>(
             Some("about:blank" | "about:srcdoc")
         )
     {
-        let base = dom
-            .base_for_document(owner)
-            .map_err(|e| throw_dom_err(ctx, e))?
-            .into_owned();
+        let base = match base {
+            Some(base) => base.to_string(),
+            None => dom.base_for_document(owner).map_err(|e| throw_dom_err(ctx, e))?.into_owned(),
+        };
         dom.about_base_urls.insert(doc, base);
     }
     if !policy.is_empty() {
         dom.frame_policies.insert(doc, policy);
     }
     let Some(mut parser) = parser else {
-        return Ok((doc, None));
+        return Ok((doc, None, initial_load_fired));
     };
     drop(dom);
     let state = state.clone();
@@ -2086,7 +2137,7 @@ fn parse_frame<'js>(
     let filename = std::ffi::CString::new(url)?;
     let run = Function::new(
         ctx.clone(),
-        rquickjs::function::MutFn::new(move |ctx: Ctx<'js>, win: Object<'js>, fire_script: Function<'js>| {
+        rquickjs::function::MutFn::new(move |ctx: Ctx<'js>, win: Object<'js>, fire_script: Function<'js>, blank_frame: Function<'js>| {
             use rquickjs::qjs;
             let mut dom = state.borrow_mut();
             while let Some(id) = parser
@@ -2094,6 +2145,14 @@ fn parse_frame<'js>(
                 .map_err(|e| throw_dom_err(&ctx, e))?
             {
                 let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                if node.tag_name == "iframe" {
+                    if !dom.prepare_parser_blank(id).map_err(|e| throw_dom_err(&ctx, e))? { continue; }
+                    drop(dom);
+                    blank_frame.call::<_, ()>((id.0,))?;
+                    dom = state.borrow_mut();
+                    if !dom.active_event_target(EventTargetId::Node(doc)) { break; }
+                    continue;
+                }
                 if node.tag_name == "link" {
                     dom.load_linked_style(id, source_limit, Some(parse_deadline.saturating_duration_since(std::time::Instant::now())));
                     continue;
@@ -2181,7 +2240,7 @@ fn parse_frame<'js>(
             Ok(())
         }),
     )?;
-    Ok((doc, Some(run)))
+    Ok((doc, Some(run), initial_load_fired))
 }
 
 fn eval_reporter<'js>(
@@ -3124,6 +3183,7 @@ pub fn install_dom_bindings<'js>(
             let mut dom = st.borrow_mut();
             dom.last_event_activity.set(None);
             let container = NodeId(container);
+            dom.parser_blanks.remove(&container);
             if doc == 0 {
                 dom.current_documents.remove(&container);
                 if discard.0 == Some(true) { dom.tree.set_frame_name(container, None).map_err(|e| throw_dom_err(&ctx, e))?; }
@@ -3447,6 +3507,21 @@ pub fn install_dom_bindings<'js>(
         )?;
     }
     {
+        let st = state.clone();
+        host.set("frameSandbox", Function::new(ctx.clone(), move |container: u64| {
+            let dom = st.borrow();
+            let id = NodeId(container);
+            if let Some(blank) = dom.parser_blanks.get(&id).filter(|blank| blank.owner == dom.tree.node_document(id)) {
+                blank.sandbox.clone()
+            } else {
+                dom.tree.get(id).ok().and_then(|node| node.attribute_index_ns(None, "sandbox")
+                    .map(|i| node.attributes[i].1.clone()))
+            }
+        })?)?;
+        let st = state.clone();
+        host.set("observeFrameLoadHandler", Function::new(ctx.clone(), move || {
+            st.borrow_mut().parser_frame_load_listeners = true;
+        })?)?;
         let st = state.clone();
         host.set("canReuseMainFrame", Function::new(ctx.clone(), move |id: u64| {
             let dom = st.borrow();
@@ -5059,6 +5134,10 @@ pub fn install_dom_bindings<'js>(
                       -> JsResult<bool> {
                     let target = parse_target_id(&ctx, target_raw)?;
                     let mut dom = st.borrow_mut();
+                    if type_name == "load" && (capture || matches!(target, EventTargetId::Node(id)
+                        if dom.tree.get(id).is_ok_and(|node| node.tag_name == "iframe"))) {
+                        dom.parser_frame_load_listeners = true;
+                    }
                     let DomState {
                         ref tree,
                         ref mut events,
@@ -6612,7 +6691,7 @@ pub fn install_dom_bindings<'js>(
                 unsafe { view.as_bytes() }.unwrap_or_default()
             };
             let (text, encoding) = agent_browser_dom::decode_document(bytes, label.as_deref(), html, Some(parent.as_deref().unwrap_or("UTF-8")));
-            let (doc, scripts) = if let Some(frame) = frame {
+            let (doc, scripts, _) = if let Some(frame) = frame {
                 let headers: Option<String> = frame.get("headers")?;
                 parse_frame(&st, &ctx, text.into_owned(), &url, frame.get("scripting")?, None, headers.as_deref(), source_limit)?
             } else {
@@ -6628,7 +6707,7 @@ pub fn install_dom_bindings<'js>(
                         result => result,
                     }
                 }.map_err(|e| throw_dom_err(&ctx, e))?;
-                (doc, None)
+                (doc, None, false)
             };
             Ok(Some(rquickjs::convert::List((doc.0, encoding, scripts))))
         })?)?;
@@ -6637,9 +6716,10 @@ pub fn install_dom_bindings<'js>(
             "parseFrameMarkup",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'js>, markup: String, url: String, parent: Option<u64>, scripting: bool| {
-                    let (doc, scripts) = parse_frame(&st, &ctx, markup, &url, scripting, parent.map(NodeId), None, source_limit)?;
-                    Ok::<_, JsError>(rquickjs::convert::List((doc.0, scripts)))
+                move |ctx: Ctx<'js>, markup: String, url: String, container: Option<u64>, scripting: bool| {
+                    let container = container.map(NodeId);
+                    let (doc, scripts, initial_load_fired) = parse_frame(&st, &ctx, markup, &url, scripting, container, None, source_limit)?;
+                    Ok::<_, JsError>(rquickjs::convert::List((doc.0, scripts, initial_load_fired)))
                 },
             )?,
         )?;

@@ -814,7 +814,7 @@
     function detachFrames(frames) {
         for (const id of frames) {
             const f = nodeCache.get(id) ?? wrapNode(id);
-            if (f._frameState) host.setFrameDocument(id, 0, true);
+            host.setFrameDocument(id, 0, true);
             delete f._frameState;
             if (globalThis.__iframeFocusedOwner === f) {
                 globalThis.__iframeFocusedOwner = null;
@@ -1811,8 +1811,8 @@
             globalThis.__iframeFocusedOwner = null;
             globalThis.__iframeFocusedElement = null;
         }
+        if (connected || previous) host.setFrameDocument(el[ID], 0);
         if (previous) {
-            host.setFrameDocument(el[ID], 0);
             host.pruneFrameTimers?.();
             globalThis.__cdpFrameEventsQueue = globalThis.__cdpFrameEventsQueue || [];
             globalThis.__cdpFrameEventsQueue.push({
@@ -3701,7 +3701,7 @@
     host.parsedDocument = (markup, type, url, parser) => {
         markup = markup.toWellFormed();
         let id;
-        if (parser) [id, parser.run] = host.parseFrameMarkup(markup, url, parser.inheritedFrom, parser.scripting);
+        if (parser) [id, parser.run, parser.initialLoadFired] = host.parseFrameMarkup(markup, url, parser.container, parser.scripting);
         else id = host.parseDocument(markup, url, type === 'text/html', false);
         return initDocument(Object.create(Document.prototype), type, id);
     };
@@ -5421,6 +5421,11 @@
             host.inlineHandlerSource(frame[ID], 'onload') == null) return;
         dispatchOnTarget(frame[ID], new Event('load', {__proto__: null, __trusted: true}));
     };
+    const fireParserFrameLoad = host.fireFrameLoad;
+    host.parserBlankFrame = id => {
+        const el = cachedNode(id);
+        if (el || capturesLoad || host.hasAttr(id, 'onload')) fireParserFrameLoad(el ?? wrapNode(id));
+    };
     function updateHandler(element, name, source, checkPolicy) {
         const values = handlerValues.get(name);
         if (!values) return;
@@ -5448,7 +5453,12 @@
 
     const addHandler = EventTarget.prototype.addEventListener;
     const removeHandler = EventTarget.prototype.removeEventListener;
+    let observedFrameLoadHandler = false;
     function setHandlerValue(values, target, prop, value) {
+        if (prop === 'onload' && value != null && !observedFrameLoadHandler && target instanceof HTMLIFrameElement) {
+            host.observeFrameLoadHandler();
+            observedFrameLoadHandler = true;
+        }
         values.set(target, value);
         if (prop === 'onload' || prop === 'onresize') {
             const frame = frameForWindow(target);

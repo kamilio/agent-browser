@@ -5853,10 +5853,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         // Nested browsing contexts need the written document's realm and policy container.
         if (host.writtenDocuments.has(owner)) return null;
         if (!iframeEl.isConnected || (owner !== document && (!owner?.defaultView || owner instanceof XMLDocument))) return null;
-        const sandbox = iframeEl.getAttribute('sandbox')?.split(/\s+/);
+        const sandbox = host.frameSandbox(rangeNodeId(iframeEl))?.toLowerCase().split(/[ \t\r\n\f]+/);
         if (sandbox && !sandbox.includes('allow-same-origin')) return null;
         const srcdoc = iframeEl.getAttribute('srcdoc');
-        const rawSrc = srcdoc !== null ? 'about:srcdoc' : iframeEl.getAttribute('src') || 'about:blank';
+        const rawSrc = srcdoc !== null ? 'about:srcdoc' : iframeEl.getAttribute('src')?.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '') || 'about:blank';
         let resolvedUrl;
         if (rawSrc === 'about:blank' || rawSrc.startsWith('about:')) {
             resolvedUrl = rawSrc;
@@ -5978,7 +5978,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         const scriptsAllowed = (!sandbox || sandbox.includes('allow-scripts')) &&
             (owner === document || streamOf(owner)?.scripting === true);
-        const parser = {run: null, scripting: scriptsAllowed, headers: responseHeaders, inheritedFrom: about ? rangeNodeId(owner) : undefined};
+        const parser = {run: null, scripting: scriptsAllowed, headers: responseHeaders, container: about ? rangeNodeId(iframeEl) : undefined};
         const frameDoc = responseSource === undefined
             ? host.parsedDocument(htmlText, 'text/html', responseUrl, parser)
             : host.responseDocument(responseSource, 'text/html', responseUrl, charset, owner.characterSet, parser);
@@ -6020,7 +6020,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         host.streamFrames.set(frameDoc, streamFrame);
         commit(state);
         try {
-            if (parser.run && iframeEl._frameState === state) parser.run(frameWin, host.fireFrameScript);
+            if (parser.run && iframeEl._frameState === state) parser.run(frameWin, host.fireFrameScript, host.parserBlankFrame);
         } finally {
             streamFrame.parsing = false;
         }
@@ -6037,7 +6037,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             globalThis.__iframeFocusedElement = autoEl;
         }
         if (initialBlank && iframeEl._frameState === state) fireFrameLoad(iframeEl);
-        else queueLoad(state);
+        else if (!parser.initialLoadFired) queueLoad(state);
         return state;
     };
     globalThis.__loadAllConnectedIframes = function() {

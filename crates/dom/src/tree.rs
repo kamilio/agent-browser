@@ -324,6 +324,25 @@ impl DocumentNode {
             .map(|i| self.attributes[i].1.as_str())
     }
 
+    pub fn is_initial_blank_iframe(&self) -> bool {
+        if self.tag_name != "iframe"
+            || !self.is_html_element()
+            || self.input_attribute("srcdoc").is_some()
+        {
+            return false;
+        }
+        let src = self
+            .input_attribute("src")
+            .unwrap_or("")
+            .trim_matches(|c: char| c <= ' ');
+        src.is_empty()
+            || src.split(['?', '#']).next().is_some_and(|url| {
+                url.get(..6)
+                    .is_some_and(|scheme| scheme.eq_ignore_ascii_case("about:"))
+                    && url.get(6..) == Some("blank")
+            })
+    }
+
     /// An HTML link that requests a persistent or preferred stylesheet.
     pub fn stylesheet_href(&self) -> Option<&str> {
         if self.tag_name != "link" || !self.is_html_element() {

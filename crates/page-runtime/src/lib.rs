@@ -440,10 +440,17 @@ impl PageRuntime {
         enum ParserStep {
             Policy(String),
             Stylesheet(NodeId),
+            BlankFrame(NodeId),
         }
         let style_deadline = Instant::now() + timeout.min(Duration::from_millis(900));
         let apply_step = |page: &mut Self, step| -> Result<(), RuntimeError> {
             match step {
+                ParserStep::BlankFrame(id) => {
+                    if page.with_dom_mut(|dom| dom.prepare_parser_blank(id))?? {
+                        page.dispatch_event(EventTargetId::Node(id), "load", false, false, timeout)?;
+                    }
+                    Ok(())
+                }
                 ParserStep::Policy(value) => page.update_csp(|csp| csp.add_policy(&value)),
                 ParserStep::Stylesheet(id) => page.with_dom_mut(|dom| {
                     dom.load_linked_style(
@@ -480,6 +487,10 @@ impl PageRuntime {
                                 ParserStep::Policy(content.to_owned()),
                             ));
                         }
+                        continue;
+                    }
+                    if node.tag_name == "iframe" {
+                        steps.push_back((sync_list.len(), ParserStep::BlankFrame(id)));
                         continue;
                     }
                     if node.tag_name == "link" {

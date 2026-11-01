@@ -698,7 +698,7 @@ pub fn parse_html_document_with_scripts(
     Ok((tree, scripts))
 }
 
-/// Collect script completions, stylesheet links and head CSP directives at their parser positions.
+/// Collect scripts, stylesheet links, initial blank iframes and head CSP directives at their parser positions.
 pub fn parse_html_document_with_policy_steps(
     source: &str,
     url: &str,
@@ -821,6 +821,7 @@ struct Checkpoint {
     line: usize,
     column: usize,
     pos: usize,
+    text_tag: Option<String>,
 }
 
 /// Continues parsing into the same document after each blocking script.
@@ -887,7 +888,7 @@ impl DocumentTree {
 }
 
 impl FrameParser {
-    /// Return a completed script, stylesheet link or head CSP directive, stopping before the next token.
+    /// Return the next script, stylesheet, initial blank iframe or CSP checkpoint.
     pub fn advance(&mut self, tree: &mut DocumentTree) -> Result<Option<NodeId>, DomError> {
         if let Some(id) = self.first.take() {
             return Ok(Some(id));
@@ -951,6 +952,7 @@ fn build_tree(
         mut line,
         mut column,
         pos,
+        text_tag,
     } = saved.unwrap_or_else(|| Checkpoint {
         tag_names: {
             let mut names = Vec::with_capacity(8);
@@ -1087,6 +1089,7 @@ fn build_tree(
     ] = [0, 1, 2, 3, 4];
 
     tokens.pos = pos;
+    tokens.text_tag = text_tag;
     let mut ignore_next_lf = false;
     loop {
         // Plain matching end tags only pop the open element. Read the name in
@@ -1689,6 +1692,7 @@ fn build_tree(
                             || !attributes.iter().any(|(name, _)| name == "form"))
                 });
                 let is_script = adjusted_tag == "script";
+                let iframe = collect_csp && element_ns == ParserNamespace::Html && adjusted_tag == "iframe" && templates.is_empty();
                 let style_link = collect_csp && adjusted_tag == "link" && templates.is_empty();
                 let policy_meta =
                     collect_csp && element_ns == ParserNamespace::Html && adjusted_tag == "meta";
@@ -1767,6 +1771,9 @@ fn build_tree(
                     }
                 }
                 insert_parser_element(tree, parent_id, el_id, before_id)?;
+                if iframe && tree.get(el_id)?.is_initial_blank_iframe() {
+                    step = Some(el_id);
+                }
                 if style_link && tree.get(el_id)?.stylesheet_href().is_some() {
                     step = Some(el_id);
                 }
@@ -1965,6 +1972,7 @@ fn build_tree(
                         line,
                         column,
                         pos: tokens.pos,
+                        text_tag: tokens.text_tag,
                     });
                     return Ok(Some(id));
                 }

@@ -1411,3 +1411,54 @@ fn child_viewport_media_notifications_precede_animation_and_skip_obsolete_window
     page.advance_timers(Duration::from_millis(32), TIMEOUT).unwrap();
     page.evaluate("if (order.length !== 4) throw Error(order)", "obsolete.js", TIMEOUT).unwrap();
 }
+
+#[test]
+fn parser_blank_load_precedes_later_scripts_and_preserves_raw_fallback_in_frames() {
+    let mut page = page(
+        r#"<script>
+        const events = [];
+        document.addEventListener('load', e => {
+            if (e.target.tagName === 'IFRAME') events.push('capture:' + e.target.id);
+        }, true);
+    </script><iframe id=blank src="about:blank#here" onload="events.push(this.contentWindow.location.href)"></iframe>
+    <script>events.push('script'); blank.onload = () => events.push('late');</script>"#,
+    );
+    page.evaluate(r#"
+        if (events.join() !== 'capture:blank,about:blank#here,script') throw Error(events);
+        const outer = document.createElement('iframe');
+        outer.srcdoc = '<script>const trace=[];<\/script><iframe onload="trace.push(this.contentDocument.URL)">' +
+            '<script>trace.push("fallback ran")<\/script></iframe><script>trace.push("after");window.result=trace.join()<\/script>';
+        document.body.append(outer);
+        if (outer.contentWindow.result !== 'about:blank,after') throw Error(outer.contentWindow.result);
+    "#, "parser-load.js", TIMEOUT).unwrap();
+    page.advance_timers(Duration::from_millis(16), TIMEOUT).unwrap();
+    page.evaluate("if (events.includes('late')) throw Error('duplicate blank load')", "late-load.js", TIMEOUT).unwrap();
+}
+
+#[test]
+fn unread_parser_blank_keeps_its_creation_environment_until_navigation() {
+    let mut page = page(
+        r#"<base href="/first/"><iframe id=blank></iframe>
+        <iframe id=opaque sandbox></iframe><script>
+        document.querySelector('base').setAttribute('href', '/second/');
+        opaque.removeAttribute('sandbox');
+        </script><iframe id=late></iframe>"#,
+    );
+    page.set_csp_header("script-src 'self'").unwrap();
+    page.evaluate(r#"
+        if (opaque.contentDocument !== null) throw Error('sandbox removal changed the initial origin');
+        const reinserted = opaque;
+        reinserted.remove();
+        document.body.append(reinserted);
+        if (reinserted.contentDocument?.baseURI !== 'https://frames.test/second/')
+            throw Error('reinsertion kept the discarded sandbox or base');
+        if (blank.contentDocument.baseURI !== 'https://frames.test/first/' ||
+            late.contentDocument.baseURI !== 'https://frames.test/second/') throw Error('incorrect initial base');
+        if (blank.contentWindow.Function('return 7')() !== 7) throw Error('policy was inherited at first read');
+        blank.srcdoc = '<b>fresh</b>';
+        let blocked = false;
+        try { blank.contentWindow.Function('return 1')(); } catch (e) { blocked = e.name === 'EvalError'; }
+        if (!blocked || blank.contentDocument.baseURI !== 'https://frames.test/second/')
+            throw Error('replacement reused the old environment');
+    "#, "parser-policy.js", TIMEOUT).unwrap();
+}
