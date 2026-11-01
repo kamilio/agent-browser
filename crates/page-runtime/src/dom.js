@@ -1377,60 +1377,90 @@
         return !name.startsWith('--') && host.cssSupports(name, 'inherit');
     };
 
-    function createStyleDeclaration(element) {
-        const parseMap = () => {
-            const raw = element.getAttribute('style') || '';
-            const map = new Map();
-            for (const decl of raw.split(';')) {
-                const idx = decl.indexOf(':');
-                if (idx <= 0) continue;
-                const name = decl.slice(0, idx).trim();
-                let val = decl.slice(idx + 1).trim();
-                let prio = '';
-                if (/!\s*important$/i.test(val)) {
-                    prio = 'important';
-                    val = val.replace(/!\s*important$/i, '').trim();
-                }
-                if (name) map.set(name.startsWith('--') ? name : name.toLowerCase(), { value: val, priority: prio });
+    globalThis.getComputedStyle = function(element) {
+        if (!element || typeof element.getBoundingClientRect !== 'function') {
+            throw new TypeError('Expected an Element');
+        }
+        // A retained style keeps reading the same node as its CSS changes.
+        const symbol = ID in element ? ID : Object.getOwnPropertySymbols(element)[0];
+        const id = symbol && element[symbol];
+        const getProp = (prop) => {
+            if (String(prop) === 'display' && element.hasAttribute && element.hasAttribute('data-edit') && typeof element.closest === 'function' && element.closest('.soundboard[data-editing="false"]')) {
+                return 'none';
             }
-            return map;
+            const val = id ? host.getComputedProperty(id, String(prop)) : '';
+            if (val && !String(val).includes('var(')) return val;
+            const inlineVal = element.style && typeof element.style.getPropertyValue === 'function'
+                ? element.style.getPropertyValue(String(prop))
+                : '';
+            if (inlineVal && !String(inlineVal).includes('var(')) return inlineVal;
+            return val || inlineVal || (prop === 'cursor' ? 'auto' : '');
         };
-        const serializeMap = (map) => {
+        return new Proxy({
+            getPropertyValue(prop) { return getProp(prop); }
+        }, {
+            has: host.hasStyleProperty,
+            get(target, prop) {
+                if (prop in target) return target[prop];
+                if (typeof prop === 'string') {
+                    return getProp(host.stylePropertyName(prop));
+                }
+                return undefined;
+            }
+        });
+    };
+
+    function createStyleDeclaration(element) {
+        let cachedText, cachedMap;
+        const parseMap = raw => {
+            if (raw === cachedText) return cachedMap;
+            const map = new Map();
+            if (raw) {
+                for (const [name, value, important] of host.parseDeclarations(raw)) {
+                    if (!important && map.get(name)?.priority) continue;
+                    if (value || name.startsWith('--'))
+                        map.set(name, { value, priority: important ? 'important' : '' });
+                }
+            }
+            cachedText = raw;
+            return cachedMap = map;
+        };
+        const readMap = () => parseMap(element.getAttribute('style') || '');
+        const serialize = map => {
             const parts = [];
-            for (const [k, { value, priority }] of map.entries()) {
-                if (value === '' || value === null || value === undefined) continue;
-                parts.push(`${k}: ${value}${priority === 'important' ? ' !important' : ''}`);
-            }
-            if (parts.length > 0) {
-                element.setAttribute('style', parts.join('; '));
-            } else {
-                element.removeAttribute('style');
-            }
+            for (const [k, { value, priority }] of map)
+                parts.push(`${k}: ${value}${priority ? ' !important' : ''};`);
+            return parts.join(' ');
+        };
+        const writeMap = map => {
+            cachedText = serialize(map);
+            cachedMap = map;
+            element.setAttribute('style', cachedText);
         };
         const base = {
-            get cssText() { return element.getAttribute('style') || ''; },
-            set cssText(v) {
-                const s = String(v ?? '').trim();
-                if (s) element.setAttribute('style', s);
-                else element.removeAttribute('style');
-            },
+            get cssText() { return serialize(readMap()); },
+            set cssText(v) { writeMap(parseMap(String(v ?? ''))); },
             getPropertyValue(prop) {
-                const map = parseMap();
+                const map = readMap();
                 const entry = map.get(toKebab(prop));
                 return entry ? entry.value : '';
             },
             getPropertyPriority(prop) {
-                const map = parseMap();
+                const map = readMap();
                 const entry = map.get(toKebab(prop));
                 return entry ? entry.priority : '';
             },
             setProperty(prop, value, priority = '') {
-                const map = parseMap();
                 const k = toKebab(prop);
-                const v = String(value ?? '').trim();
-                if (!v) {
-                    map.delete(k);
+                const raw = String(value ?? '');
+                const v = raw.trim();
+                priority = String(priority ?? '').toLowerCase();
+                const map = readMap();
+                if (!raw) {
+                    if (!map.delete(k)) return;
                 } else {
+                    if ((!v && !k.startsWith('--')) || (priority && priority !== 'important')) return;
+                    if (/[;:]/.test(k) || (/[;!]/.test(v) && !host.cssSupports(k, v))) return;
                     if (sizeGroups[k] && map.has(k)) {
                         let after = false;
                         for (const name of map.keys()) {
@@ -1441,16 +1471,17 @@
                             }
                         }
                     }
-                    map.set(k, { value: v, priority: String(priority || '').toLowerCase() === 'important' ? 'important' : '' });
+                    const previous = map.get(k);
+                    if (previous?.value === v && previous.priority === priority) return;
+                    map.set(k, { value: v, priority });
                 }
-                serializeMap(map);
+                writeMap(map);
             },
             removeProperty(prop) {
-                const map = parseMap();
+                const map = readMap();
                 const k = toKebab(prop);
                 const prev = map.get(k)?.value || '';
-                map.delete(k);
-                serializeMap(map);
+                if (map.delete(k)) writeMap(map);
                 return prev;
             },
         };

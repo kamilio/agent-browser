@@ -2634,6 +2634,15 @@ pub fn install_dom_bindings<'js>(
         )?,
     )?;
     host.set(
+        "parseDeclarations",
+        Function::new(ctx.clone(), |css: String| {
+            agent_browser_layout::style::parse_declarations(&css)
+                .into_iter()
+                .map(rquickjs::convert::List)
+                .collect::<Vec<_>>()
+        })?,
+    )?;
+    host.set(
         "serializeDeclarationBlock",
         Function::new(ctx.clone(), |css: String| {
             agent_browser_layout::style::serialize_declaration_block(&css)

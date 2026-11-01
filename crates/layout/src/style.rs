@@ -1156,32 +1156,22 @@ fn strip_css_comments(css: &str) -> std::borrow::Cow<'_, str> {
 }
 
 pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
+    let decl_text = strip_css_comments(decl_text);
     let mut out = Vec::new();
-    let mut quote = None;
-    let mut depth = 0usize;
-    let mut escaped = false;
-    for item in decl_text.split(|c| {
-        if escaped {
-            escaped = false;
-        } else if c == '\\' {
-            escaped = true;
-        } else if let Some(end) = quote {
-            if c == end {
-                quote = None;
-            }
-        } else {
-            match c {
-                '\'' | '"' => quote = Some(c),
-                '(' | '[' | '{' => depth += 1,
-                ')' | ']' | '}' => depth = depth.saturating_sub(1),
-                ';' if depth == 0 => return true,
-                _ => (),
-            }
+    let mut start = 0;
+    let mut append = |end, important: Option<usize>| {
+        let begin = start;
+        start = end + 1;
+        if let Some(b) = important
+            && !decl_text[b + 1..end]
+                .trim()
+                .eq_ignore_ascii_case("important")
+        {
+            return;
         }
-        false
-    }) {
-        let Some((name, raw_val)) = item.split_once(':') else {
-            continue;
+        let Some((name, raw_val)) = decl_text[begin..important.unwrap_or(end)].split_once(':')
+        else {
+            return;
         };
         let raw_prop = name.trim();
         let prop = if raw_prop.starts_with("--") {
@@ -1189,17 +1179,37 @@ pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
         } else {
             raw_prop.to_ascii_lowercase()
         };
-        if prop.is_empty() {
-            continue;
+        if !prop.is_empty() {
+            out.push((prop, raw_val.trim().to_owned(), important.is_some()));
         }
-        let val_trimmed = raw_val.trim();
-        let (val, important) = if let Some(stripped) = val_trimmed.strip_suffix("!important") {
-            (stripped.trim().to_owned(), true)
+    };
+    let mut quote = None;
+    let mut depth = 0usize;
+    let mut escaped = false;
+    let mut bang = None;
+    for (i, byte) in decl_text.bytes().enumerate() {
+        if escaped {
+            escaped = false;
+        } else if byte == b'\\' {
+            escaped = true;
+        } else if let Some(end) = quote {
+            if byte == end {
+                quote = None;
+            }
         } else {
-            (val_trimmed.to_owned(), false)
-        };
-        out.push((prop, val, important));
+            match byte {
+                b'\'' | b'"' => quote = Some(byte),
+                b'(' | b'[' | b'{' => depth += 1,
+                b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+                b'!' if depth == 0 => {
+                    bang.get_or_insert(i);
+                }
+                b';' if depth == 0 => append(i, bang.take()),
+                _ => (),
+            }
+        }
     }
+    append(decl_text.len(), bang);
     out
 }
 

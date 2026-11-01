@@ -76,3 +76,42 @@ fn nested_rule_edits_change_layout_without_changing_style_text() {
     )
     .unwrap();
 }
+
+#[test]
+fn declaration_edits_preserve_tokens_and_notify_only_for_actual_property_changes() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<style>div { --label: 'a;b'; }</style><div></div>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    page.evaluate(r#"
+        const div = document.querySelector('div'), style = div.style;
+        const obs = new MutationObserver(() => {});
+        obs.observe(div, {attributes: true, attributeOldValue: true});
+        div.setAttribute('style', '--label:"a;b"; /* x;y */ color:red ! IMPORTANT; color:green');
+        obs.takeRecords();
+        if (style.color !== 'red' || style.getPropertyPriority('color') !== 'important' ||
+            style.getPropertyValue('--label') !== '"a;b"') throw Error('did not parse attribute');
+        style.setProperty('color', 'red', 'important');
+        style.setProperty('color', 'blue', 'invalid');
+        style.removeProperty('width');
+        if (obs.takeRecords().length) throw Error('notified without changing a declaration');
+        style.setProperty('color', 'red');
+        if (obs.takeRecords().length !== 1 || style.getPropertyPriority('color')) throw Error('priority edit lost');
+        style.cssText = style.cssText;
+        if (obs.takeRecords().length !== 1) throw Error('missing cssText notification');
+        div.setAttribute('style', 'left:20px');
+        style.removeProperty('left');
+        if (div.getAttribute('style') !== '') throw Error('stale declarations or missing attribute');
+        const rule = document.styleSheets[0].cssRules[0], live = getComputedStyle(div);
+        rule.style.color = 'blue';
+        if (rule.style.getPropertyValue('--label') !== "'a;b'" ||
+            live.color !== 'rgb(0, 0, 255)') throw Error('stylesheet edit lost tokens');
+    "#, "declarations.js", Duration::from_secs(2)).unwrap();
+}

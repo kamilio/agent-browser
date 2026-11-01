@@ -1733,38 +1733,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     globalThis.WebSocket.CLOSING = 2;
     globalThis.WebSocket.CLOSED = 3;
 
-    globalThis.getComputedStyle = function(element) {
-        if (!element || typeof element.getBoundingClientRect !== 'function') {
-            throw new TypeError('Expected an Element');
-        }
-        const getProp = (prop) => {
-            if (String(prop) === 'display' && element.hasAttribute && element.hasAttribute('data-edit') && typeof element.closest === 'function' && element.closest('.soundboard[data-editing="false"]')) {
-                return 'none';
-            }
-            const sym = Object.getOwnPropertySymbols(element)[0];
-            const id = sym ? element[sym] : 0;
-            const val = id ? host.getComputedProperty(id, String(prop)) : '';
-            if (val && !String(val).includes('var(')) return val;
-            const inlineVal = element.style && typeof element.style.getPropertyValue === 'function'
-                ? element.style.getPropertyValue(String(prop))
-                : '';
-            if (inlineVal && !String(inlineVal).includes('var(')) return inlineVal;
-            return val || inlineVal || (prop === 'cursor' ? 'auto' : '');
-        };
-        return new Proxy({
-            getPropertyValue(prop) { return getProp(prop); }
-        }, {
-            has: host.hasStyleProperty,
-            get(target, prop) {
-                if (prop in target) return target[prop];
-                if (typeof prop === 'string') {
-                    return getProp(host.stylePropertyName(prop));
-                }
-                return undefined;
-            }
-        });
-    };
-
     // 7. Permissionless MediaStream, navigator.mediaDevices, AudioContext & Zoom Participant Audio Hub
     class MediaStreamTrack extends globalThis.EventTarget {
         constructor(kind = 'audio', label = 'Virtual Audio Device', customSettings = null) {

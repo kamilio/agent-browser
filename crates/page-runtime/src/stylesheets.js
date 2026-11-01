@@ -137,7 +137,6 @@
             return s.style ??= host.createStyleDeclaration({
                 getAttribute: () => s.body,
                 setAttribute: (_, v) => updateField(this, 'body', v),
-                removeAttribute: () => updateField(this, 'body', ''),
             });
         }
     }
