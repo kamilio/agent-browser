@@ -106,6 +106,15 @@
   to 577 ms. In 31 paired runs, 6,000 post-registration markup replacements
   held at 29 ms and synthetic Zoom PCM at 26 ms. All 66 offline Zoom media
   checks passed; reference Chrome still aborts on about:blank. Keep off main.
+  On prototype `ad5b350`, autonomous createElement passes 36/36 (was 11/36)
+  and namespace prefix timing passes 3/3 (was 1/3 and aborted). Document clones
+  pass all 31 base URL, doctype and XML checks; general node cloning passes 135/135.
+  Across 27 selected WPT pages, 689/703 reported assertions pass (629 before);
+  the parser construction page still aborts before reporting assertions. Parser
+  attribute timing, scoped registries and declarative shadow roots remain open.
+  In 31 paired runs, 5,000 registered creations improved by 2 ms (median paired
+  difference); ordinary creation, element cloning, markup replacement and Zoom PCM
+  held steady. All 66 offline Zoom media checks passed; live media remains unverified.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
