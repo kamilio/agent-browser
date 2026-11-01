@@ -3943,6 +3943,20 @@
 
     class Document extends Node {
         constructor() { super(); initDocument(this, 'application/xml'); }
+        append(...nodes) {
+            if (this !== docObj && !secondaryTypes.has(this)) throw new TypeError('Expected a Document');
+            if (!nodes.length) return;
+            // Convert every argument before moving any of the caller's nodes.
+            for (let i = 0; i < nodes.length; i++)
+                if (!(nodes[i] instanceof Node)) nodes[i] = `${nodes[i]}`;
+            const fragment = nodes.length > 1 ? owned(this, new DocumentFragment()) : null;
+            for (let i = 0; i < nodes.length; i++) {
+                const node = typeof nodes[i] === 'string' ? owned(this, new Text(nodes[i])) : nodes[i];
+                if (attrData.has(node)) throw new DOMException('Cannot insert an Attr', 'HierarchyRequestError');
+                insertNode(fragment ?? this, node, host.append, null);
+            }
+            if (fragment) insertNode(this, fragment, host.append, null);
+        }
         open() {
             checkStreamDocument(this);
             if (arguments.length > 2) {
@@ -5731,6 +5745,7 @@
         }
     };
     globalThis.DOMImplementation = DOMImplementation;
+    Object.defineProperty(Document.prototype, 'append', {enumerable:true});
     Object.defineProperty(Document.prototype, 'createNodeIterator', {enumerable:true});
     Object.defineProperty(Document.prototype, 'createTreeWalker', {enumerable:true});
     globalThis.Document = Document;

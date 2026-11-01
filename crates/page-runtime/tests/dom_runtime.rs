@@ -16,6 +16,29 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn document_append_converts_before_moving_and_validates_the_whole_fragment() {
+    let mut page =
+        PageRuntime::from_html(default_limits(), "<body></body>", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const doc = new Document(), root = doc.createElement('root');
+        const comment = document.createComment('before');
+        document.body.appendChild(comment);
+        const error = {};
+        try { doc.append(comment, {toString() { throw error; }}); throw Error('accepted'); }
+        catch (e) { if (e !== error || comment.parentNode !== document.body) throw e; }
+        doc.append(comment, root);
+        if (doc.firstChild !== comment || doc.documentElement !== root || comment.ownerDocument !== doc)
+            throw Error('ordered adoption');
+        const extra = document.createElement('extra'), after = doc.createComment('after');
+        try { doc.append(after, extra); throw Error('accepted two roots'); }
+        catch (e) { if (e.name !== 'HierarchyRequestError') throw e; }
+        if (doc.lastChild !== root || after.parentNode !== extra.parentNode ||
+            after.parentNode.nodeType !== 11 || extra.ownerDocument !== doc)
+            throw Error('failed insertion changed the document or lost the temporary fragment');
+    "#).unwrap();
+}
+
+#[test]
 fn label_targets_follow_tree_scope_and_exact_dom_strings() {
     let mut page = PageRuntime::from_html(
         default_limits(),
