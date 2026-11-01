@@ -586,6 +586,8 @@
             if (targetId === undefined) {
                 st.target = selfObj;
                 const listeners = selfObj[JS_LISTENERS];
+                if (st.type === 'error' && (frameWindows.has(selfObj) || workerErrors.has(selfObj)))
+                    return dispatchGlobalError(selfObj, listeners, event, st);
                 let list = listeners?.get(st.type);
                 if (!list?.length) {
                     st.stopped = st.immediate = false;
@@ -660,6 +662,11 @@
         return event;
     };
 
+    function globalErrorHandlerCanceled(target, handler, event) {
+        return event instanceof ErrorEvent
+            ? handler.call(target, event.message, event.filename, event.lineno, event.colno, event.error) === true
+            : handler.call(target, event) === false;
+    }
     function dispatchGlobalError(target, listeners, event, st) {
         st.currentTarget = target;
         st.path = [target];
@@ -671,8 +678,7 @@
                 const handler = target.onerror;
                 if (typeof handler === 'function') {
                     try {
-                        if (handler.call(target, event.message, event.filename, event.lineno, event.colno, event.error) === true)
-                            event.preventDefault();
+                        if (globalErrorHandlerCanceled(target, handler, event)) event.preventDefault();
                     } catch (err) { reportListenerError(err, undefined, false, frameWindows.get(target) ?? workerErrors.get(target)); }
                 }
                 if (listeners && !st.immediate) invokeJsListeners(target, listeners.get(st.type), event, st, false);
@@ -781,8 +787,10 @@
         if (!capture) {
             const handler = win['on' + st.type];
             if (typeof handler === 'function') {
-                try { if (handler.call(win, event) === false) event.preventDefault(); }
-                catch (error) { reportListenerError(error); }
+                try {
+                    if (st.type === 'error' ? globalErrorHandlerCanceled(win, handler, event) : handler.call(win, event) === false)
+                        event.preventDefault();
+                } catch (error) { reportListenerError(error); }
             }
         }
         const listeners = win[JS_LISTENERS];
@@ -822,11 +830,9 @@
                     const inlineFn = dispatchHandler(currentTargetObj, st.type);
                     if (typeof inlineFn === 'function') {
                         try {
-                            const windowError = stepTargetId === 0 && st.type === 'error' && event instanceof ErrorEvent;
-                            const ret = windowError
-                                ? inlineFn.call(currentTargetObj, event.message, event.filename, event.lineno, event.colno, event.error)
-                                : inlineFn.call(currentTargetObj, event);
-                            if (windowError ? ret === true : ret === false) event.preventDefault();
+                            if (stepTargetId === 0 && st.type === 'error'
+                                ? globalErrorHandlerCanceled(currentTargetObj, inlineFn, event)
+                                : inlineFn.call(currentTargetObj, event) === false) event.preventDefault();
                         } catch (err) {
                             if (err && err.__cdpSuspendForDialog) {
                                 err.target = currentTargetObj;

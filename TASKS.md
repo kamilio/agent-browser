@@ -15,6 +15,18 @@
 
 ## Current status
 
+- Child windows and worker globals call `onerror` with five arguments for an
+  `ErrorEvent`; returning true cancels it. An ordinary error event passes one
+  argument. With explicit iframe lookup, the frameset probes pass 3/3
+  assertions (1/3 before); 21 neighboring upstream assertions still pass.
+  Zoom captured both cameras and 3.99/4.00 s inbound/outbound with no gaps,
+  verified departure and exited both browsers.
+- Local branch `wpt/window-named-properties` passes 99/105 reported assertions
+  on 22 window-naming, prototype and frameset pages (40/100 on 20 pages before).
+  Six assertions need child-realm built-ins; two other fixtures need wptserve.
+  Keep it off main: a million missing-property reads rose from 29 to 37 ms,
+  and creating and removing 500 frames rose from 12 to 13 ms.
+
 - Parser-created classic scripts honor registered HTTP responses before cached
   source. At WPT `b05966edb580`, the offline runner passes both script status
   assertions (404 and 503). Replaying wptserve’s missing-file 404 passes all

@@ -93,6 +93,13 @@ fn worker_reports_are_local_unless_the_error_is_unhandled() {
         const seen = [], forwarded = [];
         window.onerror = () => { seen.push('wrong window'); };
         const worker = new Worker(URL.createObjectURL(new Blob([`
+            self.onerror = function(...args) {
+                self.postMessage([this === self, args.length, args[4]]);
+                return true;
+            };
+            const canceled = !self.dispatchEvent(new ErrorEvent('error', {error:'synthetic', cancelable:true}));
+            self.postMessage([canceled]);
+            self.onerror = null;
             self.addEventListener('error', e => {
                 self.postMessage([e.error, e.target === self, e.isTrusted]);
                 if (e.error === 'handled') e.preventDefault();
@@ -105,7 +112,34 @@ fn worker_reports_are_local_unless_the_error_is_unhandled() {
     "#, "worker-report.js", timeout).unwrap();
     page.advance_timers(Duration::from_millis(50), timeout).unwrap();
     page.evaluate(r#"
-        if (seen.join() !== 'handled,true,true,unhandled,true,true' ||
+        if (seen.join() !== 'true,5,synthetic,true,handled,true,true,unhandled,true,true' ||
             forwarded.join() !== 'unhandled,,true') throw Error(JSON.stringify({seen,forwarded}));
     "#, "check.js", timeout).unwrap();
+}
+
+#[test]
+fn child_window_error_handlers_distinguish_error_events_from_ordinary_events() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 24 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<iframe srcdoc='<frameset></frameset>'></iframe>", "https://events.example/", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const win = document.querySelector("iframe").contentWindow;
+        const frameset = win.document.querySelector("frameset"), reason = {}, seen = [];
+        frameset.onerror = function(...args) { seen.push([this, ...args]); return true; };
+        for (const target of [win, frameset]) {
+            const event = new ErrorEvent("error", {message:"child", filename:"f", lineno:1, colno:2,
+                error:reason, bubbles:true, cancelable:true});
+            if (target.dispatchEvent(event)) throw Error("ErrorEvent was not canceled");
+            const [receiver,message,file,line,column,value] = seen.pop();
+            if (receiver !== win || message !== "child" || file !== "f" || line !== 1 ||
+                column !== 2 || value !== reason) throw Error("wrong ErrorEvent arguments");
+            const ordinary = new Event("error", {bubbles:true, cancelable:true});
+            if (!target.dispatchEvent(ordinary)) throw Error("ordinary Event was canceled");
+            const args = seen.pop();
+            if (args.length !== 2 || args[0] !== win || args[1] !== ordinary)
+                throw Error("wrong Event arguments");
+        }
+    "#, "child-errors.js", timeout).unwrap();
 }
