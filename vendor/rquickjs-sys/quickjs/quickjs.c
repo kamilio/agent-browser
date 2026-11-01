@@ -53800,6 +53800,8 @@ static uint32_t map_hash_key(JSContext *ctx, JSValueConst key)
     hash_float64:
         u.d = d;
         h = (u.u32[0] ^ u.u32[1]) * 3163;
+        /* Small integer doubles carry their significant bits in the high word. */
+        h ^= h >> 16;
         tag = JS_TAG_FLOAT64;
         break;
     default:
