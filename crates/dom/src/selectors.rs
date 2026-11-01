@@ -99,6 +99,7 @@ pub enum SimpleSelector {
     Type(String),
     Id(String),
     Class(String),
+    ClassPrefix(String),
     Attribute {
         any_namespace: bool,
         name: String,
@@ -161,6 +162,7 @@ impl CompoundSelector {
                 SimpleSelector::Type(_) => [0, 0, 1],
                 SimpleSelector::Id(_) => [1, 0, 0],
                 SimpleSelector::Class(_)
+                | SimpleSelector::ClassPrefix(_)
                 | SimpleSelector::Attribute { .. }
                 | SimpleSelector::Pseudo(_)
                 | SimpleSelector::Lang(_) => [0, 1, 0],
@@ -446,7 +448,12 @@ impl<'a> SelectorParser<'a> {
                     self.next_char();
                     let class = self.parse_identifier()?;
                     self.bump_component()?;
-                    simples.push(SimpleSelector::Class(class));
+                    if class.ends_with('-') && self.peek() == Some('*') {
+                        self.pos += 1;
+                        simples.push(SimpleSelector::ClassPrefix(class));
+                    } else {
+                        simples.push(SimpleSelector::Class(class));
+                    }
                 }
                 Some('[') => {
                     let attr = self.parse_attribute()?;
@@ -1037,13 +1044,17 @@ impl DocumentQueries {
     }
 }
 
-fn matches_complex(
+pub fn matches_complex(
     tree: &DocumentTree,
     element: NodeId,
     scope_root: NodeId,
     complex: &ComplexSelector,
 ) -> bool {
-    matches_complex_at(tree, element, scope_root, complex, complex.parts.len() - 1)
+    complex
+        .parts
+        .len()
+        .checked_sub(1)
+        .is_some_and(|last| matches_complex_at(tree, element, scope_root, complex, last))
 }
 
 fn matches_complex_at(
@@ -1132,16 +1143,29 @@ fn matches_simple(
             }
         }
         SimpleSelector::Id(id) => node.attribute_index_ns(None, "id").is_some_and(|index| {
-            node.attributes[index].1 == *id
+            str_eq(&node.attributes[index].1, id, tree.mode() == crate::tree::DocumentMode::Quirks)
                 && tree.attribute_unpaired_units(element, index).is_none()
         }),
-        SimpleSelector::Class(class) => {
-            let Some(attr) = node.get_attribute("class") else {
+        SimpleSelector::Class(class) | SimpleSelector::ClassPrefix(class) => {
+            let Some(attr) = node.input_attribute("class") else {
                 return false;
             };
             let quirks = tree.mode() == crate::tree::DocumentMode::Quirks;
             attr.split_ascii_whitespace().any(|tok| {
-                if quirks {
+                if matches!(simple, SimpleSelector::ClassPrefix(_)) {
+                    let Some(head) = tok.get(..class.len()) else {
+                        return false;
+                    };
+                    tok.as_bytes()
+                        .get(class.len())
+                        .is_some_and(|&next| next != b'-')
+                        && if quirks {
+                            !class.bytes().any(|b| b.is_ascii_uppercase())
+                                && head.eq_ignore_ascii_case(class)
+                        } else {
+                            head == class
+                        }
+                } else if quirks {
                     tok.eq_ignore_ascii_case(class)
                 } else {
                     tok == class

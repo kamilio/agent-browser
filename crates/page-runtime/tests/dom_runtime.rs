@@ -469,6 +469,30 @@ fn replace_children_preserves_the_destination_on_failure_and_owns_its_temporary_
 }
 
 #[test]
+fn stylesheet_index_uses_the_subject_selector_and_rechecks_mutations() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        r##"
+        <!doctype html><style>
+        .tile[data-key="#speaker.live"] { width: 21px }
+        #\31 2.tile-* { height: 32px }
+        .tile, :unknown { width: 99px }
+        :where(:unknown, .fallback) { width: 17px }
+        </style><div id="12" class="tile tile-video" data-key="#speaker.live"></div>"##,
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const tile = document.getElementById('12');
+        const box = () => tile.getBoundingClientRect();
+        if (box().width !== 21 || box().height !== 32) throw Error('Index lost escaped ID or attribute selector');
+        tile.className = 'fallback tile--video';
+        if (box().width !== 17 || box().height === 32) throw Error('Stale prefix or forgiving list match');
+    "#).unwrap();
+}
+
+#[test]
 fn escaped_ids_round_trip_and_shadow_id_lookup_stays_in_its_tree() {
     let mut page = PageRuntime::from_html(
         default_limits(),

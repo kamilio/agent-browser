@@ -1,8 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use crate::StyleProperties;
 
-use agent_browser_dom::selectors::selector_specificity;
-use agent_browser_dom::{DocumentQueries, DocumentTree, NodeId, NodeKind};
+use agent_browser_dom::selectors::{
+    ComplexSelector, SimpleSelector, matches_complex, parse_selector_list,
+};
+use agent_browser_dom::{DocumentTree, NodeId, NodeKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextTransform {
@@ -461,7 +463,7 @@ impl ComputedStyle {
 
 #[derive(Clone, Debug)]
 struct CssRule {
-    selector: String,
+    selector: ComplexSelector,
     declarations: Vec<(String, String, bool)>,
     order: usize,
     layer_order: Vec<usize>,
@@ -517,58 +519,14 @@ pub(crate) struct StylesheetIndex {
     universal: Vec<usize>,
 }
 
-fn extract_rightmost_key(selector: &str) -> (Option<String>, Option<String>, Option<String>) {
-    let trimmed = selector.trim();
-    if trimmed.is_empty() {
-        return (None, None, None);
+// Candidate keys can fold ASCII case: the full selector still enforces
+// case-sensitive comparisons in standards mode and in non-HTML documents.
+fn index_key(key: &str) -> std::borrow::Cow<'_, str> {
+    if key.bytes().any(|b| b.is_ascii_uppercase()) {
+        key.to_ascii_lowercase().into()
+    } else {
+        key.into()
     }
-    let mut last_split = 0usize;
-    let mut bracket_depth = 0usize;
-    let mut paren_depth = 0usize;
-    for (idx, ch) in trimmed.char_indices() {
-        match ch {
-            '[' => bracket_depth += 1,
-            ']' => bracket_depth = bracket_depth.saturating_sub(1),
-            '(' => paren_depth += 1,
-            ')' => paren_depth = paren_depth.saturating_sub(1),
-            ' ' | '\t' | '\n' | '>' | '+' | '~' if bracket_depth == 0 && paren_depth == 0 => {
-                last_split = idx + ch.len_utf8();
-            }
-            _ => {}
-        }
-    }
-    let right = trimmed[last_split..].trim();
-    if right.is_empty() || right.contains('(') {
-        return (None, None, None);
-    }
-    if let Some(hash_pos) = right.find('#') {
-        let after = &right[hash_pos + 1..];
-        let id_str: String = after
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-            .collect();
-        if !id_str.is_empty() {
-            return (Some(id_str), None, None);
-        }
-    }
-    if let Some(dot_pos) = right.find('.') {
-        let after = &right[dot_pos + 1..];
-        let cls_str: String = after
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-            .collect();
-        if !cls_str.is_empty() {
-            return (None, Some(cls_str), None);
-        }
-    }
-    let tag_str: String = right
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
-        .collect();
-    if !tag_str.is_empty() {
-        return (None, None, Some(tag_str.to_ascii_lowercase()));
-    }
-    (None, None, None)
 }
 
 impl StylesheetIndex {
@@ -580,19 +538,23 @@ impl StylesheetIndex {
     ) -> impl Iterator<Item = &(String, String, bool)> {
         let mut candidate_indices: Vec<usize> = Vec::with_capacity(32);
         candidate_indices.extend_from_slice(&self.universal);
-        if let Some(tag_rules) = self.by_tag.get(tag) {
+        if !self.by_tag.is_empty()
+            && let Some(tag_rules) = self.by_tag.get(index_key(tag).as_ref())
+        {
             candidate_indices.extend_from_slice(tag_rules);
         }
-        if let Some(id_attr) = node.get_attribute("id") {
-            let id_trimmed = id_attr.trim();
-            if let Some(id_rules) = self.by_id.get(id_trimmed) {
-                candidate_indices.extend_from_slice(id_rules);
-            }
+        if !self.by_id.is_empty()
+            && let Some(i) = node.attribute_index_ns(None, "id")
+            && let Some(rules) = self.by_id.get(index_key(&node.attributes[i].1).as_ref())
+        {
+            candidate_indices.extend_from_slice(rules);
         }
-        if let Some(class_attr) = node.get_attribute("class") {
-            for cls in class_attr.split_whitespace() {
-                if let Some(cls_rules) = self.by_class.get(cls) {
-                    candidate_indices.extend_from_slice(cls_rules);
+        if !self.by_class.is_empty()
+            && let Some(i) = node.attribute_index_ns(None, "class")
+        {
+            for cls in node.attributes[i].1.split_ascii_whitespace() {
+                if let Some(rules) = self.by_class.get(index_key(cls).as_ref()) {
+                    candidate_indices.extend_from_slice(rules);
                 }
             }
         }
@@ -603,7 +565,7 @@ impl StylesheetIndex {
         let mut matched = Vec::new();
         for rule_idx in candidate_indices {
             let rule = &self.rules[rule_idx];
-            if DocumentQueries::matches(tree, node.id, &rule.selector).unwrap_or(false) {
+            if matches_complex(tree, node.id, tree.node_document(node.id), &rule.selector) {
                 for decl in &rule.declarations {
                     matched.push((rule.specificity, rule.order, decl, &rule.layer_order));
                 }
@@ -626,13 +588,20 @@ impl StylesheetIndex {
             ..Self::default()
         };
         for (idx, rule) in index.rules.iter().enumerate() {
-            let (id_opt, cls_opt, tag_opt) = extract_rightmost_key(&rule.selector);
-            if let Some(id) = id_opt {
-                index.by_id.entry(id).or_default().push(idx);
-            } else if let Some(cls) = cls_opt {
-                index.by_class.entry(cls).or_default().push(idx);
-            } else if let Some(tag) = tag_opt {
-                index.by_tag.entry(tag).or_default().push(idx);
+            let mut key = None;
+            for simple in &rule.selector.parts.last().unwrap().1.simples {
+                match simple {
+                    SimpleSelector::Id(id) => {
+                        key = Some((&mut index.by_id, id));
+                        break;
+                    }
+                    SimpleSelector::Class(class) => key = Some((&mut index.by_class, class)),
+                    SimpleSelector::Type(tag) => key = Some((&mut index.by_tag, tag)),
+                    _ => {}
+                }
+            }
+            if let Some((map, name)) = key {
+                map.entry(name.to_ascii_lowercase()).or_default().push(idx);
             } else {
                 index.universal.push(idx);
             }
@@ -662,13 +631,7 @@ pub(crate) fn compute_layout_styles(
     let rules = parse_document_sheets(stylesheet_texts(tree, root, viewport_w, viewport_h), viewport_w, viewport_h, coarse_pointer(tree));
     let mut metadata = BTreeSet::new();
     for rule in &rules {
-        if rule.selector.contains('[')
-            && let Ok(selectors) = agent_browser_dom::selectors::parse_selector_list(&rule.selector)
-        {
-            for selector in &selectors {
-                collect_attribute_dependencies(selector, &mut metadata);
-            }
-        }
+        collect_attribute_dependencies(&rule.selector, &mut metadata);
     }
     let index = StylesheetIndex::build(rules);
     let mut styles = BTreeMap::new();
@@ -1095,19 +1058,17 @@ fn parse_stylesheet_with_pointer(
         if declarations.is_empty() {
             continue;
         }
-        for single_selector in split_top_level_commas(header) {
-            let trimmed = single_selector.trim();
-            if !trimmed.is_empty() {
-                let specificity = selector_specificity(trimmed).unwrap_or_default();
+        if let Ok(selectors) = parse_selector_list(header) {
+            for selector in selectors {
                 out.push(CssRule {
-                    selector: trimmed.to_owned(),
+                    specificity: selector.specificity(),
+                    selector,
                     declarations: declarations.clone(),
                     order: order.rule,
                     layer_order: order.layer_rank(layer),
-                    specificity,
                 });
-                order.rule += 1;
             }
+            order.rule += 1;
         }
     }
 }
