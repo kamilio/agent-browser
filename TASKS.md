@@ -13,6 +13,14 @@
 
 ## Current status
 
+- FormData now converts names and values, preserves File identity and keeps
+  iterators current as entries are added, replaced or deleted. Fifteen upstream
+  FormData window fixtures pass 68/70 checks (43/70 before); constructor argument
+  validation and lone surrogates in form controls still fail. In 31 paired
+  release runs, 30,000 string appends with grouped reads took 37.13 vs 38.68 ms
+  CPU; 20,000 replacements took 79.93 vs 129.49 ms; 125,000 forEach callbacks
+  took 40.21 vs 40.36 ms. Live Zoom passed audio in both directions, captured
+  both cameras and verified departure and cleanup. Multipart bodies remain open.
 - XHR and Fetch preserve upload bytes and reject shared or resizable buffers.
   All 14 XHR shared-buffer checks pass. Five XHR fixtures passed 17/17 checks
   with an in-process echo (10/17 before); four Fetch Request fixtures improved

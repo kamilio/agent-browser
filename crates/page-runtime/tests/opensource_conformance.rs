@@ -95,6 +95,25 @@ fn whatwg_url_search_params_formdata_headers_and_storage_conformance() {
         out,
         r#"{"hrefAfterParams":"https://shop.example.org/api/v1/items?a=1&b=2&q=rust+browser&tag=fast","paramAfterSearch":"true","p2Size":2,"p2Pairs":["x:10","y:20"],"fdPairs":["email=alice@example.org","newsletter=yes","plan=pro","notes=Ship fast","ext_token=csrf-999","intent=pay_now"],"contentType":"application/json","xCustom":"A, B","sameStorage":true,"readToken":"tok-123:tok-123","afterDelete":null}"#
     );
+    let entries = page
+        .evaluate_to_string(
+            r#"(() => {
+                const data = new FormData();
+                data.append('a', 1); data.append('b', 2); data.append('a', 3);
+                const keys = data.keys();
+                const first = keys.next().value;
+                data.set('a', new Blob(['data']), 'upload.txt');
+                data.delete('b');
+                data.append('c', null);
+                const pair = data.entries().next().value;
+                pair[1] = 0;
+                return [first, ...keys, data.get('a').name, typeof data.get('c')].join(',');
+            })()"#,
+            "formdata_entries.js",
+            Duration::from_secs(5),
+        )
+        .expect("mutate entries during iteration");
+    assert_eq!(entries, "a,c,upload.txt,string");
 }
 
 #[test]

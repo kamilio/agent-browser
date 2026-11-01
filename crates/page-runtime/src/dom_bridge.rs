@@ -7448,8 +7448,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     globalThis.File = File;
 
     class FormData {
+        #entries = [];
         constructor(form = null, submitter = null) {
-            this._entries = [];
             if (form && typeof form.querySelectorAll === 'function') {
                 const controls = Array.from(form.querySelectorAll('input, select, textarea'));
                 const formId = form.getAttribute && form.getAttribute('id');
@@ -7466,49 +7466,87 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     const type = (el.type || el.getAttribute('type') || 'text').toLowerCase();
                     if (tag === 'INPUT' && (type === 'checkbox' || type === 'radio')) {
                         if (!el.checked) continue;
-                        this._entries.push([String(name), String(el.getAttribute('value') ?? 'on')]);
+                        this.#entries.push([String(name), String(el.getAttribute('value') ?? 'on')]);
                     } else if (tag === 'INPUT' && type === 'file') {
                         const files = host.fileListEntries(el.files);
-                        if (!files.length) this._entries.push([String(name), new File([], '', {type:'application/octet-stream'})]);
-                        else for (let i = 0; i < files.length; i++) this._entries.push([String(name), files[i]]);
+                        if (!files.length) this.#entries.push([String(name), new File([], '', {type:'application/octet-stream'})]);
+                        else for (let i = 0; i < files.length; i++) this.#entries.push([String(name), files[i]]);
                     } else if (tag === 'INPUT' && (type === 'submit' || type === 'button' || type === 'reset')) {
                         continue;
                     } else {
-                        this._entries.push([String(name), String(el.value ?? '')]);
+                        this.#entries.push([String(name), String(el.value ?? '')]);
                     }
                 }
                 if (submitter && !submitter.disabled) {
                     const sName = submitter.name || (submitter.getAttribute && submitter.getAttribute('name'));
                     if (sName) {
                         const sVal = submitter.value || (submitter.getAttribute && submitter.getAttribute('value')) || '';
-                        this._entries.push([String(sName), String(sVal)]);
+                        this.#entries.push([String(sName), String(sVal)]);
                     }
                 }
             }
         }
-        append(name, value) { this._entries.push([String(name), value]); }
-        set(name, value) {
-            const k = String(name);
-            this._entries = this._entries.filter(([ek]) => ek !== k);
-            this._entries.push([k, value]);
+        #value(value, filename, argc) {
+            if (value && typeof value === 'object' && isBlob(value)) {
+                const file = isFile(value);
+                if (file && filename === undefined) return value;
+                return new File([value], filename === undefined ? 'blob' : scalarString(filename),
+                    {type:value.type, lastModified:file ? value.lastModified : undefined});
+            }
+            if (argc >= 3) throw new TypeError('Expected a Blob');
+            return scalarString(value);
+        }
+        append(name, value, filename = undefined) {
+            if (arguments.length < 2) throw new TypeError('Expected a name and value');
+            const key = scalarString(name);
+            this.#entries.push([key, this.#value(value, filename, arguments.length)]);
+        }
+        set(name, value, filename = undefined) {
+            if (arguments.length < 2) throw new TypeError('Expected a name and value');
+            const key = scalarString(name), entry = [key, this.#value(value, filename, arguments.length)];
+            const i = this.#entries.findIndex(pair => pair[0] === key);
+            if (i < 0) this.#entries.push(entry);
+            else {
+                this.#entries[i] = entry;
+                let end = i + 1;
+                for (let j = end; j < this.#entries.length; j++) {
+                    if (this.#entries[j][0] !== key) this.#entries[end++] = this.#entries[j];
+                }
+                this.#entries.length = end;
+            }
         }
         get(name) {
-            const found = this._entries.find(([k]) => k === String(name));
-            return found ? found[1] : null;
+            if (!arguments.length) throw new TypeError('Expected a name');
+            const key = scalarString(name);
+            return this.#entries.find(pair => pair[0] === key)?.[1] ?? null;
         }
         getAll(name) {
-            return this._entries.filter(([k]) => k === String(name)).map(([, v]) => v);
+            if (!arguments.length) throw new TypeError('Expected a name');
+            const key = scalarString(name);
+            const values = [];
+            for (const pair of this.#entries) if (pair[0] === key) values.push(pair[1]);
+            return values;
         }
-        has(name) { return this._entries.some(([k]) => k === String(name)); }
+        has(name) {
+            if (!arguments.length) throw new TypeError('Expected a name');
+            const key = scalarString(name);
+            return this.#entries.some(pair => pair[0] === key);
+        }
         delete(name) {
-            const k = String(name);
-            this._entries = this._entries.filter(([ek]) => ek !== k);
+            if (!arguments.length) throw new TypeError('Expected a name');
+            const key = scalarString(name);
+            let end = 0;
+            for (const pair of this.#entries) {
+                if (pair[0] !== key) this.#entries[end++] = pair;
+            }
+            this.#entries.length = end;
         }
-        entries() { return this._entries[Symbol.iterator](); }
-        keys() { return this._entries.map(([k]) => k)[Symbol.iterator](); }
-        values() { return this._entries.map(([, v]) => v)[Symbol.iterator](); }
+        *entries() { for (let i = 0; i < this.#entries.length; i++) yield this.#entries[i].slice(); }
+        *keys() { for (let i = 0; i < this.#entries.length; i++) yield this.#entries[i][0]; }
+        *values() { for (let i = 0; i < this.#entries.length; i++) yield this.#entries[i][1]; }
         forEach(cb, thisArg) {
-            for (const [k, v] of this._entries) cb.call(thisArg, v, k, this);
+            if (typeof cb !== 'function') throw new TypeError('Expected a callback');
+            for (const [k, v] of this.#entries) cb.call(thisArg, v, k, this);
         }
         [Symbol.iterator]() { return this.entries(); }
     }
