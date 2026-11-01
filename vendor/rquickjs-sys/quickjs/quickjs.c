@@ -17841,9 +17841,6 @@ static JSValue js_array_iterator_next(JSContext *ctx, JSValueConst this_val,
                                       int argc, JSValueConst *argv,
                                       int *pdone, int magic);
 
-static JSValue js_create_array_iterator(JSContext *ctx, JSValueConst this_val,
-                                        int argc, JSValueConst *argv, int magic);
-
 static bool js_is_fast_array(JSContext *ctx, JSValue obj)
 {
     /* Try and handle fast arrays explicitly */
@@ -17872,10 +17869,16 @@ static bool js_get_fast_array(JSContext *ctx, JSValue obj,
     return false;
 }
 
+typedef struct JSArrayIteratorData {
+    JSValue obj;
+    JSIteratorKindEnum kind;
+    uint32_t idx;
+} JSArrayIteratorData;
+
 static __exception int js_append_enumerate(JSContext *ctx, JSValue *sp)
 {
-    JSValue iterator, enumobj, method, value;
-    int is_array_iterator;
+    JSValue enumobj, method, value;
+    JSArrayIteratorData *it;
     JSValue *arrp;
     uint32_t i, count32, pos;
 
@@ -17886,22 +17889,6 @@ static __exception int js_append_enumerate(JSContext *ctx, JSValue *sp)
 
     pos = JS_VALUE_GET_INT(sp[-2]);
 
-    /* XXX: further optimisations:
-       - use ctx->array_proto_values?
-       - check if array_iterator_prototype next method is built-in and
-         avoid constructing actual iterator object?
-       - build this into js_for_of_start and use in all `for (x of o)` loops
-     */
-    iterator = JS_GetProperty(ctx, sp[-1], JS_ATOM_Symbol_iterator);
-    if (JS_IsException(iterator))
-        return -1;
-    /* Used to squelch a -Wcast-function-type warning. */
-    JSCFunctionType ft = { .generic_magic = js_create_array_iterator };
-    is_array_iterator = JS_IsCFunction(ctx, iterator,
-                                       ft.generic,
-                                       JS_ITERATOR_KIND_VALUE);
-    JS_FreeValue(ctx, iterator);
-
     enumobj = JS_GetIterator(ctx, sp[-1], false);
     if (JS_IsException(enumobj))
         return -1;
@@ -17911,38 +17898,45 @@ static __exception int js_append_enumerate(JSContext *ctx, JSValue *sp)
         return -1;
     }
     /* Used to squelch a -Wcast-function-type warning. */
-    JSCFunctionType ft2 = { .iterator_next = js_array_iterator_next };
-    if (is_array_iterator
-            &&  JS_IsCFunction(ctx, method, ft2.generic, 0)
-            &&  js_get_fast_array(ctx, sp[-1], &arrp, &count32)) {
-        uint32_t len;
-        if (js_get_length32(ctx, &len, sp[-1]))
-            goto exception;
-        /* if len > count32, the elements >= count32 might be read in
-           the prototypes and might have side effects */
-        if (len != count32)
-            goto general_case;
-        /* Handle fast arrays explicitly */
-        for (i = 0; i < count32; i++) {
-            if (JS_DefinePropertyValueUint32(ctx, sp[-3], pos++,
-                                             js_dup(arrp[i]), JS_PROP_C_W_E) < 0)
+    JSCFunctionType ft = { .iterator_next = js_array_iterator_next };
+    it = JS_GetOpaque(enumobj, JS_CLASS_ARRAY_ITERATOR);
+    if (it && it->kind == JS_ITERATOR_KIND_VALUE &&
+        JS_IsCFunction(ctx, method, ft.generic, 0) &&
+        js_get_fast_array(ctx, it->obj, &arrp, &count32)) {
+        JSObject *dst = JS_VALUE_GET_OBJ(sp[-3]);
+        JSObject *src = JS_VALUE_GET_OBJ(it->obj);
+        /* The destination is the VM's fresh literal or argument array. Only
+           copy dense elements: holes may invoke indexed prototype getters. */
+        if (dst != src && dst->fast_array && dst->u.array.count == pos &&
+            JS_VALUE_GET_TAG(src->prop[0].u.value) == JS_TAG_INT &&
+            JS_VALUE_GET_INT(src->prop[0].u.value) == (int64_t)count32 &&
+            it->idx <= count32 && count32 - it->idx <= INT32_MAX - (int64_t)pos) {
+            uint32_t end = pos + (count32 - it->idx);
+            if (end > dst->u.array.u1.size && expand_fast_array(ctx, dst, end))
                 goto exception;
-        }
-    } else {
-    general_case:
-        for (;;) {
-            int done;
-            value = JS_IteratorNext(ctx, enumobj, method, 0, NULL, &done);
-            if (JS_IsException(value))
-                goto exception;
-            if (done) {
-                /* value is JS_UNDEFINED */
-                break;
-            }
-            if (JS_DefinePropertyValueUint32(ctx, sp[-3], pos++, value, JS_PROP_C_W_E) < 0)
-                goto exception;
+            for (i = it->idx; i < count32; i++)
+                dst->u.array.u.values[pos++] = js_dup(arrp[i]);
+            dst->u.array.count = pos;
+            dst->prop[0].u.value = js_int32(pos);
+            /* A next getter can retain or advance this iterator. */
+            JS_FreeValue(ctx, it->obj);
+            it->obj = JS_UNDEFINED;
+            goto done;
         }
     }
+    for (;;) {
+        int done;
+        value = JS_IteratorNext(ctx, enumobj, method, 0, NULL, &done);
+        if (JS_IsException(value))
+            goto exception;
+        if (done) {
+            /* value is JS_UNDEFINED */
+            break;
+        }
+        if (JS_DefinePropertyValueUint32(ctx, sp[-3], pos++, value, JS_PROP_C_W_E) < 0)
+            goto exception;
+    }
+done:
     /* Note: could raise an error if too many elements */
     sp[-2] = js_int32(pos);
     JS_FreeValue(ctx, enumobj);
@@ -17950,7 +17944,7 @@ static __exception int js_append_enumerate(JSContext *ctx, JSValue *sp)
     return 0;
 
 exception:
-    JS_IteratorClose(ctx, enumobj, true);
+    /* Spread propagates an iterator step failure without calling return. */
     JS_FreeValue(ctx, enumobj);
     JS_FreeValue(ctx, method);
     return -1;
@@ -46138,12 +46132,6 @@ exception:
     JS_FreeValue(ctx, obj);
     return ret;
 }
-
-typedef struct JSArrayIteratorData {
-    JSValue obj;
-    JSIteratorKindEnum kind;
-    uint32_t idx;
-} JSArrayIteratorData;
 
 static void js_array_iterator_finalizer(JSRuntime *rt, JSValueConst val)
 {

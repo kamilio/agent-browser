@@ -16,6 +16,37 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn spread_uses_one_iterator_and_preserves_its_observable_state() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const values = [1,2,3], nextProto = Object.getPrototypeOf(values.values());
+        const next = Object.getOwnPropertyDescriptor(nextProto, 'next');
+        let iterator, reads = 0;
+        Object.defineProperty(values, Symbol.iterator, {get() {
+            if (++reads !== 1) throw Error('iterator getter called twice');
+            return Array.prototype.values;
+        }});
+        Object.defineProperty(nextProto, 'next', {configurable:true, get() {
+            iterator = this;
+            next.value.call(this);
+            return next.value;
+        }});
+        try {
+            if (String([0,...values,4]) !== '0,2,3,4' || !next.value.call(iterator).done)
+                throw Error('spread ignored iterator state');
+        } finally { Object.defineProperty(nextProto, 'next', next); }
+        const sparse = [1,,3], proto = Object.create(Array.prototype);
+        Object.defineProperty(proto, 1, {get() { sparse[2] = 5; return 4; }});
+        Object.setPrototypeOf(sparse, proto);
+        if (Math.max(...sparse) !== 5) throw Error('skipped inherited index');
+        let closed = false;
+        const bad = { [Symbol.iterator]() { return this; }, next() { throw 42; },
+            return() { closed = true; return {}; } };
+        try { [...bad]; throw Error('missing exception'); } catch (e) { if (e !== 42 || closed) throw Error('iterator close'); }
+    "#).unwrap();
+}
+
+#[test]
 fn typed_array_set_observes_coercion_after_a_dense_integer_prefix() {
     let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
     eval(&mut page, r#"
