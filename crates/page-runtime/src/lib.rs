@@ -777,7 +777,19 @@ impl PageRuntime {
         self.engine.is_none()
     }
 
+    fn invalidate_range_text(&self) {
+        if let (Some(dom), Some(engine)) = (&self.dom, &self.engine)
+            && let Some(check) = dom.borrow_mut().range_text_check.take()
+        {
+            engine.context.with(|ctx| {
+                // This private object has a writable own data property and belongs to this context.
+                check.restore(&ctx).unwrap().set("length", -1).unwrap();
+            });
+        }
+    }
+
     pub fn close_document(&mut self) {
+        self.invalidate_range_text();
         if let Some(ref dom) = self.dom {
             dom.borrow_mut().close();
         }
@@ -852,6 +864,7 @@ impl PageRuntime {
         &mut self,
         f: impl FnOnce(&mut DocumentTree) -> R,
     ) -> Result<R, RuntimeError> {
+        self.invalidate_range_text();
         self.with_dom_mut(|dom| f(&mut dom.tree))
     }
 
@@ -2214,6 +2227,12 @@ impl PageRuntime {
             return Err(err);
         }
         Ok(not_canceled)
+    }
+}
+
+impl Drop for PageRuntime {
+    fn drop(&mut self) {
+        self.close();
     }
 }
 

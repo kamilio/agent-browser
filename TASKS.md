@@ -13,6 +13,18 @@
 
 ## Current status
 
+- Range boundary points pass 34,542/34,549 checks across 17 upstream fixtures
+  at WPT `b05966edb580`, including all 10,920 setters, 9,313 boundary
+  comparisons, 5,580 point comparisons and 5,733 point-in-range checks.
+  One shadow intersection and six Attr content-editing checks still fail.
+  Live ranges pass splitText (116/116) and replaceData (1,146/1,146);
+  removeChild (2/20) and insertBefore (42/76) still leave stale endpoints.
+  Across nine paired release runs, 2,000 comparisons took 50 ms less and
+  20,000 node selections took 9 ms less at the median. Repeated setters
+  still cost 2 ms more per 40,000 calls; the performance gate remains open.
+  Zoom passed both cameras, 4.00 s in each direction with no gaps, zero
+  remaining bots and both browser exits.
+
 - At WPT `b05966edb580`, `Node.compareDocumentPosition` passes 1,444/1,444
   checks (155 before); the related node and traversal run passes 4,544/4,552,
   with eight existing iframe failures. Across 11 paired release runs, 40,000
@@ -21,8 +33,7 @@
   took 1 ms less. Zoom passed twice on the candidate; one run failed tone
   duration (4.30/3.53 s). The final paired control and candidate received
   3.99/4.00 and 4.01/4.00 s, respectively, with no gaps, both cameras,
-  verified departure and both browser exits. Next: Range point comparisons
-  (`comparePoint` 0/5,580; `isPointInRange` 63/5,733).
+  verified departure and both browser exits.
 
 - TreeWalker now traverses the live DOM in both directions and prunes rejected
   subtrees. At WPT `b05966edb580`, 803/811 TreeWalker checks pass (4/803

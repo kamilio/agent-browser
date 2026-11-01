@@ -16,6 +16,52 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn range_offsets_follow_native_edits_and_reentrant_conversion() {
+    let mut page =
+        PageRuntime::from_html(default_limits(), "<p>abcd</p>", "about:blank", None).unwrap();
+    let parent = page.query_selector("p").unwrap().unwrap();
+    let text = page
+        .with_tree(|tree| tree.first_child(parent).unwrap().unwrap())
+        .unwrap();
+    eval(
+        &mut page,
+        r#"
+        const t = document.querySelector('p').firstChild, r = new Range();
+        const expectIndexError = fn => {
+            try { fn(); } catch (e) { if (e.name === 'IndexSizeError') return; throw e; }
+            throw Error('accepted an out-of-bounds offset');
+        };
+        r.setStart(t, 3);
+    "#,
+    )
+    .unwrap();
+    page.with_tree_mut(|tree| tree.set_text_content(text, "a"))
+        .unwrap()
+        .unwrap();
+    eval(&mut page, "t.data = 'abcd';").unwrap();
+    page.with_tree_mut(|tree| tree.set_text_content(text, "x"))
+        .unwrap()
+        .unwrap();
+    eval(
+        &mut page,
+        r#"
+        expectIndexError(() => r.setEnd(t, 2));
+        t.data = 'a😀b';
+        r.setStart(t, 4);
+        const copy = r.cloneRange(), attr = document.createAttribute('x');
+        r.setEnd(t, {valueOf() { r.selectNodeContents(attr); return 1; }});
+        if (r.startContainer !== t || r.startOffset !== 1 || r.endOffset !== 1)
+            throw Error('did not compare against the updated start');
+        t.replaceData(1, 2, '');
+        if (copy.startOffset !== 2 || copy.endOffset !== 2) throw Error('cloned endpoints');
+        r.setStart(attr, 0);
+        expectIndexError(() => r.setEnd(attr, 1));
+    "#,
+    )
+    .unwrap();
+}
+
+#[test]
 fn document_position_tracks_attribute_owners_and_live_tree_order() {
     let mut page = PageRuntime::from_html(
         default_limits(),

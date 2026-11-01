@@ -845,6 +845,7 @@
                 return;
             }
             const removedNodes = host.hasMutationObservers ? this.childNodes : null;
+            if (host.rangeTextCheck?.id === this[ID]) host.rangeTextCheck.length = -1;
             const prepare = host.setContent(this[ID], 'setText', text, '');
             if (removedNodes) {
                 globalThis.__notifyMutation('childList', this, {
@@ -996,6 +997,7 @@
         const id = node[ID];
         const observed = host.hasMutationObservers;
         const oldValue = host.setData(id, data, observed);
+        if (host.rangeTextCheck?.id === id && host.rangeTextCheck.length >= 0) host.rangeTextCheck.length = data.length;
         const points = host.rangeEndpoints?.get(node);
         if (points) {
             const end = offset + removed;
@@ -4685,7 +4687,16 @@
         if (!selectionUnavailable(el)) el.setSelectionRange(start + text.length, start + text.length);
         return true;
     };
-    host.rangeNodeLength = node => host.selectableLength(node[ID]);
+    host.rangeNodeId = requireNodeId;
+    host.rangeNodeLength = id => id ? host.selectableLength(id) : 0;
+    host.rangeParentPoint = id => {
+        const position = id && host.childPosition(id);
+        return position && [wrapNode(position[0]), position[1], position[0]];
+    };
+    host.rangeCommonAncestor = (a, b) => {
+        if (a === b) return a;
+        return wrapNode(host.commonAncestor(a[ID], b[ID]));
+    };
     host.rangeFragment = (start, markup) => wrapNode(host.parseRangeFragment(start[ID], markup));
     globalThis.__ab_getNodeById = id => wrapNode(id);
 
