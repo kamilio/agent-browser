@@ -1265,7 +1265,11 @@
             return c.length ? c[c.length - 1] : null;
         }
         get childElementCount() { return this.children.length; }
-        getElementById(id) { return wrapNode(host.queryOne(this[ID], 'getElementById', String(id))); }
+        getElementById(id) {
+            if (!arguments.length) throw new TypeError('Expected an ID');
+            const shadow = shadowHosts?.get(this);
+            return wrapNode(host.elementById((shadow ?? this)[ID], !!shadow, `${id}`));
+        }
         querySelector(sel) { return wrapNode(host.queryOne(this[ID], 'querySelector', String(sel))); }
         querySelectorAll(sel) { return host.queryList(this[ID], 'querySelectorAll', String(sel)).map(wrapNode); }
         append(...nodes) {
@@ -1806,8 +1810,13 @@
             const info = host.nodeInfo(this[ID]);
             return typeof info === 'string' ? htmlNS : info[2] || null;
         }
-        get id() { return this.getAttribute('id') ?? ''; }
-        set id(v) { this.setAttribute('id', String(v)); }
+        get id() { return host.elementId(this[ID]) ?? ''; }
+        set id(v) {
+            const value = `${v}`, id = this[ID], observed = host.hasMutationObservers;
+            const oldValue = observed ? host.elementId(id) ?? null : null;
+            host.elementId(id, value);
+            if (observed) globalThis.__notifyMutation('attributes', this, {attributeName:'id', attributeNamespace:null, oldValue});
+        }
         get className() { return this.getAttribute('class') ?? ''; }
         set className(v) { this.setAttribute('class', String(v)); }
         get classList() {
@@ -1853,7 +1862,6 @@
             });
             frag.querySelector = (s) => hostEl.querySelector(s);
             frag.querySelectorAll = (s) => hostEl.querySelectorAll(s);
-            frag.getElementById = (id) => hostEl.querySelector('#' + id);
             Object.defineProperty(frag, 'activeElement', {
                 get() {
                     const raw = wrapNode(host.docNode('activeElement'));
@@ -4093,7 +4101,10 @@
         get firstElementChild() { return this.documentElement; }
         get lastElementChild() { return this.documentElement; }
         get childElementCount() { return this.documentElement ? 1 : 0; }
-        getElementById(id) { return wrapNode(host.queryOne(this[ID], 'getElementById', String(id))); }
+        getElementById(id) {
+            if (!arguments.length) throw new TypeError('Expected an ID');
+            return wrapNode(host.elementById(this[ID], false, `${id}`));
+        }
         querySelector(sel) { return wrapNode(host.queryOne(this[ID], 'querySelector', String(sel))); }
         querySelectorAll(sel) { return host.queryList(this[ID], 'querySelectorAll', String(sel)).map(wrapNode); }
         getElementsByTagName(tag) { return host.queryList(this[ID], 'getElementsByTagName', String(tag)).map(wrapNode); }

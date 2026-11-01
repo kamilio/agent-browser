@@ -4653,6 +4653,34 @@ pub fn install_dom_bindings<'js>(
         )?;
     }
 
+    let st = state.clone();
+    host.set("elementId", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, value: rquickjs::function::Opt<rquickjs::String<'js>>| {
+        let id = NodeId(id);
+        if let Some(value) = value.0 {
+            let mut dom = st.borrow_mut();
+            let previous = dom.tree.revision();
+            set_js_attribute(&ctx, &mut dom.tree, id, None, "id", value, true)?;
+            dom.attribute_written(previous, id, "id");
+            Ok(None)
+        } else {
+            let dom = st.borrow();
+            let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+            node.attribute_index_ns(None, "id").map(|i| js_attribute(&ctx, &dom.tree, node, i)).transpose()
+        }
+    })?)?;
+    let st = state.clone();
+    host.set("elementById", Function::new(ctx.clone(), move |ctx: Ctx<'js>, root: u64, shadow: bool, id: rquickjs::String<'js>| {
+        let dom = st.borrow();
+        let buffer = id.clone().to_cstring()?;
+        let found = match std::str::from_utf8(js_string_bytes(&buffer)) {
+            Ok(s) => dom.tree.element_by_id_in(NodeId(root), shadow, s, None),
+            Err(_) => {
+                let units = string_units(&ctx, &id)?;
+                dom.tree.element_by_id_in(NodeId(root), shadow, &String::from_utf16_lossy(&units), Some(&units))
+            }
+        };
+        found.map(|v| v.map_or(0, |n| n.0)).map_err(|e| throw_dom_err(&ctx, e))
+    })?)?;
     // 9. Selector queries
     {
         let st = state.clone();
@@ -4664,9 +4692,6 @@ pub fn install_dom_bindings<'js>(
                     let dom = st.borrow();
                     let nid = NodeId(id as u64);
                     let opt = match op.as_str() {
-                        "getElementById" => {
-                            DocumentQueries::get_element_by_id(&dom.tree, nid, &arg)
-                        }
                         "querySelector" => DocumentQueries::query_selector(&dom.tree, nid, &arg),
                         "closest" => DocumentQueries::closest(&dom.tree, nid, &arg),
                         _ => return Err(Exception::throw_type(&ctx, "Unknown queryOne op")),

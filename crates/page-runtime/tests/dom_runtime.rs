@@ -16,6 +16,50 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn id_lookup_follows_shadow_boundaries_namespaces_and_exact_dom_strings() {
+    let mut page =
+        PageRuntime::from_html(default_limits(), "<body><div></div>", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const host = document.querySelector('div'), root = host.attachShadow({mode:'closed'});
+        const light = document.createElement('b'), dark = document.createElement('i');
+        const nested = document.createElement('u');
+        root.append(dark); dark.attachShadow({mode:'open'}).append(nested); host.append(light);
+        const key = 'a.b:0';
+        nested.id = dark.id = light.id = key;
+        if (root.getElementById(key) !== dark || document.getElementById(key) !== light)
+            throw Error('duplicate punctuation across scopes');
+        light.setAttributeNS('urn:test', 'id', 'foreign');
+        light.removeAttributeNS(null, 'id');
+        if (document.getElementById(key) || document.getElementById('foreign') || light.id !== '')
+            throw Error('foreign ID or shadow descendant exposed');
+        root.append(light);
+        light.id = '\ud800';
+        dark.id = '\ufffd';
+        if (root.getElementById('\ud800') !== light || root.getElementById('\ufffd') !== dark ||
+            light.getAttributeNS('urn:test','id') !== 'foreign') throw Error('DOMString or namespace');
+        light.remove();
+        const other = document.implementation.createHTMLDocument('');
+        other.body.append(light);
+        if (root.getElementById('\ud800') || other.getElementById('\ud800') !== light)
+            throw Error('old scope after adoption');
+        light.removeAttributeNS(null, 'id');
+        if (other.getElementById('\ud800')) throw Error('stale key');
+        document.body.innerHTML = '<input id=parsed>';
+        const parsed = document.getElementById('parsed');
+        const obs = new MutationObserver(() => {});
+        obs.observe(parsed, {attributes:true, attributeOldValue:true});
+        parsed.id = 'new';
+        const records = obs.takeRecords();
+        if (records.length !== 1 || records[0].oldValue !== 'parsed' ||
+            document.getElementById('new') !== parsed || document.getElementById('parsed'))
+            throw Error('parsed ID or rename notification');
+        const imported = new DOMParser().parseFromString('<input id=late>', 'text/html');
+        if (imported.getElementById('late') !== imported.body.firstChild || document.getElementById('late'))
+            throw Error('ID on imported parser tree');
+    "#).unwrap();
+}
+
+#[test]
 fn document_append_converts_before_moving_and_validates_the_whole_fragment() {
     let mut page =
         PageRuntime::from_html(default_limits(), "<body></body>", "about:blank", None).unwrap();

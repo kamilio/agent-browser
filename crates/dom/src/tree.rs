@@ -475,6 +475,9 @@ pub struct DocumentTree {
     template_hosts: BTreeMap<NodeId, NodeId>,
     template_documents: BTreeMap<NodeId, NodeId>,
     nodes: BTreeMap<NodeId, DocumentNode>,
+    // Membership does not depend on attachment or tree order. Check scope at lookup.
+    id_lookup_work: Cell<usize>,
+    ids: std::cell::OnceCell<HashMap<String, BTreeSet<NodeId>>>,
     // Native rendering uses scalar text; the DOM also preserves unpaired UTF-16 units.
     unpaired_data: BTreeMap<NodeId, Vec<u16>>,
     // Retain original DOMStrings only where the scalar attribute value lost a surrogate.
@@ -517,6 +520,15 @@ enum AttributeMatch {
     Name,
     Namespace,
     ReplaceNode,
+}
+
+fn remove_indexed_id(index: &mut HashMap<String, BTreeSet<NodeId>>, key: &str, node: NodeId) {
+    if let Some(nodes) = index.get_mut(key) {
+        nodes.remove(&node);
+        if nodes.is_empty() {
+            index.remove(key);
+        }
+    }
 }
 
 impl DocumentTree {
@@ -575,6 +587,8 @@ impl DocumentTree {
             template_hosts: BTreeMap::new(),
             template_documents: BTreeMap::new(),
             nodes,
+            id_lookup_work: Cell::new(0),
+            ids: Default::default(),
             unpaired_data: BTreeMap::new(),
             unpaired_attributes: BTreeMap::new(),
             iterators: Vec::new(),
@@ -724,6 +738,7 @@ impl DocumentTree {
         }
         self.closed = true;
         self.nodes.clear();
+        self.ids.take();
         *self.order.get_mut() = Default::default();
         self.unpaired_data.clear();
         self.unpaired_attributes.clear();
@@ -763,6 +778,87 @@ impl DocumentTree {
         self.nodes
             .get(&id)
             .ok_or_else(|| DomError::NotFound(format!("Unknown DOM node {id}")))
+    }
+
+    pub fn element_by_id_in(
+        &self,
+        root: NodeId,
+        shadow: bool,
+        value: &str,
+        unpaired: Option<&[u16]>,
+    ) -> Result<Option<NodeId>, DomError> {
+        let parent = self.get(root)?;
+        if value.is_empty() || parent.children.is_empty() {
+            return Ok(None);
+        }
+        let matches = |n: &DocumentNode| {
+            n.attribute_index_ns(None, "id").is_some_and(|i| {
+                n.attributes[i].1 == value && self.attribute_unpaired_units(n.id, i) == unpaired
+            })
+        };
+        // A single early hit in a small subtree should not index the whole arena.
+        let cold = self.ids.get().is_none() && self.id_lookup_work.get() < self.nodes.len();
+        if !cold {
+            let ids = self.ids.get_or_init(|| {
+                let mut map = HashMap::<String, BTreeSet<NodeId>>::new();
+                for n in self.nodes.values() {
+                    if let Some(key) = n.input_attribute("id").filter(|s| !s.is_empty()) {
+                        map.entry(key.to_owned()).or_default().insert(n.id);
+                    }
+                }
+                map
+            });
+            let Some(candidates) = ids.get(value) else {
+                return Ok(None);
+            };
+            if candidates.len() == 1 {
+                let id = *candidates.first().unwrap();
+                if (unpaired.is_some() || !self.unpaired_attributes.is_empty()) && !matches(&self.nodes[&id]) {
+                    return Ok(None);
+                }
+                let mut child = id;
+                while let Some(parent) = self.nodes[&child].parent {
+                    let edge = self.is_shadow_child(child);
+                    if parent == root {
+                        return Ok((edge == shadow).then_some(id));
+                    }
+                    if edge {
+                        break;
+                    }
+                    child = parent;
+                }
+                return Ok(None);
+            }
+        }
+        // Duplicate IDs resolve in current tree order, regardless of creation order.
+        let mut stack: Vec<_> = parent
+            .children
+            .iter()
+            .rev()
+            .copied()
+            .filter(|id| self.is_shadow_child(*id) == shadow)
+            .collect();
+        let mut visited = 0;
+        let mut found = None;
+        while let Some(id) = stack.pop() {
+            let n = &self.nodes[&id];
+            visited += 1;
+            if matches(n) {
+                found = Some(id);
+                break;
+            }
+            stack.extend(
+                n.children
+                    .iter()
+                    .rev()
+                    .copied()
+                    .filter(|c| !self.is_shadow_child(*c)),
+            );
+        }
+        if cold {
+            self.id_lookup_work.set(self.id_lookup_work.get() + visited);
+        }
+        Ok(found)
     }
 
     fn get_mut(&mut self, id: NodeId) -> Result<&mut DocumentNode, DomError> {
@@ -1053,6 +1149,11 @@ impl DocumentTree {
         let doc = parsed.root;
         for (id, mut node) in parsed.nodes {
             node.in_html_document = html;
+            if let Some(ids) = self.ids.get_mut()
+                && let Some(key) = node.input_attribute("id").filter(|s| !s.is_empty())
+            {
+                ids.entry(key.to_owned()).or_default().insert(id);
+            }
             self.nodes.insert(id, node);
             self.secondary_owners
                 .insert(id, parsed.secondary_owners.get(&id).copied().unwrap_or(doc));
@@ -1203,6 +1304,7 @@ impl DocumentTree {
         for (name, value) in attributes {
             if let Err(err) = self.set_initial_attribute(id, name, value) {
                 self.active_radios.remove(&id);
+                self.ids.take();
                 self.nodes.remove(&id);
                 return Err(err);
             }
@@ -1621,6 +1723,11 @@ impl DocumentTree {
         if node.affects_radio_group() {
             self.active_radios.insert(id);
         }
+        if let Some(ids) = self.ids.get_mut()
+            && let Some(key) = self.nodes[&id].input_attribute("id").filter(|s| !s.is_empty())
+        {
+            ids.entry(key.to_owned()).or_default().insert(id);
+        }
         self.text_code_units += units;
         self.revision += 1;
         Ok(())
@@ -1784,6 +1891,18 @@ impl DocumentTree {
         let ordinary_namespace = stored_namespace.is_none();
         self.text_code_units = self.text_code_units + new_units - old_units;
         let node_mut = self.nodes.get_mut(&element).unwrap();
+        if ordinary_namespace
+            && stored_name == "id"
+            && let Some(ids) = self.ids.get_mut()
+        {
+            let old = index.map(|i| node_mut.attributes[i].1.as_str()).unwrap_or("");
+            if old != value {
+                remove_indexed_id(ids, old, element);
+                if !value.is_empty() {
+                    ids.entry(value.to_owned()).or_default().insert(element);
+                }
+            }
+        }
         if script
             && stored_name == "async"
             && ordinary_namespace
@@ -2058,6 +2177,10 @@ impl DocumentTree {
         }
         let (name, value) = node.attributes.remove(index);
         let namespace = node.attribute_namespaces.remove(index);
+        if namespace.is_none() && name == "id" && let Some(ids) = self.ids.get_mut()
+        {
+            remove_indexed_id(ids, &value, element);
+        }
         let units = utf16_code_units(&name)
             + utf16_code_units(&value)
             + namespace.as_deref().map_or(0, utf16_code_units);

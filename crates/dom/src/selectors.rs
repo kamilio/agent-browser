@@ -855,21 +855,7 @@ impl DocumentQueries {
         root: NodeId,
         id: &str,
     ) -> Result<Option<NodeId>, DomError> {
-        tree.get(root)?;
-        if id.is_empty() {
-            return Ok(None);
-        }
-        let mut stack: Vec<NodeId> = tree.children_of(root)?.iter().copied().rev().collect();
-        while let Some(node_id) = stack.pop() {
-            let node = tree.get(node_id)?;
-            if node.kind == NodeKind::Element && node.get_attribute("id") == Some(id) {
-                return Ok(Some(node_id));
-            }
-            for &child in node.children.iter().rev() {
-                stack.push(child);
-            }
-        }
-        Ok(None)
+        tree.element_by_id_in(root, false, id, None)
     }
 
     pub fn get_elements_by_tag_name(
