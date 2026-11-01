@@ -1861,11 +1861,11 @@ pub fn install_dom_bindings<'js>(
     let globals = ctx.globals();
     let host = Object::new(ctx.clone())?;
     let st = state.clone();
-    host.set("newFrameWindow", Function::new(ctx.clone(), move |ctx: Ctx<'js>, fields: Object<'js>, id: u64, attribute: Function<'js>| unsafe {
+    host.set("newFrameWindow", Function::new(ctx.clone(), move |ctx: Ctx<'js>, fields: Object<'js>, accessors: Object<'js>, id: u64, attribute: Function<'js>| unsafe {
         let reporter = if st.borrow().frame_policies.get(&NodeId(id)).is_some_and(|p| !p.allows_eval()) {
             Some(eval_reporter(&ctx, st.clone(), NodeId(id))?)
         } else { None };
-        let win = rquickjs::qjs::JS_NewFrameWindow(ctx.as_raw().as_ptr(), fields.as_raw(), id, attribute.as_raw(),
+        let win = rquickjs::qjs::JS_NewFrameWindow(ctx.as_raw().as_ptr(), fields.as_raw(), accessors.as_raw(), id, attribute.as_raw(),
             reporter.as_ref().map_or(rquickjs::qjs::JS_UNDEFINED, |f| f.as_raw()));
         if rquickjs::qjs::JS_IsException(win) { return Err(JsError::Exception); }
         Ok(rquickjs::Value::from_raw(ctx, win))
@@ -1878,6 +1878,9 @@ pub fn install_dom_bindings<'js>(
     host.set("frameEventFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         // Evaluate only the embedded factory. Page eval and Function stay subject to the frame's CSP.
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("event_interfaces.js"))
+    })?)?;
+    host.set("framePortFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
+        frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("message_ports.js"))
     })?)?;
     host.set("bindingCallerWindow", Function::new(ctx.clone(), |ctx: Ctx<'js>| unsafe {
         let global = rquickjs::qjs::JS_GetBindingCallerGlobal(ctx.as_raw().as_ptr());
@@ -8400,86 +8403,98 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     function messageTransfers(options) {
         return options != null && options[Symbol.iterator] != null ? options : options?.transfer;
     }
-    // Schedule one task at a time. Undelivered messages belong to the queue,
-    // including when a transfer disables it and a new port later starts it.
+    host.isMessagePort = portHas;
+    const framePortFactory = host.framePortFactory, postedMessage = host.postedMessage;
+    delete host.framePortFactory;
+    delete host.postedMessage;
+    const portBase = globalThis.EventTarget;
+    const handlers = new WeakMap(), handler = handlers.get.bind(handlers), storeHandler = handlers.set.bind(handlers);
+    const callMessageHandler = Function.prototype.call.bind(Function.prototype.call);
+    const bindPortHandler = Function.prototype.call.bind(Function.prototype.bind);
+    function startPort(port) {
+        const state = portGet(port);
+        if (!state || state.started) return;
+        state.started = true;
+        schedulePort(state);
+    }
+    const channels = new WeakMap();
+    const portOps = {__proto__:null, channel:channels.get.bind(channels), setChannel:channels.set.bind(channels), get:portGet, set:portSet, has:portHas, handler, start:startPort,
+        setHandler(port, fn) {
+            let entry = handler(port);
+            if (typeof fn === 'function') {
+                const bound = bindPortHandler(fn, port);
+                if (entry) {
+                    entry.fn = fn;
+                    entry.handleEvent = bound;
+                } else {
+                    entry = {__proto__:null, fn, handleEvent:bound};
+                    storeHandler(port, entry);
+                    invokeTimer(listen, port, ['message', entry]);
+                    startPort(port);
+                }
+            } else if (entry) {
+                invokeTimer(unlisten, port, ['message', entry]);
+                storeHandler(port, null);
+            }
+        },
+        post(port, state, data, options, methodFrame) {
+            const transfer = options == null ? undefined : messageTransfers(options);
+            const frame = state?.peer?.frame;
+            const ports = transfer === undefined ? null : messagePortsArray(frame);
+            const message = {__proto__:null, data:undefined, ports:undefined, frame, next:null};
+            message.data = cloneForMessage(data, transfer, ports, port, methodFrame, frame);
+            const target = state?.peer;
+            if (!target || (ports?.length && hasTransferredPort(ports, target.port))) return;
+            message.ports = ports?.length ? ports : undefined;
+            if (target.last) {
+                target.last.next = message;
+                target.last = message;
+            } else {
+                target.first = target.last = message;
+                schedulePort(target);
+            }
+        }
+    };
+    const hasTransferredPort = Function.prototype.call.bind(Array.prototype.includes);
+    const pagePorts = ("#, include_str!("message_ports.js"), r#")(portBase, TypeError, portOps, null);
+    globalThis.MessagePort = pagePorts.MessagePort;
+    globalThis.MessageChannel = pagePorts.MessageChannel;
+    function portInterfaces(frame) {
+        if (!frame?.html) return pagePorts;
+        const events = frameEvents(frame);
+        return events.portInterfaces ??= framePortFactory(frame.window, rangeNodeId(frame.document))(
+            portBase, messageBuiltins(frame).TypeError, portOps, frame);
+    }
+    function messagePortsArray(frame) {
+        return frame?.html ? new (messageBuiltins(frame).Array)() : [];
+    }
+    function transferPort(original, frame, errorFrame) {
+        const state = portGet(original);
+        if (!state || state.detached) throw new (messageBuiltins(errorFrame).DOMException)('Detached port', 'DataCloneError');
+        const copy = new (portInterfaces(frame).MessagePort)(portOps, state);
+        portSet(original, null);
+        state.started = false;
+        return copy;
+    }
     function schedulePort(state) {
         if (state.scheduled || !state.started || !state.first) return;
         state.scheduled = true;
         timerCallbacks[host.scheduleWindowTask()] = state.deliver ??= () => {
             state.scheduled = false;
             if (!state.started) return;
+            const frame = state.frame;
+            if (frame && (!currentFrame(frame) || !connectedFrame(frame))) return;
             const message = state.first;
             state.first = message.next;
             if (!state.first) state.last = null;
             else { message.next = null; schedulePort(state); }
-            dispatchMessage(state.port, new PageMessageEvent('message', message, host));
+            // Transferring a port also moves messages queued before the transfer.
+            if (message.frame !== frame) moveQueuedMessage(message, frame);
+            if (message.frame) message.frame = null;
+            const event = frame?.html ? frameEvents(frame).postedMessage(message) : postedMessage(message);
+            dispatchMessage(state.port, event);
         };
     }
-    function transferPort(original) {
-        const state = portGet(original);
-        if (!state || state.detached) throw new DOMException('Detached port', 'DataCloneError');
-        const copy = new MessagePort(portSet, state);
-        portSet(original, null);
-        state.started = false;
-        return copy;
-    }
-    class MessagePort extends globalThis.EventTarget {
-        constructor(key = undefined, state) {
-            if (key !== portSet) throw new TypeError('Illegal constructor');
-            super();
-            state ??= {__proto__:null, peer:null, started:false, scheduled:false, deliver:null, first:null, last:null, detached:false};
-            state.port = this;
-            portSet(this, state);
-        }
-        postMessage(data, options = undefined) {
-            const state = portGet(this);
-            if (state === undefined || !arguments.length) throw new TypeError('Expected a MessagePort and a message');
-            const transfer = messageTransfers(options);
-            const ports = transfer === undefined ? null : [];
-            const cloned = cloneForMessage(data, transfer, ports, this);
-            const target = state?.peer;
-            if (!target || (ports?.length && ports.includes(target.port))) return;
-            const message = {__proto__:null, data:cloned, ports:ports?.length ? ports : undefined, __trusted:true, next:null};
-            if (target.last) target.last.next = message;
-            else target.first = message;
-            target.last = message;
-            schedulePort(target);
-        }
-        #handler = null;
-        #notify(event) { this.#handler(event); }
-        get onmessage() { return this.#handler; }
-        set onmessage(fn) {
-            const handler = typeof fn === 'function' ? fn : null;
-            if (!this.#handler && handler) {
-                invokeTimer(listen, this, ['message', this.#notify]);
-                this.start();
-            } else if (this.#handler && !handler) {
-                invokeTimer(unlisten, this, ['message', this.#notify]);
-            }
-            this.#handler = handler;
-        }
-        start() {
-            const state = portGet(this);
-            if (!state || state.started) return;
-            state.started = true;
-            schedulePort(state);
-        }
-        close() {
-            const state = portGet(this);
-            if (!state) return;
-            state.detached = true;
-            if (state.peer) { state.peer.peer = null; state.peer = null; }
-        }
-    }
-    globalThis.MessagePort = MessagePort;
-    globalThis.MessageChannel = class MessageChannel {
-        constructor() {
-            this.port1 = new MessagePort(portSet);
-            this.port2 = new MessagePort(portSet);
-            const a = portGet(this.port1), b = portGet(this.port2);
-            a.peer = b; b.peer = a;
-        }
-    };
 
     // 10. MutationObserver, Range, and Selection
     const activeMutationObservers = new Set();
@@ -11210,7 +11225,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         return lastMessageOrigin;
     }
-    const PageMessageEvent = globalThis.MessageEvent;
     const dispatchMessage = Function.prototype.call.bind(EventTarget.prototype.dispatchEvent);
     const listen = EventTarget.prototype.addEventListener, unlisten = EventTarget.prototype.removeEventListener;
     const newFrameWindow = host.newFrameWindow, frameBuiltins = host.frameBuiltins;
@@ -11255,7 +11269,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 match = parsed.origin;
             }
             const moves = dictionary ? options?.transfer : transfer;
-            const ports = moves === undefined ? null : [];
+            const ports = moves === undefined ? null : messagePortsArray(receiver);
             const cloned = cloneForMessage(data, moves, ports, null, ownFrame, receiver);
             timerCallbacks[host.scheduleWindowTask()] = () => {
                 if (receiver && (!currentFrame(receiver) || !connectedFrame(receiver))) return;
@@ -11264,9 +11278,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     if (match !== originOf(destOwner ? destOwner.url : host.docStr('url')) ||
                         (match === 'null' && (target !== '/' || owner !== destOwner))) return;
                 }
-                dispatchMessage(dest, new PageMessageEvent('message', {
-                    __proto__: null, data:cloned, ports:ports?.length ? ports : undefined, origin, source, __trusted:true
-                }, host));
+                const create = receiver?.html ? frameEvents(receiver).postedMessage : postedMessage;
+                dispatchMessage(dest, create({
+                    __proto__: null, data:cloned, ports:ports?.length ? ports : undefined, origin, source
+                }));
             };
         };
     }
@@ -11274,11 +11289,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     const makeChildEvents = host.makeChildEvents;
     delete host.makeChildEvents;
+    const eventCache = new WeakMap(), getEvents = eventCache.get.bind(eventCache), setEvents = eventCache.set.bind(eventCache);
     function frameEvents(frame) {
-        if (!frame.events) {
-            frame.events = makeChildEvents(frame.window, rangeNodeId(frame.document), messageBuiltins(frame).TypeError);
-        }
-        return frame.events;
+        const cached = getEvents(frame.window);
+        if (cached) return cached;
+        const events = makeChildEvents(frame.window, rangeNodeId(frame.document), messageBuiltins(frame).TypeError);
+        setEvents(frame.window, events);
+        return events;
     }
     host.frameEvents = frameEvents;
     const frameOf = WeakMap.prototype.get.bind(host.frameWindows);
@@ -11304,17 +11321,17 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     });
     windowAccessors.window.configurable = windowAccessors.top.configurable = false;
     Object.defineProperties(timerWindow, windowAccessors);
-    const frameEventProperties = Object.create(null);
-    for (const key of ['Event','CustomEvent']) {
-        frameEventProperties[key] = {configurable:true,
+    const frameAccessors = Object.create(null);
+    for (const key of ['Event','CustomEvent','MessageEvent','MessagePort','MessageChannel']) {
+        Object.defineProperty(frameAccessors, key, {configurable:true,
             get() {
                 const frame = host.frameWindows.get(this);
-                const value = frameEvents(frame)[key];
+                const value = (key === 'MessagePort' || key === 'MessageChannel' ? portInterfaces(frame) : frameEvents(frame))[key];
                 Object.defineProperty(this, key, {configurable:true, writable:true, value});
                 return value;
             },
             set(value) { Object.defineProperty(this, key, {configurable:true, writable:true, value}); }
-        };
+        });
     }
     let framePrototype;
     function windowPrototype() {
@@ -11331,7 +11348,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     invokeTimer(unlisten,this,['message',frame.messageListener]);
                     frame.messageListener = null;
                 } else if (frame.onmessage && !frame.messageListener) {
-                    frame.messageListener = event => invokeTimer(frame.onmessage, this, [event]);
+                    frame.messageListener = event => callMessageHandler(frame.onmessage, this, event);
                     invokeTimer(listen,this,['message',frame.messageListener]);
                 }
             }
@@ -11504,9 +11521,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const target = typeof input === 'string' ? new globalThis.URL(input, parsedLoc.href).href : input;
                 return globalThis.fetch(target, init);
             },
-        }, rangeNodeId(frameDoc), windowAttribute);
+        }, frameAccessors, rangeNodeId(frameDoc), windowAttribute);
         hasFrameWindow = true;
-        Object.defineProperties(frameWin, frameEventProperties);
         frameWin.self = frameWin;
 
         Object.defineProperties(frameDoc, {defaultView: {value: frameWin}, location: {value: frameWin.location}});
@@ -12369,7 +12385,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this.port = ch.port1;
             this._processorPort = ch.port2;
             this._emitPortData = (dataVal) => {
-                dispatchMessage(this.port, new PageMessageEvent('message', {__proto__:null, data:dataVal, __trusted:true}, host));
+                dispatchMessage(this.port, postedMessage({__proto__:null, data:dataVal}));
             };
             this._captureClockSec = 0.0;
             this._liveArchive = new Int16Array(16000);

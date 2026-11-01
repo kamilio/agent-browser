@@ -43,11 +43,18 @@
     const defineEventProperty = Object.defineProperty, eventTag = Symbol.toStringTag;
     const eventTime = host.eventTime, childEvents = new WeakSet();
     const registerChildEvent = childEvents.add.bind(childEvents), isChildEvent = childEvents.has.bind(childEvents);
-    const {Event, CustomEvent, defaultEventInit} = makeEventInterfaces(EV_STATE, eventTime, defineEventProperty, TypeError, eventTag);
+    const messageRecords = new WeakMap();
+    const messages = {__proto__:null, get:messageRecords.get.bind(messageRecords), set:messageRecords.set.bind(messageRecords),
+        create:Object.create, freeze:Object.freeze, append:Function.prototype.call.bind(Array.prototype.push),
+        wellFormed:Function.prototype.call.bind(String.prototype.toWellFormed),
+        port:v => host.isMessagePort(v), source:v => v === globalThis || frameWindows.has(v) || host.isMessagePort(v)};
+    const {Event, CustomEvent, MessageEvent, defaultEventInit, postedMessage} = makeEventInterfaces(
+        EV_STATE, eventTime, defineEventProperty, TypeError, eventTag, messages);
+    host.postedMessage = postedMessage;
     const childEventFactory = host.frameEventFactory;
     delete host.frameEventFactory;
     host.makeChildEvents = (win, id, error) => childEventFactory(win, id)(
-        EV_STATE, eventTime, defineEventProperty, error, eventTag, registerChildEvent);
+        EV_STATE, eventTime, defineEventProperty, error, eventTag, messages, registerChildEvent);
 
     const violationFields = ['blockedURI', 'columnNumber', 'disposition', 'documentURI',
         'effectiveDirective', 'lineNumber', 'originalPolicy', 'referrer', 'sample', 'sourceFile',
@@ -330,33 +337,6 @@
             this.dataTransfer = (init && init.dataTransfer) || null;
         }
     }
-    const freezePorts = Object.freeze, copyPorts = Array.from.bind(Array);
-    class MessageEvent extends Event {
-        #message;
-        constructor(type, init = defaultEventInit(arguments.length), key = undefined) {
-            super(type, init);
-            if (key === host) {
-                // A posted message already owns its cloned data and transferred ports.
-                this.#message = init;
-                if (init.ports) freezePorts(init.ports);
-            } else {
-                const data = init?.data;
-                const origin = init?.origin;
-                const lastEventId = init?.lastEventId;
-                const source = init?.source;
-                const ports = init?.ports;
-                this.#message = {__proto__:null, data:data === undefined ? null : data,
-                    origin:origin === undefined ? '' : `${origin}`,
-                    lastEventId:lastEventId === undefined ? '' : `${lastEventId}`,
-                    source, ports:ports === undefined ? undefined : freezePorts(copyPorts(ports))};
-            }
-        }
-        get data() { return this.#message.data; }
-        get origin() { return this.#message.origin ?? ''; }
-        get lastEventId() { return this.#message.lastEventId ?? ''; }
-        get source() { return this.#message.source ?? null; }
-        get ports() { return this.#message.ports ??= freezePorts([]); }
-    }
     class ErrorEvent extends Event {
         constructor(type, init = defaultEventInit(arguments.length)) {
             super(type, init);
@@ -402,7 +382,7 @@
     const nonASCII = /[^\x00-\x7f]/;
     for (const type of [UIEvent, CompositionEvent, TextEvent, MouseEvent,
         PointerEvent, WheelEvent, TouchEvent, FocusEvent, KeyboardEvent, InputEvent, SubmitEvent,
-        ClipboardEvent, DragEvent, MessageEvent, ErrorEvent, PopStateEvent, HashChangeEvent,
+        ClipboardEvent, DragEvent, ErrorEvent, PopStateEvent, HashChangeEvent,
         StorageEvent, PromiseRejectionEvent, SecurityPolicyViolationEvent]) {
         Object.defineProperty(type.prototype, Symbol.toStringTag, {value: type.name, configurable: true});
     }
@@ -502,7 +482,7 @@
             host.removeListener(targetId, type, key, capture);
         }
         dispatchEvent(event) {
-            if (!(event instanceof Event) && !isChildEvent(event)) {
+            if (!(event instanceof Event) && !messages.get(event) && !isChildEvent(event)) {
                 throw new TypeError('Expected an Event instance');
             }
             const st = event[EV_STATE];
@@ -4172,9 +4152,9 @@
                 lastEventSpelling = name;
                 lastEventInterface = constructor;
             }
-            if (this !== docObj && (constructor === Event || constructor === CustomEvent)) {
+            if (this !== docObj && (constructor === Event || constructor === CustomEvent || constructor === MessageEvent)) {
                 const frame = frameWindows.get(this.defaultView);
-                if (frame?.html) constructor = host.frameEvents(frame)[constructor === Event ? 'Event' : 'CustomEvent'];
+                if (frame?.html) constructor = host.frameEvents(frame)[constructor === Event ? 'Event' : constructor === MessageEvent ? 'MessageEvent' : 'CustomEvent'];
             }
             const event = constructor === TextEvent ? Reflect.construct(UIEvent, [''], TextEvent) : new constructor('', null);
             event[EV_STATE].initialized = false;

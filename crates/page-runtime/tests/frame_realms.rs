@@ -19,6 +19,90 @@ fn page(html: &str) -> PageRuntime {
 }
 
 #[test]
+fn transferred_ports_deliver_their_pending_graph_in_the_new_window() {
+    let mut page = page("<iframe></iframe>");
+    page.evaluate(r#"
+        const child = frames[0], a = new MessageChannel(), b = new MessageChannel();
+        const buffer = new Uint8Array([42]).buffer, view = new DataView(buffer);
+        const data = {view, buffer, port:b.port1, error:new RangeError('old', {cause:view})};
+        data.map = new Map([[data, view]]);
+        a.port1.postMessage(data, [buffer, b.port1]);
+        if (!buffer.detached) throw Error('buffer still attached');
+        const C = child.MessageEvent, P = child.MessagePort;
+        if (Object.getPrototypeOf(C) !== child.Event || P === MessagePort || child.MessageChannel === MessageChannel) throw Error('wrong constructors');
+        child.MessageEvent = child.MessagePort = null;
+        const order = [];
+        b.port2.onmessage = e => order.push(e.data);
+        Object.defineProperty(RangeError.prototype, 'name', { get() {throw Error('read name twice')}, configurable:true });
+        child.onmessage = e => {
+            if (Object.getPrototypeOf(e) !== C.prototype || !(e instanceof child.Event) ||
+                !e.isTrusted || e.data !== e.ports[0] || !(e.data instanceof P) ||
+                Object.getPrototypeOf(e.ports) !== child.Array.prototype || !Object.isFrozen(e.ports))
+                throw Error('window transfer realm');
+            order.push('window');
+            e.data.onmessage = m => {
+                const d = m.data;
+                if (!(m instanceof C) || !(d instanceof child.Object) || !(d.view instanceof child.DataView) ||
+                    !(d.buffer instanceof child.ArrayBuffer) || d.view.buffer !== d.buffer || d.view.getUint8(0) !== 42 ||
+                    !(d.map instanceof child.Map) || d.map.get(d) !== d.view || !(d.error instanceof child.RangeError) ||
+                    d.error.cause !== d.view || !(d.port instanceof P) || m.ports[0] !== d.port ||
+                    Object.getPrototypeOf(m.ports) !== child.Array.prototype) throw Error('lost pending graph');
+                d.port.postMessage('reply');
+                order.push('queued');
+            };
+        };
+        child.postMessage(a.port2, '*', [a.port2]);
+    "#, "move-port.js", TIMEOUT).unwrap();
+    page.advance_timers(Duration::ZERO, TIMEOUT).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("order.join()", "order.js", TIMEOUT)
+            .unwrap(),
+        "window,queued,reply"
+    );
+}
+
+#[test]
+fn child_message_event_initialization_uses_its_own_ports_array() {
+    let mut page = page("<iframe></iframe>");
+    page.evaluate(r#"
+        const w = frames[0], ch = new w.MessageChannel(), e = w.document.createEvent('MessageEvent');
+        if (Object.getPrototypeOf(e) !== w.MessageEvent.prototype || e.isTrusted ||
+            !(new w.MessageEvent('x').ports instanceof w.Array)) throw Error('constructor realm');
+        const borrowed = Object.getOwnPropertyDescriptor(MessageChannel.prototype, 'port1').get;
+        if (borrowed.call(ch) !== ch.port1) throw Error('channel brand did not cross realms');
+        const old = e.ports;
+        e.initMessageEvent('x', true, true, 7, '\ud800', 'id', w, [ch.port1]);
+        if (e.ports === old || !(e.ports instanceof w.Array) || e.ports[0] !== ch.port1 ||
+            e.data !== 7 || e.origin !== '\ufffd' || e.source !== w) throw Error('reinitialization');
+        for (const init of [{ports:[{}]}, {ports:null}, {source:{}}]) {
+            try { new w.MessageEvent('x', init); throw Error('accepted bad input'); }
+            catch (ex) { if (!(ex instanceof w.TypeError)) throw ex; }
+        }
+        ch.port2.onmessage = () => { throw Error('replaced handler ran'); };
+        const order = [];
+        ch.port2.addEventListener('message', () => order.push('listener'));
+        ch.port2.onmessage = function(ev) {
+            if (this !== ch.port2) throw Error('wrong handler receiver');
+            order.push('handler');
+            ev.initMessageEvent('ignored');
+            if (ev.type === 'message' && ev.isTrusted && ev.data === 2 && ev.ports instanceof w.Array)
+                globalThis.checked = true;
+        };
+        ch.port1.postMessage(2);
+    "#, "message-event.js", TIMEOUT).unwrap();
+    page.advance_timers(Duration::ZERO, TIMEOUT).unwrap();
+    assert_eq!(
+        page.evaluate_to_string(
+            "checked && order.join() === 'handler,listener'",
+            "check.js",
+            TIMEOUT
+        )
+        .unwrap(),
+        "true"
+    );
+}
+
+#[test]
 fn cloned_graphs_use_the_receiving_window_even_when_its_globals_are_replaced() {
     let mut page = page("<iframe></iframe><iframe></iframe>");
     page.evaluate(

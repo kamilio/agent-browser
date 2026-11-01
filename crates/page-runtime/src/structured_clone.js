@@ -1,4 +1,5 @@
     // Transfer validation precedes getters; ownership changes only after serialization.
+    let moveQueuedMessage;
     const cloneForMessage = (() => {
         const { create, setPrototypeOf, keys, defineProperty, getOwnPropertyDescriptor, getPrototypeOf } = Object;
         const { Map, Set, Array, ArrayBuffer, Uint8Array, DataView, Date, RegExp, DOMException, Error } = globalThis;
@@ -32,7 +33,8 @@
             Int32Array, Uint32Array, BigInt64Array, BigUint64Array, Float32Array, Float64Array,
             ...(typeof Float16Array === 'function' ? [Float16Array] : [])].map(C => [C.name, C]));
         const errors = new Map([Error, EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError].map(C => [C.name, C]));
-        const localBuiltins = {__proto__:null, Object, Array, ArrayBuffer, Map, Set, DataView, Date, RegExp, DOMException};
+        const errorNames = [...errors.keys()];
+        const localBuiltins = {__proto__:null, Object, Array, ArrayBuffer, Map, Set, DataView, Date, RegExp, DOMException, Boolean, String, Number, BigInt};
         for (const [name, C] of [...arrayTypes, ...errors]) localBuiltins[name] = C;
         const platform = new Set();
         // Browser objects implemented in JS share the engine's ordinary Object class.
@@ -43,6 +45,48 @@
         }
         const bad = frame => { throw new (frame ? messageBuiltins(frame).DOMException : DOMException)('The value cannot be cloned', 'DataCloneError'); };
         const read = record => record !== null && typeof record === 'object' ? record.value : record;
+        // Queued clones have not escaped to page code. Move their original prototypes
+        // in place, without copying buffer bytes, rerunning getters or transferring twice.
+        moveQueuedMessage = (message, frame) => {
+            const from = message.frame?.html ? messageBuiltins(message.frame) : localBuiltins;
+            const to = frame?.html ? messageBuiltins(frame) : localBuiltins;
+            if (from === to) return;
+            const seen = new Set();
+            const move = value => {
+                if (value === null || typeof value !== 'object' || setHas(seen, value)) return;
+                setAdd(seen, value);
+                const state = portGet(value);
+                if (state) {
+                    state.frame = frame;
+                    setPrototypeOf(value, portInterfaces(frame).MessagePort.prototype);
+                    return;
+                }
+                const old = getPrototypeOf(value);
+                let type = old === from.Object.prototype ? 'Object' : kind(value);
+                if (type === 'Error') {
+                    for (let i = 0; i < errorNames.length; i++) {
+                        const name = errorNames[i];
+                        if (old === from[name].prototype) { type = name; break; }
+                    }
+                }
+                if (!hasOwn(localBuiltins, type) || old !== from[type].prototype) {
+                    const pixels = imageDataView(value);
+                    if (pixels) move(pixels);
+                    return; // Other platform objects still share one prototype.
+                }
+                setPrototypeOf(value, to[type].prototype);
+                if (type === 'Array' || type === 'Object') {
+                    const names = keys(value);
+                    for (let i = 0; i < names.length; i++) move(value[names[i]]);
+                } else if (type === 'Map') mapEach(value, (v, k) => { move(k); move(v); });
+                else if (type === 'Set') setEach(value, move);
+                else if (type === 'DataView') move(dataBuffer(value));
+                else if (mapHas(arrayTypes, type)) move(typedBuffer(value));
+                else if (mapHas(errors, type) && hasOwn(value, 'cause')) move(value.cause);
+            };
+            move(message.data);
+            if (message.ports) move(message.ports);
+        };
         return function cloneForMessage(input, transfer, ports = null, sender = null, errorFrame = null, targetFrame = null) {
             if (transfer === undefined && (input === null || typeof input !== 'object' && typeof input !== 'function' && typeof input !== 'symbol')) return input;
             // Look up the original constructors, even if script replaced a child Window property.
@@ -178,7 +222,7 @@
             for (let i = 0; i < moves.length; i++) {
                 const item = moves[i][0], record = moves[i][1];
                 if (portHas(item)) {
-                    record.value = transferPort(item);
+                    record.value = transferPort(item, targetFrame, errorFrame);
                     if (ports) append(ports, record.value);
                 } else if (isBitmap(item)) record.value = copyBitmap(item, true);
                 else if (isOffscreen(item)) record.value = moveOffscreen(item);

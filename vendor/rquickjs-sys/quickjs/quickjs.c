@@ -21409,19 +21409,26 @@ int JS_MarkPageWindow(JSContext *ctx)
     return 0;
 }
 
-JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, uint64_t document, JSValueConst attribute, JSValueConst reporter)
+JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, JSValueConst accessors, uint64_t document, JSValueConst attribute, JSValueConst reporter)
 {
     if (!ctx->rt->window_atom || !ctx->rt->top_atom || !JS_IsFunction(ctx, attribute) ||
-        !JS_IsObject(fields) || JS_VALUE_GET_OBJ(fields)->class_id != JS_CLASS_OBJECT || !document)
+        !JS_IsObject(fields) || JS_VALUE_GET_OBJ(fields)->class_id != JS_CLASS_OBJECT ||
+        !JS_IsObject(accessors) || JS_VALUE_GET_OBJ(accessors)->class_id != JS_CLASS_OBJECT || !document)
         return JS_ThrowTypeError(ctx, "Invalid frame window");
     JSObject *initial = JS_VALUE_GET_OBJ(fields);
-    JSShape *base = initial->shape;
+    JSObject *bindings = JS_VALUE_GET_OBJ(accessors);
+    JSShape *base = initial->shape, *extra = bindings->shape;
+    size_t fields_count = (size_t)base->prop_count + extra->prop_count;
     JSShape *cached = ctx->frame_window_shape;
-    bool matches = cached && cached->proto == base->proto && cached->prop_count > base->prop_count &&
-        (get_shape_prop(cached)[base->prop_count].flags & JS_PROP_TMASK) == JS_PROP_AUTOINIT;
+    bool matches = cached && cached->proto == base->proto && cached->prop_count > fields_count &&
+        (get_shape_prop(cached)[fields_count].flags & JS_PROP_TMASK) == JS_PROP_AUTOINIT;
     for (int i = 0; matches && i < base->prop_count; i++) {
         JSShapeProperty a = get_shape_prop(base)[i], b = get_shape_prop(cached)[i];
-        matches = a.atom == b.atom && a.flags == b.flags;
+        matches = !(a.flags & JS_PROP_TMASK) && a.atom == b.atom && a.flags == b.flags;
+    }
+    for (int i = 0; matches && i < extra->prop_count; i++) {
+        JSShapeProperty a = get_shape_prop(extra)[i], b = get_shape_prop(cached)[base->prop_count + i];
+        matches = (a.flags & JS_PROP_TMASK) == JS_PROP_GETSET && a.atom == b.atom && a.flags == b.flags;
     }
     if (!matches) {
         /* Cache the layout, never another Window's property values. */
@@ -21430,19 +21437,27 @@ JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, uint64_t document
             if (!pr.atom || (pr.flags & JS_PROP_TMASK))
                 return JS_ThrowTypeError(ctx, "Invalid initial Window property");
         }
+        for (int i = 0; i < extra->prop_count; i++) {
+            JSShapeProperty pr = get_shape_prop(extra)[i];
+            if (!pr.atom || (pr.flags & JS_PROP_TMASK) != JS_PROP_GETSET ||
+                find_own_property1(initial, pr.atom) || pr.atom == ctx->rt->window_atom || pr.atom == ctx->rt->top_atom)
+                return JS_ThrowTypeError(ctx, "Invalid Window interface accessor");
+        }
         JSContext *sample = JS_NewContext(ctx->rt);
         if (!sample)
             return JS_EXCEPTION;
         JSShape *shape = NULL;
         if (JS_AddIntrinsicDOMException(sample) == 0) {
             JSShape *source = JS_VALUE_GET_OBJ(sample->global_obj)->shape;
-            JSShapeProperty *props = js_malloc(ctx, ((size_t)base->prop_count + source->prop_count + 2) * sizeof(*props));
+            JSShapeProperty *props = js_malloc(ctx, (fields_count + source->prop_count + 2) * sizeof(*props));
             if (props) {
                 int n = base->prop_count;
                 memcpy(props, get_shape_prop(base), n * sizeof(*props));
+                memcpy(props + n, get_shape_prop(extra), extra->prop_count * sizeof(*props));
+                n += extra->prop_count;
                 for (int i = 0; i < source->prop_count; i++) {
                     JSShapeProperty pr = get_shape_prop(source)[i];
-                    if (!pr.atom || find_own_property1(initial, pr.atom))
+                    if (!pr.atom || find_own_property1(initial, pr.atom) || find_own_property1(bindings, pr.atom))
                         continue;
                     props[n++] = (JSShapeProperty){ .atom = pr.atom,
                         .flags = (pr.flags & JS_PROP_C_W_E) | JS_PROP_AUTOINIT };
@@ -21476,6 +21491,13 @@ JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, uint64_t document
     int i = 0;
     for (; i < base->prop_count; i++)
         p->prop[i].u.value = js_dup(initial->prop[i].u.value);
+    for (int j = 0; j < extra->prop_count; j++, i++) {
+        p->prop[i].u.getset = bindings->prop[j].u.getset;
+        if (p->prop[i].u.getset.getter)
+            js_dup(JS_MKPTR(JS_TAG_OBJECT, p->prop[i].u.getset.getter));
+        if (p->prop[i].u.getset.setter)
+            js_dup(JS_MKPTR(JS_TAG_OBJECT, p->prop[i].u.getset.setter));
+    }
     for (; i < p->shape->prop_count - 2; i++) {
         p->prop[i].u.init.realm_and_id = (uintptr_t)JS_DupContext(ctx) | JS_AUTOINIT_ID_BUILTIN;
         p->prop[i].u.init.opaque = (void *)(uintptr_t)JS_BUILTIN_FRAME_GLOBAL;
