@@ -3007,50 +3007,74 @@ pub fn parse_flex_declarations(property: &str, value: &str) -> Option<Vec<(&'sta
                     ("flex-basis", "auto".to_owned()),
                 ]);
             }
-            let parts: Vec<&str> = val.split_whitespace().collect();
-            if parts.len() == 1 {
-                if let Ok(n) = parts[0].parse::<f32>() {
-                    if n >= 0.0 && n.is_finite() {
-                        return Some(vec![
-                            ("flex-grow", format!("{n}")),
-                            ("flex-shrink", "1".to_owned()),
-                            ("flex-basis", "0%".to_owned()),
-                        ]);
-                    }
+            // The grow and shrink factors are a pair; the basis may precede
+            // or follow that pair but cannot split it.
+            let components = split_length_components(&val)?;
+            let parts: Vec<_> = components.iter().map(String::as_str).collect();
+            let factor = |s: &str| s.parse::<f32>().is_ok_and(|n| n.is_finite() && n >= 0.0);
+            let basis = |s: &str| {
+                if let Ok(n) = s.parse::<f32>() {
+                    return n == 0.0;
                 }
-                return Some(vec![
-                    ("flex-grow", "1".to_owned()),
-                    ("flex-shrink", "1".to_owned()),
-                    ("flex-basis", parts[0].to_owned()),
-                ]);
-            }
-            if parts.len() == 2 {
-                let grow = parts[0].parse::<f32>().ok()?;
-                if !grow.is_finite() || grow < 0.0 {
-                    return None;
+                if matches!(
+                    s,
+                    "auto" | "content" | "min-content" | "max-content" | "fit-content" | "stretch"
+                ) {
+                    return true;
                 }
-                let (shrink, basis) = if let Ok(shrink) = parts[1].parse::<f32>() {
-                    if !shrink.is_finite() || shrink < 0.0 {
-                        return None;
-                    }
-                    (parts[1], "0%")
-                } else {
-                    ("1", parts[1])
-                };
-                return Some(vec![
-                    ("flex-grow", parts[0].to_owned()),
-                    ("flex-shrink", shrink.to_owned()),
-                    ("flex-basis", basis.to_owned()),
-                ]);
-            }
-            if parts.len() == 3 {
-                return Some(vec![
-                    ("flex-grow", parts[0].to_owned()),
-                    ("flex-shrink", parts[1].to_owned()),
-                    ("flex-basis", parts[2].to_owned()),
-                ]);
-            }
-            None
+                if s.ends_with(')') {
+                    return is_css_length_math(s) || s.starts_with("fit-content(");
+                }
+                let num = s.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%');
+                factor(num)
+                    && matches!(
+                        &s[num.len()..],
+                        "%" | "px"
+                            | "em"
+                            | "rem"
+                            | "ex"
+                            | "ch"
+                            | "cap"
+                            | "ic"
+                            | "lh"
+                            | "rlh"
+                            | "cm"
+                            | "mm"
+                            | "q"
+                            | "in"
+                            | "pt"
+                            | "pc"
+                            | "vw"
+                            | "vh"
+                            | "vmin"
+                            | "vmax"
+                            | "vi"
+                            | "vb"
+                            | "dvh"
+                            | "svh"
+                            | "lvh"
+                            | "dvw"
+                            | "svw"
+                            | "lvw"
+                    )
+            };
+            let (grow, shrink, basis) = match parts.as_slice() {
+                [g] if factor(g) => (*g, "1", "0%"),
+                [b] if basis(b) => ("1", "1", *b),
+                [g, s] if factor(g) && factor(s) => (*g, *s, "0%"),
+                [g, b] if factor(g) && basis(b) => (*g, "1", *b),
+                [b, g] if basis(b) && factor(g) => (*g, "1", *b),
+                [g, s, b] if factor(g) && factor(s) && basis(b) => (*g, *s, *b),
+                [b, g, s] if b.parse::<f32>().is_err() && basis(b) && factor(g) && factor(s) => {
+                    (*g, *s, *b)
+                }
+                _ => return None,
+            };
+            Some(vec![
+                ("flex-grow", grow.to_owned()),
+                ("flex-shrink", shrink.to_owned()),
+                ("flex-basis", basis.to_owned()),
+            ])
         }
         _ => None,
     }

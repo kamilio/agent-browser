@@ -77,10 +77,19 @@ pub(crate) fn measure_intrinsic_widths(
             let mut inline_max: f32 = 0.0;
             let mut count = 0;
             for &child in &node.children {
-                let contribution = measure(tree, child, styles, result, nowrap);
+                let mut contribution = measure(tree, child, styles, result, nowrap);
                 let cs = styles.get(&child);
                 if !in_flow(cs) {
                     continue;
+                }
+                // A definite block width contributes its outer size to its parent's
+                // min-content width, even when the block itself has no text.
+                if !row
+                    && let Some(cs) = cs
+                    && cs.display == Display::Block
+                    && cs.width.is_some()
+                {
+                    contribution.min = contribution.max;
                 }
                 let margin = cs.map_or(0.0, |s| s.margin.horizontal());
                 if cs.is_some_and(|s| s.display == Display::TableCaption)

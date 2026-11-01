@@ -95,6 +95,24 @@ fn flex_content_minimum_can_be_overridden_and_shorthands_reset_longhands() {
 }
 
 #[test]
+fn basis_cannot_split_factors_and_fixed_blocks_contribute_to_their_parent_minimum() {
+    use agent_browser_layout::parse_flex_declarations;
+    for invalid in ["1 auto 1", "1 0% 1", "1 2 3", "none 1", "-1px 1"] {
+        assert_eq!(parse_flex_declarations("flex", invalid), None, "{invalid}");
+    }
+    assert_eq!(
+        parse_flex_declarations("flex", "12px 1 2"),
+        parse_flex_declarations("flex", "1 2 12px")
+    );
+    let tree = parse_html_document(
+        "<body style='margin:0'><div style='display:flex;width:40px'><div id='outer'><div style='width:100px'></div></div></div>",
+        "https://example.test", None,
+    ).unwrap();
+    let layout = LayoutTree::compute(&tree, 800.0, 600.0);
+    assert_eq!(rect(&tree, &layout, "outer").width, 100.0);
+}
+
+#[test]
 fn flex_line_redistributes_after_constraints_and_respects_fractional_factors() {
     let item = FlexLineItemInput {
         base_size: 0.0,
