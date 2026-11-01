@@ -185,3 +185,33 @@ fn microtasks_report_throws_in_order_and_ignore_callback_return_values() {
         "error,promise,callback"
     );
 }
+
+#[test]
+fn text_and_prepared_stacks_keep_the_full_function_name() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "",
+        "https://errors.test/",
+        None,
+        timeout,
+    )
+    .unwrap();
+    page.evaluate(r#"
+        const name = 'capture\0🚀é', capture = ({[name](){return new DOMException()}})[name];
+        let conversions = 0;
+        Error.stackTraceLimit = {valueOf(){conversions++; return 1.75}};
+        if (capture().stack.split('\n')[0].indexOf(name) < 0 || conversions !== 1)
+            throw Error('truncated function name or incorrect limit conversion');
+        Error.prepareStackTrace = (_, sites) => sites.map(site => site.getFunctionName());
+        const names = capture().stack;
+        if (names.length !== 1 || names[0] !== name || conversions !== 2)
+            throw Error('call site lost its name');
+        Error.prepareStackTrace = undefined;
+        Error.stackTraceLimit = 10;
+    "#, "stack.js", timeout).unwrap();
+}

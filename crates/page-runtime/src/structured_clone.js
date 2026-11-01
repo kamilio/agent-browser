@@ -28,7 +28,7 @@
         const typedOffset = get(typed, 'byteOffset');
         const typedBuffer = get(typed, 'buffer'), dataBuffer = get(DataView.prototype, 'buffer');
         const dataOffset = get(DataView.prototype, 'byteOffset');
-        const stackOf = get(Error.prototype, 'stack');
+        const copyErrorStack = host.copyErrorStack;
         const arrayTypes = new Map([Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array,
             Int32Array, Uint32Array, BigInt64Array, BigUint64Array, Float32Array, Float64Array,
             ...(typeof Float16Array === 'function' ? [Float16Array] : [])].map(C => [C.name, C]));
@@ -195,9 +195,7 @@
                     const C = dom ? realm.DOMException : mapHas(errors, name) ? realm[name] : realm.Error;
                     const message = getOwnPropertyDescriptor(v, 'message');
                     r.value = dom ? new C(v.message, name) : message && 'value' in message ? new C(`${message.value}`) : new C();
-                    const stack = dom ? getOwnPropertyDescriptor(v, 'stack') : { value:stackOf(v) };
-                    if (stack && typeof stack.value === 'string')
-                        defineProperty(r.value, 'stack', {value:stack.value, configurable:true, writable:true});
+                    copyErrorStack(v, r.value);
                     const cause = getOwnPropertyDescriptor(v, 'cause');
                     if (!dom && cause && 'value' in cause) {
                         const val = visit(cause.value);

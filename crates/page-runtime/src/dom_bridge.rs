@@ -2186,6 +2186,15 @@ pub fn install_dom_bindings<'js>(
         "cloneFlatRecord",
         Function::new(ctx.clone(), clone_flat_record)?,
     )?;
+    host.set(
+        "copyErrorStack",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, from: Object<'js>, to: Object<'js>| unsafe {
+                rquickjs::qjs::JS_CopyErrorStack(ctx.as_raw().as_ptr(), from.as_raw(), to.as_raw())
+            },
+        )?,
+    )?;
     host.set("cloneClass", Function::new(ctx.clone(), clone_class)?)?;
     host.set(
         "cloneViewLength",

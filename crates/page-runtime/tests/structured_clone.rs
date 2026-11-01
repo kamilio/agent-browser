@@ -201,3 +201,35 @@ fn repeated_port_messages_allow_delayed_timers_to_run() {
         "true"
     );
 }
+
+#[test]
+fn cloned_exceptions_keep_the_source_stack_across_realms_without_reading_accessors() {
+    let mut page = PageRuntime::load_html(
+        LIMITS,
+        "<iframe></iframe>",
+        "https://messages.test/",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    page.evaluate(r#"
+        const w = document.querySelector('iframe').contentWindow;
+        const getStack = Object.getOwnPropertyDescriptor(Error.prototype, 'stack').get;
+        for (const original of [new w.TypeError('ordinary'), new w.DOMException('child', 'AbortError')]) {
+            const saved = getStack.call(original);
+            Object.defineProperty(original, 'stack', {get() { throw Error('page getter'); }});
+            const copy = structuredClone(original);
+            if (!Error.isError(original) || !w.Error.isError(copy) ||
+                Object.hasOwn(copy, 'stack') || typeof saved !== 'string' || copy.stack !== saved ||
+                Object.getPrototypeOf(copy) !== globalThis[original.constructor.name].prototype)
+                throw Error('lost error data during clone');
+            copy.stack = 'own';
+            if (copy.stack !== 'own' || !delete copy.stack || copy.stack !== saved)
+                throw Error('lost original stack after deleting override');
+        }
+        for (const fake of [w.DOMException.prototype, Object.create(w.DOMException.prototype),
+                            new Proxy(new w.DOMException(), {})]) {
+            if (Error.isError(fake) || getStack.call(fake) !== undefined) throw Error('false brand');
+        }
+    "#, "clone-stacks.js", Duration::from_secs(2)).unwrap();
+}

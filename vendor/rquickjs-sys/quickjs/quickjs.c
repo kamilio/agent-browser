@@ -8389,53 +8389,56 @@ JSValue JS_GetErrorLocation(JSContext *ctx, JSValueConst error, int *line, int *
 /* in order to avoid executing arbitrary code during the stack trace
    generation, we only look at simple 'name' properties containing a
    string. */
-static const char *get_func_name(JSContext *ctx, JSValueConst func)
+static JSValue get_func_name(JSValueConst func)
 {
     JSProperty *pr;
     JSShapeProperty *prs;
     JSValue val;
 
     if (JS_VALUE_GET_TAG(func) != JS_TAG_OBJECT)
-        return NULL;
+        return JS_NULL;
     prs = find_own_property(&pr, JS_VALUE_GET_OBJ(func), JS_ATOM_name);
     if (!prs)
-        return NULL;
+        return JS_NULL;
     if ((prs->flags & JS_PROP_TMASK) != JS_PROP_NORMAL)
-        return NULL;
+        return JS_NULL;
     val = pr->u.value;
-    if (JS_VALUE_GET_TAG(val) != JS_TAG_STRING)
-        return NULL;
-    return JS_ToCString(ctx, val);
+    if (!JS_IsString(val) || JS_IsEmptyString(val))
+        return JS_NULL;
+    return js_dup(val);
 }
 
-/* Note: it is important that no exception is returned by this function */
-static bool can_add_backtrace(JSValueConst obj)
+typedef struct JSDOMExceptionData {
+    JSValue name;
+    JSValue message;
+    JSValue stack;
+    int code;
+} JSDOMExceptionData;
+
+static JSValue *error_stack_slot(JSValueConst obj)
 {
-    JSObject *p;
-    if (JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT)
-        return false;
-    p = JS_VALUE_GET_OBJ(obj);
-    if (p->class_id != JS_CLASS_DOM_EXCEPTION)
-        return false;
-    if (find_own_property1(p, JS_ATOM_stack))
-        return false;
-    return true;
+    if (JS_IsObject(obj)) {
+        JSObject *p = JS_VALUE_GET_OBJ(obj);
+        if (p->class_id == JS_CLASS_ERROR)
+            return &p->u.object_data;
+        if (p->class_id == JS_CLASS_DOM_EXCEPTION && p->u.opaque)
+            return &((JSDOMExceptionData *)p->u.opaque)->stack;
+    }
+    return NULL;
 }
 
-/* Note: it is important that no exception is returned by this function */
-static bool can_store_error_stack(JSValueConst obj)
+static JSValue *empty_error_stack_slot(JSValueConst obj)
 {
-    JSObject *p;
-    if (JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT)
-        return false;
-    p = JS_VALUE_GET_OBJ(obj);
-    if (p->class_id != JS_CLASS_ERROR)
-        return false;
-    if (!JS_IsUndefined(p->u.object_data))
-        return false;
-    if (find_own_property1(p, JS_ATOM_stack))
-        return false;
-    return true;
+    JSValue *slot = error_stack_slot(obj);
+    return slot && JS_IsUndefined(*slot) &&
+           !find_own_property1(JS_VALUE_GET_OBJ(obj), JS_ATOM_stack) ? slot : NULL;
+}
+
+void JS_CopyErrorStack(JSContext *ctx, JSValueConst from, JSValueConst to)
+{
+    JSValue *src = error_stack_slot(from), *dst = error_stack_slot(to);
+    if (src && dst && JS_IsString(*src))
+        set_value(ctx, dst, js_dup(*src));
 }
 
 #define JS_BACKTRACE_FLAG_SKIP_FIRST_LEVEL (1 << 0)
@@ -8443,14 +8446,14 @@ static bool can_store_error_stack(JSValueConst obj)
 #define JS_BACKTRACE_FLAG_SINGLE_LEVEL     (1 << 1)
 #define JS_BACKTRACE_FLAG_FILTER_FUNC      (1 << 2)
 
-static void dbuf_put_source_position(DynBuf *buf, int line, int column)
+static void put_source_position(StringBuffer *buf, int line, int column)
 {
     char text[24]; /* two colons and two signed 32-bit decimal integers */
     text[0] = ':';
     size_t n = 1 + i32toa(text + 1, line);
     text[n++] = ':';
     n += i32toa(text + n, column);
-    dbuf_put(buf, (const uint8_t *)text, n);
+    string_buffer_write8(buf, (const uint8_t *)text, n);
 }
 
 /* if filename != NULL, an additional level is added with the filename
@@ -8461,9 +8464,7 @@ static void build_backtrace(JSContext *ctx, JSValueConst error_val,
 {
     JSStackFrame *sf, *sf_start;
     JSValue stack, prepare, saved_exception, error_obj;
-    DynBuf dbuf;
-    const char *func_name_str;
-    const char *str1;
+    StringBuffer text;
     JSObject *p;
     JSFunctionBytecode *b;
     bool backtrace_barrier, has_prepare, has_filter_func;
@@ -8480,52 +8481,43 @@ static void build_backtrace(JSContext *ctx, JSValueConst error_val,
     JSPendingThrowSite saved_site = rt->pending_site;
     rt->pending_site.func = NULL;
     error_obj = js_dup(error_val);
-
-    // Save exception because conversion to double may fail.
+    /* Formatting can allocate and invoke page hooks while another exception is pending. */
     saved_exception = JS_GetException(ctx);
 
-    // Extract stack trace limit.
-    // Ignore error since it sets d to NAN anyway.
-    // coverity[check_return]
-    JS_ToFloat64(ctx, &d, ctx->error_stack_trace_limit);
-    if (isnan(d) || d < 0.0)
-        stack_trace_limit = 0;
-    else if (d > INT32_MAX)
-        stack_trace_limit = INT32_MAX;
-    else
-        stack_trace_limit = fabs(d);
-
-    // Restore current exception.
-    JS_Throw(ctx, saved_exception);
-    saved_exception = JS_UNINITIALIZED;
-
+    if (JS_VALUE_GET_TAG(ctx->error_stack_trace_limit) == JS_TAG_INT) {
+        stack_trace_limit = JS_VALUE_GET_INT(ctx->error_stack_trace_limit);
+    } else {
+        if (JS_ToFloat64(ctx, &d, ctx->error_stack_trace_limit) < 0) {
+            JS_FreeValue(ctx, JS_GetException(ctx));
+            d = 0;
+        }
+        stack_trace_limit = !(d > 0) ? 0 : d >= countof(csd) ? (int)countof(csd) : (int)d;
+    }
     stack_trace_limit = min_int(stack_trace_limit, countof(csd));
     stack_trace_limit = max_int(stack_trace_limit, 0);
-    has_prepare = false;
+    has_prepare = !JS_IsNull(ctx->error_ctor) && JS_IsFunction(ctx, ctx->error_prepare_stack);
     has_filter_func = backtrace_flags & JS_BACKTRACE_FLAG_FILTER_FUNC;
     i = 0;
 
-    if (!JS_IsNull(ctx->error_ctor)) {
-        prepare = js_dup(ctx->error_prepare_stack);
-        has_prepare = JS_IsFunction(ctx, prepare);
-    }
-
     if (has_prepare) {
-        saved_exception = JS_GetException(ctx);
+        prepare = js_dup(ctx->error_prepare_stack);
         if (stack_trace_limit == 0)
             goto done;
         if (filename)
             js_new_callsite_data2(ctx, &csd[i++], filename, line_num, col_num);
     } else {
-        js_dbuf_init(ctx, &dbuf);
+        string_buffer_init(ctx, &text, stack_trace_limit ? 128 : 0);
         if (stack_trace_limit == 0)
             goto done;
         if (filename) {
             i++;
-            dbuf_printf(&dbuf, "    at %s", filename);
+            string_buffer_puts8(&text, "    at ");
+            JSValue file = JS_NewString(ctx, filename);
+            if (!JS_IsException(file))
+                string_buffer_concat_value_free(&text, file);
             if (line_num != -1)
-                dbuf_put_source_position(&dbuf, line_num, col_num);
-            dbuf_putc(&dbuf, '\n');
+                put_source_position(&text, line_num, col_num);
+            string_buffer_putc8(&text, '\n');
         }
     }
 
@@ -8563,39 +8555,37 @@ static void build_backtrace(JSContext *ctx, JSValueConst error_val,
         if (has_prepare) {
             js_new_callsite_data(ctx, &csd[i], sf);
         } else {
-            /* func_name_str is UTF-8 encoded if needed */
-            func_name_str = get_func_name(ctx, sf->cur_func);
-            if (!func_name_str || func_name_str[0] == '\0')
-                str1 = "<anonymous>";
+            JSValue name = get_func_name(sf->cur_func);
+            string_buffer_puts8(&text, "    at ");
+            if (JS_IsNull(name))
+                string_buffer_puts8(&text, "<anonymous>");
             else
-                str1 = func_name_str;
-            dbuf_putstr(&dbuf, "    at ");
-            dbuf_putstr(&dbuf, str1);
-            JS_FreeCString(ctx, func_name_str);
+                string_buffer_concat_value_free(&text, name);
 
             if (b && sf->cur_pc) {
-                const char *atom_str;
                 int line_num1, col_num1;
                 uint32_t pc;
 
                 pc = sf->cur_pc - b->byte_code_buf - 1;
                 line_num1 = find_line_num(ctx, b, pc, &col_num1);
-                atom_str = b->filename ? JS_AtomToCString(ctx, b->filename) : NULL;
-                dbuf_putstr(&dbuf, " (");
-                dbuf_putstr(&dbuf, atom_str ? atom_str : "<null>");
-                JS_FreeCString(ctx, atom_str);
+                string_buffer_puts8(&text, " (");
+                JSValue file = b->filename ? JS_AtomToString(ctx, b->filename) : JS_NULL;
+                if (JS_IsString(file))
+                    string_buffer_concat_value_free(&text, file);
+                else
+                    string_buffer_puts8(&text, "<null>");
                 if (line_num1 != -1)
-                    dbuf_put_source_position(&dbuf, line_num1, col_num1);
-                dbuf_putc(&dbuf, ')');
+                    put_source_position(&text, line_num1, col_num1);
+                string_buffer_putc8(&text, ')');
             } else if (b) {
                 // FIXME(bnoordhuis) Missing `sf->cur_pc = pc` in bytecode
                 // handler in JS_CallInternal. Almost never user observable
                 // except with intercepting JS proxies that throw exceptions.
-                dbuf_putstr(&dbuf, " (missing)");
+                string_buffer_puts8(&text, " (missing)");
             } else {
-                dbuf_putstr(&dbuf, " (native)");
+                string_buffer_puts8(&text, " (native)");
             }
-            dbuf_putc(&dbuf, '\n');
+            string_buffer_putc8(&text, '\n');
         }
         i++;
 
@@ -8635,40 +8625,29 @@ static void build_backtrace(JSContext *ctx, JSValueConst error_val,
         else
             stack = stack2;
         JS_FreeValue(ctx, prepare);
-        JS_Throw(ctx, saved_exception);
     } else {
-        if (dbuf_error(&dbuf))
+        stack = string_buffer_end(&text);
+        if (JS_IsException(stack))
             stack = JS_NULL;
-        else
-            stack = JS_NewStringLen(ctx, (char *)dbuf.buf, dbuf.size);
-        dbuf_free(&dbuf);
     }
 
     if (JS_IsUndefined(ctx->error_back_trace))
         ctx->error_back_trace = js_dup(stack);
+    JSValue *slot;
     if (has_filter_func) {
         /* Error.captureStackTrace(target, ...): install an own data property
            on the (possibly non-Error) target, shadowing the accessor */
         JS_DefinePropertyValue(ctx, error_obj, JS_ATOM_stack, stack,
                                JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
-    } else if (can_store_error_stack(error_obj)) {
-        /* genuine Error instance: store as the [[ErrorData]] stack value */
-        p = JS_VALUE_GET_OBJ(error_obj);
-        JS_FreeValue(ctx, p->u.object_data);
-        p->u.object_data = stack;
-    } else if (can_add_backtrace(error_obj)) {
-        /* DOMException and the like keep an own "stack" data property */
-        JS_DefinePropertyValue(ctx, error_obj, JS_ATOM_stack, stack,
-                               JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
+    } else if ((slot = empty_error_stack_slot(error_obj)) != NULL) {
+        *slot = stack;
     } else {
         JS_FreeValue(ctx, stack);
     }
 
     JS_FreeValue(ctx, error_obj);
-    if (saved_site.func) {
-        js_clear_pending_location(rt);
-        rt->pending_site = saved_site;
-    }
+    JS_Throw(ctx, saved_exception);
+    rt->pending_site = saved_site;
     rt->in_build_stack_trace = false;
 }
 
@@ -18402,11 +18381,6 @@ static void dump_single_byte_code(JSContext *ctx, const uint8_t *pc,
 static void print_func_name(JSFunctionBytecode *b);
 #endif
 
-static bool needs_backtrace(JSValue exc)
-{
-    return can_store_error_stack(exc) || can_add_backtrace(exc);
-}
-
 /* argv[] is modified if (flags & JS_CALL_FLAG_COPY_ARGV) = 0. */
 static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                                JSValueConst this_obj, JSValueConst new_target,
@@ -21282,7 +21256,7 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
         }
     }
  exception:
-    if (needs_backtrace(rt->current_exception)
+    if (empty_error_stack_slot(rt->current_exception)
     || JS_IsUndefined(ctx->error_back_trace)) {
         sf->cur_pc = pc;
         build_backtrace(ctx, rt->current_exception, JS_UNDEFINED,
@@ -43813,14 +43787,10 @@ static JSValue js_error_toString(JSContext *ctx, JSValueConst this_val,
 
 static JSValue js_error_get_stack(JSContext *ctx, JSValueConst this_val)
 {
-    JSObject *p;
-
-    if (JS_VALUE_GET_TAG(this_val) != JS_TAG_OBJECT)
+    if (!JS_IsObject(this_val))
         return JS_ThrowTypeErrorNotAnObject(ctx);
-    p = JS_VALUE_GET_OBJ(this_val);
-    if (p->class_id != JS_CLASS_ERROR)
-        return JS_UNDEFINED;
-    return js_dup(p->u.object_data);
+    JSValue *slot = error_stack_slot(this_val);
+    return slot ? js_dup(*slot) : JS_UNDEFINED;
 }
 
 static JSValue js_error_set_stack(JSContext *ctx, JSValueConst this_val,
@@ -43860,7 +43830,8 @@ static const JSCFunctionListEntry js_error_proto_funcs[] = {
 static JSValue js_error_isError(JSContext *ctx, JSValueConst this_val,
                                 int argc, JSValueConst *argv)
 {
-    return js_bool(JS_IsError(argv[0]));
+    JSClassID id = JS_GetClassID(argv[0]);
+    return js_bool(id == JS_CLASS_ERROR || id == JS_CLASS_DOM_EXCEPTION);
 }
 
 static JSValue js_error_get_stackTraceLimit(JSContext *ctx, JSValueConst this_val)
@@ -43878,7 +43849,7 @@ static JSValue js_error_set_stackTraceLimit(JSContext *ctx, JSValueConst this_va
 {
     if (JS_IsUndefined(this_val) || JS_IsNull(this_val))
         return JS_ThrowTypeErrorNotAnObject(ctx);
-    ctx->error_stack_trace_limit = js_dup(value);
+    set_value(ctx, &ctx->error_stack_trace_limit, js_dup(value));
     return JS_UNDEFINED;
 }
 
@@ -64898,20 +64869,11 @@ static JSValue js_new_callsite(JSContext *ctx, JSCallSiteData *csd) {
 
 static void js_new_callsite_data(JSContext *ctx, JSCallSiteData *csd, JSStackFrame *sf)
 {
-    const char *func_name_str;
     JSObject *p;
 
     csd->constructor = sf->is_constructor;
     csd->func = js_dup(sf->cur_func);
-    /* func_name_str is UTF-8 encoded if needed */
-    func_name_str = get_func_name(ctx, sf->cur_func);
-    if (!func_name_str || func_name_str[0] == '\0')
-        csd->func_name = JS_NULL;
-    else
-        csd->func_name = JS_NewString(ctx, func_name_str);
-    JS_FreeCString(ctx, func_name_str);
-    if (JS_IsException(csd->func_name))
-        csd->func_name = JS_NULL;
+    csd->func_name = get_func_name(sf->cur_func);
 
     p = JS_VALUE_GET_OBJ(sf->cur_func);
     if (js_class_has_bytecode(p->class_id)) {
@@ -65020,12 +64982,6 @@ static int _JS_AddIntrinsicCallSite(JSContext *ctx)
 }
 
 /* DOMException */
-typedef struct JSDOMExceptionData {
-    JSValue name;
-    JSValue message;
-    int code;
-} JSDOMExceptionData;
-
 typedef struct JSDOMExceptionNameDef {
     const char * const name;
     const char * const code_name;
@@ -65065,6 +65021,7 @@ static void js_domexception_finalizer(JSRuntime *rt, JSValueConst val)
     if (s) {
         JS_FreeValueRT(rt, s->name);
         JS_FreeValueRT(rt, s->message);
+        JS_FreeValueRT(rt, s->stack);
         js_free_rt(rt, s);
     }
 }
@@ -65076,6 +65033,7 @@ static void js_domexception_mark(JSRuntime *rt, JSValueConst val,
     if (s) {
         JS_MarkValue(rt, s->name, mark_func);
         JS_MarkValue(rt, s->message, mark_func);
+        JS_MarkValue(rt, s->stack, mark_func);
     }
 }
 
@@ -65106,6 +65064,7 @@ static JSValue js_domexception_constructor0(JSContext *ctx, JSValueConst new_tar
         goto fail3;
     s->name = name;
     s->message = message;
+    s->stack = JS_UNDEFINED;
     s->code = -1;
     JS_SetOpaqueInternal(obj, s);
     build_backtrace(ctx, obj, JS_UNDEFINED, NULL, 0, 0, backtrace_flags);
@@ -65223,7 +65182,7 @@ int JS_AddIntrinsicDOMException(JSContext *ctx)
                              countof(js_domexception_class_def)))
             return -1;
     }
-    proto = JS_NewObjectClass(ctx, JS_CLASS_ERROR);
+    proto = JS_NewObjectProto(ctx, ctx->class_proto[JS_CLASS_ERROR]);
     JS_SetPropertyFunctionList(ctx, proto,
                                js_domexception_proto_funcs,
                                countof(js_domexception_proto_funcs));

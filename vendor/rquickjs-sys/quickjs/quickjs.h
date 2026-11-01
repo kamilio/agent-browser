@@ -1252,6 +1252,7 @@ JS_EXTERN void JS_SetEvalReporter(JSContext *ctx, JSValueConst reporter);
 JS_EXTERN JSValue JS_GetBindingCallerLocationOutside(JSContext *ctx, const char *module, int *line, int *column);
 JS_EXTERN JSValue JS_GetBindingCallerGlobal(JSContext *ctx);
 JS_EXTERN JSValue JS_GetBindingCallerLocation(JSContext *ctx, int *line, int *column);
+JS_EXTERN void JS_CopyErrorStack(JSContext *ctx, JSValueConst from, JSValueConst to);
 JS_EXTERN JSValue JS_GetErrorLocation(JSContext *ctx, JSValueConst error, int *line, int *column);
 JS_EXTERN void JS_EnableWebModuleMap(JSContext *ctx);
 JS_EXTERN JSValue JS_EvalCachedModule(JSContext *ctx, const char *name);
