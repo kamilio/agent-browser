@@ -239,6 +239,14 @@
   36.49 ms; the gallery and 300/1,500 PCM blocks held steady. All 69 offline
   Zoom checks passed. Absolute positioning, inline spacing, CSS zoom and slot
   geometry still cause offset failures; full WPT, broad performance and live Zoom remain open.
+  Prototypes `49303d6`, `118d2b2`, and `3fbfb7a` size absolute and fixed descendants
+  against the finished containing box and speed up 16-bit PCM copies. Across 682
+  offline CSSOM, positioning, and flexbox pages at `b05966edb`, passes rose from
+  1,559/6,285 to 2,693/6,285 with no new failures; absolute flex children account
+  for 1,372/1,390 (from 315). All 69 offline Zoom checks and 220 Test262 typed-array
+  set runs passed. Across 51 pairs, processing 1,500 synthetic PCM blocks fell from
+  72 to 54 ms; gallery and overlay medians did not increase. Live Zoom remains
+  unverified: reference Chrome aborted on about:blank with “No usable sandbox”.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
