@@ -15,6 +15,25 @@ fn run(page: &mut PageRuntime, source: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn splice_preserves_object_identity_and_observes_species_changes_before_moving_elements() {
+    run(&mut page(), r#"
+        const left = {}, right = {}, keep = {};
+        const a = [keep, left, right, keep];
+        const removed = a.splice(1, 2);
+        if (a.length !== 2 || a[0] !== keep || a[1] !== keep ||
+            removed[0] !== left || removed[1] !== right) throw Error('splice identity');
+
+        const b = [0, 1, 2], log = [];
+        b.constructor = { [Symbol.species]: function() {
+            Object.defineProperty(b, 2, {configurable:true, get() { log.push('read'); return 9; }});
+            return [];
+        }};
+        if (b.splice(0, 2).join() !== '0,1' || b.join() !== '9' || log.join() !== 'read')
+            throw Error('changes made by the species constructor were ignored');
+    "#).unwrap();
+}
+
+#[test]
 fn numeric_type_checks_do_not_coerce_or_inspect_objects() {
     run(
         &mut page(),

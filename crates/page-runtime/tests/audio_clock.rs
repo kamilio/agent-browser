@@ -78,10 +78,20 @@ fn live_pcm_is_delivered_promptly_and_archived_once_without_padding() {
         // Empty capture ticks must not add silence or advance the sample clock.
         for (let i=0;i<5;i++) __notetakerTickCapture();
         if (live.length !== 11) throw Error('Padded silence entered live input');
-        // Consume one complete block and leave a two-sample tail for stop.
-        __zoomLivePcmQueue.push(...Array(1600).fill(12), 13, -13);
+        // A stalled publisher can release ten blocks at once. Capture drains them
+        // in order even when the live consumer transfers each buffer immediately.
+        for (let block = 12; block <= 21; block++)
+            __zoomLivePcmQueue.push(...Array(1600).fill(block));
         __notetakerTickCapture();
-        if (live.length !== 12 || __zoomLivePcmQueue.length !== 2) throw Error('Lost a partial block');
+        if (live.length !== 21 || archive.length !== 2 || __zoomLivePcmQueue.length)
+            throw Error('Burst changed live or archive cadence');
+        for (let i = 11; i < live.length; i++)
+            if (live[i].length !== 1600 || live[i].some(x => x !== i + 1))
+                throw Error('Dropped or reordered samples at block ' + i);
+        // Consume one complete block and leave a two-sample tail for stop.
+        __zoomLivePcmQueue.push(...Array(1600).fill(22), 23, -23);
+        __notetakerTickCapture();
+        if (live.length !== 22 || __zoomLivePcmQueue.length !== 2) throw Error('Lost a partial block');
         worklet.port.postMessage('stop');
     "#,
     );
@@ -90,11 +100,11 @@ fn live_pcm_is_delivered_promptly_and_archived_once_without_padding() {
     eval(
         &mut page,
         r#"
-        if (JSON.stringify(ended) !== '[[13,2]]') throw Error('Stop did not acknowledge the flushed tail exactly once');
-        if (archive.length !== 2 || archive[0].length !== 16000 || archive[1].length !== 3202) throw Error('Incomplete archive flush');
-        if (String(live[12]) !== '13,-13') throw Error('Lost final samples');
+        if (JSON.stringify(ended) !== '[[23,3]]') throw Error('Stop did not acknowledge the flushed tail exactly once');
+        if (archive.length !== 3 || archive[0].length !== 16000 || archive[1].length !== 16000 || archive[2].length !== 3202) throw Error('Incomplete archive flush');
+        if (String(live[22]) !== '23,-23') throw Error('Lost final samples');
         if (JSON.stringify(live.flat()) !== JSON.stringify(archive.flat())) throw Error('Live and archive audio differ');
-        if (Math.abs(worklet._captureClockSec - 19202 / 16000) > 1e-9) throw Error('Sample clock drift');
+        if (Math.abs(worklet._captureClockSec - 35202 / 16000) > 1e-9) throw Error('Sample clock drift');
     "#,
     );
 }

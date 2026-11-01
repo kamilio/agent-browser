@@ -45654,6 +45654,25 @@ static JSValue js_array_slice(JSContext *ctx, JSValueConst this_val,
     /* Special case fast arrays */
     if (js_get_fast_array(ctx, obj, &arrp, &count32) &&
         js_is_fast_array(ctx, arr)) {
+        JSObject *src = JS_VALUE_GET_OBJ(obj), *dst = JS_VALUE_GET_OBJ(arr);
+        /* A deletion-only splice can transfer ownership of the removed values.
+           Recheck after species construction: no indexed access or length
+           write may invoke JS or fail halfway through the move. */
+        if (splice && !item_count && count > 0 && count32 == len &&
+            dst->u.array.count == 0 && dst->extensible && !dst->is_prototype &&
+            (get_shape_prop(dst->shape)[0].flags & JS_PROP_WRITABLE) &&
+            (get_shape_prop(src->shape)[0].flags & JS_PROP_WRITABLE)) {
+            if (count > dst->u.array.u1.size && expand_fast_array(ctx, dst, count))
+                goto exception;
+            memcpy(dst->u.array.u.values, arrp + start, count * sizeof(*arrp));
+            memmove(arrp + start, arrp + final, (len - final) * sizeof(*arrp));
+            dst->u.array.count = count;
+            dst->prop[0].u.value = js_int32(count);
+            src->u.array.count = len - count;
+            src->prop[0].u.value = js_int32(len - count);
+            JS_FreeValue(ctx, obj);
+            return arr;
+        }
         /* XXX: should share code with fast array constructor */
         for (; k < final && k < count32; k++, n++) {
             if (JS_CreateDataPropertyUint32Const(ctx, arr, n, arrp[k], JS_PROP_THROW) < 0)
