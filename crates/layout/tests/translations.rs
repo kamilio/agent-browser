@@ -78,3 +78,39 @@ fn unsupported_transform_lists_are_not_applied_as_partial_translations() {
     assert_eq!(layout.rect_of(id("planar")).x, 32.0);
     assert_eq!(layout.rect_of(id("planar")).y, 70.0);
 }
+
+
+#[test]
+fn positioned_descendants_use_the_finished_padding_box_before_transforms() {
+    let tree = parse_html_document(
+        r#"<style>
+        body { margin:0 } main { margin:10px 0 0 20px; padding:10px; border:2px solid;
+            width:200px; height:100px; transform:translateX(30px) }
+        section { padding:7px }
+        #panel { position:absolute; right:10%; bottom:8px; width:50%; margin:0 5px 3px 0 }
+        #dot, #badge, #outer { width:4px; height:4px }
+        #dot { position:absolute; right:1px; bottom:1px; background:red }
+        #badge { position:fixed; left:1px; top:50% }
+        #outer { position:fixed; bottom:0; right:0 }
+        </style><main><section><div id="panel"><div style="height:20px"></div>
+        <div id="dot"></div><div id="badge"></div></div></section></main><div id="outer"></div>"#,
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    let layout = LayoutTree::compute(&tree, 400., 300.);
+    let id = |name| {
+        DocumentQueries::get_element_by_id(&tree, tree.root(), name)
+            .unwrap()
+            .unwrap()
+    };
+    let rect = |name| layout.rect_of(id(name));
+    assert_eq!(
+        (rect("panel").x, rect("panel").y, rect("panel").width),
+        (135., 101., 110.)
+    );
+    assert_eq!((rect("dot").x, rect("dot").y), (240., 116.));
+    assert_eq!(layout.element_from_point(241., 117.), Some(id("dot")));
+    assert_eq!((rect("badge").x, rect("badge").y), (53., 72.));
+    assert_eq!((rect("outer").x, rect("outer").y), (396., 296.));
+}

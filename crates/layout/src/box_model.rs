@@ -1,3 +1,5 @@
+mod positioned;
+
 use std::collections::BTreeMap;
 
 use agent_browser_dom::{DocumentTree, NodeId, NodeKind};
@@ -55,24 +57,15 @@ fn shift_subtree(
     node_id: NodeId,
     dx: f32,
     dy: f32,
-    styles: &BTreeMap<NodeId, ComputedStyle>,
     boxes: &mut BTreeMap<NodeId, Rect>,
-    is_root: bool,
 ) {
-    if !is_root {
-        if let Some(cs) = styles.get(&node_id) {
-            if cs.position == Position::Fixed {
-                return;
-            }
-        }
-    }
     if let Some(r) = boxes.get_mut(&node_id) {
         r.x += dx;
         r.y += dy;
     }
     if let Ok(node) = tree.get(node_id) {
         for &child in &node.children {
-            shift_subtree(tree, child, dx, dy, styles, boxes, false);
+            shift_subtree(tree, child, dx, dy, boxes);
         }
     }
 }
@@ -87,7 +80,7 @@ impl LayoutTree {
             compute_layout_styles(tree, root, viewport_width, viewport_height);
         let intrinsic = measure_intrinsic_widths(tree, root, &styles);
         let mut boxes = BTreeMap::new();
-        let mut fixed_nodes = Vec::new();
+        let mut positioned_nodes = Vec::new();
         let mut caption_heights = BTreeMap::new();
 
         layout_node(
@@ -100,42 +93,29 @@ impl LayoutTree {
             &intrinsic,
             &styles,
             &mut boxes,
-            &mut fixed_nodes,
+            &mut positioned_nodes,
             &mut caption_heights,
         );
 
-        for &node_id in &fixed_nodes {
-            let Some(style) = styles.get(&node_id) else {
-                continue;
-            };
-            let rect = boxes.get(&node_id).copied().unwrap_or_default();
-            let mut dx = 0.0f32;
-            let mut dy = 0.0f32;
-            if style.left.is_none() {
-                if let Some(r) = style
-                    .properties
-                    .get("right")
-                    .and_then(|v| v.trim().strip_suffix("px").or(Some(v.trim())))
-                    .and_then(|v| v.trim().parse::<f32>().ok())
-                {
-                    let target_x = (viewport_width - rect.width - r).max(0.0);
-                    dx = target_x - rect.x;
-                }
-            }
-            if style.top.is_none() {
-                if let Some(b) = style
-                    .properties
-                    .get("bottom")
-                    .and_then(|v| v.trim().strip_suffix("px").or(Some(v.trim())))
-                    .and_then(|v| v.trim().parse::<f32>().ok())
-                {
-                    let target_y = (viewport_height - rect.height - b).max(0.0);
-                    dy = target_y - rect.y;
-                }
-            }
-            if dx.abs() > 0.01 || dy.abs() > 0.01 {
-                shift_subtree(tree, node_id, dx, dy, &styles, &mut boxes, true);
-            }
+        // Nested positioned boxes are discovered while laying out their parents.
+        let viewport = Rect {
+            width: viewport_width,
+            height: viewport_height,
+            ..Rect::default()
+        };
+        let mut next = 0;
+        while let Some(&id) = positioned_nodes.get(next) {
+            next += 1;
+            positioned::layout_positioned(
+                tree,
+                id,
+                viewport,
+                &intrinsic,
+                &styles,
+                &mut boxes,
+                &mut positioned_nodes,
+                &mut caption_heights,
+            );
         }
 
         let untranslated_boxes = crate::translation::apply_translations(
@@ -568,17 +548,18 @@ fn layout_node(
     origin_x: f32,
     origin_y: f32,
     available_width: f32,
-    resolved_width: Option<f32>,
+    assigned: Option<(f32, Option<f32>)>,
     intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
     styles: &BTreeMap<NodeId, ComputedStyle>,
     boxes: &mut BTreeMap<NodeId, Rect>,
-    fixed_nodes: &mut Vec<NodeId>,
+    positioned_nodes: &mut Vec<NodeId>,
     caption_heights: &mut BTreeMap<NodeId, (f32, f32)>,
 ) -> Rect {
     let Ok(node) = tree.get(node_id) else {
         return Rect::default();
     };
 
+    let resolved_width = assigned.map(|(w, _)| w);
     match &node.kind {
         NodeKind::Document | NodeKind::Fragment => {
             let mut cursor_y = origin_y;
@@ -594,7 +575,7 @@ fn layout_node(
                     intrinsic,
                     styles,
                     boxes,
-                    fixed_nodes,
+                    positioned_nodes,
                     caption_heights,
                 );
                 cursor_y = cursor_y.max(r.bottom());
@@ -662,18 +643,22 @@ fn layout_node(
                 return r;
             }
 
-            if style.position == Position::Fixed {
-                fixed_nodes.push(node_id);
+            if assigned.is_none() && matches!(style.position, Position::Absolute | Position::Fixed)
+            {
+                let anchor = Rect {
+                    x: origin_x,
+                    y: origin_y,
+                    ..Rect::default()
+                };
+                if boxes.insert(node_id, anchor).is_none() {
+                    positioned_nodes.push(node_id);
+                }
+                return anchor;
             }
 
             let intrinsic_text_len = direct_or_control_text_len(tree, node_id) as f32;
             let intrinsic_content_w = (intrinsic_text_len * 8.0).max(style.min_width);
 
-            let right_offset = style
-                .properties
-                .get("right")
-                .and_then(|v| v.trim().strip_suffix("px").or(Some(v.trim())))
-                .and_then(|v| v.trim().parse::<f32>().ok());
             let edges_w = style.padding.horizontal() + style.border.horizontal();
             let edges_h = style.padding.vertical() + style.border.vertical();
             let min_w = style.outer_size(style.min_width, edges_w);
@@ -684,25 +669,6 @@ fn layout_node(
                         .width
                         .or_else(|| style.width_pct.map(|pct| available_width * (pct / 100.0)))
                         .map(|w| style.outer_size(w, edges_w))
-                })
-                .or_else(|| {
-                    if !matches!(style.position, Position::Absolute | Position::Fixed) {
-                        return None;
-                    }
-                    let available = (available_width
-                        - style.left.unwrap_or(0.0)
-                        - right_offset.unwrap_or(0.0)
-                        - style.margin.horizontal())
-                    .max(0.0);
-                    Some(if style.left.is_some() && right_offset.is_some() {
-                        available
-                    } else {
-                        intrinsic
-                            .get(&node_id)
-                            .copied()
-                            .unwrap_or_default()
-                            .shrink_to_fit(available)
-                    })
                 });
 
             let mut content_avail_w = explicit_w
@@ -750,32 +716,14 @@ fn layout_node(
             };
 
             let box_x = match style.position {
-                Position::Absolute => {
-                    if let Some(l) = style.left {
-                        origin_x + l
-                    } else if let Some(r) = right_offset {
-                        origin_x + available_width - content_avail_w - r
-                    } else {
-                        origin_x
-                    }
-                }
-                Position::Fixed => {
-                    if let Some(l) = style.left {
-                        l
-                    } else if let Some(r) = right_offset {
-                        available_width - content_avail_w - r
-                    } else {
-                        origin_x
-                    }
-                }
+                Position::Absolute | Position::Fixed => origin_x,
                 Position::Relative => {
                     origin_x + rtl_overflow_shift + style.margin.left + style.left.unwrap_or(0.0)
                 }
                 _ => origin_x + rtl_overflow_shift + style.margin.left,
             };
             let box_y = match style.position {
-                Position::Absolute => origin_y + style.top.unwrap_or(0.0),
-                Position::Fixed => style.top.unwrap_or(origin_y),
+                Position::Absolute | Position::Fixed => origin_y,
                 Position::Relative => origin_y + style.margin.top + style.top.unwrap_or(0.0),
                 _ => origin_y + style.margin.top,
             };
@@ -784,7 +732,7 @@ fn layout_node(
                 |bottom: bool,
                  y: f32,
                  boxes: &mut BTreeMap<NodeId, Rect>,
-                 fixed_nodes: &mut Vec<NodeId>,
+                 positioned_nodes: &mut Vec<NodeId>,
                  caption_heights: &mut BTreeMap<NodeId, (f32, f32)>| {
                     let mut height = 0.0;
                     for &child in &node.children {
@@ -807,7 +755,7 @@ fn layout_node(
                             intrinsic,
                             styles,
                             boxes,
-                            fixed_nodes,
+                            positioned_nodes,
                             caption_heights,
                         );
                         height += r.height + cs.margin.vertical();
@@ -815,7 +763,7 @@ fn layout_node(
                     height
                 };
             let top_captions = if captioned_table {
-                layout_captions(false, box_y, boxes, fixed_nodes, caption_heights)
+                layout_captions(false, box_y, boxes, positioned_nodes, caption_heights)
             } else {
                 0.0
             };
@@ -844,7 +792,7 @@ fn layout_node(
                             intrinsic,
                             styles,
                             boxes,
-                            fixed_nodes,
+                            positioned_nodes,
                             caption_heights,
                         );
                     }
@@ -862,11 +810,11 @@ fn layout_node(
                             inner_x + item.main_offset as f32 - margin_left,
                             line_y,
                             inner_avail_w,
-                            Some(item.border_box_size as f32),
+                            Some((item.border_box_size as f32, None)),
                             intrinsic,
                             styles,
                             boxes,
-                            fixed_nodes,
+                            positioned_nodes,
                             caption_heights,
                         );
                         children_max_right = children_max_right.max(rect.right());
@@ -882,8 +830,7 @@ fn layout_node(
                 };
                 children_max_bottom = inner_y + natural_height;
                 let edges = style.padding.vertical() + style.border.vertical();
-                let cross_size = style
-                    .height
+                let cross_size = assigned.and_then(|(_, h)| h).or(style.height)
                     .map(|h| h - edges)
                     .unwrap_or(natural_height)
                     .max(style.min_height - edges)
@@ -940,29 +887,10 @@ fn layout_node(
                                 reverse,
                             );
                         if dy != 0.0 {
-                            shift_subtree(tree, *child, 0.0, dy, styles, boxes, true);
+                            shift_subtree(tree, *child, 0.0, dy, boxes);
                         }
                     }
                     cursor += height + style.row_gap + extra_gap;
-                }
-                // Out-of-flow children use the entire container's cross-axis
-                // static position, independently of how many lines were collected.
-                for child in &node.children {
-                    let Some(cs) = styles.get(child) else {
-                        continue;
-                    };
-                    if cs.display == Display::None
-                        || !matches!(cs.position, Position::Absolute | Position::Fixed)
-                        || cs.top.is_some()
-                        || cs.properties.get("bottom").is_some_and(|v| v != "auto")
-                    {
-                        continue;
-                    }
-                    let rect = boxes.get(child).copied().unwrap_or_default();
-                    let dy = flex_cross_offset(Some(cs), style, rect.height, cross_size, reverse);
-                    if dy != 0.0 {
-                        shift_subtree(tree, *child, 0.0, dy, styles, boxes, true);
-                    }
                 }
             } else if style.display == Display::TableRow {
                 let mut cur_x = inner_x;
@@ -979,7 +907,7 @@ fn layout_node(
                         intrinsic,
                         styles,
                         boxes,
-                        fixed_nodes,
+                        positioned_nodes,
                         caption_heights,
                     );
                     if !is_out_of_flow && (child_rect.width > 0.0 || child_rect.height > 0.0) {
@@ -1021,7 +949,7 @@ fn layout_node(
                         intrinsic,
                         styles,
                         boxes,
-                        fixed_nodes,
+                        positioned_nodes,
                         caption_heights,
                     );
                     if !is_oof && (child_rect.width > 0.0 || child_rect.height > 0.0) {
@@ -1040,6 +968,8 @@ fn layout_node(
                 // Flow layout: inline/inline-block children share lines until wrap; block children stack vertically
                 let mut line_x = inner_x;
                 let mut line_y = inner_y;
+                // A float has no place in the hypothetical normal flow for an absolute sibling.
+                let mut static_block_y = inner_y;
                 let mut line_height: f32 = 0.0;
 
                 for &child in &node.children {
@@ -1070,7 +1000,7 @@ fn layout_node(
                             intrinsic,
                             styles,
                             boxes,
-                            fixed_nodes,
+                            positioned_nodes,
                             caption_heights,
                         );
                         if r.width > 0.0 || r.height > 0.0 {
@@ -1091,7 +1021,7 @@ fn layout_node(
                                     intrinsic,
                                     styles,
                                     boxes,
-                                    fixed_nodes,
+                                    positioned_nodes,
                                     caption_heights,
                                 );
                                 line_x = wrapped.right() + child_margin_right.max(4.0);
@@ -1115,13 +1045,13 @@ fn layout_node(
                             tree,
                             child,
                             inner_x,
-                            if is_out_of_flow { inner_y } else { line_y },
+                            if is_out_of_flow && line_height == 0. { static_block_y } else { line_y + line_height },
                             inner_avail_w,
                             None,
                             intrinsic,
                             styles,
                             boxes,
-                            fixed_nodes,
+                            positioned_nodes,
                             caption_heights,
                         );
                         if !matches!(child_pos, Position::Absolute | Position::Fixed)
@@ -1130,6 +1060,10 @@ fn layout_node(
                             let child_margin_bottom =
                                 styles.get(&child).map_or(0.0, |s| s.margin.bottom);
                             line_y = r.bottom() + child_margin_bottom + style.gap;
+                            if !styles.get(&child).and_then(|s| s.properties.get("float"))
+                                .is_some_and(|v| matches!(v.as_str(), "left" | "right" | "inline-start" | "inline-end")) {
+                                static_block_y = line_y;
+                            }
                             children_max_right = children_max_right.max(r.right());
                             children_max_bottom = children_max_bottom.max(r.bottom());
                         }
@@ -1147,9 +1081,8 @@ fn layout_node(
                     0.0
                 },
             );
-            let total_h = style
-                .height
-                .map(|h| style.outer_size(h, edges_h))
+            let total_h = assigned.and_then(|(_, h)| h)
+                .or_else(|| style.height.map(|h| style.outer_size(h, edges_h)))
                 .unwrap_or(content_h + style.padding.vertical() + style.border.vertical());
             let total_h = style.clamp_height(total_h, edges_h);
 
@@ -1265,7 +1198,7 @@ fn layout_node(
                     true,
                     box_y + top_captions + total_h,
                     boxes,
-                    fixed_nodes,
+                    positioned_nodes,
                     caption_heights,
                 )
             } else {

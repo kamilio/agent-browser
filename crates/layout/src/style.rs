@@ -1716,9 +1716,10 @@ fn apply_declaration_with_viewport(
             style.flex_basis = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h);
         }
         "inset" => {
-            if let Some(edges) = parse_box_shorthand(val, style.font_size) {
-                style.top = Some(edges.top);
-                style.left = Some(edges.left);
+            if let Some(sides) = box_sides(val) {
+                for (name, value) in ["top", "right", "bottom", "left"].into_iter().zip(sides) {
+                    apply_declaration_with_viewport(style, parent_style, name, value, viewport_w, viewport_h);
+                }
             }
         }
         "outline" => {
@@ -1829,6 +1830,13 @@ fn apply_declaration_with_viewport(
             }
         }
         "margin" => {
+            if let Some(sides) = box_sides(val) {
+                for (name, value) in ["margin-top", "margin-right", "margin-bottom", "margin-left"].into_iter().zip(sides) {
+                    if style.properties.contains_key(name) {
+                        style.properties.insert(name.to_owned(), value.to_owned());
+                    }
+                }
+            }
             if let Some(edges) = parse_box_shorthand(val, style.font_size) {
                 style.margin = edges;
             }
@@ -2005,6 +2013,26 @@ fn apply_declaration_with_viewport(
         }
         _ => {}
     }
+}
+
+pub(crate) fn box_sides(value: &str) -> Option<[&str; 4]> {
+    let mut depth = 0;
+    let mut parts = value
+        .split(|c: char| {
+            if c == '(' {
+                depth += 1;
+            }
+            if c == ')' {
+                depth -= 1;
+            }
+            depth == 0 && c.is_ascii_whitespace()
+        })
+        .filter(|s| !s.is_empty());
+    let top = parts.next()?;
+    let right = parts.next().unwrap_or(top);
+    let bottom = parts.next().unwrap_or(top);
+    let left = parts.next().unwrap_or(right);
+    parts.next().is_none().then_some([top, right, bottom, left])
 }
 
 fn parse_box_shorthand(val: &str, font_size: f32) -> Option<EdgeSizes> {
