@@ -54,6 +54,14 @@ fn range_offsets_follow_native_edits_and_reentrant_conversion() {
             throw Error('did not compare against the updated start');
         t.replaceData(1, 2, '');
         if (copy.startOffset !== 2 || copy.endOffset !== 2) throw Error('cloned endpoints');
+        r.setEnd(t, 1);
+        copy.setStart(t, 2);
+        t.deleteData(0, 2);
+        expectIndexError(() => r.setEnd(t, 1));
+        const parent = t.parentNode;
+        r.selectNodeContents(parent);
+        parent.removeChild(t);
+        expectIndexError(() => r.setStart(parent, 1));
         r.setStart(attr, 0);
         expectIndexError(() => r.setEnd(attr, 1));
     "#,

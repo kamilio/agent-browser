@@ -2510,36 +2510,6 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
-            "observeRangeText",
-            Function::new(
-                ctx.clone(),
-                move |ctx: Ctx<'js>, id: u64, check: Object<'js>| {
-                    use agent_browser_dom::NodeKind;
-                    let mut dom = st.borrow_mut();
-                    let node = dom
-                        .tree
-                        .get(NodeId(id))
-                        .map_err(|e| throw_dom_err(&ctx, e))?;
-                    let length = match node.kind {
-                        NodeKind::Text
-                        | NodeKind::Comment
-                        | NodeKind::CData
-                        | NodeKind::ProcessingInstruction => {
-                            Some(agent_browser_dom::utf16_code_units(&node.data))
-                        }
-                        _ => None,
-                    };
-                    if length.is_some() && dom.range_text_check.is_none() {
-                        dom.range_text_check = Some(rquickjs::Persistent::save(&ctx, check));
-                    }
-                    Ok::<_, JsError>(length)
-                },
-            )?,
-        )?;
-    }
-    {
-        let st = state.clone();
-        host.set(
             "childPosition",
             Function::new(ctx.clone(), move |id: u64| {
                 let dom = st.borrow();
@@ -2628,24 +2598,39 @@ pub fn install_dom_bindings<'js>(
         let st = state.clone();
         host.set(
             "selectableLength",
-            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64| {
-                let dom = st.borrow();
-                let node = dom
-                    .tree
-                    .get(NodeId(id))
-                    .map_err(|e| throw_dom_err(&ctx, e))?;
-                match node.kind {
-                    NodeKind::Doctype => Err(Exception::throw_dom(
-                        &ctx,
-                        "InvalidNodeTypeError",
-                        "Cannot select the contents of a doctype",
-                    )),
-                    NodeKind::Text | NodeKind::CData | NodeKind::Comment | NodeKind::ProcessingInstruction => {
-                        Ok(agent_browser_dom::utf16_code_units(&node.data))
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'js>, id: u64, check: rquickjs::prelude::Opt<Object<'js>>| {
+                    let mut dom = st.borrow_mut();
+                    let node = dom
+                        .tree
+                        .get(NodeId(id))
+                        .map_err(|e| throw_dom_err(&ctx, e))?;
+                    match node.kind {
+                        NodeKind::Doctype => Err(Exception::throw_dom(
+                            &ctx,
+                            "InvalidNodeTypeError",
+                            "Cannot select the contents of a doctype",
+                        )),
+                        NodeKind::Text
+                        | NodeKind::CData
+                        | NodeKind::Comment
+                        | NodeKind::ProcessingInstruction => {
+                            let length = agent_browser_dom::utf16_code_units(&node.data);
+                            if let Some(check) = check.0 {
+                                check.set("id", id)?;
+                                check.set("length", length)?;
+                                if dom.range_text_check.is_none() {
+                                    dom.range_text_check =
+                                        Some(rquickjs::Persistent::save(&ctx, check));
+                                }
+                            }
+                            Ok(length)
+                        }
+                        _ => Ok(node.children.len()),
                     }
-                    _ => Ok(node.children.len()),
-                }
-            })?,
+                },
+            )?,
         )?;
     }
     {
@@ -7554,14 +7539,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     // it, and the embedder clears it before handing Rust mutable tree access.
     let hotStart, hotEnd, hotNode;
     const textCheck = host.rangeTextCheck = Object.assign(Object.create(null), {id: 0, length: -1});
-    function checkedLength(id) {
-        hotStart = hotEnd = hotNode = null;
-        if (!id) return 0;
-        const length = host.observeRangeText(id, textCheck);
-        if (length == null) return host.selectableLength(id);
-        textCheck.id = id;
-        return textCheck.length = length;
-    }
     function checkOffset(id, offset) {
         if (offset > host.rangeNodeLength(id))
             throw new DOMException('Offset exceeds node length', 'IndexSizeError');
@@ -7606,11 +7583,20 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         #validatedSet(start, node, offset, argc) {
             if (argc < 2) throw new TypeError('Expected a node and offset');
-            const id = host.rangeNodeId(node);
+            const point = start ? this.#start : this.#end, other = start ? this.#end : this.#start;
+            const id = point.node === node ? point.id : host.rangeNodeId(node);
             offset >>>= 0;
-            const length = checkedLength(id);
-            if (offset > length) throw new DOMException('Offset exceeds node length', 'IndexSizeError');
-            this.#set(start, node, offset, id);
+            // Offset conversion can run page code and move either endpoint.
+            const same = point.node === node && other.node === node;
+            if (!id || id !== textCheck.id || offset > textCheck.length) {
+                hotStart = hotEnd = hotNode = null;
+                const length = id ? host.selectableLength(id, textCheck) : 0;
+                if (offset > length) throw new DOMException('Offset exceeds node length', 'IndexSizeError');
+            }
+            if (same) {
+                point.offset = offset;
+                if (start ? offset > other.offset : offset < other.offset) other.offset = offset;
+            } else this.#set(start, node, offset, id);
             if (id && id === textCheck.id && this.#start.node === this.#end.node) {
                 hotStart = this.#start; hotEnd = this.#end; hotNode = node;
             } else hotStart = hotEnd = hotNode = null;

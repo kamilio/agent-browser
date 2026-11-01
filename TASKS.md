@@ -18,12 +18,17 @@
   comparisons, 5,580 point comparisons and 5,733 point-in-range checks.
   One shadow intersection and six Attr content-editing checks still fail.
   Live ranges pass splitText (116/116) and replaceData (1,146/1,146);
-  removeChild (2/20) and insertBefore (42/76) still leave stale endpoints.
-  Across nine paired release runs, 2,000 comparisons took 50 ms less and
-  20,000 node selections took 9 ms less at the median. Repeated setters
-  still cost 2 ms more per 40,000 calls; the performance gate remains open.
-  Zoom passed both cameras, 4.00 s in each direction with no gaps, zero
-  remaining bots and both browser exits.
+  removeChild (2/20), insertBefore (42/76), appendChild (42/70) and
+  replaceChild (32/60) still leave stale endpoints. Normalize and adoption
+  each fail all four checks.
+  Compared with the first validating setter, nine paired release runs now
+  save a median 7 ms per 400,000 same-text calls and 8 ms per 40,000 calls
+  alternating between two ranges. Point membership and content selection
+  were unchanged. Compared with the older setter that skipped validation,
+  clean builds still cost 6 ms more per 400,000 same-text calls and 12 ms
+  more per 40,000 element calls. The performance gate remains open.
+  Final Zoom: both cameras, 4.00/4.01 s inbound/outbound with zero gaps,
+  zero remaining bots and both browser exits.
 
 - At WPT `b05966edb580`, `Node.compareDocumentPosition` passes 1,444/1,444
   checks (155 before); the related node and traversal run passes 4,544/4,552,
