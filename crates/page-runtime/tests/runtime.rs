@@ -57,6 +57,36 @@ fn numeric_type_checks_do_not_coerce_or_inspect_objects() {
 }
 
 #[test]
+fn spread_arguments_remain_snapshots_during_calls_and_construction() {
+    run(&mut page(), r#"
+        const first = {}, second = {}, input = [first, second];
+        function capture(a, b) {
+            input.splice(0, input.length);
+            a = null;
+            return () => [arguments[0], b];
+        }
+        const saved = capture(...input);
+        if (saved()[0] !== null || saved()[1] !== second) throw Error('mapped arguments');
+        class Base {
+            constructor(a, b) { input.length = 0; this.saved = () => [a, b, new.target]; }
+        }
+        class Child extends Base {
+            constructor(...args) { super(...args); }
+        }
+        input.push(first, second);
+        const [a, b, ctor] = new Child(...input).saved();
+        if (a !== first || b !== second || ctor !== Child) throw Error('spread constructor');
+
+        input.push(first, second);
+        const proxy = new Proxy(() => {}, {apply(_, receiver, args) {
+            input.length = 0; args.push(3); return args;
+        }});
+        const out = proxy(...input);
+        if (out.length !== 3 || out[0] !== first || out[1] !== second) throw Error('proxy spread');
+    "#).unwrap();
+}
+
+#[test]
 fn classic_globals_persist_and_pages_are_isolated() {
     let mut first = page();
     let mut second = page();

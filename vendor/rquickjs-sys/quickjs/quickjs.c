@@ -19170,7 +19170,20 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                 pc += 2;
                 sf->cur_pc = pc;
 
-                ret_val = js_function_apply(ctx, sp[-3], 2, vc(&sp[-2]), magic);
+                /* Spread calls already assembled a private argument array via
+                   array_from/append/define_array_el. It stays on the stack for
+                   the call. Public apply must still snapshot user-owned arrays. */
+                JSValue *values;
+                uint32_t count;
+                if (js_get_fast_array(ctx, sp[-1], &values, &count) &&
+                    count <= JS_MAX_LOCAL_VARS &&
+                    JS_VALUE_GET_TAG(JS_VALUE_GET_OBJ(sp[-1])->prop[0].u.value) == JS_TAG_INT &&
+                    JS_VALUE_GET_INT(JS_VALUE_GET_OBJ(sp[-1])->prop[0].u.value) == (int64_t)count) {
+                    ret_val = magic ? JS_CallConstructor2(ctx, sp[-3], sp[-2], count, vc(values))
+                                    : JS_Call(ctx, sp[-3], sp[-2], count, vc(values));
+                } else {
+                    ret_val = js_function_apply(ctx, sp[-3], 2, vc(&sp[-2]), magic);
+                }
                 if (unlikely(JS_IsException(ret_val)))
                     goto exception;
                 JS_FreeValue(ctx, sp[-3]);
