@@ -33,3 +33,26 @@ fn validation_and_checkedness_use_the_same_tree_and_form_owner_for_radios() {
     tree.remove(t).unwrap();
     assert!(tree.radio_value_missing(r).unwrap());
 }
+
+#[test]
+fn parser_owned_radios_reassociate_without_reviving_old_links() {
+    let mut tree = parse_html_document(
+        "<input type=radio name=g checked id=outer><table><form><tr><td><input type=radio name=g checked id=inner></table>",
+        "https://forms.test/", None,
+    ).unwrap();
+    let find = |selector| {
+        DocumentQueries::query_selector(&tree, tree.root(), selector)
+            .unwrap()
+            .unwrap()
+    };
+    let (form, outer, inner, table) = (find("form"), find("#outer"), find("#inner"), find("table"));
+    assert!(tree.control_checked(outer).unwrap() && tree.control_checked(inner).unwrap());
+    assert_eq!(tree.listed_controls(form).unwrap(), [inner]);
+    tree.set_attribute(inner, "form", "missing").unwrap();
+    tree.remove_attribute(inner, "form").unwrap();
+    assert_eq!(tree.form_owner(inner).unwrap(), None);
+    assert!(tree.listed_controls(form).unwrap().is_empty());
+    assert!(tree.control_checked(inner).unwrap() && !tree.control_checked(outer).unwrap());
+    tree.append(table, form).unwrap();
+    assert_eq!(tree.form_owner(inner).unwrap(), None);
+}

@@ -438,6 +438,7 @@ pub struct DocumentTree {
     // Only checked or required radios can change another control or its validity.
     active_radios: BTreeSet<NodeId>,
     custom_controls: HashSet<NodeId>,
+    pub(crate) parser_form_owners: HashMap<NodeId, NodeId>,
     // Shadow children have a native parent edge to their host but their own form tree.
     shadow_edges: HashMap<NodeId, NodeId>,
     secondary_owners: BTreeMap<NodeId, NodeId>,
@@ -536,6 +537,7 @@ impl DocumentTree {
             root: root_id,
             active_radios: Default::default(),
             custom_controls: Default::default(),
+            parser_form_owners: Default::default(),
             shadow_edges: Default::default(),
             secondary_owners: BTreeMap::new(),
             parsed_documents: BTreeMap::new(),
@@ -668,6 +670,7 @@ impl DocumentTree {
         self.iterators.clear();
         self.active_radios.clear();
         self.custom_controls.clear();
+        self.parser_form_owners.clear();
         self.shadow_edges.clear();
         self.secondary_owners.clear();
         self.parsed_documents.clear();
@@ -977,6 +980,11 @@ impl DocumentTree {
         }
         self.active_radios.append(&mut parsed.active_radios);
         self.custom_controls.extend(parsed.custom_controls);
+        if self.parser_form_owners.is_empty() {
+            self.parser_form_owners = parsed.parser_form_owners;
+        } else {
+            self.parser_form_owners.extend(parsed.parser_form_owners);
+        }
         self.shadow_edges.extend(parsed.shadow_edges);
         self.template_hosts.extend(parsed.template_hosts);
         self.template_documents.extend(parsed.template_documents);
@@ -1619,6 +1627,9 @@ impl DocumentTree {
             }
             value.clone_into(&mut node_mut.attributes[index].1);
         } else {
+            if is_html && stored_name == "form" && node_mut.tag_name != "img" {
+                self.parser_form_owners.remove(&element);
+            }
             node_mut
                 .attributes
                 .push((stored_name.to_owned(), value.to_owned()));
@@ -2041,32 +2052,38 @@ impl DocumentTree {
             ));
         }
         let child = self.get(child_id)?;
-        // Template fragments are disconnected in the DOM, but their host is
-        // an ancestor for cycle checks and the native tree depth limit.
-        let mut ancestor = parent;
+        // A leaf next to an existing child cannot introduce a cycle or increase depth.
+        let leaf_sibling = !parent.children.is_empty()
+            && child.children.is_empty()
+            && child.template_content.is_none()
+            && child.kind != NodeKind::Fragment;
         let mut parent_depth = 0;
-        loop {
-            if ancestor.id == child_id {
-                return Err(DomError::HierarchyRequest(
-                    "Cannot create DOM tree cycles".to_owned(),
-                ));
-            }
-            let next = match ancestor.parent {
-                Some(id) => id,
-                None if ancestor.kind == NodeKind::Fragment => {
-                    let Some(&host) = self.template_hosts.get(&ancestor.id) else {
-                        break;
-                    };
-                    host
+        if !leaf_sibling {
+            // Template hosts count as ancestors for cycle and depth checks.
+            let mut ancestor = parent;
+            loop {
+                if ancestor.id == child_id {
+                    return Err(DomError::HierarchyRequest(
+                        "Cannot create DOM tree cycles".to_owned(),
+                    ));
                 }
-                None => break,
-            };
-            parent_depth += 1;
-            // A document cannot be inserted as a child and has no parent.
-            if next == self.root && next != child_id {
-                break;
+                let next = match ancestor.parent {
+                    Some(id) => id,
+                    None if ancestor.kind == NodeKind::Fragment => {
+                        let Some(&host) = self.template_hosts.get(&ancestor.id) else {
+                            break;
+                        };
+                        host
+                    }
+                    None => break,
+                };
+                parent_depth += 1;
+                // A document cannot be inserted as a child and has no parent.
+                if next == self.root && next != child_id {
+                    break;
+                }
+                ancestor = &self.nodes[&next];
             }
-            ancestor = &self.nodes[&next];
         }
         if let Some(before) = before_id
             && parent.children.last() != Some(&before)
@@ -2133,7 +2150,8 @@ impl DocumentTree {
                 ));
             }
             // An acyclic path cannot contain more nodes than the whole tree.
-            if self.nodes.len() > self.limits.max_depth
+            if !leaf_sibling
+                && self.nodes.len() > self.limits.max_depth
                 && parent_depth + 1 + self.max_subtree_height(inc) > self.limits.max_depth
             {
                 return Err(DomError::ResourceLimit(
@@ -2192,6 +2210,7 @@ impl DocumentTree {
             }
             if (self.shadow_edges.get(&child_id) == Some(&parent_id)) != shadow {
                 let radios = self.radio_move_states(child_id, Some(parent_id))?;
+                self.reset_separated_form_owners(child_id);
                 if shadow {
                     self.shadow_edges.insert(child_id, parent_id);
                 } else {
@@ -2229,9 +2248,15 @@ impl DocumentTree {
                 .unwrap()
                 .parent
                 .replace(parent_id)
-                && let Some(old_parent_node) = self.nodes.get_mut(&old_parent)
             {
-                old_parent_node.children.retain(|&c| c != inc_id);
+                if !self.parser_form_owners.is_empty() {
+                    self.reset_separated_form_owners(inc_id);
+                }
+                self.nodes
+                    .get_mut(&old_parent)
+                    .unwrap()
+                    .children
+                    .retain(|&c| c != inc_id);
             }
             let parent_node = self.nodes.get_mut(&parent_id).unwrap();
             if let Some(before) = reference {
@@ -2270,6 +2295,9 @@ impl DocumentTree {
         let parent = self.get(child_id)?.parent;
         let radio_states = self.radio_move_states(child_id, None)?;
         let mut next = None;
+        if parent.is_some() && !self.parser_form_owners.is_empty() {
+            self.reset_separated_form_owners(child_id);
+        }
         if parent.is_some() && !self.iterators.is_empty() {
             self.adjust_iterators_before_removal(child_id);
         }
@@ -2938,7 +2966,10 @@ impl DocumentTree {
         let leaf = moved.children.is_empty();
         let moved_id = moved.input_attribute("id");
         let mut states = Vec::new();
-        if leaf && moved_id.is_none() {
+        let moves_parser_form = !self.parser_form_owners.is_empty()
+            && moved.parent.is_some()
+            && (!leaf || (moved.tag_name == "form" && moved.is_html_element()));
+        if leaf && moved_id.is_none() && !moves_parser_form {
             // A removed leaf cannot have peers. Between two ownerless detached roots,
             // neither becoming connected nor changing owner can apply.
             let Some(parent) = destination else {
@@ -2973,6 +3004,11 @@ impl DocumentTree {
             let inside = id == root || (!leaf && self.contains(root, id));
             // Nodes entering or leaving tree order can change the first ID match for an external radio.
             if inside
+                || (moves_parser_form
+                    && self
+                        .parser_form_owners
+                        .get(&id)
+                        .is_some_and(|&owner| self.contains(root, owner)))
                 || radio
                     .input_attribute("form")
                     .is_some_and(|target| !target.is_empty() && (!leaf || moved_id == Some(target)))

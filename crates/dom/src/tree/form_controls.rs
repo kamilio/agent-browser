@@ -58,6 +58,41 @@ impl DocumentTree {
         Ok(None)
     }
 
+    /// Called for an eligible element before its parser insertion. A streaming
+    /// parser's form pointer can refer to a form removed by an earlier script.
+    pub fn associate_with_parser_form(
+        &mut self,
+        control: NodeId,
+        form: NodeId,
+        parent: NodeId,
+    ) -> Result<(), DomError> {
+        if form != parent && self.nearest_form(parent)? != Some(form) {
+            let doc = self.node_document(form);
+            if self.contains(doc, form)
+                && self.form_tree_scope(form)? == self.form_tree_scope(parent)?
+            {
+                self.parser_form_owners.insert(control, form);
+            }
+        }
+        Ok(())
+    }
+
+    // Ordinary controls derive their owner from ancestry. Keep only the exceptional
+    // parser links, which survive a move when both endpoints move in the subtree.
+    pub(super) fn reset_separated_form_owners(&mut self, root: NodeId) {
+        if self.nodes[&root].children.is_empty() {
+            if self.nodes[&root].tag_name == "form" {
+                self.parser_form_owners.retain(|_, form| *form != root);
+            } else {
+                self.parser_form_owners.remove(&root);
+            }
+            return;
+        }
+        let mut owners = std::mem::take(&mut self.parser_form_owners);
+        owners.retain(|&control, form| self.contains(root, control) == self.contains(root, *form));
+        self.parser_form_owners = owners;
+    }
+
     pub fn form_owner(&self, id: NodeId) -> Result<Option<NodeId>, DomError> {
         let node = self.get(id)?;
         let tag = node.tag_name.as_str();
@@ -84,14 +119,21 @@ impl DocumentTree {
                     .is_ok_and(|n| n.is_html_element() && n.tag_name == "form")
             }));
         }
-        let mut child = id;
-        while let Some(parent) = self.parent_of(child)? {
+        if let Some(&owner) = self.parser_form_owners.get(&id) {
+            return Ok(Some(owner));
+        }
+        self.nearest_form(id)
+    }
+
+    pub(crate) fn nearest_form(&self, mut child: NodeId) -> Result<Option<NodeId>, DomError> {
+        loop {
+            let n = self.get(child)?;
+            if n.is_html_element() && n.tag_name == "form" {
+                return Ok(Some(child));
+            }
+            let Some(parent) = n.parent else { break };
             if self.shadow_edges.get(&child) == Some(&parent) {
                 break;
-            }
-            let n = self.get(parent)?;
-            if n.is_html_element() && n.tag_name == "form" {
-                return Ok(Some(parent));
             }
             child = parent;
         }
@@ -105,7 +147,9 @@ impl DocumentTree {
             .attribute_index_ns(None, "id")
             .filter(|&i| !container.attributes[i].1.is_empty());
         let connected = is_form && self.contains(self.node_document(owner), owner);
-        let scope = if connected && name.is_some() {
+        let scope = if (connected && name.is_some())
+            || (is_form && self.parser_form_owners.values().any(|&form| form == owner))
+        {
             self.form_tree_scope(owner)?
         } else {
             (owner, false)
@@ -133,7 +177,9 @@ impl DocumentTree {
                     if name.is_some_and(|i| self.same_attribute_value(container, i, n, target)) {
                         controls.push((n.id, true));
                     }
-                } else if !is_form || nearest == Some(owner) {
+                } else if !is_form
+                    || self.parser_form_owners.get(&n.id).copied().or(nearest) == Some(owner)
+                {
                     controls.push((n.id, false));
                 }
             }

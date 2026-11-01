@@ -204,6 +204,20 @@ impl TreeSink for Sink {
     fn add_attrs_if_missing(&self, node: &Handle, attrs: Vec<Attribute>) {
         self.attributes(node.id, attrs);
     }
+    fn associate_with_form(
+        &self,
+        target: &Handle,
+        form: &Handle,
+        nodes: (&Handle, Option<&Handle>),
+    ) {
+        self.edit(|tree| {
+            let parent = match nodes {
+                (table, Some(previous)) => tree.parent_of(table.id)?.unwrap_or(previous.id),
+                (node, None) => node.id,
+            };
+            tree.associate_with_parser_form(target.id, form.id, parent)
+        });
+    }
     fn remove_from_parent(&self, node: &Handle) {
         self.edit(|tree| tree.remove(node.id));
     }

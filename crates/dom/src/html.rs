@@ -827,6 +827,11 @@ fn build_tree(
     let mut html_id: Option<NodeId> = None;
     let mut head_id: Option<NodeId> = None;
     let mut body_id: Option<NodeId> = None;
+    let mut form = None;
+    // An ordinary form is an ancestor on the open-element stack. A form
+    // inserted in table mode is popped immediately; misnesting can also pop it.
+    let mut form_stack_slot: Option<usize> = None;
+
     let mut seen_doctype = is_fragment;
     let mut trailing_comment_parent = None;
     let mut frameset_ok = !is_fragment;
@@ -837,6 +842,7 @@ fn build_tree(
     let mut html_root_context = false;
     let mut foreign_context = false;
     if let Some((frag_root, context)) = fragment_ctx {
+        form = tree.nearest_form(context)?;
         let node = tree.get(context)?;
         foreign_context =
             node.kind == NodeKind::Element && node.namespace_uri.as_deref() != Some(HTML_NAMESPACE);
@@ -954,7 +960,7 @@ fn build_tree(
         let rest = &source.as_bytes()[tokens.pos..];
         if rest.starts_with(b"</") && stack.len() > 1 && tokens.text_tag.is_none() {
             let open = tag_names[stack.last().unwrap().tag_index].as_str();
-            if !matches!(open, "script" | "template" | "br" | "body" | "html")
+            if !matches!(open, "script" | "template" | "br" | "body" | "html" | "form")
                 && rest.get(2 + open.len()) == Some(&b'>')
                 && rest[2..2 + open.len()] == *open.as_bytes()
             {
@@ -1268,6 +1274,38 @@ fn build_tree(
                         current_ns = ParserNamespace::Html;
                     }
                 }
+                let html_form = current_ns == ParserNamespace::Html && name == "form";
+                if html_form
+                    && stack.last().is_some_and(|e| {
+                        e.namespace == ParserNamespace::Html && tag_names[e.tag_index] == "colgroup"
+                    })
+                {
+                    if stack.len() == 1 {
+                        continue;
+                    }
+                    stack.pop();
+                }
+                let table_form = html_form
+                    && stack
+                        .iter()
+                        .rev()
+                        .find_map(|entry| {
+                            if entry.namespace != ParserNamespace::Html {
+                                return None;
+                            }
+                            match tag_names[entry.tag_index].as_str() {
+                                "table" | "tr" | "tbody" | "thead" | "tfoot" => Some(true),
+                                "td" | "th" | "caption" | "template" | "html" => Some(false),
+                                _ => None,
+                            }
+                        })
+                        .unwrap_or(false);
+                if html_form
+                    && ((templates.is_empty() && form.is_some())
+                        || (table_form && !templates.is_empty()))
+                {
+                    continue;
+                }
                 if current_ns == ParserNamespace::Html {
                     if !templates.is_empty()
                         && matches!(name.as_str(), "html" | "head" | "body" | "frameset")
@@ -1304,7 +1342,8 @@ fn build_tree(
                         let targets: &[&str] = if name == "li" { &["li"] } else { &["dt", "dd"] };
                         close_open_element_before_list(&mut stack, &tag_names, targets);
                     }
-                    if closes_paragraph(&name)
+                    if !table_form
+                        && closes_paragraph(&name)
                         && (name != "table"
                             || fragment_mode.unwrap_or_else(|| tree.mode()) != DocumentMode::Quirks)
                         && let Some(pos) = stack.iter().rposition(|e| {
@@ -1444,7 +1483,7 @@ fn build_tree(
                 };
 
                 let is_foster_candidate = || {
-                    !matches!(
+                    !table_form && !matches!(
                         name.as_str(),
                         "thead"
                             | "tbody"
@@ -1478,7 +1517,7 @@ fn build_tree(
                 let effective_void = (element_ns == ParserNamespace::Html
                     && is_void_tag(adjusted_tag))
                     || (element_ns != ParserNamespace::Html && self_closing);
-                let tag_index = if !effective_void {
+                let tag_index = if !effective_void && !table_form {
                     if element_ns == ParserNamespace::Html && adjusted_tag == "template" {
                         templates.push(stack.len());
                     }
@@ -1487,6 +1526,19 @@ fn build_tree(
                     None
                 };
                 let is_input = element_ns == ParserNamespace::Html && adjusted_tag == "input";
+                let parser_owner = form.filter(|&owner| {
+                    !is_fragment
+                        && templates.is_empty()
+                        && element_ns == ParserNamespace::Html
+                        && form_stack_slot
+                            .and_then(|i| stack.get(i))
+                            .is_none_or(|e| e.id != owner)
+                        && (is_input
+                            || adjusted_tag == "img"
+                            || crate::is_form_associated_tag(adjusted_tag))
+                        && (adjusted_tag == "img"
+                            || !attributes.iter().any(|(name, _)| name == "form"))
+                });
                 let is_script = adjusted_tag == "script";
                 let policy_meta =
                     collect_csp && element_ns == ParserNamespace::Html && adjusted_tag == "meta";
@@ -1550,6 +1602,12 @@ fn build_tree(
                         tree.set_parser_attribute(el_id, namespace, final_k, &attr_v)?;
                     }
                 }
+                if html_form && templates.is_empty() {
+                    form = Some(el_id);
+                    form_stack_slot = (!table_form).then_some(stack.len());
+                } else if let Some(owner) = parser_owner {
+                    tree.parser_form_owners.insert(el_id, owner);
+                }
                 tree.insert(parent_id, el_id, before_id)?;
                 if policy_meta
                     && head_id.is_some_and(|head| tree.contains(head, el_id))
@@ -1570,12 +1628,57 @@ fn build_tree(
                 }
             }
             HtmlToken::EndTag { name } => {
+                if name == "form"
+                    && stack
+                        .iter()
+                        .rev()
+                        .find_map(|e| {
+                            if e.namespace == ParserNamespace::Html {
+                                Some(true)
+                            } else if tag_names[e.tag_index] == "form" {
+                                Some(false)
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap_or(false)
+                {
+                    let template = !templates.is_empty();
+                    let pointer = if template { None } else { form.take() };
+                    if let Some(pos) = in_scope(&stack, &tag_names, &["form"], &[])
+                        && (template || Some(stack[pos].id) == pointer)
+                    {
+                        if template {
+                            stack.truncate(pos);
+                        } else {
+                            while stack.last().is_some_and(|e| {
+                                e.namespace == ParserNamespace::Html
+                                    && matches!(
+                                        tag_names[e.tag_index].as_str(),
+                                        "dd" | "dt"
+                                            | "li"
+                                            | "optgroup"
+                                            | "option"
+                                            | "p"
+                                            | "rb"
+                                            | "rp"
+                                            | "rt"
+                                            | "rtc"
+                                    )
+                            }) {
+                                stack.pop();
+                            }
+                            stack.remove(pos);
+                        }
+                    }
+                    continue;
+                }
                 // A matching current element needs no scope search. Scripts and
                 // templates still have work to do when their end tag is seen.
                 if stack.len() > 1
                     && !matches!(
                         name.as_str(),
-                        "script" | "template" | "br" | "body" | "html"
+                        "script" | "template" | "br" | "body" | "html" | "form"
                     )
                     && stack.last().is_some_and(|e| tag_names[e.tag_index] == name)
                 {

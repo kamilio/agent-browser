@@ -73,3 +73,24 @@ fn unfinished_input_is_bounded_and_an_aborted_stream_can_reopen() {
         docs[0].close(); docs[16].open(); docs[16].close();
     "#);
 }
+
+#[test]
+fn parser_form_links_follow_removal_between_writes() {
+    run(r#"
+        const doc = document.querySelector('iframe').contentDocument;
+        doc.open(); doc.write('<table><form><tr><td><input>');
+        const form = doc.querySelector('form'), first = doc.querySelector('input');
+        const controls = form.elements;
+        if (first.form !== form || controls[0] !== first) throw Error('missing parser association');
+        const table = form.parentNode;
+        table.remove();
+        if (first.form !== form || controls.length !== 1) throw Error('lost together');
+        doc.body.appendChild(table);
+        form.remove();
+        doc.write('<input></table>'); doc.close();
+        if (controls.length || Array.from(doc.querySelectorAll('input')).some(el => el.form))
+            throw Error('retained removed parser form');
+        doc.body.appendChild(form);
+        if (first.form || controls.length) throw Error('revived old parser association');
+    "#);
+}
