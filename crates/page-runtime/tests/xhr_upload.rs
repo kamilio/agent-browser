@@ -78,7 +78,9 @@ fn request_uploads_copy_exact_bytes_before_running_user_code() {
         const request = new Request('/custom-method',{method:'paTch',body:fetchBytes.subarray(1,3)});
         Object.defineProperty(request,'method',{get(){throw Error('shadowed request method')}});
         fetchBytes.fill(0);
+        const observed = request.body;
         fetch(request);
+        if (!observed.locked || !request.bodyUsed) throw Error('upload did not consume the exposed stream');
     "#),
         (vec![127, 255], None)
     );

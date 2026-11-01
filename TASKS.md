@@ -13,10 +13,19 @@
 
 ## Current status
 
+- Request body streams now retain their identity, transfer on construction, and
+  clone without sharing mutable chunks. Four upstream Request fixtures pass
+  29/35 checks (16 before). All six failures concern `duplex`. Streaming HTTP
+  uploads reject until the transport supports HTTP/2; data URLs do not wait for
+  a request stream. Body checks remain at 291/293, response streams at 111/111
+  and file uploads at 46/46. Over 31 paired release runs, 20,000 Request clones
+  took 51.82 vs 54.76 ms and 10,000 Request text reads took 66.33 vs 72.05 ms CPU.
+  Integrated Zoom captured both cameras and 4.00/4.00 s of inbound/outbound audio
+  (maximum gaps 0/0 ms); departure and both browser exits were verified.
 - Request and Fetch reject invalid and forbidden HTTP methods before consuming
   the body. Custom methods retain their case on the wire. Seven upstream Request
   fixtures pass 41/87 checks (31 before); the four request-body fixtures pass
-  16/35. Request stream ownership and HTTP/2 uploads remain open. Across 41
+  16/35 at that checkpoint. Across 41
   paired release runs, median CPU differences for default, text and binary Fetch
   and Request cloning were −0.54, −0.36, −0.18 and −0.45 ms; the reader result
   was inconclusive. The integrated Zoom run received 3.74 s outbound

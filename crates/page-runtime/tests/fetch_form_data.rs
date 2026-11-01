@@ -48,6 +48,13 @@ fn streamed_multipart_preserves_file_bytes_and_consumes_errors() {
             const original = new Response(input), clone = original.clone();
             (await original.bytes())[0] = 0;
             if (input[0] !== 128 || (await clone.bytes())[0] !== 128) throw Error('shared mutable snapshot');
+            const source = new ReadableStream({start(c) { c.enqueue(input); c.close(); }});
+            const request = new Request('/', {method:'POST',body:source,duplex:'half'});
+            const copy = request.clone();
+            (await request.body.getReader().read()).value[0] = 9;
+            const transferred = new Request(copy);
+            if (!copy.bodyUsed || (await transferred.bytes())[0] !== 128)
+                throw Error('cloned request stream shared a mutable chunk');
             result = 'ok';
         })().catch(e => { result = String(e); });
     "#, "multipart.js", timeout).unwrap();
