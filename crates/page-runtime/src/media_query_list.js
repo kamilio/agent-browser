@@ -10,7 +10,7 @@
         get media() { return this.#media; }
         get matches() { return this.#matches; }
     }
-    const key = Symbol();
+    const key = Symbol(), viewport = ops.viewport;
     class MediaQueryList extends EventTarget {
         #query;
         constructor(token, query) {
@@ -21,9 +21,7 @@
         get media() { return ops.serialize(this.#query); }
         get matches() {
             const q = this.#query;
-            if (!frame && !q.pointer && typeof innerWidth === 'number' && q.width === innerWidth &&
-                typeof innerHeight === 'number' && q.height === innerHeight)
-                return q.matches;
+            if (q.revision === viewport.revision) return q.matches;
             return ops.matches(frame, q);
         }
         addListener(callback) {

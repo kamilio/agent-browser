@@ -13,11 +13,13 @@
     globalThis.__setHoveredElement = function(el) {
         host.setHoveredNode(el && (ID in el) ? el[ID] : 0);
     };
+    const viewport = host.viewport = {width: 1280, height: 720, revision: 0};
     globalThis.__setViewportSize = function(w, h) {
         const width = Number(w) || 1280, height = Number(h) || 720;
         host.setViewportSize(width, height);
-        if (width > 0) globalThis.innerWidth = width;
-        if (height > 0) globalThis.innerHeight = height;
+        if (width > 0) viewport.width = globalThis.innerWidth = width;
+        if (height > 0) viewport.height = globalThis.innerHeight = height;
+        ++viewport.revision;
     };
     const EV_STATE = Symbol('eventState');
     const nodeCache = new Map(), cachedNode = nodeCache.get.bind(nodeCache);

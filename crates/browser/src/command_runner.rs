@@ -1594,7 +1594,7 @@ Accept-Language: {}",
                 let session = browser.active_session_mut().map_err(|e| e.to_string())?;
                 session
                     .evaluate(&format!(
-                        "window.innerWidth = {w}; window.innerHeight = {h};"
+                        "__setViewportSize({w}, {h});"
                     ))
                     .map_err(|e| e.to_string())?;
                 Ok(format!(

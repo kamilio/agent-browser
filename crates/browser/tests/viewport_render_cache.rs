@@ -85,3 +85,27 @@ fn repeated_rendering_tracks_dom_and_viewport_without_accumulating_transforms() 
             .unwrap()
     );
 }
+
+#[test]
+fn playwright_resize_updates_layout_and_retained_media_queries() {
+    let page = agent_browser::PlaywrightBrowser::launch().new_page();
+    page.set_content(
+        "<style>@media(max-width:450px){#wide{display:none}}</style><div id=wide></div>",
+    )
+    .unwrap();
+    page.evaluate("globalThis.narrow = matchMedia('(max-width:450px)')")
+        .unwrap();
+    page.set_viewport_size(400, 300).unwrap();
+    assert_eq!(page.viewport_size().unwrap(), (400, 300));
+    assert_eq!(
+        page.evaluate("narrow.matches && getComputedStyle(wide).display === 'none'")
+            .unwrap(),
+        "true"
+    );
+    page.set_viewport_size(800, 600).unwrap();
+    assert_eq!(
+        page.evaluate("!narrow.matches && getComputedStyle(wide).display !== 'none'")
+            .unwrap(),
+        "true"
+    );
+}

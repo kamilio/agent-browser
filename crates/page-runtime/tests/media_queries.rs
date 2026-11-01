@@ -26,9 +26,14 @@ fn match_media_and_styles_agree_on_negation_and_fractional_breakpoints() {
             if (matchMedia(query).matches !== expected) throw Error(query);
         }
         if (getComputedStyle(document.getElementById('content')).display === 'none') throw Error('Content hidden');
-        globalThis.innerWidth = 559.99;
+        const retained = matchMedia('(min-width:1000px)');
+        globalThis.innerWidth = 1;
+        if (!retained.matches) throw Error('Window expando changed the viewport');
+        for (let i = 0; i < 70; i++) matchMedia('(width:' + i + 'px)');
+        __setViewportSize(559.99, 720);
+        if (retained.matches) throw Error('evicted query did not follow the resize');
         if (matchMedia('(max-width:559.98px)').matches) throw Error('Fractional breakpoint rounded');
-        globalThis.innerWidth = 400;
+        __setViewportSize(400, 720);
         if (!matchMedia('not all and (min-width:560px)').matches) throw Error('Stale viewport');
         const pointer = matchMedia('(any-pointer: coarse)'), root = document.documentElement;
         if (pointer.matches) throw Error('unexpected coarse pointer');

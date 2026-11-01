@@ -5297,6 +5297,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         watchDelivery();
     }
     const mediaOps = {
+        viewport: host.viewport,
         register(list, frame, raw) {
             const cache = frame ? (frame.mediaQueries ??= new Map()) : mediaQueries;
             let query = cache.get(raw);
@@ -5319,7 +5320,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         match(frame, query) { return mediaInterfaces(frame).matchMedia.call(frame?.window ?? timerWindow, query); },
         matches(frame, query) {
             const size = frame && host.frameViewport(frame.documentId);
-            const vw = frame ? size[0] : globalThis.innerWidth, vh = frame ? size[1] : globalThis.innerHeight;
+            const vw = frame ? size[0] : host.viewport.width, vh = frame ? size[1] : host.viewport.height;
             let coarse = false;
             if (query.pointer) {
                 const revision = host.treeRevision();
@@ -5330,10 +5331,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 coarse = Boolean(globalThis.__touchEmulationEnabled || pointerFromDocument);
             }
             if (query.width !== vw || query.height !== vh || query.coarse !== coarse) {
-                const result = host.matchMedia(query.raw, Number(vw ?? 1280), Number(vh ?? 720), coarse);
+                const result = host.matchMedia(query.raw, vw, vh, coarse);
                 query.media = result[0]; query.matches = result[1];
                 query.width = vw; query.height = vh; query.coarse = coarse;
             }
+            if (!frame && !query.pointer) query.revision = host.viewport.revision;
             return query.matches;
         },
     };

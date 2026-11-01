@@ -858,7 +858,7 @@ impl PlaywrightPage {
     }
 
     pub fn set_viewport_size(&self, width: u32, height: u32) -> Result<(), RuntimeError> {
-        let js = format!("window.innerWidth = {width}; window.innerHeight = {height};");
+        let js = format!("__setViewportSize({width}, {height});");
         self.session.borrow_mut().evaluate(&js)
     }
 
@@ -1642,7 +1642,7 @@ impl PlaywrightPage {
             .set_identity(Some(&desc.user_agent), Some(&["en-US".to_owned()]));
         let touch_points = if desc.has_touch { 5 } else { 0 };
         let js = format!(
-            "window.innerWidth = {}; window.innerHeight = {}; window.devicePixelRatio = {}; navigator.maxTouchPoints = {};",
+            "__setViewportSize({}, {}); window.devicePixelRatio = {}; navigator.maxTouchPoints = {};",
             desc.viewport_width, desc.viewport_height, desc.device_scale_factor, touch_points
         );
         self.session.borrow_mut().evaluate(&js)?;
