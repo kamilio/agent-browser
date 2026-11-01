@@ -18,7 +18,7 @@
     };
     const EV_STATE = Symbol('eventState');
     const nodeCache = new Map(), cachedNode = nodeCache.get.bind(nodeCache);
-    let shadowHosts;
+    let shadowHosts, shadowChildren;
     const callbackIds = new WeakMap();
     const callbacksByKey = new Map();
     let nextCallbackKey = 1, foreignCallbacks;
@@ -627,7 +627,7 @@
         const id = target[ID], source = host.inlineHandlerSource(id, prop);
         if (source == null) return null;
         if (cached?.source === source) return cached.fn;
-        const env = host.handlerEnvironment(id, host.formAssociatedCustom(target)), docId = env[0], formId = env[1];
+        const env = host.handlerEnvironment(id), docId = env[0], formId = env[1];
         const doc = cachedNode(docId);
         const frame = doc === docObj ? null : streamForDocument(doc);
         if (doc !== docObj && (!frame?.scripting || !host.activeEventNode(docId))) return null;
@@ -791,7 +791,7 @@
         }
         if (frames.length) host.pruneFrameTimers?.();
     }
-    function insertNode(parent, child, op, ref) {
+    function insertNode(parent, child, op, ref, shadow) {
         const childId = child[ID], refId = ref == null ? 0 : ref[ID];
         if (nodeCache.get(childId) !== child || (ref != null && ref !== child && nodeCache.get(refId) !== ref))
             throw new TypeError('Expected a DOM Node');
@@ -800,7 +800,14 @@
             added = child instanceof DocumentFragment ? host.navList(childId, 'childNodes').map(wrapNode) : [child];
             position = host.mutationPosition(parent[ID], childId, refId, op === host.replaceChild);
         }
+        const fragmentChildren = shadow && child instanceof DocumentFragment
+            ? added ?? host.navList(childId, 'childNodes').map(mutationNode) : null;
         const inserted = op(parent[ID], childId, refId);
+        if (fragmentChildren) {
+            for (const node of fragmentChildren) setShadowOwner(node, shadow);
+        } else if (shadow || shadowChildren?.has(child)) {
+            setShadowOwner(child, shadow ?? null);
+        }
         if (added) {
             const source = child instanceof DocumentFragment && added.length ? child : mutationNode(position?.[0]);
             if (source) globalThis.__notifyMutation('childList', source, {
@@ -1779,21 +1786,21 @@
             frag.host = hostEl;
             frag.mode = init.mode;
             frag.delegatesFocus = Boolean(init.delegatesFocus);
-            const markShadowOwner = node => setShadowOwner(node, frag);
-            const origAppend = frag.appendChild.bind(frag);
             frag.appendChild = function(child) {
-                markShadowOwner(child);
-                return hostEl.appendChild(child);
+                insertNode(hostEl, child, host.append, null, frag);
+                if (child instanceof HTMLLinkElement) queueLinkLoad(child);
+                return child;
             };
             // Convert strings to Text before recording shadow ownership.
             frag.append = DocumentFragment.prototype.append;
             frag.prepend = function(...nodes) {
-                const children = nodes.map(node => {
-                    const child = typeof node === 'object' && node !== null && ID in node ? node : new Text(String(node));
-                    markShadowOwner(child);
-                    return child;
-                });
-                hostEl.prepend(...children);
+                const children = nodes.map(node =>
+                    typeof node === 'object' && node !== null && ID in node ? node : new Text(String(node)));
+                const first = hostEl.firstChild;
+                for (const child of children) {
+                    insertNode(hostEl, child, first ? host.insertBefore : host.append, first, frag);
+                    if (child instanceof HTMLLinkElement) queueLinkLoad(child);
+                }
             };
             frag.querySelector = (s) => hostEl.querySelector(s);
             frag.querySelectorAll = (s) => hostEl.querySelectorAll(s);
@@ -1820,14 +1827,12 @@
                     const head = wrapped.querySelector('head');
                     if (head) {
                         for (const child of Array.from(head.childNodes)) {
-                            markShadowOwner(child);
-                            hostEl.appendChild(child);
+                            frag.appendChild(child);
                         }
                     }
                     const body = wrapped.querySelector('body') || wrapped;
                     for (const child of Array.from(body.childNodes)) {
-                        markShadowOwner(child);
-                        hostEl.appendChild(child);
+                        frag.appendChild(child);
                     }
                 },
                 configurable: true,
@@ -2552,6 +2557,8 @@
             return 0;
         }
         get form() {
+            if (/^(button|fieldset|input|object|output|select|textarea|img)$/.test(host.nodeInfo(this[ID])))
+                return mutationNode(host.handlerEnvironment(this[ID])[1]);
             const formAttr = this.getAttribute('form');
             if (formAttr && this.ownerDocument) {
                 const f = this.ownerDocument.getElementById(formAttr);
@@ -4172,9 +4179,12 @@
     class HTMLLinkElement extends HTMLElement {}
     function setShadowOwner(node, root) {
         if (!node || typeof node !== 'object') return;
+        if (root) (shadowChildren ??= new WeakSet()).add(node);
+        else shadowChildren?.delete(node);
+        const hasChildren = host.setShadowEdge(node[ID], root ? shadowHosts.get(root)[ID] : 0);
         node._shadowRootOwner = root;
-        if (typeof node.querySelectorAll === 'function')
-            for (const desc of node.querySelectorAll('*')) desc._shadowRootOwner = root;
+        if (hasChildren) for (const id of host.queryList(node[ID], 'getElementsByTagName', '*'))
+            mutationNode(id)._shadowRootOwner = root;
     }
     // Successful argument conversion leaves an empty fragment. Reuse it only
     // if the page never obtained a wrapper for it (including during reentry).
@@ -4573,15 +4583,137 @@
             }
         }
     }
+    const controlsFor = new WeakMap(), collectionItems = new WeakMap(), controlNames = new WeakMap();
+    class HTMLCollection {
+        constructor() { throw new TypeError('Illegal constructor'); }
+        get length() { return collectionItems.get(this)().length; }
+        item(index) {
+            if (!arguments.length) throw new TypeError('Missing index');
+            return collectionItems.get(this)()[index >>> 0] ?? null;
+        }
+        namedItem(name) {
+            if (!arguments.length) throw new TypeError('Missing name');
+            return namedControl(this, `${name}`, false);
+        }
+    }
+    class HTMLFormControlsCollection extends HTMLCollection {
+        namedItem(name) {
+            if (!arguments.length) throw new TypeError('Missing name');
+            return namedControl(this, `${name}`, true);
+        }
+    }
+    class NodeList {
+        constructor() { throw new TypeError('Illegal constructor'); }
+        get length() { return collectionItems.get(this)().length; }
+        item(index) {
+            if (!arguments.length) throw new TypeError('Missing index');
+            return collectionItems.get(this)()[index >>> 0] ?? null;
+        }
+    }
+    class RadioNodeList extends NodeList {
+        get value() {
+            for (const el of collectionItems.get(this)())
+                if (radioControl(el) && host.getControlFlag(el[ID], 'checked')) return host.attrNS('get', el[ID], null, 'value', '') ?? 'on';
+            return '';
+        }
+        set value(value) {
+            value = `${value}`;
+            for (const el of collectionItems.get(this)())
+                if (radioControl(el) && (host.attrNS('get', el[ID], null, 'value', '') ?? 'on') === value) {
+                    host.setControlFlag(el[ID], 'checked', true);
+                    break;
+                }
+        }
+    }
+    function radioControl(el) {
+        return el instanceof HTMLInputElement && asciiLowerName(host.attrNS('get', el[ID], null, 'type', '') ?? '') === 'radio';
+    }
+    for (const iface of [HTMLCollection, HTMLFormControlsCollection, NodeList, RadioNodeList])
+        Object.defineProperty(iface.prototype, Symbol.toStringTag, {value:iface.name, configurable:true});
+    for (const iface of [HTMLCollection, NodeList])
+        Object.defineProperty(iface.prototype, Symbol.iterator, {value:Array.prototype.values, configurable:true, writable:true});
+    for (const key of ['entries','keys','values','forEach'])
+        Object.defineProperty(NodeList.prototype, key, {value:Array.prototype[key], configurable:true, writable:true});
+    function namesForControls(items) {
+        let names = controlNames.get(items);
+        if (names) return names;
+        names = new Map();
+        for (const el of items) {
+            const id = host.attrNS('get', el[ID], null, 'id', '');
+            const name = host.attrNS('get', el[ID], null, 'name', '');
+            for (const key of id === name ? [id] : [id, name]) {
+                if (!key) continue;
+                let matches = names.get(key);
+                if (!matches) names.set(key, matches = []);
+                matches.push(el);
+            }
+        }
+        controlNames.set(items, names);
+        return names;
+    }
+    function namedControl(collection, name, multiple) {
+        const items = collectionItems.get(collection);
+        if (!items) throw new TypeError('Expected an HTMLCollection');
+        if (!name) return null;
+        const found = namesForControls(items()).get(name);
+        return multiple && found?.length > 1
+            ? controlCollection(RadioNodeList, () => namesForControls(items()).get(name) ?? [])
+            : found?.[0] ?? null;
+    }
+    function controlCollection(iface, items) {
+        let collection;
+        const named = iface !== RadioNodeList;
+        function entry(t, k) {
+            const i = arrayIndex(k);
+            if (i >= 0) return items()[i];
+            if (named && typeof k === 'string' && !Reflect.has(t, k))
+                return namedControl(collection, k, iface === HTMLFormControlsCollection) ?? undefined;
+        }
+        collection = new Proxy(Object.create(iface.prototype), {
+            get(t, k, r) { return entry(t,k) ?? Reflect.get(t,k,r); },
+            has(t, k) { return Reflect.has(t,k) || entry(t,k) !== undefined; },
+            getOwnPropertyDescriptor(t, k) {
+                const value = entry(t,k);
+                return value ? {value, writable:false, configurable:true, enumerable:arrayIndex(k) >= 0} : Reflect.getOwnPropertyDescriptor(t,k);
+            },
+            ownKeys(t) {
+                const list = items(), keys = new Set(list.map((_, i) => String(i)));
+                if (named) for (const key of namesForControls(list).keys())
+                    if (arrayIndex(key) < 0 && !Reflect.has(t,key)) keys.add(key);
+                return [...keys, ...Reflect.ownKeys(t)];
+            },
+            defineProperty(t,k,d) { return arrayIndex(k) < 0 && !entry(t,k) && Reflect.defineProperty(t,k,d); },
+            deleteProperty(t,k) { return !entry(t,k) && Reflect.deleteProperty(t,k); },
+            preventExtensions() { return false; },
+        });
+        collectionItems.set(collection, items);
+        return collection;
+    }
+    function listedControls(owner, form) {
+        let collection = controlsFor.get(owner);
+        if (collection) return collection;
+        let revision, upgrades, controls;
+        collection = controlCollection(form ? HTMLFormControlsCollection : HTMLCollection, () => {
+            const next = host.treeRevision();
+            if (next === revision && upgrades === host.formUpgrades) return controls;
+            controls = host.listedControls(owner[ID]).map(mutationNode);
+            revision = next;
+            upgrades = host.formUpgrades;
+            return controls;
+        });
+        controlsFor.set(owner, collection);
+        return collection;
+    }
     class HTMLFormElement extends HTMLElement {
         get elements() {
-            if (this.localName !== 'form') return undefined;
-            const list = this.querySelectorAll('input, select, textarea, button, fieldset, output');
-            list.namedItem = (name) => {
-                const key = String(name ?? '');
-                return list.find(el => el.getAttribute('name') === key || el.id === key) || null;
-            };
-            return list;
+            if (!(this instanceof HTMLFormElement)) throw new TypeError('Expected a form');
+            return listedControls(this, true);
+        }
+    }
+    class HTMLFieldSetElement extends HTMLElement {
+        get elements() {
+            if (!(this instanceof HTMLFieldSetElement)) throw new TypeError('Expected a fieldset');
+            return listedControls(this, false);
         }
     }
     class HTMLCanvasElement extends HTMLElement {
@@ -4962,6 +5094,7 @@
                 case 'select': proto = HTMLSelectElement.prototype; break;
                 case 'option': proto = HTMLOptionElement.prototype; break;
                 case 'form': proto = HTMLFormElement.prototype; break;
+                case 'fieldset': proto = HTMLFieldSetElement.prototype; break;
                 case 'iframe': proto = HTMLIFrameElement.prototype; break;
                 case 'canvas': proto = typeof HTMLCanvasElement === 'function' ? HTMLCanvasElement.prototype : HTMLElement.prototype; break;
                 default: proto = /[A-Z]/.test(local) ? HTMLUnknownElement.prototype : HTMLElement.prototype;
@@ -5105,6 +5238,7 @@
     globalThis.HTMLTextAreaElement = HTMLTextAreaElement;
     globalThis.HTMLButtonElement = HTMLButtonElement;
     globalThis.HTMLSelectElement = HTMLSelectElement;
+    Object.assign(globalThis, {HTMLCollection, HTMLFormControlsCollection, NodeList, RadioNodeList, HTMLFieldSetElement});
     globalThis.HTMLFormElement = HTMLFormElement;
     globalThis.HTMLCanvasElement = HTMLCanvasElement;
     globalThis.HTMLIFrameElement = HTMLIFrameElement;

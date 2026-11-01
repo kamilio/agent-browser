@@ -3276,3 +3276,38 @@ fn parser_classic_script_errors_respect_the_fetched_response_origin() {
     .unwrap();
     eval(&mut page, "if (seen.join() !== 'Script error.,visible') throw Error(seen)").unwrap();
 }
+
+#[test]
+fn live_control_groups_follow_shadow_moves_and_native_attributes() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<form id='f'></form>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const form = document.querySelector('form'), controls = form.elements;
+        const host = document.createElement('div');
+        form.append(host);
+        const shadow = host.attachShadow({mode:'closed'}), nested = document.createElement('form');
+        nested.id = 'f';
+        const a = document.createElement('input'), b = document.createElement('input');
+        for (const el of [a,b]) { el.name = 'group'; el.setAttribute('form','f'); }
+        const fragment = document.createDocumentFragment();
+        fragment.append(a, nested, b);
+        shadow.append(fragment);
+        const group = nested.elements.group;
+        if (controls.length || a.form !== nested || group.length !== 2 || group[0] !== a || group[1] !== b)
+            throw Error('shadow tree leaked or lost a control');
+        host.append(a);
+        if (controls[0] !== a || a.form !== form || group.length !== 1 || group[0] !== b)
+            throw Error('saved group did not follow reparenting');
+        b.setAttributeNS('urn:test','id','ignored');
+        Object.defineProperty(b, 'getAttribute', {value:()=>'wrong'});
+        if (nested.elements.ignored || nested.elements.group !== b)
+            throw Error('used a namespaced ID or a page getter');
+        nested.remove();
+        if (b.form || group.length || nested.elements.length) throw Error('removed form still owns controls');
+    "#).unwrap();
+}
