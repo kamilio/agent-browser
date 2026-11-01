@@ -2807,6 +2807,30 @@ pub fn install_dom_bindings<'js>(
                             .iter()
                             .map(|n| n.0 as i64)
                             .collect()),
+                        "lightSubtree" => {
+                            let mut ids = vec![nid.0 as i64];
+                            let mut index = 0;
+                            while index < ids.len() {
+                                ids.extend(
+                                    dom.tree
+                                        .children_of(NodeId(ids[index] as u64))
+                                        .map_err(|e| throw_dom_err(&ctx, e))?
+                                        .iter()
+                                        .filter(|id| !dom.tree.is_shadow_child(**id))
+                                        .map(|id| id.0 as i64),
+                                );
+                                index += 1;
+                            }
+                            Ok(ids)
+                        }
+                        "shadowChildren" => Ok(dom
+                            .tree
+                            .children_of(nid)
+                            .map_err(|e| throw_dom_err(&ctx, e))?
+                            .iter()
+                            .filter(|id| dom.tree.is_shadow_child(**id))
+                            .map(|id| id.0 as i64)
+                            .collect()),
                         "children" => Ok(dom
                             .tree
                             .element_children_of(nid)
@@ -2934,6 +2958,31 @@ pub fn install_dom_bindings<'js>(
     }
 
     // 5. Tree mutation
+    {
+        let st = state.clone();
+        host.set(
+            "moveBefore",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, parent: u64, child: u64, reference: u64, shadow: bool| {
+                    let reactions = st
+                        .borrow_mut()
+                        .tree
+                        .move_before(
+                            NodeId(parent),
+                            NodeId(child),
+                            (reference != 0).then_some(NodeId(reference)),
+                            shadow,
+                        )
+                        .map_err(|e| throw_dom_err(&ctx, e))?;
+                    Ok::<_, JsError>(
+                        (!reactions.is_empty())
+                            .then(|| reactions.into_iter().map(|id| id.0).collect::<Vec<_>>()),
+                    )
+                },
+            )?,
+        )?;
+    }
     for op in ["append", "insertShadowChild", "insertBefore", "removeChild", "removeSelf", "replaceChild"] {
         let st = state.clone();
         host.set(

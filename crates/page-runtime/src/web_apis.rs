@@ -2779,6 +2779,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     let soleMutationObserver;
     host.hasMutationObservers = false;
     host.childListObservers = 0;
+    let subtreeObservers = 0;
 
     class MutationRecord {
         constructor(type, target, init = {}) {
@@ -2819,15 +2820,22 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 characterDataOldValue: Boolean(options.characterDataOldValue),
                 attributeFilter: Array.isArray(options.attributeFilter) ? options.attributeFilter.map(String) : null,
             });
-            this._lastTarget = target;
-            host.childListObservers += Number(this._targets.get(target).childList) - Number(previous?.childList ?? false);
+            const current = this._targets.get(target);
+            this._soleTarget = this._targets.size === 1 ? target : null;
+            this._soleOptions = this._soleTarget ? current : null;
+            subtreeObservers += Number(current.subtree) - Number(!!previous?.subtree);
+            host.childListObservers += Number(current.childList || current.subtree) - Number(!!(previous?.childList || previous?.subtree));
             activeMutationObservers.add(this);
             soleMutationObserver = activeMutationObservers.size === 1 ? this : null;
             host.hasMutationObservers = true;
         }
         disconnect() {
-            this._lastTarget = null;
-            for (const opts of this._targets.values()) if (opts.childList) host.childListObservers--;
+            this._transients = null;
+            this._soleTarget = this._soleOptions = null;
+            for (const opts of this._targets.values()) {
+                if (opts.childList || opts.subtree) host.childListObservers--;
+                if (opts.subtree) subtreeObservers--;
+            }
             this._targets.clear();
             this._records = [];
             activeMutationObservers.delete(this);
@@ -2841,54 +2849,80 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         _enqueue(record) {
             this._records.push(record);
-            if (!this._scheduled) {
-                this._scheduled = true;
-                globalThis.queueMicrotask(() => {
-                    this._scheduled = false;
-                    const records = this.takeRecords();
-                    if (records.length > 0) {
-                        this._callback(records, this);
-                    }
-                });
-            }
+            if (!this._scheduled) this._schedule();
+        }
+        _schedule() {
+            this._scheduled = true;
+            globalThis.queueMicrotask(() => {
+                this._scheduled = false;
+                if (this._transients) {
+                    for (const opts of this._targets.values()) opts.removed = null;
+                    this._transients = false;
+                }
+                const records = this.takeRecords();
+                if (records.length > 0) this._callback(records, this);
+            });
         }
     }
     globalThis.MutationObserver = MutationObserver;
 
-    globalThis.__notifyMutation = function(type, target, init = {}, formerAncestor) {
-        if (type === 'childList' && soleMutationObserver) {
-            const obs = soleMutationObserver, watched = obs._lastTarget, opts = obs._targets.get(watched);
-            if (opts?.childList && (watched === target || (opts.subtree && typeof watched.contains === 'function' && (watched.contains(target) || (formerAncestor && watched.contains(formerAncestor)))))) {
-                obs._enqueue(new MutationRecord(type, target, init));
-                return;
+    function transientContains(roots, target) {
+        if (roots instanceof Set) {
+            for (const root of roots) if (root.contains(target)) return true;
+            return false;
+        }
+        return roots.contains(target);
+    }
+    function rememberRemoved(obs, opts, nodes) {
+        if (nodes.length === 1 && opts.removed === nodes[0]) return;
+        for (const node of nodes) {
+            if (!opts.removed) opts.removed = node;
+            else if (opts.removed !== node) {
+                if (!(opts.removed instanceof Set)) opts.removed = new Set([opts.removed]);
+                opts.removed.add(node);
             }
-            if (obs._targets.size === 1) return;
+        }
+        obs._transients = true;
+        if (!obs._scheduled) obs._schedule();
+    }
+    globalThis.__notifyMutation = function(type, target, init = {}, formerAncestor) {
+        const removed = subtreeObservers && init.removedNodes?.length && init.removedNodes;
+        if (type === 'childList' && soleMutationObserver?._soleTarget) {
+            const obs = soleMutationObserver, watched = obs._soleTarget, opts = obs._soleOptions;
+            if (watched === target || (opts.subtree && typeof watched.contains === 'function' && (watched.contains(target) ||
+                    (formerAncestor && watched.contains(formerAncestor)) || (opts.removed && transientContains(opts.removed, target))))) {
+                if (opts.subtree && removed) rememberRemoved(obs, opts, removed);
+                if (opts.childList) obs._enqueue(new MutationRecord(type, target, init));
+            }
+            return;
         }
         for (const obs of activeMutationObservers) {
-            if (!soleMutationObserver && type === 'childList' && obs._targets.get(target)?.childList) {
+            if (!removed && type === 'childList' && obs._targets.get(target)?.childList) {
                 obs._enqueue(new MutationRecord(type, target, init));
                 continue;
             }
+            let matched = false, needsOldValue = false;
             for (const [watchedTarget, opts] of obs._targets.entries()) {
-                const matchesTarget = watchedTarget === target || (opts.subtree && typeof watchedTarget.contains === 'function' && (watchedTarget.contains(target) || (formerAncestor && watchedTarget.contains(formerAncestor))));
+                const matchesTarget = watchedTarget === target || (opts.subtree && typeof watchedTarget.contains === 'function' && (watchedTarget.contains(target) || (opts.removed && transientContains(opts.removed, target)) || (formerAncestor && watchedTarget.contains(formerAncestor))));
                 if (!matchesTarget) continue;
+                if (removed && opts.subtree) rememberRemoved(obs, opts, removed);
                 if (type === 'attributes' && opts.attributes) {
                     if (!opts.attributeFilter || (!init.attributeNamespace && opts.attributeFilter.includes(init.attributeName))) {
-                        obs._enqueue(new MutationRecord('attributes', target, {
-                            attributeName: init.attributeName,
-                            attributeNamespace: init.attributeNamespace,
-                            oldValue: opts.attributeOldValue ? init.oldValue : null,
-                        }));
+                        matched = true;
+                        needsOldValue ||= opts.attributeOldValue;
                     }
                 } else if (type === 'childList' && opts.childList) {
-                    obs._enqueue(new MutationRecord('childList', target, init));
-                    break;
+                    matched = true;
+                    if (!removed) break;
                 } else if (type === 'characterData' && opts.characterData) {
-                    obs._enqueue(new MutationRecord('characterData', target, {
-                        oldValue: opts.characterDataOldValue ? init.oldValue : null,
-                    }));
+                    matched = true;
+                    needsOldValue ||= opts.characterDataOldValue;
                 }
             }
+            if (matched) obs._enqueue(new MutationRecord(type, target, type === 'childList' ? init : {
+                attributeName:init.attributeName, attributeNamespace:init.attributeNamespace,
+                oldValue:needsOldValue ? init.oldValue : null,
+            }));
         }
     };
 
@@ -3114,6 +3148,23 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (chars) for (const ref of chars) relocate(ref.deref(), ref);
         }
     };
+    host.rangeMoved = ([oldParent, oldIndex], child, cache) => {
+        const [parent, index] = host.childPosition(child);
+        const subtree = host.navList(child, 'lightSubtree');
+        host.rangeGroupRemoved(host.rangeNode(oldParent), oldParent, oldIndex, 1, subtree, cache);
+        const zero = parentGaps.get(cache.get(parent));
+        if (zero?.gaps) {
+            const updated = new Map();
+            for (const ref of zero.gaps.values()) {
+                const p = ref.deref();
+                if (!p) continue;
+                if (p.offset > index) p.offset++;
+                keepGap(updated, p.offset, ref);
+            }
+            zero.gaps = updated;
+            zero.last = null;
+        }
+    };
     host.splitRangePoints = (node, tail, offset, parent, id, tailId) => {
         const points = host.rangeEndpoints?.get(node);
         if (points) for (const ref of points) {
@@ -3211,6 +3262,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         #start = rangeRoot; #end = rangeRoot;
         constructor() {
+            host.hasLiveRanges = true;
             new RangeSlots(this, rangeRoot, rangeRoot);
         }
         #replace(start, end) {

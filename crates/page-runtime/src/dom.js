@@ -824,11 +824,12 @@
         if (nodeCache.get(childId) !== child || (ref != null && ref !== child && nodeCache.get(refId) !== ref))
             throw new TypeError('Expected a DOM Node');
         let added, position;
+        const fragment = (host.childListObservers || shadow) && child instanceof DocumentFragment;
         if (host.childListObservers) {
-            added = child instanceof DocumentFragment ? host.navList(childId, 'childNodes').map(wrapNode) : [child];
+            added = fragment ? host.navList(childId, 'childNodes').map(wrapNode) : [child];
             position = host.mutationPosition(parent[ID], childId, refId, op === host.replaceChild);
         }
-        const fragmentChildren = shadow && child instanceof DocumentFragment
+        const fragmentChildren = shadow && fragment
             ? added ?? host.navList(childId, 'childNodes').map(mutationNode) : null;
         const inserted = op(parent[ID], childId, refId);
         if (fragmentChildren) {
@@ -837,7 +838,7 @@
             setShadowOwner(child, shadow ?? null);
         }
         if (added) {
-            const source = child instanceof DocumentFragment && added.length ? child : mutationNode(position?.[0]);
+            const source = fragment && added.length ? child : mutationNode(position?.[0]);
             if (source) globalThis.__notifyMutation('childList', source, {
                 removedNodes: added, previousSibling: mutationNode(position?.[1]), nextSibling: mutationNode(position?.[2])
             });
@@ -1842,6 +1843,12 @@
                     if (child instanceof HTMLLinkElement) queueLinkLoad(child);
                 }
             };
+            const children = () => host.navList(hostEl[ID], 'shadowChildren');
+            Object.defineProperties(frag, {
+                childNodes: {configurable:true, get() { return children().map(mutationNode); }},
+                firstChild: {configurable:true, get() { return mutationNode(children()[0]); }},
+                lastChild: {configurable:true, get() { return mutationNode(children().at(-1)); }},
+            });
             frag.querySelector = (s) => hostEl.querySelector(s);
             frag.querySelectorAll = (s) => hostEl.querySelectorAll(s);
             frag.getElementById = (id) => hostEl.querySelector('#' + id);
@@ -4245,14 +4252,60 @@
         if (!node || typeof node !== 'object') return;
         if (root) (shadowChildren ??= new WeakSet()).add(node);
         else shadowChildren?.delete(node);
-        const hasChildren = host.navOne(node[ID], 'firstChild');
         node._shadowRootOwner = root;
-        if (hasChildren) for (const id of host.queryList(node[ID], 'getElementsByTagName', '*'))
-            mutationNode(id)._shadowRootOwner = root;
+        if (host.navOne(node[ID], 'firstChild')) {
+            for (const id of host.navList(node[ID], 'lightSubtree'))
+                if (id !== node[ID]) mutationNode(id)._shadowRootOwner = root;
+        }
     }
     // Successful argument conversion leaves an empty fragment. Reuse it only
     // if the page never obtained a wrapper for it (including during reentry).
     const replacementFragments = new WeakMap();
+    const moveFrameBuiltins = host.frameBuiltins;
+    function moveBefore(node, reference) {
+        if (arguments.length < 2) throw new TypeError('Expected a node and reference');
+        const backing = shadowHosts?.get(this) ?? this;
+        if (!(this instanceof Element || this instanceof Document || this instanceof DocumentFragment))
+            throw new TypeError('Expected a ParentNode');
+        const parent = requireNodeId(backing), child = requireNodeId(node);
+        const ref = reference == null ? 0 : requireNodeId(reference);
+        const position = host.childListObservers && host.mutationPosition(parent, child, ref, false);
+        const oldPosition = host.hasLiveRanges && host.childPosition(child);
+        const oldScope = shadowHosts && node._shadowRootOwner;
+        let reactions;
+        try {
+            if (!child) throw new DOMException('Cannot move an attribute', 'HierarchyRequestError');
+            if (!ref && reference != null) throw new DOMException('Reference is not a child', 'NotFoundError');
+            reactions = host.moveBefore(parent, child, ref, backing !== this);
+        } catch (error) {
+            const doc = this instanceof Document ? this : mutationNode(host.navOne(parent, 'ownerDocument'));
+            const frame = streamForDocument(doc);
+            if (frame && error instanceof DOMException)
+                throw new (moveFrameBuiltins(frame.state.window, doc[ID]).DOMException)(error.message, error.name);
+            throw error;
+        }
+        if (backing !== this || oldScope || (shadowHosts && backing._shadowRootOwner))
+            setShadowOwner(node, backing !== this ? this : backing._shadowRootOwner ?? null);
+        if (oldPosition) host.rangeMoved(oldPosition, child, nodeCache);
+        if (position) {
+            const source = mutationNode(position[0]);
+            const from = oldScope && shadowHosts.get(oldScope) === source ? oldScope : source;
+            globalThis.__notifyMutation('childList', from, {
+                removedNodes:[node], previousSibling:mutationNode(position[1]), nextSibling:mutationNode(position[2])});
+            globalThis.__notifyMutation('childList', this, {
+                addedNodes:[node], previousSibling:mutationNode(position[3]), nextSibling:mutationNode(position[4])});
+        }
+        if (reactions) for (const id of reactions) {
+            const el = cachedNode(id), def = customStates.get(el)?.def;
+            if (!def) continue;
+            for (const cb of def.moveCallbacks) {
+                try { Reflect.apply(cb, el, []); } catch (error) { reportListenerError(error); }
+            }
+        }
+    }
+    for (const proto of [Element.prototype, DocumentFragment.prototype, Document.prototype])
+        Object.defineProperty(proto, 'moveBefore', {value:moveBefore, writable:true, configurable:true, enumerable:true});
+
     function replaceChildren(...nodes) {
         requireNodeId(this);
         if (!(this instanceof Element || this instanceof Document || this instanceof DocumentFragment))
@@ -4953,8 +5006,8 @@
                 }
             }
         }
-        if (el.isConnected && typeof el.connectedCallback === 'function') {
-            el.connectedCallback();
+        if (el.isConnected && def.connectedCallback) {
+            Reflect.apply(def.connectedCallback, el, []);
         }
     };
     function upgradeElement(el) {
@@ -4999,8 +5052,16 @@
             if (local !== null && !htmlInterfaces[local]) throw new DOMException('Unknown built-in element', 'NotSupportedError');
             const proto = constructor.prototype;
             if (!proto || (typeof proto !== "object" && typeof proto !== "function")) throw new TypeError("Expected a constructor prototype");
-            const legacy = !(proto instanceof HTMLElement) && (proto.connectedCallback || proto.attributeChangedCallback) ? proto : null;
-            const def = { name: tag, legacy, ctor: constructor, observedAttributes, formAssociated: local === null && !!constructor.formAssociated,
+            const callbacks = [];
+            for (const key of ['connectedCallback', 'disconnectedCallback', 'connectedMoveCallback']) {
+                const cb = proto[key];
+                if (cb !== undefined && typeof cb !== 'function') throw new TypeError('Expected a custom element lifecycle callback');
+                callbacks.push(cb);
+            }
+            const [connectedCallback, disconnectedCallback, connectedMoveCallback] = callbacks;
+            const legacy = !(proto instanceof HTMLElement) && (connectedCallback || proto.attributeChangedCallback) ? proto : null;
+            const moveCallbacks = connectedMoveCallback ? [connectedMoveCallback] : [disconnectedCallback, connectedCallback].filter(Boolean);
+            const def = { name: tag, legacy, moveCallbacks, connectedCallback, ctor: constructor, observedAttributes, formAssociated: local === null && !!constructor.formAssociated,
                 noInternals: Array.from(constructor.disabledFeatures ?? [], String).includes('internals'),
                 extends: local, iface: local === null ? HTMLElement : htmlInterfaces[local], stack:[] };
             _ceDefs.set(tag, def);

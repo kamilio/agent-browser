@@ -962,3 +962,38 @@ fn invalid_handler_reports_once_without_running_text_outside_the_body() {
         "invalid-handler.js", TIMEOUT,
     ).unwrap();
 }
+
+#[test]
+fn atomic_move_preserves_frame_realm_and_pending_work() {
+    let mut page = page("<div id=a></div><div id=b></div>");
+    page.evaluate(
+        r#"
+        const f = document.createElement('iframe');
+        let loads = 0;
+        f.onload = () => loads++;
+        f.srcdoc = '<p>child</p>';
+        a.appendChild(f);
+        const w = f.contentWindow, doc = f.contentDocument;
+    "#,
+        "initial-frame.js",
+        TIMEOUT,
+    )
+    .unwrap();
+    page.advance_timers(Duration::from_millis(30), TIMEOUT)
+        .unwrap();
+    page.evaluate(
+        r#"
+        if (loads !== 1) throw Error('initial load count: ' + loads);
+        w.setTimeout(() => w.kept = 42, 1);
+        b.moveBefore(a, null);
+        if (w !== f.contentWindow || doc !== f.contentDocument) throw Error('frame replaced');
+    "#,
+        "atomic-frame.js",
+        TIMEOUT,
+    )
+    .unwrap();
+    page.advance_timers(Duration::from_millis(30), TIMEOUT)
+        .unwrap();
+    page.evaluate("if (w.kept !== 42 || loads !== 1) throw Error('timer=' + w.kept + ' loads=' + loads + ' sameWindow=' + (f.contentWindow === w))",
+        "after-move.js", TIMEOUT).unwrap();
+}

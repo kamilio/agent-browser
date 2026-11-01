@@ -2330,6 +2330,75 @@ impl DocumentTree {
         self.insert_or_replace(parent_id, child_id, before_id, false, false)
     }
 
+    /// Reorder within one shadow-including tree without disconnecting the subtree.
+    /// Shadow roots use their host as the native backing parent.
+    pub fn move_before(
+        &mut self,
+        parent: NodeId,
+        child: NodeId,
+        before: Option<NodeId>,
+        shadow: bool,
+    ) -> Result<Vec<NodeId>, DomError> {
+        let node = self.get(child)?;
+        if node.parent.is_none()
+            || matches!(
+                node.kind,
+                NodeKind::Doctype | NodeKind::Fragment | NodeKind::Document
+            )
+        {
+            return Err(DomError::HierarchyRequest(
+                "Expected a parented Element or CharacterData".into(),
+            ));
+        }
+        let mut root = self.get(parent)?;
+        while root.id != child
+            && let Some(id) = root.parent
+        {
+            root = self.get(id)?;
+        }
+        if root.id == child || !self.contains(root.id, child) {
+            return Err(DomError::HierarchyRequest(
+                "Cannot move across trees or into a descendant".into(),
+            ));
+        }
+        let connected = root.kind == NodeKind::Document;
+        if let Some(reference) = before
+            && (self.shadow_edges.get(&reference) == Some(&parent)) != shadow
+        {
+            return Err(DomError::NotFound(
+                "Reference is not a child of this parent".into(),
+            ));
+        }
+        self.insert_or_replace(parent, child, before, false, shadow)?;
+        let mut reactions = Vec::new();
+        if connected && !self.custom_elements.is_empty() {
+            let mut stack = vec![child];
+            while let Some(id) = stack.pop() {
+                if self.custom_elements.get(&id).is_some_and(|el| el.defined) {
+                    reactions.push(id);
+                }
+                let children = &self.get(id)?.children;
+                if self.shadow_edges.is_empty() {
+                    stack.extend(children.iter().rev().copied());
+                } else {
+                    for shadow in [false, true] {
+                        stack.extend(
+                            children
+                                .iter()
+                                .rev()
+                                .filter(|c| self.shadow_edges.contains_key(c) == shadow),
+                        );
+                    }
+                }
+            }
+        }
+        Ok(reactions)
+    }
+
+    pub fn is_shadow_child(&self, id: NodeId) -> bool {
+        self.shadow_edges.contains_key(&id)
+    }
+
     pub fn insert_shadow_child(
         &mut self,
         host: NodeId,
