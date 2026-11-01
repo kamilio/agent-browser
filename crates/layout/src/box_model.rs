@@ -514,6 +514,14 @@ fn stacking_paint_order(
     entries.into_iter().map(|(_, id)| id).collect()
 }
 
+fn flex_alignment<'a>(child: Option<&'a ComputedStyle>, parent: &'a ComputedStyle) -> &'a str {
+    child
+        .and_then(|s| s.properties.get("align-self"))
+        .filter(|value| value.as_str() != "auto")
+        .or_else(|| parent.properties.get("align-items"))
+        .map_or("stretch", String::as_str)
+}
+
 fn flex_cross_offset(
     child: Option<&ComputedStyle>,
     parent: &ComputedStyle,
@@ -521,13 +529,16 @@ fn flex_cross_offset(
     line_height: f32,
     reverse: bool,
 ) -> f32 {
-    let align = child
-        .and_then(|s| s.properties.get("align-self"))
-        .filter(|value| value.as_str() != "auto")
-        .or_else(|| parent.properties.get("align-items"))
-        .map_or("stretch", String::as_str);
     let free = line_height - height - child.map_or(0.0, |s| s.margin.vertical());
-    match align {
+    if let Some(s) = child {
+        match (s.auto_margins[0], s.auto_margins[2]) {
+            (true, true) => return free.max(0.0) / 2.0,
+            (true, false) => return free.max(0.0),
+            (false, true) => return 0.0,
+            _ => {}
+        }
+    }
+    match flex_alignment(child, parent) {
         "center" => free / 2.0,
         "end" => free,
         "start" => 0.0,
@@ -804,6 +815,13 @@ fn layout_node(
                         );
                     }
                 }
+                let edges = style.padding.vertical() + style.border.vertical();
+                let definite_cross = assigned.and_then(|(_, h)| h)
+                    .or_else(|| style.height.map(|h| style.outer_size(h, edges)))
+                    .map(|h| (style.clamp_height(h, edges) - edges).max(0.0));
+                // With one unwrapped line its cross size is already known. Lay out
+                // stretched children at that size so their descendants see it too.
+                let single_line_cross = definite_cross.filter(|_| !wraps(style));
                 let mut line_geometry = Vec::with_capacity(lines.len());
                 let mut line_y = inner_y;
                 for items in &lines {
@@ -811,13 +829,21 @@ fn layout_node(
                     for (child, item) in items {
                         let cs = styles.get(child);
                         let margin_left = cs.map_or(0.0, |s| s.margin.left);
+                        let stretch = single_line_cross.and_then(|h| {
+                            let cs = cs?;
+                            (cs.height.is_none() && cs.height_pct.is_none()
+                                && cs.properties.get("height").is_none_or(|v| v == "auto")
+                                && !cs.auto_margins[0] && !cs.auto_margins[2]
+                                && matches!(flex_alignment(Some(cs), style), "stretch" | "normal"))
+                                .then(|| (h - cs.margin.vertical()).max(0.0))
+                        });
                         let rect = layout_node(
                             tree,
                             *child,
                             inner_x + item.main_offset as f32 - margin_left,
                             line_y,
                             inner_avail_w,
-                            Some((item.border_box_size as f32, None)),
+                            Some((item.border_box_size as f32, stretch)),
                             intrinsic,
                             styles,
                             boxes,
@@ -836,12 +862,8 @@ fn layout_node(
                     line_y - inner_y - style.row_gap
                 };
                 children_max_bottom = inner_y + natural_height;
-                let edges = style.padding.vertical() + style.border.vertical();
-                let cross_size = assigned.and_then(|(_, h)| h).or(style.height)
-                    .map(|h| h - edges)
-                    .unwrap_or(natural_height)
-                    .max(style.min_height - edges)
-                    .max(0.0);
+                let cross_size = definite_cross.unwrap_or_else(||
+                    (style.clamp_height(natural_height + edges, edges) - edges).max(0.0));
                 let free = cross_size - natural_height;
                 let count = lines.len() as f32;
                 let mut cursor = 0.0;

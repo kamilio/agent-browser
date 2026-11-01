@@ -336,3 +336,24 @@ fn wrapping_uses_constrained_outer_sizes_and_allows_single_oversized_items() {
     assert_eq!(rect(&tree, &layout, "big").y, 60.0);
     assert_eq!(rect(&tree, &layout, "big").width, 300.0);
 }
+
+#[test]
+fn row_cross_size_resolves_auto_margins_before_alignment_and_stretches_descendants() {
+    let tree = parse_html_document(
+        r#"<style>
+        body {margin:0} #row {display:flex; height:80px; padding:10px; align-items:flex-end}
+        #auto {height:20px; margin:5px 0; margin-top:auto}
+        #center {height:20px; margin-block:auto}
+        #overflow {height:100px; margin:auto 0}
+        #stretch {align-self:stretch; margin:5px 0}
+        #half {height:50%}
+        </style><div id=row><div id=auto></div><div id=center></div><div id=overflow></div><div id=stretch><div id=half></div></div></div>"#,
+        "https://example.test", None,
+    ).unwrap();
+    let layout = LayoutTree::compute(&tree, 800.0, 600.0);
+    assert_eq!(rect(&tree, &layout, "auto").y, 65.0);
+    assert_eq!(rect(&tree, &layout, "center").y, 40.0);
+    assert_eq!(rect(&tree, &layout, "overflow").y, 10.0);
+    assert_eq!(rect(&tree, &layout, "stretch").height, 70.0);
+    assert_eq!(rect(&tree, &layout, "half").height, 35.0);
+}

@@ -194,6 +194,7 @@ pub struct ComputedStyle {
     pub top: Option<f32>,
     pub left: Option<f32>,
     pub margin: EdgeSizes,
+    pub auto_margins: [bool; 4], // top, right, bottom, left
     pub padding: EdgeSizes,
     pub border: EdgeSizes,
     pub font_size: f32,
@@ -227,6 +228,7 @@ impl Default for ComputedStyle {
             top: None,
             left: None,
             margin: EdgeSizes::default(),
+            auto_margins: [false; 4],
             padding: EdgeSizes::default(),
             border: EdgeSizes::default(),
             font_size: 16.0,
@@ -239,6 +241,20 @@ impl Default for ComputedStyle {
 }
 
 impl ComputedStyle {
+    fn set_margin(&mut self, side: usize, value: &str) {
+        let auto = value.eq_ignore_ascii_case("auto");
+        if let Some(px) = if auto { Some(0.0) } else { parse_px(value, self.font_size) } {
+            self.auto_margins[side] = auto;
+            match side {
+                0 => self.margin.top = px,
+                1 => self.margin.right = px,
+                2 => self.margin.bottom = px,
+                3 => self.margin.left = px,
+                _ => unreachable!(),
+            }
+        }
+    }
+
     pub(crate) fn outer_size(&self, size: f32, edges: f32) -> f32 {
         if edges == 0.0 {
             return size;
@@ -1844,36 +1860,18 @@ fn apply_declaration_with_viewport(
         }
         "margin" => {
             if let Some(sides) = box_sides(val) {
-                for (name, value) in ["margin-top", "margin-right", "margin-bottom", "margin-left"].into_iter().zip(sides) {
+                for (side, (name, value)) in ["margin-top", "margin-right", "margin-bottom", "margin-left"].into_iter().zip(sides).enumerate() {
+                    style.set_margin(side, value);
                     if style.properties.contains_key(name) {
                         style.properties.insert(name.to_owned(), value.to_owned());
                     }
                 }
             }
-            if let Some(edges) = parse_box_shorthand(val, style.font_size) {
-                style.margin = edges;
-            }
         }
-        "margin-top" => {
-            if let Some(px) = parse_px(val, style.font_size) {
-                style.margin.top = px;
-            }
-        }
-        "margin-right" => {
-            if let Some(px) = parse_px(val, style.font_size) {
-                style.margin.right = px;
-            }
-        }
-        "margin-bottom" => {
-            if let Some(px) = parse_px(val, style.font_size) {
-                style.margin.bottom = px;
-            }
-        }
-        "margin-left" => {
-            if let Some(px) = parse_px(val, style.font_size) {
-                style.margin.left = px;
-            }
-        }
+        "margin-top" | "margin-block-start" => style.set_margin(0, val),
+        "margin-right" | "margin-inline-end" => style.set_margin(1, val),
+        "margin-bottom" | "margin-block-end" => style.set_margin(2, val),
+        "margin-left" | "margin-inline-start" => style.set_margin(3, val),
         "padding" => {
             if let Some(edges) = parse_box_shorthand(val, style.font_size) {
                 style.padding = edges;
@@ -1934,44 +1932,11 @@ fn apply_declaration_with_viewport(
                 style.padding.right = nums.get(1).copied().unwrap_or(first);
             }
         }
-        "margin-block-start" => {
-            if let Some(px) = parse_px(val, style.font_size) {
-                style.margin.top = px;
-            }
-        }
-        "margin-block-end" => {
-            if let Some(px) = parse_px(val, style.font_size) {
-                style.margin.bottom = px;
-            }
-        }
-        "margin-inline-start" => {
-            if let Some(px) = parse_px(val, style.font_size) {
-                style.margin.left = px;
-            }
-        }
-        "margin-inline-end" => {
-            if let Some(px) = parse_px(val, style.font_size) {
-                style.margin.right = px;
-            }
-        }
-        "margin-block" => {
-            let nums: Vec<f32> = val
-                .split_whitespace()
-                .filter_map(|p| parse_px(p, style.font_size))
-                .collect();
-            if let Some(&first) = nums.first() {
-                style.margin.top = first;
-                style.margin.bottom = nums.get(1).copied().unwrap_or(first);
-            }
-        }
-        "margin-inline" => {
-            let nums: Vec<f32> = val
-                .split_whitespace()
-                .filter_map(|p| parse_px(p, style.font_size))
-                .collect();
-            if let Some(&first) = nums.first() {
-                style.margin.left = first;
-                style.margin.right = nums.get(1).copied().unwrap_or(first);
+        "margin-block" | "margin-inline" => {
+            if let Some([first, second, _, _]) = box_sides(val) {
+                let (start, end) = if prop == "margin-block" { (0, 2) } else { (3, 1) };
+                style.set_margin(start, first);
+                style.set_margin(end, second);
             }
         }
         "border-width" => {

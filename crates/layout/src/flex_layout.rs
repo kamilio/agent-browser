@@ -169,35 +169,6 @@ pub(crate) fn measure_intrinsic_widths(
     result
 }
 
-fn margin(style: &ComputedStyle, start: bool) -> Option<f64> {
-    let longhand = if start { "margin-left" } else { "margin-right" };
-    let raw = style
-        .properties
-        .get(longhand)
-        .map(String::as_str)
-        .or_else(|| {
-            let parts: Vec<_> = style.properties.get("margin")?.split_whitespace().collect();
-            parts
-                .get(if start && parts.len() == 4 {
-                    3
-                } else if parts.len() >= 2 {
-                    1
-                } else {
-                    0
-                })
-                .copied()
-        });
-    if raw == Some("auto") {
-        None
-    } else {
-        Some(if start {
-            style.margin.left
-        } else {
-            style.margin.right
-        } as f64)
-    }
-}
-
 pub(crate) fn resolve_rows(
     tree: &DocumentTree,
     id: NodeId,
@@ -282,8 +253,8 @@ pub(crate) fn resolve_rows(
                     .and_then(|v| v.parse().ok())
                     .unwrap_or(1.0),
                 border_padding: edges as f64,
-                margin_start: margin(cs, true),
-                margin_end: margin(cs, false),
+                margin_start: (!cs.auto_margins[3]).then_some(cs.margin.left as f64),
+                margin_end: (!cs.auto_margins[1]).then_some(cs.margin.right as f64),
             }
         })
         .collect();
