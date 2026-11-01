@@ -1204,7 +1204,7 @@ fn compute_node_style_recursive(
             compute_node_style_recursive(tree, child, Some(&style), index, viewport_w, viewport_h, out);
         }
         out.insert(node_id, style);
-    } else {
+    } else if !node.children.is_empty() {
         let inherited = parent_style.cloned().unwrap_or_default();
         for &child in &node.children {
             compute_node_style_recursive(tree, child, Some(&inherited), index, viewport_w, viewport_h, out);
@@ -1374,7 +1374,9 @@ pub(crate) fn compute_element_style(
         }
     }
 
-    let matched: Vec<_> = index.matching_declarations(tree, node, tag).collect();
+    let matched: Vec<_> = if index.rules.is_empty() { Vec::new() } else {
+        index.matching_declarations(tree, node, tag).collect()
+    };
     let inline_css = node.get_attribute("style");
     let inline = inline_css.map(parse_declarations).unwrap_or_default();
     let declarations = || matched.iter().copied().chain(inline.iter());
@@ -1440,21 +1442,22 @@ pub(crate) fn compute_element_style(
                 apply_declaration_with_viewport(&mut style, parent_style, prop, val, viewport_w, viewport_h);
             }
         }
-        let ic_lower = inline_css.to_ascii_lowercase();
-        let cls_lower = node.get_attribute("class").unwrap_or("").to_ascii_lowercase();
-        let id_lower = node.get_attribute("id").unwrap_or("").to_ascii_lowercase();
-        let is_overlay_or_menu = ["submenu", "dropdown", "menu", "modal", "popup", "tooltip", "popover", "drawer", "loader"]
-            .iter()
-            .any(|kw| cls_lower.contains(kw) || id_lower.contains(kw));
-        if style.opacity == 0.0
-            && !is_overlay_or_menu
-            && (ic_lower.contains("transform") || ic_lower.contains("transition") || !cls_lower.contains("h-0"))
-            && !ic_lower.contains("height:0")
-            && !ic_lower.contains("height: 0")
-            && !ic_lower.contains("pointer-events:none")
-            && !ic_lower.contains("pointer-events: none")
-        {
-            style.opacity = 1.0;
+        if style.opacity == 0.0 {
+            let ic_lower = inline_css.to_ascii_lowercase();
+            let cls_lower = node.get_attribute("class").unwrap_or("").to_ascii_lowercase();
+            let id_lower = node.get_attribute("id").unwrap_or("").to_ascii_lowercase();
+            let is_overlay_or_menu = ["submenu", "dropdown", "menu", "modal", "popup", "tooltip", "popover", "drawer", "loader"]
+                .iter()
+                .any(|kw| cls_lower.contains(kw) || id_lower.contains(kw));
+            if !is_overlay_or_menu
+                && (ic_lower.contains("transform") || ic_lower.contains("transition") || !cls_lower.contains("h-0"))
+                && !ic_lower.contains("height:0")
+                && !ic_lower.contains("height: 0")
+                && !ic_lower.contains("pointer-events:none")
+                && !ic_lower.contains("pointer-events: none")
+            {
+                style.opacity = 1.0;
+            }
         }
     }
 

@@ -656,7 +656,7 @@ fn layout_node(
                 return anchor;
             }
 
-            let intrinsic_text_len = direct_or_control_text_len(tree, node_id) as f32;
+            let intrinsic_text_len = direct_or_control_text_len(tree, node) as f32;
             let intrinsic_content_w = (intrinsic_text_len * 8.0).max(style.min_width);
 
             let edges_w = style.padding.horizontal() + style.border.horizontal();
@@ -1224,15 +1224,9 @@ fn layout_node(
     }
 }
 
-pub(crate) fn direct_or_control_text_len(tree: &DocumentTree, node_id: NodeId) -> usize {
-    let Ok(node) = tree.get(node_id) else {
-        return 0;
-    };
-    if node.kind != NodeKind::Element {
-        return 0;
-    }
-    let tag = node.tag_name.to_ascii_lowercase();
-    if matches!(tag.as_str(), "input" | "textarea" | "button" | "select") {
+pub(crate) fn direct_or_control_text_len(tree: &DocumentTree, node: &agent_browser_dom::DocumentNode) -> usize {
+    if ["input", "textarea", "button", "select"].iter().any(|tag| node.tag_name.eq_ignore_ascii_case(tag)) {
+        let node_id = node.id;
         let val = tree.control_value(node_id).unwrap_or_default();
         if !val.is_empty() {
             return val.chars().count();
