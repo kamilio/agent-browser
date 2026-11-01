@@ -376,6 +376,13 @@
   Across 25 paired release runs, gallery layout took 49.1→48.5 ms, canvas
   color changes 31.3→29.7 ms and synthetic PCM 17.2→17.1 ms (medians).
   Offline Zoom checks passed. Full WPT, broad performance and live Zoom remain open.
+  Prototype `9f317744` computes relative colors in CSS, paint and canvas. Against
+  `55375a07`, the same 494 of 510 offline CSS WPT pages reported: 8,460→10,053
+  of 20,240 assertions passed, with no lost passes. Relative computed colors passed
+  1,105/1,187; missing components passed 678/678 and out-of-gamut cases 27/27.
+  Across 61 paired release runs, medians (ms) were gallery 48.1→48.3, ordinary
+  colors 32.3→32.5, canvas 28.8→28.6, CSS math 23.8→23.7 and synthetic PCM 18.3→18.2.
+  Offline Zoom checks passed. Full WPT, broad performance and live Zoom remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
