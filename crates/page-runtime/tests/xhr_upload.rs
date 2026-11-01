@@ -87,4 +87,37 @@ fn request_uploads_copy_exact_bytes_before_running_user_code() {
     "#),
         (vec![], None)
     );
+    let mut boundaries = Vec::new();
+    for upload in [
+        "const upload = new XMLHttpRequest(); upload.open('POST','/echo'); \
+         upload.onloadstart = () => form.delete('item'); upload.send(form);",
+        "fetch('/echo', {method:'POST', body:form}); form.delete('item');",
+        "const r = new Request('/echo', {method:'POST', body:form}); form.delete('item'); \
+         const clone = r.clone(); \
+         if (r.headers.get('content-type') !== clone.headers.get('content-type')) throw Error('boundary changed'); \
+         fetch(clone);",
+    ] {
+        let (bytes, header) = run(&format!(
+            r#"{{const form = new FormData();
+                form.append('item','line\nnext');
+                form.append('item',new Blob([Uint8Array.of(0xff,0x00,0x80)]),'a"\nb');
+                form.entries = () => {{ throw Error('shadowed entries') }};
+                {upload}
+            }}"#
+        ));
+        let header = header.unwrap();
+        let boundary = header
+            .strip_prefix("multipart/form-data; boundary=")
+            .unwrap();
+        let mut expected = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"item\"\r\n\r\nline\r\nnext\r\n\
+             --{boundary}\r\nContent-Disposition: form-data; name=\"item\"; filename=\"a%22%0Ab\"\r\n\
+             Content-Type: application/octet-stream\r\n\r\n"
+        ).into_bytes();
+        expected.extend([0xff, 0x00, 0x80]);
+        expected.extend(format!("\r\n--{boundary}--\r\n").bytes());
+        assert_eq!(bytes, expected);
+        boundaries.push(boundary.to_owned());
+    }
+    assert_ne!(boundaries[0], boundaries[1]);
 }

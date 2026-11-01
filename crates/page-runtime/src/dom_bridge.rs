@@ -1442,6 +1442,15 @@ pub fn install_dom_bindings<'js>(
     host.set("textDecoder", Function::new(ctx.clone(), text_decoder)?)?;
     host.set("parseURL", Function::new(ctx.clone(), parse_page_url)?)?;
     host.set(
+        "multipartBoundary",
+        Function::new(ctx.clone(), |ctx: Ctx<'_>| {
+            let mut bytes = [0; 16];
+            getrandom::fill(&mut bytes)
+                .map_err(|e| Exception::throw_message(&ctx, &e.to_string()))?;
+            Ok::<_, rquickjs::Error>(format!("{:032x}", u128::from_ne_bytes(bytes)))
+        })?,
+    )?;
+    host.set(
         "parseFormQuery",
         Function::new(ctx.clone(), |query: String| -> Vec<Vec<String>> {
             form_urlencoded::parse(query.as_bytes())
@@ -5533,7 +5542,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
     globalThis.Headers = Headers;
     const blobResponses = new Map();
-    let getRequestBlob, getRequestBody;
+    let getRequestBlob, getRequestBody, snapshotFormBody;
     const missingBlob = () => { throw new TypeError('Revoked or unknown blob URL'); };
     const retainBlob = url => blobResponses.get(url.includes('#') ? url.slice(0,url.indexOf('#')) : url) || missingBlob;
     const RequestBytes = Uint8Array;
@@ -5553,6 +5562,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return body => {
             if (body == null) return undefined;
             if (typeof body === 'object') {
+                const multipart = snapshotFormBody(body);
+                if (multipart) return multipart;
                 if (isSearchParams(body)) return query(body);
                 if (isBlob(body)) body = body._bytes;
                 const type = kind(body), view = isView(body), data = type === 'DataView';
@@ -5569,9 +5580,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         };
     })();
 
+    const materializeBody = data => typeof data === 'function' ? data() : data;
     const snapshotRequestBody = body => typeof body === 'object' ? new RequestBytes(body) : body;
     function requestBodyType(source, data, fetchBody) {
         if (data === undefined) return '';
+        if (typeof data === 'function') return data.type;
         if (source && typeof source === 'object' && isBlob(source)) {
             const type = source.type;
             return typeof type === 'string' && !/[^\x20-\x7e]/.test(type) ? type : '';
@@ -5585,6 +5598,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
 
     class Request {
+        static #cloneInit = Object.create(null);
         #blob;
         #body;
         static {
@@ -5623,10 +5637,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (source != null) {
                 this.#body = snapshotRequestBody(convertRequestBody(source));
                 const type = requestBodyType(source, this.#body, true);
-                if (type && !this.headers.has('content-type')) this.headers.set('content-type', type);
+                if (type && !this.headers._map.has('content-type')) this.headers._map.set('content-type', type);
             }
             checkRequestMethodBody(this.method, this.#body);
-            if (source == null && input instanceof Request && this.#body !== undefined) input.#consume();
+            if (source == null && input instanceof Request && this.#body !== undefined && init !== Request.#cloneInit) input.#consume();
         }
         #used = false;
         get bodyUsed() { return this.#used; }
@@ -5637,14 +5651,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         clone() {
             if (this.#used) throw new TypeError('Request body already used');
-            return new Request(this, {body:this.#body});
+            return new Request(this, Request.#cloneInit);
         }
         async bytes() {
-            const body = this.#consume();
+            const body = materializeBody(this.#consume());
             return typeof body === 'object' ? new RequestBytes(body) : new TextEncoder().encode(body ?? '');
         }
         async text() {
-            const body = this.#consume();
+            const body = materializeBody(this.#consume());
             return typeof body === 'object' ? new TextDecoder().decode(new RequestBytes(body)) : (body ?? '').replace(/^\uFEFF/, '');
         }
         async json() { return JSON.parse(await this.text()); }
@@ -5655,45 +5669,43 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     const nullBodyStatus = status => status===101 || status===103 || status===204 || status===205 || status===304;
     class Response {
-        #stream;
+        #stream; #text; #bytes; #multipart;
         constructor(body = null, init = {}) {
             this.status = init.status !== undefined ? (+init.status & 0xffff) : 200;
             if (this.status < 200 || this.status > 599) throw new RangeError('Invalid response status');
             this.ok = this.status >= 200 && this.status < 300;
             this.statusText = init.statusText !== undefined ? String(init.statusText) : "";
-            if (/[^\t\x20-\x7e\x80-\xff]/.test(this.statusText)) throw new TypeError('Invalid status text');
+            if (this.statusText && /[^\t\x20-\x7e\x80-\xff]/.test(this.statusText)) throw new TypeError('Invalid status text');
             if (body != null && nullBodyStatus(this.status)) throw new TypeError('Status requires a null body');
             this.headers = new Headers(init.headers);
             this.url = String(init.url || "");
             this.redirected = Boolean(init.redirected);
             this.type = String(init.type || "default");
             this.bodyUsed = false;
-            if (body instanceof globalThis.Blob) {
-                this._blob = body;
-                this._bytes = body._bytes || new Uint8Array(0);
-                this._text = typeof body._text === "string" ? body._text : new globalThis.TextDecoder().decode(this._bytes);
-            } else if (body instanceof Uint8Array) {
-                this._bytes = body;
-                this._text = new globalThis.TextDecoder().decode(body);
-            } else if (body instanceof ArrayBuffer) {
-                this._bytes = new Uint8Array(body);
-                this._text = new globalThis.TextDecoder().decode(this._bytes);
-            } else if (body != null) {
-                this._text = String(body);
-                this._bytes = new globalThis.TextEncoder().encode(this._text);
+            if (body == null) {
+                this.#stream = null;
+            } else if (typeof body === 'string') {
+                this.#text = wellFormedBody(body);
+                if (!this.headers._map.has('content-type')) this.headers._map.set('content-type', 'text/plain;charset=UTF-8');
             } else {
-                this._text = "";
-                this._bytes = new Uint8Array(0);
+                const data = convertRequestBody(body);
+                const type = requestBodyType(body, data, true);
+                if (type && !this.headers._map.has('content-type')) this.headers._map.set('content-type', type);
+                if (typeof data === 'string') this.#text = data;
+                else if (typeof data === 'function') this.#multipart = data;
+                else this.#bytes = new RequestBytes(data);
             }
-            if (body === null) this.#stream = null;
+        }
+        #bodyBytes() {
+            return this.#bytes ??= this.#multipart ? this.#multipart() : new TextEncoder().encode(this.#text ?? '');
         }
         get body() {
-            if (this.#stream === undefined) this.#stream = globalThis.__createReadableByteStream(this._bytes);
+            if (this.#stream === undefined) this.#stream = globalThis.__createReadableByteStream(this.#bodyBytes());
             return this.#stream;
         }
         clone() {
             if (this.status === 0) return Response.error();
-            return new Response(this.#stream === null ? null : new Uint8Array(this._bytes), {
+            return new Response(this.#stream === null ? null : this.#bodyBytes(), {
                 status: this.status,
                 statusText: this.statusText,
                 headers: this.headers,
@@ -5702,19 +5714,19 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 type: this.type,
             });
         }
-        text() { this.bodyUsed = this.#stream !== null; return Promise.resolve(this._text); }
-        json() {
+        async text() {
             this.bodyUsed = this.#stream !== null;
-            try { return Promise.resolve(JSON.parse(this._text)); } catch (e) { return Promise.reject(e); }
+            if (this.#text === undefined) return this.#stream === null ? '' : new TextDecoder().decode(this.#bodyBytes());
+            return this.#text.charCodeAt(0) === 0xfeff ? this.#text.slice(1) : this.#text;
         }
+        async json() { return JSON.parse(await this.text()); }
         arrayBuffer() {
             this.bodyUsed = this.#stream !== null;
-            return Promise.resolve(this._bytes.buffer.slice(this._bytes.byteOffset, this._bytes.byteOffset + this._bytes.byteLength));
+            return Promise.resolve(new RequestBytes(this.#bodyBytes()).buffer);
         }
         blob() {
             this.bodyUsed = this.#stream !== null;
-            if (this._blob) return Promise.resolve(this._blob);
-            return Promise.resolve(new globalThis.Blob([this._bytes], { type: this.headers.get("content-type") || "text/plain" }));
+            return Promise.resolve(new globalThis.Blob([this.#bodyBytes()], { type: this.headers.get("content-type") || "" }));
         }
         static json(data, init = {}) {
             const hdrs = new Headers(init.headers);
@@ -5798,6 +5810,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     const type = requestBodyType(source, reqBody, true);
                     if (type && !/^content-type:/im.test(reqHeaders))
                         reqHeaders += (reqHeaders ? '\n' : '') + 'Content-Type: ' + type;
+                    const wireBody = materializeBody(reqBody);
                     const lowerHdrs = reqHeaders.toLowerCase();
                     if (!lowerHdrs.includes('user-agent:') && globalThis.navigator && globalThis.navigator.userAgent) {
                         reqHeaders += (reqHeaders ? '\n' : '') + 'User-Agent: ' + globalThis.navigator.userAgent;
@@ -5816,7 +5829,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         }
                     }
                     const asyncReqId = (typeof host.startAsyncFetch === 'function')
-                        ? host.startAsyncFetch(rawUrl, reqMethod, reqBody, reqHeaders)
+                        ? host.startAsyncFetch(rawUrl, reqMethod, wireBody, reqHeaders)
                         : 0;
                     if (asyncReqId > 0) {
                         const immediate = host.pollAsyncFetch(asyncReqId);
@@ -5843,7 +5856,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                             });
                         }
                     } else {
-                        resTuple = host.resolveAndCheckConnect(rawUrl, reqMethod, reqBody, reqHeaders);
+                        resTuple = host.resolveAndCheckConnect(rawUrl, reqMethod, wireBody, reqHeaders);
                     }
                 }
                 const [href, statusStr, body, cookieHdr, bodyB64, respHeadersRaw] = resTuple;
@@ -7449,6 +7462,41 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     class FormData {
         #entries = [];
+        static {
+            const crlf = s => s.replace(/\r\n?|\n/g, '\r\n');
+            const quote = s => s.replace(/[\r\n"]/g, encodeURIComponent);
+            snapshotFormBody = body => {
+                if (!(#entries in body)) return;
+                const boundary = host.multipartBoundary();
+                // Entry pairs are replaced, never mutated. Snapshot mutable file data up front.
+                let entries = body.#entries.slice(), bytes;
+                for (let i = 0; i < entries.length; i++) {
+                    const value = entries[i][1];
+                    if (typeof value !== 'string')
+                        entries[i] = [entries[i][0], new RequestBytes(value._bytes), scalarString(value.name), value.type];
+                }
+                const encode = () => {
+                    if (bytes) return bytes;
+                    const parts = [];
+                    for (const [name, value, filename, type] of entries) {
+                        const header = '--' + boundary + '\r\nContent-Disposition: form-data; name="' + quote(crlf(name)) + '"';
+                        if (typeof value === 'string') {
+                            parts.push(header + '\r\n\r\n' + crlf(value) + '\r\n');
+                        } else {
+                            parts.push(header + '; filename="' + quote(filename) + '"\r\nContent-Type: ' +
+                                (typeof type === 'string' && type && !/[^\x20-\x7e]/.test(type) ? type : 'application/octet-stream') + '\r\n\r\n',
+                                value, '\r\n');
+                        }
+                    }
+                    parts.push('--' + boundary + '--\r\n');
+                    bytes = new Blob(parts)._bytes;
+                    entries = null;
+                    return bytes;
+                };
+                encode.type = 'multipart/form-data; boundary=' + boundary;
+                return encode;
+            };
+        }
         constructor(form = null, submitter = null) {
             if (form && typeof form.querySelectorAll === 'function') {
                 const controls = Array.from(form.querySelectorAll('input, select, textarea'));
@@ -7887,7 +7935,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
             if (this.#state!==1 || this.#pending) throw new DOMException('Request is not open','InvalidStateError');
             if (this._method==='GET' || this._method==='HEAD') data = undefined;
-            else if (typeof data === 'object') data = new RequestBytes(data);
+            else data = materializeBody(snapshotRequestBody(data));
             const req=this.#pending={ticket:0,timer:0};
             if (this._async) {
                 this.#progress('loadstart');

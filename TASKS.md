@@ -13,6 +13,16 @@
 
 ## Current status
 
+- Fetch and XHR now send multipart FormData with a fresh boundary, UTF-8 fields
+  and unchanged file bytes. All 46 upstream file upload checks pass with an
+  in-process echo (0/46 before). Request body checks improved from 71 to 72/79;
+  six Response fixtures improved from 45 to 59/103. Body MIME checks pass
+  20/20 (14 before). Over 21 paired release runs, 12,000 text Response
+  constructions took 37.19 vs 44.43 ms CPU and 12,000 Request clones took
+  42.63 vs 49.78 ms. Constructing 600 two-entry multipart Requests took
+  25.87 vs 25.31 ms; the old build stored only the string “[object Object]”.
+  Zoom passed two-way audio, both cameras, departure and browser cleanup.
+  Multipart reading and HTML form submission remain open.
 - FormData now converts names and values, preserves File identity and keeps
   iterators current as entries are added, replaced or deleted. Fifteen upstream
   FormData window fixtures pass 68/70 checks (43/70 before); constructor argument

@@ -88,6 +88,7 @@ dependencies = [
  "data-url",
  "encoding_rs",
  "form_urlencoded",
+ "getrandom",
  "html5ever",
  "rquickjs",
 ]
