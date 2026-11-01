@@ -402,6 +402,7 @@
     // A target absent from a set has never registered a listener for that pass.
     // The host registry still decides which listeners are currently active.
     const captureTargets = new WeakSet(), bubbleTargets = new WeakSet();
+    let capturesLoad = false;
     const eventWindow = globalThis;
     const JS_LISTENERS = Symbol('jsListeners');
     host.jsListenerKey = JS_LISTENERS;
@@ -439,6 +440,7 @@
                 }
                 return;
             }
+            if (capture && type === 'load') capturesLoad = true;
             const key = getCallbackKey(listener);
             passive = host.addListener(targetId, type, key, capture, once, passive);
             (capture ? captureTargets : bubbleTargets).add(selfObj);
@@ -853,7 +855,7 @@
             const frame = nodeCache.get(id) ?? wrapNode(id);
             // Ordinary DOM insertion removes a connected subtree before inserting it.
             if (frame._frameState !== undefined) detachFrames([id]);
-            globalThis.__ensureIframeLoaded?.(frame);
+            frameState(frame, undefined, true);
         }
     }
 
@@ -4628,11 +4630,11 @@
         get height() { return host.canvasSize(this[ID])[1]; }
         set height(value) { super.height = value; }
     }
-    function frameState(el, parentBaseUrl) {
+    function frameState(el, parentBaseUrl, initialInsertion = false) {
         const cached = el?._frameState;
         if (cached?.fetchOk && cached.owner === docObj && cached.mockHtml === el._mockHtml &&
             host.canReuseMainFrame(el[ID])) return cached;
-        return host.loadFrame(el, parentBaseUrl);
+        return host.loadFrame(el, parentBaseUrl, initialInsertion);
     }
     globalThis.__ensureIframeLoaded = frameState;
     class HTMLIFrameElement extends HTMLElement {
@@ -4838,6 +4840,12 @@
         return !hasSecondaryDocuments && !Object.hasOwn(body, 'ownerDocument') ? globalThis : body.ownerDocument?.defaultView;
     }
     const handlerValues = new Map();
+    host.fireFrameLoad = frame => {
+        // load does not bubble. Without a capture listener, only the element can observe it.
+        if (!capturesLoad && !bubbleTargets.has(frame) && !handlerValues.get('onload').get(frame) &&
+            host.inlineHandlerSource(frame[ID], 'onload') == null) return;
+        dispatchOnTarget(frame[ID], new Event('load', {__proto__: null, __trusted: true}));
+    };
     function updateHandler(element, name, source, checkPolicy) {
         const values = handlerValues.get(name);
         if (!values) return;

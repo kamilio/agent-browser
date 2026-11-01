@@ -346,3 +346,51 @@ fn meta_policy_applies_before_the_first_intrinsic_is_requested() {
     "#, "meta-first.js", TIMEOUT).unwrap();
     assert_eq!(result, "true");
 }
+
+#[test]
+fn srcdoc_load_uses_a_browser_task_and_skips_removed_frames() {
+    let mut page = page("<body></body>");
+    page.evaluate(
+        r#"
+        setTimeout = () => { throw Error('page timer called by loader'); };
+        let phase = 'script', seen = [];
+        for (const remove of [false,true]) {
+            const f = document.createElement('iframe');
+            f.srcdoc = '<body></body>';
+            f.addEventListener('load', () => seen.push(remove, phase));
+            document.body.append(f);
+            void f.contentWindow;
+            if (remove) f.remove();
+        }
+        Promise.resolve().then(() => { phase = 'checkpoint'; });
+    "#,
+        "frame-load.js",
+        TIMEOUT,
+    )
+    .unwrap();
+    page.advance_timers(Duration::ZERO, TIMEOUT).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("seen.join()", "seen.js", TIMEOUT)
+            .unwrap(),
+        "false,checkpoint"
+    );
+}
+
+#[test]
+fn initial_blank_load_reaches_capture_listeners_and_inline_handlers_during_insertion() {
+    let mut page = page("<body></body>");
+    let seen = page
+        .evaluate_to_string(
+            r#"
+        const events = [], f = document.createElement('iframe');
+        f.setAttribute('onload', "events.push('attribute')");
+        document.addEventListener('load', e => events.push(e.target === f && e.isTrusted), true);
+        document.body.append(f);
+        events.join()
+    "#,
+            "initial-load.js",
+            TIMEOUT,
+        )
+        .unwrap();
+    assert_eq!(seen, "true,attribute");
+}

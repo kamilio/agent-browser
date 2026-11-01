@@ -4335,7 +4335,7 @@ pub fn install_dom_bindings<'js>(
     }
     {
         let st = state.clone();
-        host.set("scheduleMessageTask", Function::new(ctx.clone(), move || {
+        host.set("scheduleWindowTask", Function::new(ctx.clone(), move || {
             st.borrow_mut().enqueue_task(0, None, false).1 as i64
         })?)?;
     }
@@ -11187,7 +11187,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
             const ports = [];
             const cloned = cloneForMessage(data, dictionary ? options?.transfer : transfer, ports, null, ownFrame);
-            timerCallbacks[host.scheduleMessageTask()] = () => {
+            timerCallbacks[host.scheduleWindowTask()] = () => {
                 if (receiver && (!currentFrame(receiver) || !connectedFrame(receiver))) return;
                 if (match !== undefined) {
                     const destOwner = originOwner(receiver);
@@ -11246,7 +11246,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return framePrototype;
     }
 
-    host.loadFrame = function(iframeEl, parentBaseUrl) {
+    const fireFrameLoad = host.fireFrameLoad;
+    delete host.fireFrameLoad;
+    host.loadFrame = function(iframeEl, parentBaseUrl, initialInsertion) {
         if (!iframeEl || typeof iframeEl.getAttribute !== 'function') return null;
         const cached = iframeEl._frameState;
         const owner = iframeEl.ownerDocument;
@@ -11271,6 +11273,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         if (iframeEl._frameState && iframeEl._frameState.fetchOk && iframeEl._frameState.url === resolvedUrl && iframeEl._frameState.mockHtml === iframeEl._mockHtml) {
             return iframeEl._frameState;
         }
+        const initialBlank = initialInsertion && /^about:blank(?:[?#]|$)/.test(resolvedUrl);
         if (resolvedUrl.startsWith('javascript:')) {
             // Reading contentDocument is not another navigation. Opaque targets
             // stay opaque; a newly inserted frame has an initial about:blank.
@@ -11345,10 +11348,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 }
             };
             iframeEl._frameState = state;
-            if (fetchOk) setTimeout(() => {
+            if (fetchOk && !initialBlank) timerCallbacks[host.scheduleWindowTask()] = () => {
                 if (iframeEl._frameState === state && owner.contains(iframeEl) && !host.writtenDocuments.has(state.document))
-                    iframeEl.dispatchEvent(new Event('load', {__trusted: true}));
-            }, 0);
+                    fireFrameLoad(iframeEl);
+            };
             return state;
         }
         if (xmlType) {
@@ -11442,6 +11445,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
 
         streamFrame.parsing = false;
+        if (initialBlank && iframeEl._frameState === state) fireFrameLoad(iframeEl);
         return state;
     };
     globalThis.__loadAllConnectedIframes = function() {
