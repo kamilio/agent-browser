@@ -1289,6 +1289,11 @@ fn js_attribute<'js>(
     }
 }
 
+// QuickJS owns these bytes for the lifetime of the buffer; lone surrogates are WTF-8.
+fn js_string_bytes<'a>(buffer: &'a rquickjs::CString<'_>) -> &'a [u8] {
+    unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast(), buffer.len()) }
+}
+
 fn set_js_attribute<'js>(
     ctx: &Ctx<'js>,
     tree: &mut DocumentTree,
@@ -1300,8 +1305,7 @@ fn set_js_attribute<'js>(
 ) -> JsResult<()> {
     let buffer = value.clone().to_cstring()?;
     // Keep the QuickJS buffer alive for the native write. It can contain WTF-8.
-    let bytes = unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), buffer.len()) };
-    match std::str::from_utf8(bytes) {
+    match std::str::from_utf8(js_string_bytes(&buffer)) {
         Ok(value) if namespaced => tree.set_attribute_ns(id, ns, name, value),
         Ok(value) => tree.set_attribute(id, name, value),
         Err(_) if namespaced => {
@@ -1689,140 +1693,6 @@ fn child_mutation_work(
     Ok((scripts, frames))
 }
 
-// The runtime stores shadow children under their host in the native tree. Treat
-// those direct edges as a separate tree when resolving form owners and IDs.
-#[derive(Default)]
-struct FormControls {
-    custom: HashSet<NodeId>,
-    shadow_edges: HashMap<NodeId, NodeId>,
-}
-
-fn form_attr<'a>(node: &'a agent_browser_dom::DocumentNode, name: &str) -> Option<&'a str> {
-    node.attribute_index_ns(None, name)
-        .map(|i| node.attributes[i].1.as_str())
-}
-
-impl FormControls {
-    fn scope(&self, tree: &DocumentTree, mut id: NodeId) -> Result<(NodeId, bool), DomError> {
-        while let Some(parent) = tree.parent_of(id)? {
-            if self.shadow_edges.get(&id) == Some(&parent) {
-                return Ok((parent, true));
-            }
-            id = parent;
-        }
-        Ok((id, false))
-    }
-
-    fn walk(
-        &self,
-        tree: &DocumentTree,
-        (root, shadow): (NodeId, bool),
-        mut visit: impl FnMut(&agent_browser_dom::DocumentNode, Option<NodeId>) -> bool,
-    ) -> Result<Option<NodeId>, DomError> {
-        let mut stack = vec![(root, None)];
-        while let Some((id, mut form)) = stack.pop() {
-            let node = tree.get(id)?;
-            if !shadow || id != root {
-                if visit(node, form) {
-                    return Ok(Some(id));
-                }
-                if node.is_html_element() && node.tag_name == "form" {
-                    form = Some(id);
-                }
-            }
-            stack.extend(
-                node.children
-                    .iter()
-                    .rev()
-                    .filter(|child| {
-                        (self.shadow_edges.get(child) == Some(&id)) == (shadow && id == root)
-                    })
-                    .map(|&child| (child, form)),
-            );
-        }
-        Ok(None)
-    }
-
-    fn owner(&self, tree: &DocumentTree, id: NodeId) -> Result<Option<NodeId>, DomError> {
-        let node = tree.get(id)?;
-        let tag = node.tag_name.as_str();
-        if !node.is_html_element()
-            || !(tag == "img"
-                || agent_browser_dom::is_form_associated_tag(tag)
-                || self.custom.contains(&id))
-        {
-            return Ok(None);
-        }
-        if tag != "img"
-            && let Some(name) = form_attr(node, "form")
-            && tree.contains(tree.node_document(id), id)
-        {
-            if name.is_empty() {
-                return Ok(None);
-            }
-            let found = self.walk(tree, self.scope(tree, id)?, |n, _| {
-                form_attr(n, "id") == Some(name)
-            })?;
-            return Ok(found.filter(|&id| {
-                tree.get(id)
-                    .is_ok_and(|n| n.is_html_element() && n.tag_name == "form")
-            }));
-        }
-        let mut child = id;
-        while let Some(parent) = tree.parent_of(child)? {
-            if self.shadow_edges.get(&child) == Some(&parent) {
-                break;
-            }
-            let n = tree.get(parent)?;
-            if n.is_html_element() && n.tag_name == "form" {
-                return Ok(Some(parent));
-            }
-            child = parent;
-        }
-        Ok(None)
-    }
-
-    fn listed(&self, tree: &DocumentTree, owner: NodeId) -> Result<Vec<NodeId>, DomError> {
-        let container = tree.get(owner)?;
-        let is_form = container.tag_name == "form";
-        let name = form_attr(container, "id").filter(|id| !id.is_empty());
-        let connected = is_form && tree.contains(tree.node_document(owner), owner);
-        let scope = if connected && name.is_some() {
-            self.scope(tree, owner)?
-        } else {
-            (owner, false)
-        };
-        let mut first_id = None;
-        let mut controls = Vec::new();
-        self.walk(tree, scope, |n, nearest| {
-            if name.is_some() && first_id.is_none() && form_attr(n, "id") == name {
-                first_id = Some(n.id);
-            }
-            let tag = n.tag_name.as_str();
-            if n.id != owner
-                && n.is_html_element()
-                && (agent_browser_dom::is_form_associated_tag(tag) || self.custom.contains(&n.id))
-                && !(is_form
-                    && tag == "input"
-                    && form_attr(n, "type").is_some_and(|t| t.eq_ignore_ascii_case("image")))
-            {
-                if connected && let Some(target) = form_attr(n, "form") {
-                    if Some(target) == name {
-                        controls.push((n.id, true));
-                    }
-                } else if !is_form || nearest == Some(owner) {
-                    controls.push((n.id, false));
-                }
-            }
-            false
-        })?;
-        Ok(controls
-            .into_iter()
-            .filter_map(|(id, explicit)| (!explicit || first_id == Some(owner)).then_some(id))
-            .collect())
-    }
-}
-
 fn frame_context<'js>(ctx: &Ctx<'js>, win: &Object<'js>, doc: NodeId) -> JsResult<Ctx<'js>> {
     // The Window and document ID must match. The caller holds their runtime lock.
     let raw = unsafe {
@@ -2080,39 +1950,21 @@ pub fn install_dom_bindings<'js>(
         if rquickjs::qjs::JS_IsException(value) { return Err(JsError::Exception); }
         Ok(rquickjs::Value::from_raw(ctx, value))
     })?)?;
-    let form_controls = Rc::new(RefCell::new(FormControls::default()));
-    let custom = form_controls.clone();
-    host.set("registerFormControl", Function::new(ctx.clone(), move |id: u64| {
-        custom.borrow_mut().custom.insert(NodeId(id));
-    })?)?;
-    let edges = form_controls.clone();
     let st = state.clone();
-    host.set("setShadowEdge", Function::new(ctx.clone(), move |ctx: Ctx<'js>, child: u64, parent: u64| {
-        let id = NodeId(child);
-        let dom = st.borrow();
-        let children = dom.tree.children_of(id).map_err(|e| throw_dom_err(&ctx, e))?;
-        let mut forms = edges.borrow_mut();
-        if parent == 0 { forms.shadow_edges.remove(&id); }
-        else { forms.shadow_edges.insert(id, NodeId(parent)); }
-        Ok::<bool, JsError>(!children.is_empty())
+    host.set("registerFormControl", Function::new(ctx.clone(), move |id: u64| {
+        st.borrow_mut().tree.register_form_control(NodeId(id));
     })?)?;
-    let forms = form_controls.clone();
     let st = state.clone();
     host.set("handlerEnvironment", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64| {
         let id = NodeId(id);
         let dom = st.borrow();
-        let tree = &dom.tree;
-        let doc = tree.node_document(id);
-        let form = forms.borrow().owner(tree, id).map_err(|e| throw_dom_err(&ctx, e))?;
+        let doc = dom.tree.node_document(id);
+        let form = dom.tree.form_owner(id).map_err(|e| throw_dom_err(&ctx, e))?;
         event_array(ctx, [doc.0 as i64, form.map_or(0, |id| id.0 as i64)].into_iter())
     })?)?;
     let st = state.clone();
     host.set("listedControls", Function::new(ctx.clone(), move |ctx: Ctx<'js>, owner: u64| {
-        let dom = st.borrow();
-        let tree = &dom.tree;
-        let owner = NodeId(owner);
-        let ids = form_controls.borrow().listed(tree, owner)
-            .map_err(|e| throw_dom_err(&ctx, e))?;
+        let ids = st.borrow().tree.listed_controls(NodeId(owner)).map_err(|e| throw_dom_err(&ctx, e))?;
         event_array(ctx, ids.into_iter().map(|id| id.0 as i64))
     })?)?;
     let handler_state = state.clone();
@@ -2965,7 +2817,7 @@ pub fn install_dom_bindings<'js>(
     }
 
     // 5. Tree mutation
-    for op in ["append", "insertBefore", "removeChild", "removeSelf", "replaceChild"] {
+    for op in ["append", "insertShadowChild", "insertBefore", "removeChild", "removeSelf", "replaceChild"] {
         let st = state.clone();
         host.set(
             op,
@@ -2985,6 +2837,7 @@ pub fn install_dom_bindings<'js>(
                         .map_err(|e| throw_dom_err(&ctx, e))?;
                     match op {
                         "append" => dom.tree.append(pid, cid),
+                        "insertShadowChild" => dom.tree.insert_shadow_child(pid, cid, (ref_node > 0).then_some(NodeId(ref_node as u64))),
                         "insertBefore" => {
                             let before = if ref_node > 0 {
                                 Some(NodeId(ref_node as u64))
@@ -3314,14 +3167,16 @@ pub fn install_dom_bindings<'js>(
             "setAttr",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'js>, id: i64, name: String, value: rquickjs::String<'js>| {
+                move |ctx: Ctx<'js>, id: i64, name: rquickjs::String<'js>, value: rquickjs::String<'js>| {
+                    let name = name.to_cstring()?;
+                    let name = std::str::from_utf8(js_string_bytes(&name))?;
                     let mut dom = st.borrow_mut();
                     set_js_attribute(
                         &ctx,
                         &mut dom.tree,
                         NodeId(id as u64),
                         None,
-                        &name,
+                        name,
                         value,
                         false,
                     )?;
@@ -3945,9 +3800,7 @@ pub fn install_dom_bindings<'js>(
                     let buffer = data.clone().to_cstring()?;
                     // The buffer owns these bytes until drop. Validate them: QuickJS
                     // represents lone surrogates with three bytes that are not UTF-8.
-                    let bytes = unsafe {
-                        std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), buffer.len())
-                    };
+                    let bytes = js_string_bytes(&buffer);
                     match std::str::from_utf8(bytes) {
                         Ok(text) => dom.tree.set_data(id, text),
                         Err(_) => dom.tree.set_data_utf16(id, string_units(&ctx, &data)?),
@@ -10343,13 +10196,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     // CustomElements Registry (window.customElements)
     const _ceDefs = new Map();
-    host.formUpgrades = 0;
     const _ceConstructors = new Map();
     const _ceWaiters = new Map();
     const upgradeCustomElement = (el, def) => {
         if (!el || el._ceUpgraded) return;
         el._ceUpgraded = true;
-        if (def.formAssociated) { host.registerFormControl(host.rangeNodeId(el)); host.formUpgrades++; }
+        if (def.formAssociated) host.registerFormControl(host.rangeNodeId(el));
         const proto = def.ctor.prototype;
         if (proto) {
             for (const key of Object.getOwnPropertyNames(proto)) {

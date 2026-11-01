@@ -1,8 +1,10 @@
 //! Rust-owned DOM tree, handles, resource bounds, and lifecycle management.
 
+mod form_controls;
+
 use std::{
     cell::Cell,
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fmt,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -143,6 +145,25 @@ fn reflected_input_default(ty: &str) -> Option<&'static str> {
 }
 
 impl DocumentNode {
+    pub fn checkedness(&self) -> bool {
+        self.control
+            .checked
+            .unwrap_or_else(|| self.input_attribute("checked").is_some())
+    }
+
+    fn is_named_radio(&self) -> bool {
+        self.tag_name == "input"
+            && self.is_html_element()
+            && self
+                .input_attribute("type")
+                .is_some_and(|s| s.eq_ignore_ascii_case("radio"))
+            && self.input_attribute("name").is_some_and(|s| !s.is_empty())
+    }
+
+    fn affects_radio_group(&self) -> bool {
+        (self.checkedness() || self.input_attribute("required").is_some()) && self.is_named_radio()
+    }
+
     pub(crate) fn input_attribute(&self, name: &str) -> Option<&str> {
         self.attribute_index_ns(None, name)
             .map(|i| self.attributes[i].1.as_str())
@@ -193,6 +214,21 @@ impl DocumentNode {
         raw.to_owned()
     }
 
+    fn reset_input_value(&mut self) {
+        self.control.dirty_value = false;
+        self.control.user_edited_value = false;
+        if self.tag_name == "textarea" {
+            self.control.value = None;
+        } else if self
+            .input_attribute("type")
+            .is_some_and(|t| t.eq_ignore_ascii_case("file"))
+        {
+            self.control.value = Some(String::new());
+        } else {
+            self.resanitize_input_value(false);
+        }
+    }
+
     fn resanitize_input_value(&mut self, use_current: bool) {
         let ty = self.input_attribute("type");
         if let Some(default) = ty.and_then(reflected_input_default) {
@@ -225,11 +261,19 @@ impl DocumentNode {
     }
 
     pub fn attribute_index_ns(&self, namespace: Option<&str>, local_name: &str) -> Option<usize> {
-        let namespace = namespace.filter(|value| !value.is_empty());
-        (0..self.attributes.len()).find(|&index| {
-            self.attribute_namespace(index) == namespace
-                && self.attribute_local_name(index) == local_name
-        })
+        match namespace.filter(|s| !s.is_empty()) {
+            None => self
+                .attributes
+                .iter()
+                .enumerate()
+                .position(|(i, (name, _))| {
+                    name == local_name && self.attribute_namespace(i).is_none()
+                }),
+            Some(ns) => (0..self.attributes.len()).find(|&i| {
+                self.attribute_namespace(i) == Some(ns)
+                    && self.attribute_local_name(i) == local_name
+            }),
+        }
     }
 
     pub fn attribute_index(&self, name: &str) -> Option<usize> {
@@ -374,6 +418,12 @@ pub fn utf16_code_units(text: &str) -> usize {
     }
 }
 
+struct RadioOwnerChange {
+    radio: NodeId,
+    old_form: Option<NodeId>,
+    moved: bool,
+}
+
 pub struct DocumentTree {
     pub(crate) script_starts: Vec<(NodeId, (usize, usize))>,
     pub(crate) iterators: Vec<std::rc::Weak<crate::node_iterator::NodeIterator>>,
@@ -385,6 +435,11 @@ pub struct DocumentTree {
     pub encoding: &'static str,
     limits: DocumentLimits,
     root: NodeId,
+    // Only checked or required radios can change another control or its validity.
+    active_radios: BTreeSet<NodeId>,
+    custom_controls: HashSet<NodeId>,
+    // Shadow children have a native parent edge to their host but their own form tree.
+    shadow_edges: HashMap<NodeId, NodeId>,
     secondary_owners: BTreeMap<NodeId, NodeId>,
     parsed_documents: BTreeMap<NodeId, (String, DocumentMode)>,
     template_hosts: BTreeMap<NodeId, NodeId>,
@@ -479,6 +534,9 @@ impl DocumentTree {
             encoding: "UTF-8",
             limits,
             root: root_id,
+            active_radios: Default::default(),
+            custom_controls: Default::default(),
+            shadow_edges: Default::default(),
             secondary_owners: BTreeMap::new(),
             parsed_documents: BTreeMap::new(),
             template_hosts: BTreeMap::new(),
@@ -608,6 +666,9 @@ impl DocumentTree {
         self.unpaired_attributes.clear();
         self.observed_attribute_lists.clear();
         self.iterators.clear();
+        self.active_radios.clear();
+        self.custom_controls.clear();
+        self.shadow_edges.clear();
         self.secondary_owners.clear();
         self.parsed_documents.clear();
         self.template_hosts.clear();
@@ -914,6 +975,9 @@ impl DocumentTree {
             self.secondary_owners
                 .insert(id, parsed.secondary_owners.get(&id).copied().unwrap_or(doc));
         }
+        self.active_radios.append(&mut parsed.active_radios);
+        self.custom_controls.extend(parsed.custom_controls);
+        self.shadow_edges.extend(parsed.shadow_edges);
         self.template_hosts.extend(parsed.template_hosts);
         self.template_documents.extend(parsed.template_documents);
         self.parsed_documents.insert(doc, (parsed.url, parsed.mode));
@@ -1013,6 +1077,7 @@ impl DocumentTree {
         let id = self.create_element(tag_name)?;
         for (name, value) in attributes {
             if let Err(err) = self.set_initial_attribute(id, name, value) {
+                self.active_radios.remove(&id);
                 self.nodes.remove(&id);
                 return Err(err);
             }
@@ -1343,6 +1408,38 @@ impl DocumentTree {
         )
     }
 
+    /// The HTML tokenizer has already normalized and deduplicated these attributes.
+    /// Install them together so input state is initialized once, in its final type.
+    pub(crate) fn initialize_parsed_input(
+        &mut self,
+        id: NodeId,
+        attributes: Vec<(String, String)>,
+    ) -> Result<(), DomError> {
+        let units: usize = attributes
+            .iter()
+            .map(|(k, v)| utf16_code_units(k) + utf16_code_units(v))
+            .sum();
+        if units > self.limits.max_text_code_units - self.text_code_units {
+            return Err(DomError::ResourceLimit(
+                "DOM text code unit limit exceeded".to_owned(),
+            ));
+        }
+        let node = self.get_mut(id)?;
+        debug_assert!(node.tag_name == "input" && node.attributes.is_empty());
+        node.attribute_namespaces.resize(attributes.len(), None);
+        node.attributes = attributes;
+        if node.input_attribute("checked").is_some() {
+            node.control.checked = Some(true);
+        }
+        node.reset_input_value();
+        if node.affects_radio_group() {
+            self.active_radios.insert(id);
+        }
+        self.text_code_units += units;
+        self.revision += 1;
+        Ok(())
+    }
+
     pub fn set_parser_attribute(
         &mut self,
         element: NodeId,
@@ -1351,7 +1448,12 @@ impl DocumentTree {
         value: &str,
     ) -> Result<(), DomError> {
         self.set_attribute_impl(
-            element, namespace, name, (value, None), AttributeMatch::Namespace, true,
+            element,
+            namespace,
+            name,
+            (value, None),
+            AttributeMatch::Namespace,
+            true,
         )
     }
 
@@ -1391,11 +1493,22 @@ impl DocumentTree {
         } else {
             node.attribute_index_ns(namespace, local_name)
         };
+        let normalized;
         let stored_name = match (lookup, index) {
-            (AttributeMatch::ReplaceNode, _) => name.to_owned(),
-            (_, Some(i)) => node.attributes[i].0.clone(),
-            (AttributeMatch::Name, None) => node.normalize_attr_name(name),
-            _ => name.to_owned(),
+            (AttributeMatch::ReplaceNode, _) => name,
+            (_, Some(i)) if node.attributes[i].0 != name => {
+                normalized = node.attributes[i].0.clone();
+                &normalized
+            }
+            (AttributeMatch::Name, None)
+                if node.in_html_document
+                    && node.is_html_element()
+                    && name.bytes().any(|b| b.is_ascii_uppercase()) =>
+            {
+                normalized = name.to_ascii_lowercase();
+                &normalized
+            }
+            _ => name,
         };
         let stored_namespace = index.map_or(namespace, |i| node.attribute_namespace(i));
         let is_html = node.is_html_element() && stored_namespace.is_none();
@@ -1409,15 +1522,40 @@ impl DocumentTree {
             && !node
                 .input_attribute("type")
                 .is_some_and(|ty| ty.eq_ignore_ascii_case("file"));
-        let old_units = index.map_or(0, |index| {
-            let (key, value) = &node.attributes[index];
-            utf16_code_units(key)
-                + utf16_code_units(value)
-                + node.attribute_namespace(index).map_or(0, utf16_code_units)
-        });
-        let new_units = utf16_code_units(&stored_name)
-            + utf16_code_units(value)
-            + stored_namespace.map_or(0, utf16_code_units);
+        let prior_owner = (!initial
+            && is_html
+            && input
+            && stored_name == "form"
+            && node.is_named_radio()
+            && node.checkedness())
+        .then(|| self.form_owner(element))
+        .transpose()?;
+        let type_was_radio = !initial
+            && is_html
+            && input
+            && stored_name == "type"
+            && node
+                .input_attribute("type")
+                .is_some_and(|ty| ty.eq_ignore_ascii_case("radio"));
+        let affected = if stored_namespace.is_none() && stored_name == "id" && !initial {
+            self.radio_owner_states_for_id(node.input_attribute("id"), Some(value))?
+        } else {
+            Vec::new()
+        };
+        // An update retains its namespace. Charge the name only when it is added or replaced.
+        let mut new_units = utf16_code_units(value);
+        let old_units = if let Some(i) = index {
+            let (key, previous) = &node.attributes[i];
+            let mut old = utf16_code_units(previous);
+            if key != stored_name {
+                old += utf16_code_units(key);
+                new_units += utf16_code_units(stored_name);
+            }
+            old
+        } else {
+            new_units += utf16_code_units(stored_name) + stored_namespace.map_or(0, utf16_code_units);
+            0
+        };
         if self.text_code_units + new_units > self.limits.max_text_code_units + old_units {
             return Err(DomError::ResourceLimit(
                 "DOM text code unit limit exceeded".to_owned(),
@@ -1483,7 +1621,7 @@ impl DocumentTree {
         } else {
             node_mut
                 .attributes
-                .push((stored_name.clone(), value.to_owned()));
+                .push((stored_name.to_owned(), value.to_owned()));
             node_mut
                 .attribute_namespaces
                 .push(namespace.map(str::to_owned));
@@ -1509,10 +1647,10 @@ impl DocumentTree {
                 let ty = node_mut.input_attribute("type").unwrap_or("text");
                 if sync_default_value
                     || (normalized_name == "type" && !ty.eq_ignore_ascii_case("file"))
-                    || (matches!(normalized_name.as_str(), "min" | "max" | "step" | "value")
+                    || (matches!(normalized_name, "min" | "max" | "step" | "value")
                         && ty.eq_ignore_ascii_case("range"))
                     || (normalized_name == "multiple" && ty.eq_ignore_ascii_case("email"))
-                    || (matches!(normalized_name.as_str(), "alpha" | "colorspace")
+                    || (matches!(normalized_name, "alpha" | "colorspace")
                         && ty.eq_ignore_ascii_case("color"))
                 {
                     node_mut.resanitize_input_value(
@@ -1522,6 +1660,7 @@ impl DocumentTree {
             }
             if input
                 && normalized_name == "checked"
+                && index.is_none()
                 && !node_mut.control.dirty_checked
             {
                 node_mut.control.checked = Some(true);
@@ -1531,6 +1670,30 @@ impl DocumentTree {
             {
                 node_mut.control.selected = Some(true);
             }
+        }
+        if is_html && input && matches!(normalized_name, "name" | "type" | "checked" | "required") {
+            if node_mut.affects_radio_group() {
+                self.active_radios.insert(element);
+            } else if !self.active_radios.is_empty() {
+                self.active_radios.remove(&element);
+            }
+        }
+        if !initial
+            && is_html
+            && input
+            && node_mut.control.checked == Some(true)
+            && match normalized_name {
+                "name" => true,
+                "type" => !type_was_radio,
+                "checked" => index.is_none() && !node_mut.control.dirty_checked,
+                "form" => prior_owner.is_some() && prior_owner != Some(self.form_owner(element)?),
+                _ => false,
+            }
+        {
+            self.select_radio(element);
+        }
+        if !affected.is_empty() {
+            self.finish_radio_move(affected)?;
         }
         if let Some(raw) = reflected_value {
             self.set_attribute_ns(element, None, "value", &raw)?;
@@ -1645,6 +1808,16 @@ impl DocumentTree {
             return Ok(false);
         };
         let is_html = node.is_html_element() && node.attribute_namespace(index).is_none();
+        let name = &node.attributes[index].0;
+        let affected = if node.attribute_namespace(index).is_none() && name == "id" {
+            self.radio_owner_states_for_id(node.input_attribute("id"), None)?
+        } else {
+            Vec::new()
+        };
+        let prior_owner =
+            (is_html && name == "form" && node.is_named_radio() && node.checkedness())
+                .then(|| self.form_owner(element))
+                .transpose()?;
         if let Some(watch) = self.observed_attribute_lists.get_mut(&element) {
             let mut original = index;
             let mut pos = 0;
@@ -1729,6 +1902,16 @@ impl DocumentTree {
                 node.control.selected = Some(false);
             }
         }
+        if is_html
+            && node.tag_name == "input"
+            && matches!(name.as_str(), "type" | "name" | "checked" | "required")
+        {
+            self.index_radio(element);
+        }
+        if prior_owner.is_some() && prior_owner != Some(self.form_owner(element)?) {
+            self.select_radio(element);
+        }
+        self.finish_radio_move(affected)?;
         self.revision += 1;
         Ok(true)
     }
@@ -1971,7 +2154,16 @@ impl DocumentTree {
         child_id: NodeId,
         before_id: Option<NodeId>,
     ) -> Result<NodeId, DomError> {
-        self.insert_or_replace(parent_id, child_id, before_id, false)
+        self.insert_or_replace(parent_id, child_id, before_id, false, false)
+    }
+
+    pub fn insert_shadow_child(
+        &mut self,
+        host: NodeId,
+        child: NodeId,
+        before: Option<NodeId>,
+    ) -> Result<NodeId, DomError> {
+        self.insert_or_replace(host, child, before, false, true)
     }
 
     fn insert_or_replace(
@@ -1980,6 +2172,7 @@ impl DocumentTree {
         child_id: NodeId,
         before_id: Option<NodeId>,
         replacing: bool,
+        shadow: bool,
     ) -> Result<NodeId, DomError> {
         let fragment_children =
             self.validate_insertion(parent_id, child_id, before_id, replacing)?;
@@ -1997,6 +2190,16 @@ impl DocumentTree {
             if !self.iterators.is_empty() {
                 self.adjust_iterators_before_removal(child_id);
             }
+            if (self.shadow_edges.get(&child_id) == Some(&parent_id)) != shadow {
+                let radios = self.radio_move_states(child_id, Some(parent_id))?;
+                if shadow {
+                    self.shadow_edges.insert(child_id, parent_id);
+                } else {
+                    self.shadow_edges.remove(&child_id);
+                }
+                self.revision += 1;
+                self.finish_radio_move(radios)?;
+            }
             return Ok(child_id);
         }
         let mut reference = before_id;
@@ -2011,6 +2214,7 @@ impl DocumentTree {
             }
         }
         for &inc_id in incoming {
+            let radio_states = self.radio_move_states(inc_id, Some(parent_id))?;
             if let Some(doc) = doc
                 && self.node_document(inc_id) != doc
             {
@@ -2045,8 +2249,14 @@ impl DocumentTree {
             } else {
                 parent_node.children.push(inc_id);
             }
+            if shadow {
+                self.shadow_edges.insert(inc_id, parent_id);
+            } else if !self.shadow_edges.is_empty() {
+                self.shadow_edges.remove(&inc_id);
+            }
+            self.revision += 1;
+            self.finish_radio_move(radio_states)?;
         }
-        self.revision += 1;
         Ok(child_id)
     }
 
@@ -2058,6 +2268,7 @@ impl DocumentTree {
     // Return the following sibling while the removal index is known.
     fn detach(&mut self, child_id: NodeId) -> Result<Option<NodeId>, DomError> {
         let parent = self.get(child_id)?.parent;
+        let radio_states = self.radio_move_states(child_id, None)?;
         let mut next = None;
         if parent.is_some() && !self.iterators.is_empty() {
             self.adjust_iterators_before_removal(child_id);
@@ -2076,6 +2287,10 @@ impl DocumentTree {
         if let Some(child_node) = self.nodes.get_mut(&child_id) {
             child_node.parent = None;
         }
+        if !self.shadow_edges.is_empty() {
+            self.shadow_edges.remove(&child_id);
+        }
+        self.finish_radio_move(radio_states)?;
         self.revision += 1;
         Ok(next)
     }
@@ -2093,7 +2308,7 @@ impl DocumentTree {
         child: Option<NodeId>,
     ) -> Result<(), DomError> {
         if let Some(child) = child {
-            self.insert_or_replace(parent, child, None, true)?;
+            self.insert_or_replace(parent, child, None, true, false)?;
         } else if matches!(
             self.get(parent)?.kind,
             NodeKind::Document | NodeKind::Fragment | NodeKind::Element
@@ -2113,7 +2328,7 @@ impl DocumentTree {
         new_child: NodeId,
         old_child: NodeId,
     ) -> Result<NodeId, DomError> {
-        self.insert_or_replace(parent_id, new_child, Some(old_child), true)?;
+        self.insert_or_replace(parent_id, new_child, Some(old_child), true, false)?;
         Ok(old_child)
     }
 
@@ -2138,6 +2353,9 @@ impl DocumentTree {
                     custom_validity: None,
                     ..node.control.clone()
                 };
+                if node.is_named_radio() {
+                    self.index_radio(el);
+                }
                 el
             }
             NodeKind::Text => self.create_text(&node.data)?,
@@ -2633,20 +2851,7 @@ impl DocumentTree {
     }
 
     pub fn reset_input_value(&mut self, id: NodeId) -> Result<(), DomError> {
-        let node = self.get_mut(id)?;
-        node.control.dirty_value = false;
-        node.control.user_edited_value = false;
-        if node.tag_name == "textarea" {
-            node.control.value = None;
-            self.revision += 1;
-            return Ok(());
-        }
-        let ty = node.input_attribute("type").unwrap_or("");
-        if ty.eq_ignore_ascii_case("file") {
-            node.control.value = Some(String::new());
-        } else {
-            node.resanitize_input_value(false);
-        }
+        self.get_mut(id)?.reset_input_value();
         self.revision += 1;
         Ok(())
     }
@@ -2685,50 +2890,183 @@ impl DocumentTree {
 
     pub fn control_checked(&self, id: NodeId) -> Result<bool, DomError> {
         let node = self.get(id)?;
-        if let Some(checked) = node.control.checked {
-            return Ok(checked);
-        }
-        Ok(node.has_attribute("checked"))
+        Ok(node.checkedness())
     }
 
-    fn radio_scope(&self, id: NodeId) -> (NodeId, Option<NodeId>) {
-        let mut root = id;
-        let mut form = None;
-        while let Some(parent) = self.nodes[&root].parent {
-            root = parent;
-            let node = &self.nodes[&root];
-            if form.is_none() && node.is_html_element() && node.tag_name == "form" {
-                form = Some(root);
+    fn radio_group(&self, id: NodeId, checked_only: bool) -> impl Iterator<Item = &DocumentNode> {
+        let radio = &self.nodes[&id];
+        let name = radio.attribute_index_ns(None, "name");
+        let scope = self.form_tree_scope(id);
+        let owner = self.form_owner(id);
+        self.active_radios
+            .iter()
+            .map(|id| &self.nodes[id])
+            .filter(move |other| {
+                if checked_only && !other.checkedness() {
+                    return false;
+                }
+                if other.id == id {
+                    return true;
+                }
+                let Some(i) = name else {
+                    return false;
+                };
+                if radio.attributes[i].1.is_empty() {
+                    return false;
+                }
+                let j = other.attribute_index_ns(None, "name").unwrap();
+                self.same_attribute_value(radio, i, other, j)
+                    && self.form_tree_scope(other.id) == scope
+                    && self.form_owner(other.id) == owner
+            })
+    }
+
+    // Inserting a checked radio into a disconnected, ownerless subtree does not
+    // select it. Becoming connected or acquiring a different form owner does.
+    fn radio_move_states(
+        &self,
+        root: NodeId,
+        destination: Option<NodeId>,
+    ) -> Result<Vec<RadioOwnerChange>, DomError> {
+        if self.active_radios.len() < 2 {
+            return Ok(Vec::new());
+        }
+        let moved = self.get(root)?;
+        let leaf = moved.children.is_empty();
+        let moved_id = moved.input_attribute("id");
+        let mut states = Vec::new();
+        if leaf && moved_id.is_none() {
+            // A removed leaf cannot have peers. Between two ownerless detached roots,
+            // neither becoming connected nor changing owner can apply.
+            let Some(parent) = destination else {
+                return Ok(states);
+            };
+            if moved.checkedness() && self.active_radios.contains(&root) {
+                let ownerless_root = |id| {
+                    let p = &self.nodes[&id];
+                    p.parent.is_none()
+                        && p.kind != NodeKind::Document
+                        && !(p.is_html_element() && p.tag_name == "form")
+                };
+                if !ownerless_root(parent) || moved.parent.is_some_and(|id| !ownerless_root(id)) {
+                    states.push(RadioOwnerChange {
+                        radio: root,
+                        old_form: if moved.parent.is_none() {
+                            None
+                        } else {
+                            self.form_owner(root)?
+                        },
+                        moved: true,
+                    });
+                }
+            }
+            return Ok(states);
+        }
+        for &id in &self.active_radios {
+            let radio = &self.nodes[&id];
+            if !radio.checkedness() {
+                continue;
+            }
+            let inside = id == root || (!leaf && self.contains(root, id));
+            // Nodes entering or leaving tree order can change the first ID match for an external radio.
+            if inside
+                || radio
+                    .input_attribute("form")
+                    .is_some_and(|target| !target.is_empty() && (!leaf || moved_id == Some(target)))
+            {
+                states.push(RadioOwnerChange {
+                    radio: id,
+                    old_form: self.form_owner(id)?,
+                    moved: inside,
+                });
             }
         }
-        if let Some(name) = self.nodes[&id].input_attribute("form") {
-            form = crate::DocumentQueries::get_element_by_id(self, root, name)
-                .ok()
-                .flatten()
-                .filter(|id| {
-                    let node = &self.nodes[id];
-                    node.is_html_element() && node.tag_name == "form"
-                });
+        // Insertion steps visit descendants in tree order, which can differ from creation order.
+        if states.len() > 1 {
+            states.sort_by(|a, b| {
+                if a.radio == b.radio {
+                    std::cmp::Ordering::Equal
+                } else if crate::compare_document_position(self, a.radio, b.radio)
+                    & crate::DOCUMENT_POSITION_FOLLOWING
+                    != 0
+                {
+                    std::cmp::Ordering::Less
+                } else {
+                    std::cmp::Ordering::Greater
+                }
+            });
         }
-        (root, form)
+        Ok(states)
     }
 
-    fn radio_group(&self, id: NodeId) -> impl Iterator<Item = &DocumentNode> {
-        let name = self.nodes[&id]
-            .input_attribute("name")
-            .filter(|s| !s.is_empty());
-        let scope = self.radio_scope(id);
-        self.nodes.values().filter(move |other| {
-            other.id == id
-                || (name.is_some()
-                    && other.is_html_element()
-                    && other.tag_name == "input"
-                    && other.input_attribute("name") == name
-                    && other
-                        .input_attribute("type")
-                        .is_some_and(|s| s.eq_ignore_ascii_case("radio"))
-                    && self.radio_scope(other.id) == scope)
-        })
+    fn finish_radio_move(&mut self, states: Vec<RadioOwnerChange>) -> Result<(), DomError> {
+        for RadioOwnerChange {
+            radio: id,
+            old_form: old,
+            moved,
+        } in states
+        {
+            if self.nodes[&id].checkedness()
+                && ((moved && self.contains(self.node_document(id), id))
+                    || self.form_owner(id)? != old)
+            {
+                self.select_radio(id);
+            }
+        }
+        Ok(())
+    }
+
+    fn radio_owner_states_for_id(
+        &self,
+        before: Option<&str>,
+        after: Option<&str>,
+    ) -> Result<Vec<RadioOwnerChange>, DomError> {
+        let mut states = Vec::new();
+        if self.active_radios.len() >= 2
+            && (before != after || !self.unpaired_attributes.is_empty())
+        {
+            for &id in &self.active_radios {
+                let node = &self.nodes[&id];
+                if node.checkedness()
+                    && let Some(target) = node.input_attribute("form")
+                    && !target.is_empty()
+                    && (Some(target) == before || Some(target) == after)
+                {
+                    states.push(RadioOwnerChange {
+                        radio: id,
+                        old_form: self.form_owner(id)?,
+                        moved: false,
+                    });
+                }
+            }
+        }
+        Ok(states)
+    }
+    fn index_radio(&mut self, id: NodeId) {
+        let n = &self.nodes[&id];
+        if n.affects_radio_group() {
+            self.active_radios.insert(id);
+        } else if !self.active_radios.is_empty() {
+            self.active_radios.remove(&id);
+        }
+    }
+    fn select_radio(&mut self, id: NodeId) {
+        let node = &self.nodes[&id];
+        if self.active_radios.len() < 2
+            || (node.parent.is_none() && node.children.is_empty())
+            || !self.active_radios.contains(&id)
+        {
+            return;
+        }
+        let others: Vec<_> = self
+            .radio_group(id, true)
+            .filter(|n| n.id != id)
+            .map(|n| n.id)
+            .collect();
+        for peer in others {
+            self.nodes.get_mut(&peer).unwrap().control.checked = Some(false);
+            self.index_radio(peer);
+        }
     }
 
     pub fn radio_value_missing(&self, id: NodeId) -> Result<bool, DomError> {
@@ -2736,37 +3074,25 @@ impl DocumentTree {
             return Ok(false);
         }
         let mut required = false;
-        for radio in self.radio_group(id) {
+        for radio in self.radio_group(id, false) {
             if self.control_checked(radio.id)? {
                 return Ok(false);
             }
-            required |= radio.has_attribute("required");
+            required |= radio.input_attribute("required").is_some();
         }
         Ok(required)
     }
 
     pub fn set_control_checked(&mut self, id: NodeId, checked: bool) -> Result<(), DomError> {
-        let node = self.get(id)?;
-        if checked
-            && node.is_html_element()
-            && node.tag_name == "input"
-            && node
-                .input_attribute("type")
-                .is_some_and(|s| s.eq_ignore_ascii_case("radio"))
-            && node.input_attribute("name").is_some_and(|s| !s.is_empty())
-        {
-            let others: Vec<_> = self
-                .radio_group(id)
-                .filter(|n| n.id != id)
-                .map(|n| n.id)
-                .collect();
-            for other_id in others {
-                self.get_mut(other_id)?.control.checked = Some(false);
+        let node = self.get_mut(id)?;
+        node.control.checked = Some(checked);
+        node.control.dirty_checked = true;
+        if node.is_named_radio() {
+            self.index_radio(id);
+            if checked {
+                self.select_radio(id);
             }
         }
-        let node_mut = self.get_mut(id)?;
-        node_mut.control.checked = Some(checked);
-        node_mut.control.dirty_checked = true;
         self.revision += 1;
         Ok(())
     }

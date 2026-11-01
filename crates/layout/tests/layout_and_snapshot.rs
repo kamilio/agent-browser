@@ -677,7 +677,7 @@ fn rasterizes_css_borders_accent_color_text_decorations_and_grapheme_boundaries(
     assert_eq!(word_spacing_advance('a', 6.0, 4.0).expect("letter"), 6.0);
     assert!(word_spacing_advance(' ', 4.0, -8.0).is_err());
 
-    let tree = parse_html_document(
+    let mut tree = parse_html_document(
         r#"<!doctype html><html><body style="margin:0">
             <div style="width:40px;height:20px;border-top:2px solid #ff0000;border-color:#ff0000">
                 <span style="text-decoration:underline;text-decoration-color:#00ff00">Link</span>
@@ -692,6 +692,15 @@ fn rasterizes_css_borders_accent_color_text_decorations_and_grapheme_boundaries(
     let fb = render_page_to_framebuffer(&tree, &layout);
     // Top border pixel at (5, 0) should be red (#ff0000)
     assert_eq!(fb.get_pixel(5, 0), Some([255, 0, 0, 255]));
+    let check = DocumentQueries::query_selector(&tree, tree.root(), "input")
+        .unwrap()
+        .unwrap();
+    let rect = layout.rect_of(check);
+    let point = (rect.x as u32 + 3, rect.y as u32 + 3);
+    assert_eq!(fb.get_pixel(point.0, point.1), Some([0, 0, 255, 255]));
+    tree.set_control_checked(check, false).unwrap();
+    let fb = render_page_to_framebuffer(&tree, &layout);
+    assert_ne!(fb.get_pixel(point.0, point.1), Some([0, 0, 255, 255]));
 }
 
 #[test]

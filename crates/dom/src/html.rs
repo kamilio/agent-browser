@@ -1530,23 +1530,25 @@ fn build_tree(
                     last = tokens.pos;
                     tree.script_starts.push((el_id, (line, column)));
                 }
-                for (attr_k, attr_v) in attributes {
-                    let final_k = if element_ns == ParserNamespace::Svg {
-                        adjust_svg_attr_name(&attr_k)
-                    } else if element_ns == ParserNamespace::Math && attr_k == "definitionurl" {
-                        "definitionURL"
-                    } else {
-                        attr_k.as_str()
-                    };
-                    let namespace = if element_ns == ParserNamespace::Html {
-                        None
-                    } else {
-                        crate::foreign_attribute_namespace(final_k).map(|attr| attr.namespace_uri)
-                    };
-                    tree.set_parser_attribute(el_id, namespace, final_k, &attr_v)?;
-                }
                 if is_input {
-                    tree.reset_input_value(el_id)?;
+                    tree.initialize_parsed_input(el_id, attributes)?;
+                } else {
+                    for (attr_k, attr_v) in attributes {
+                        let final_k = if element_ns == ParserNamespace::Svg {
+                            adjust_svg_attr_name(&attr_k)
+                        } else if element_ns == ParserNamespace::Math && attr_k == "definitionurl" {
+                            "definitionURL"
+                        } else {
+                            attr_k.as_str()
+                        };
+                        let namespace = if element_ns == ParserNamespace::Html {
+                            None
+                        } else {
+                            crate::foreign_attribute_namespace(final_k)
+                                .map(|attr| attr.namespace_uri)
+                        };
+                        tree.set_parser_attribute(el_id, namespace, final_k, &attr_v)?;
+                    }
                 }
                 tree.insert(parent_id, el_id, before_id)?;
                 if policy_meta

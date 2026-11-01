@@ -702,8 +702,7 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                     .to_ascii_lowercase();
                 if node.tag_name == "input"
                     && matches!(input_type.as_str(), "checkbox" | "radio")
-                    && (node.control.checked.unwrap_or(false)
-                        || node.get_attribute("checked").is_some())
+                    && node.checkedness()
                 {
                     let accent_rgba = style
                         .properties

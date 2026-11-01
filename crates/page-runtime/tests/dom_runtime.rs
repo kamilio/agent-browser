@@ -3311,3 +3311,52 @@ fn live_control_groups_follow_shadow_moves_and_native_attributes() {
         if (b.form || group.length || nested.elements.length) throw Error('removed form still owns controls');
     "#).unwrap();
 }
+
+#[test]
+fn checked_radios_reassociate_on_id_changes_and_preserve_exact_domstrings() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<form><input type=radio name=n checked></form><input type=radio name=n checked form=f>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const [a,b] = document.querySelectorAll('input'), f = document.querySelector('form');
+        if (!a.checked || !b.checked) throw Error('independent groups');
+        f.id = 'f';
+        if (a.checked || !b.checked || a.matches(':checked')) throw Error('new form ID');
+        a.setAttribute('checked','still present');
+        if (a.checked) throw Error('changing the value of an existing checked attribute selected it');
+        a.removeAttribute('checked'); a.defaultChecked = true;
+        if (!a.checked || b.checked) throw Error('clean checkedness did not track the content attribute');
+        const blocker = document.createElementNS('http://www.w3.org/2000/svg','g');
+        f.before(blocker);
+        blocker.id = 'f'; b.checked = true;
+        if (b.form || !a.checked || !b.checked) throw Error('first ID is not a form');
+        blocker.removeAttribute('id');
+        if (b.form !== f || a.checked) throw Error('ID removal did not restore the owner');
+        f.id = '\uD800'; b.setAttribute('form','\uD801'); a.checked = true;
+        if (b.form || !b.checked || f.elements.length !== 1) throw Error('lossy form ID match');
+        f.id = '\uD801';
+        if (b.form !== f || a.checked || f.elements.length !== 2) throw Error('owner did not update');
+        a.name = '\uD800'; b.name = '\uD801'; a.checked = true;
+        if (!b.checked) throw Error('lossy radio group name match');
+        a.name = b.name;
+        if (b.checked) throw Error('equal names failed to group');
+        const copy = a.cloneNode(false);
+        f.prepend(copy);
+        if (a.checked || !copy.checked) throw Error('checked clone did not join the group');
+        const host = document.createElement('div'), shadow = host.attachShadow({mode:'open'});
+        f.append(host); host.append(copy); shadow.prepend(copy);
+        if (copy.form || f.elements[0] === copy) throw Error('first child kept the light-tree form owner');
+        a.checked = true;
+        if (!copy.checked || !a.checked) throw Error('light radio affected its shadow peer');
+        const container = document.createElement('div'), x = a.cloneNode(false), y = a.cloneNode(false);
+        container.append(y, x);
+        if (!x.checked || !y.checked) throw Error('disconnected, ownerless insertion changed checkedness');
+        f.append(container);
+        if (!y.checked || x.checked || a.checked) throw Error('subtree connection ignored tree order');
+
+    "#).unwrap();
+}

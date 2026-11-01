@@ -1787,7 +1787,7 @@
             frag.mode = init.mode;
             frag.delegatesFocus = Boolean(init.delegatesFocus);
             frag.appendChild = function(child) {
-                insertNode(hostEl, child, host.append, null, frag);
+                insertNode(hostEl, child, host.insertShadowChild, null, frag);
                 if (child instanceof HTMLLinkElement) queueLinkLoad(child);
                 return child;
             };
@@ -1798,7 +1798,7 @@
                     typeof node === 'object' && node !== null && ID in node ? node : new Text(String(node)));
                 const first = hostEl.firstChild;
                 for (const child of children) {
-                    insertNode(hostEl, child, first ? host.insertBefore : host.append, first, frag);
+                    insertNode(hostEl, child, host.insertShadowChild, first, frag);
                     if (child instanceof HTMLLinkElement) queueLinkLoad(child);
                 }
             };
@@ -4181,7 +4181,7 @@
         if (!node || typeof node !== 'object') return;
         if (root) (shadowChildren ??= new WeakSet()).add(node);
         else shadowChildren?.delete(node);
-        const hasChildren = host.setShadowEdge(node[ID], root ? shadowHosts.get(root)[ID] : 0);
+        const hasChildren = host.navOne(node[ID], 'firstChild');
         node._shadowRootOwner = root;
         if (hasChildren) for (const id of host.queryList(node[ID], 'getElementsByTagName', '*'))
             mutationNode(id)._shadowRootOwner = root;
@@ -4271,7 +4271,7 @@
             // Shadow and light children share native storage. Validate the insertion
             // before removing anything, and only remove children of this logical parent.
             if (child === this) throw new DOMException('Cannot insert a node into itself', 'HierarchyRequestError');
-            if (childId) effects = host.append(id, childId, 0);
+            if (childId) effects = (backing === this ? host.append : host.insertShadowChild)(id, childId, 0);
             const retained = new Set(added);
             for (const old of removed) if (!retained.has(old)) {
                 const work = host.removeChild(id, old[ID], 0);
@@ -4692,13 +4692,12 @@
     function listedControls(owner, form) {
         let collection = controlsFor.get(owner);
         if (collection) return collection;
-        let revision, upgrades, controls;
+        let revision, controls;
         collection = controlCollection(form ? HTMLFormControlsCollection : HTMLCollection, () => {
             const next = host.treeRevision();
-            if (next === revision && upgrades === host.formUpgrades) return controls;
+            if (next === revision) return controls;
             controls = host.listedControls(owner[ID]).map(mutationNode);
             revision = next;
-            upgrades = host.formUpgrades;
             return controls;
         });
         controlsFor.set(owner, collection);
