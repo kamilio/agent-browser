@@ -362,6 +362,13 @@
   gallery layout 35→29 ms and synthetic PCM 16.9→16.6 ms (medians). Offline
   media and Zoom checks passed; live Zoom and broad performance remain unverified.
   Color parsing and serialization account for the largest remaining group here.
+  Prototype `f3a9e1c8` shares absolute color parsing across layout, paint and
+  canvas. Against `4372e1f5`, the same 494 of 510 upstream CSS pages reported
+  20,240 assertions: 1,976→6,718 passed, with no lost passes. Named colors
+  passed 455/455 and HSL 3,735/3,753; relative colors and color-mix remain open.
+  In 25 paired release runs, medians for gallery layout were 49.4→48.9 ms,
+  color updates 33.5→33.2 ms and PCM 18.9→18.8 ms. Offline Zoom checks passed;
+  live Zoom, full WPT and broad performance remain unverified.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
