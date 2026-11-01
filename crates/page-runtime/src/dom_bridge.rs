@@ -2135,11 +2135,11 @@ pub fn install_dom_bindings<'js>(
                             dom.tree.insert(pid, cid, before)
                         }
                         "removeChild" => {
-                            if !dom
+                            if dom
                                 .tree
-                                .children_of(pid)
+                                .parent_of(cid)
                                 .map_err(|e| throw_dom_err(&ctx, e))?
-                                .contains(&cid)
+                                != Some(pid)
                             {
                                 return Err(throw_dom_err(
                                     &ctx,

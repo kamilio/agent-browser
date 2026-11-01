@@ -1939,8 +1939,10 @@ impl DocumentTree {
                     "Doctype nodes may only be inserted under a Document".to_owned(),
                 ));
             }
-            let new_max_depth = parent_depth + 1 + self.max_subtree_height(inc);
-            if new_max_depth > self.limits.max_depth {
+            // An acyclic path cannot contain more nodes than the whole tree.
+            if self.nodes.len() > self.limits.max_depth
+                && parent_depth + 1 + self.max_subtree_height(inc) > self.limits.max_depth
+            {
                 return Err(DomError::ResourceLimit(
                     "DOM depth limit exceeded".to_owned(),
                 ));
