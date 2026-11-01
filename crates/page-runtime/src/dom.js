@@ -1999,17 +1999,17 @@
             return val === undefined ? null : val;
         }
         setAttribute(name, value) {
-            const k = String(name);
-            const v = String(value);
-            const lower = k.toLowerCase();
-            const typeChange = lower === 'type' && this instanceof HTMLInputElement;
-            const oldType = typeChange && this.getAttribute(k);
+            const k = typeof name === 'string' ? name : String(name);
+            const v = typeof value === 'string' ? value : String(value);
             const observed = host.hasMutationObservers;
-            const oldValue = observed ? this.getAttribute(k) : null;
+            const typeChange = k.length === 4 && this instanceof HTMLInputElement && k.toLowerCase() === 'type';
+            const oldValue = typeChange || observed ? this.getAttribute(k) : null;
             const hasPolicy = host.setAttr(this[ID], k, v);
+            if (typeChange) inputTypeChanged(this, oldValue, v);
+            if (!observed && hasPolicy == null) return;
+            const lower = k.toLowerCase();
             if (lower.startsWith('on') && (k === lower || (this.namespaceURI === htmlNS && this.ownerDocument.contentType === 'text/html')))
                 updateHandler(this, lower, v, hasPolicy);
-            if (typeChange) inputTypeChanged(this, oldType, v);
             if ((lower === 'src' && this instanceof HTMLScriptElement) || (k === 'href' && this instanceof SVGScriptElement)) host.prepareScripts([this[ID]]);
             if ((lower === 'src' || lower === 'srcdoc') && this instanceof HTMLIFrameElement)
                 frameSourceChanged(this, lower, v);

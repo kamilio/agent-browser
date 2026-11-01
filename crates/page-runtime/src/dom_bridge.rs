@@ -3190,7 +3190,13 @@ pub fn install_dom_bindings<'js>(
                         value,
                         false,
                     )?;
-                    Ok::<_, JsError>(!dom.csp.is_empty() || !dom.frame_policies.is_empty())
+                    // Ordinary attributes finish in the tree. Only handlers and source
+                    // attributes need JS steps after the write.
+                    let reaction = name.as_bytes().get(..2).is_some_and(|p| p.eq_ignore_ascii_case(b"on"))
+                        || name.eq_ignore_ascii_case("src")
+                        || name.eq_ignore_ascii_case("srcdoc")
+                        || name == "href";
+                    Ok::<_, JsError>(reaction.then(|| !dom.csp.is_empty() || !dom.frame_policies.is_empty()))
                 },
             )?,
         )?;
