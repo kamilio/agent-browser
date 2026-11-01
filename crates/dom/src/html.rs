@@ -775,7 +775,7 @@ fn build_tree(
     let mut head_id: Option<NodeId> = None;
     let mut body_id: Option<NodeId> = None;
     let mut seen_doctype = is_fragment;
-    let mut after_html = false;
+    let mut trailing_comment_parent = None;
     let mut frameset_ok = !is_fragment;
     let mut stack: Vec<StackEntry> = Vec::new();
 
@@ -901,13 +901,13 @@ fn build_tree(
         let rest = &source.as_bytes()[tokens.pos..];
         if rest.starts_with(b"</") && stack.len() > 1 && tokens.text_tag.is_none() {
             let open = tag_names[stack.last().unwrap().tag_index].as_str();
-            if !matches!(open, "script" | "template" | "br")
+            if !matches!(open, "script" | "template" | "br" | "body" | "html")
                 && rest.get(2 + open.len()) == Some(&b'>')
                 && rest[2..2 + open.len()] == *open.as_bytes()
             {
                 tokens.pos += 3 + open.len();
                 stack.pop();
-                after_html = false;
+                trailing_comment_parent = None;
                 ignore_next_lf = false;
                 continue;
             }
@@ -955,8 +955,8 @@ fn build_tree(
                 } else {
                     tree.create_comment(data)?
                 };
-                let target = if after_html {
-                    tree.root()
+                let target = if let Some(parent) = trailing_comment_parent {
+                    parent
                 } else if let Some(top) = stack.last() {
                     insertion_target(tree, top, &tag_names[top.tag_index])?
                 } else if is_fragment {
@@ -973,8 +973,10 @@ fn build_tree(
                 if data.is_empty() {
                     continue;
                 }
-                if after_html && !data.bytes().all(|b| b.is_ascii_whitespace()) {
-                    after_html = false;
+                if trailing_comment_parent.is_some()
+                    && !data.bytes().all(|b| b.is_ascii_whitespace())
+                {
+                    trailing_comment_parent = None;
                 }
                 if document_structure && body_id.is_none() && templates.is_empty() {
                     let top_tag = stack.last().map(|s| tag_names[s.tag_index].as_str());
@@ -1059,7 +1061,7 @@ fn build_tree(
                 self_closing,
             } => {
                 if name != "html" {
-                    after_html = false;
+                    trailing_comment_parent = None;
                 }
                 if !seen_doctype {
                     seen_doctype = true;
@@ -1504,11 +1506,14 @@ fn build_tree(
                 // A matching current element needs no scope search. Scripts and
                 // templates still have work to do when their end tag is seen.
                 if stack.len() > 1
-                    && !matches!(name.as_str(), "script" | "template" | "br")
+                    && !matches!(
+                        name.as_str(),
+                        "script" | "template" | "br" | "body" | "html"
+                    )
                     && stack.last().is_some_and(|e| tag_names[e.tag_index] == name)
                 {
                     stack.pop();
-                    after_html = false;
+                    trailing_comment_parent = None;
                     continue;
                 }
                 if document_structure
@@ -1550,6 +1555,25 @@ fn build_tree(
                         _ => continue,
                     }
                 }
+                // The after-body modes change the insertion point for comments,
+                // but leave the open elements in place for subsequent text.
+                if !is_fragment
+                    && templates.is_empty()
+                    && matches!(name.as_str(), "body" | "html")
+                    && stack
+                        .last()
+                        .is_some_and(|e| e.namespace == ParserNamespace::Html)
+                {
+                    if in_scope(&stack, &tag_names, &["body"], &[]).is_some() {
+                        trailing_comment_parent = if name == "html" {
+                            Some(tree.root())
+                        } else {
+                            html_id
+                        };
+                    }
+                    continue;
+                }
+                trailing_comment_parent = None;
                 if matches!(name.as_str(), "p" | "br")
                     && stack
                         .last()
@@ -1582,7 +1606,6 @@ fn build_tree(
                         if templates.last() == Some(&pos) {
                             templates.pop();
                         }
-                        after_html = !is_fragment && pos == 0 && name == "html";
                         let min_keep = usize::from(!is_fragment && pos == 0);
                         stack.truncate(pos.max(min_keep));
                     }

@@ -6,6 +6,20 @@ use agent_browser_dom::{
 };
 
 #[test]
+fn trailing_html_text_keeps_the_open_element_but_comments_follow_the_insertion_mode() {
+    let tree = parse_html_document(
+        "<body><p>x</body> <!--one--></html> <!--two-->!",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        serialize_html(&tree, tree.root(), false, None).unwrap(),
+        "<html><head></head><body><p>x  !</p></body><!--one--></html><!--two-->"
+    );
+}
+
+#[test]
 fn null_handling_preserves_reference_boundaries_and_first_attribute_values() {
     let tree = parse_html_document(
         "<!doctype html><p A\0='x\0y' a�='ignored'>&am\0p;&#0;\0<!--a\0b--><textarea>\0&amp;</textarea>",
