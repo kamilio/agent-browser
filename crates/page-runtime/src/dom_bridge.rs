@@ -258,6 +258,10 @@ pub struct DomState {
     last_event_activity: std::cell::Cell<Option<(NodeId, u64, bool)>>,
     current_documents: HashMap<NodeId, NodeId>,
     frame_policies: HashMap<NodeId, ContentSecurityPolicy>,
+    // Inherited by about:blank/srcdoc; relative <base> URLs resolve against it.
+    about_base_urls: HashMap<NodeId, String>,
+    // Used only when a clone has no <base href> of its own.
+    cloned_base_urls: HashMap<NodeId, String>,
     script_violations: HashMap<u64, ScriptViolation>,
     javascript_navigations: HashMap<u64, JavascriptNavigation>,
     pub network_policy: NetworkPolicy,
@@ -451,6 +455,8 @@ impl DomState {
             last_event_activity: Default::default(),
             current_documents: HashMap::new(),
             frame_policies: HashMap::new(),
+            about_base_urls: HashMap::new(),
+            cloned_base_urls: HashMap::new(),
             script_violations: HashMap::new(),
             javascript_navigations: HashMap::new(),
             network_policy: NetworkPolicy::default(),
@@ -524,6 +530,8 @@ impl DomState {
         self.current_documents.clear();
         self.last_event_activity.set(None);
         self.frame_policies.clear();
+        self.about_base_urls.clear();
+        self.cloned_base_urls.clear();
         self.script_violations.clear();
         self.javascript_navigations.clear();
         self.modules.clear();
@@ -592,17 +600,22 @@ impl DomState {
         self.base_for_document(self.tree.root())
     }
 
+    fn fallback_base<'a>(&'a self, doc: NodeId, url: &'a str) -> &'a str {
+        self.about_base_urls.get(&doc).map_or(url, String::as_str)
+    }
+
     fn base_for_document(&self, doc: NodeId) -> Result<std::borrow::Cow<'_, str>, DomError> {
         let url = self.tree.document_url(doc)?;
-        Ok(self
-            .tree
-            .first_base_href_in(doc)
-            .and_then(|href| ada_url::Url::parse(href, Some(url)).ok())
+        let fallback = self.fallback_base(doc, url);
+        let Some(href) = self.tree.first_base_href_in(doc) else {
+            return Ok(self.cloned_base_urls.get(&doc).map_or(fallback, String::as_str).into());
+        };
+        Ok(ada_url::Url::parse(href, Some(fallback)).ok()
             .filter(|base| {
                 !matches!(base.protocol(), "data:" | "javascript:")
                     && self.csp.allows_base_url(url, base.href())
             })
-            .map_or_else(|| url.into(), |base| base.href().to_owned().into()))
+            .map_or_else(|| fallback.into(), |base| base.href().to_owned().into()))
     }
 
     pub(crate) fn add_import_entry(
@@ -1751,6 +1764,12 @@ fn parse_frame<'js>(
         .tree
         .parse_frame_html(markup, url, scripting)
         .map_err(|e| throw_dom_err(ctx, e))?;
+    if let Some(owner) = inherited_from
+        && matches!(url.split(['?', '#']).next(), Some("about:blank" | "about:srcdoc"))
+    {
+        let base = dom.base_for_document(owner).map_err(|e| throw_dom_err(ctx, e))?.into_owned();
+        dom.about_base_urls.insert(doc, base);
+    }
     let mut policy = inherited_from
         .and_then(|owner| {
             if owner == dom.tree.root() {
@@ -2511,11 +2530,14 @@ pub fn install_dom_bindings<'js>(
         let st = state.clone();
         host.set(
             "nodeBaseURI",
-            Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64| {
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, fallback: bool| {
                 let dom = st.borrow();
-                let url = dom
-                    .base_for_document(dom.tree.node_document(NodeId(id)))
-                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                let doc = dom.tree.node_document(NodeId(id));
+                let url = if fallback {
+                    dom.tree.document_url(doc).map(|url| dom.fallback_base(doc, url).into())
+                } else {
+                    dom.base_for_document(doc)
+                }.map_err(|e| throw_dom_err(&ctx, e))?;
                 rquickjs::String::from_str(ctx, &url)
             })?,
         )?;
@@ -2627,11 +2649,22 @@ pub fn install_dom_bindings<'js>(
             Function::new(
                 ctx.clone(),
                 move |ctx: Ctx<'_>, id: i64, deep: bool| -> JsResult<i64> {
-                    let cloned = st
-                        .borrow_mut()
-                        .tree
-                        .clone_node(NodeId(id as u64), deep)
-                        .map_err(|e| throw_dom_err(&ctx, e))?;
+                    let mut dom = st.borrow_mut();
+                    let source = NodeId(id as u64);
+                    let cloned = dom.tree.clone_node(source, deep).map_err(|e| throw_dom_err(&ctx, e))?;
+                    if dom.tree.node_document(cloned) == cloned {
+                        if let Some(base) = dom.about_base_urls.get(&source).cloned() {
+                            dom.about_base_urls.insert(cloned, base);
+                        }
+                        if !deep || dom.tree.first_base_href_in(source).is_none() {
+                            let base = dom.base_for_document(source).map_err(|e| throw_dom_err(&ctx, e))?;
+                            let url = dom.tree.document_url(source).map_err(|e| throw_dom_err(&ctx, e))?;
+                            if base != dom.fallback_base(source, url) {
+                                let snapshot = base.into_owned();
+                                dom.cloned_base_urls.insert(cloned, snapshot);
+                            }
+                        }
+                    }
                     Ok(cloned.0 as i64)
                 },
             )?,

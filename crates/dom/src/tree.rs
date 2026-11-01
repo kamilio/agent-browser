@@ -2452,9 +2452,10 @@ impl DocumentTree {
         let node = self.get(id)?.clone();
         let cloned_id = match node.kind {
             NodeKind::Document => {
-                return Err(DomError::InvalidInput(
-                    "Document node cloning is not supported directly".to_owned(),
-                ));
+                let copy = self.create_document(node.in_html_document)?;
+                let mode = if id == self.root { self.mode } else { self.parsed_document_mode(id) };
+                self.parsed_documents.insert(copy, (self.document_url(id)?.to_owned(), mode));
+                copy
             }
             NodeKind::Fragment => self.create_fragment()?,
             NodeKind::Element => {
@@ -2489,7 +2490,7 @@ impl DocumentTree {
                 self.create_doctype(&dt.name, &dt.public_id, &dt.system_id)?
             }
         };
-        if let Some(&doc) = self.secondary_owners.get(&id) {
+        if node.kind != NodeKind::Document && let Some(&doc) = self.secondary_owners.get(&id) {
             self.set_node_document(cloned_id, doc)?;
         }
         if let Some(units) = self.unpaired_data.get(&id) {

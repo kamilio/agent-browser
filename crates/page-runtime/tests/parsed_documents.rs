@@ -867,3 +867,32 @@ fn pointer_moves_reach_a_nested_frame_window_once() {
         if (moves !== 1) throw Error('nested pointer listener fired ' + moves + ' times');
     "#, "frame-pointer.js", timeout).unwrap();
 }
+
+#[test]
+fn cloned_documents_keep_metadata_and_own_their_descendants() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 1 << 20, source_bytes: 1 << 20 },
+        "<base href='nested/'><x-count></x-count>",
+        "https://example.org/page",
+        None,
+    ).unwrap();
+    page.evaluate(r#"
+        let calls = 0;
+        customElements.define('x-count', class extends HTMLElement { constructor() { super(); calls++; } });
+        const deep = document.cloneNode(true), shallow = document.cloneNode(false);
+        if (deep.defaultView !== null || deep.ownerDocument !== null || deep.URL !== document.URL ||
+            deep.compatMode !== document.compatMode || deep.contentType !== document.contentType ||
+            deep.characterSet !== document.characterSet || deep.querySelector('x-count').ownerDocument !== deep ||
+            calls !== 1 || shallow.firstChild) throw Error('detached clone metadata or ownership');
+        const iframe = document.createElement('iframe');
+        iframe.srcdoc = '<base href="child/">';
+        document.body.append(iframe);
+        const child = iframe.contentDocument;
+        if (child.querySelector('base').href !== 'https://example.org/nested/child/' ||
+            child.cloneNode(true).querySelector('base').href !== child.baseURI)
+            throw Error('relative base did not inherit the creator URL');
+        document.querySelector('base').remove();
+        if (deep.baseURI !== 'https://example.org/nested/' || shallow.baseURI !== deep.baseURI ||
+            shallow.cloneNode(true).baseURI !== shallow.baseURI) throw Error('clone base URL changed');
+    "#, "clone.js", Duration::from_secs(2)).unwrap();
+}

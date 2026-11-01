@@ -879,7 +879,7 @@
         get nextSibling() { return wrapNode(host.navOne(this[ID], 'nextSibling')); }
         get childNodes() { return host.navList(this[ID], 'childNodes').map(wrapNode); }
         get isConnected() { return host.isConnected(this[ID]); }
-        get baseURI() { return host.nodeBaseURI(this[ID]); }
+        get baseURI() { return host.nodeBaseURI(this[ID], false); }
         get ownerDocument() {
             return wrapNode(host.navOne(this[ID], 'ownerDocument'));
         }
@@ -974,7 +974,16 @@
             return oldChild;
         }
         cloneNode(deep = false) {
-            const copy = wrapNode(host.cloneNode(this[ID], Boolean(deep)));
+            const id = host.cloneNode(this[ID], Boolean(deep));
+            if (this === docObj || (hasSecondaryDocuments && secondaryTypes.has(this))) {
+                const type = this === docObj ? 'text/html' : secondaryTypes.get(this);
+                const proto = this instanceof XMLDocument ? XMLDocument.prototype : Document.prototype;
+                const copy = initDocument(Object.create(proto), type, id);
+                const encoding = this === docObj ? (mainEncoding ??= host.docStr('encoding')) : responseEncodings.get(this);
+                if (encoding) responseEncodings.set(copy, encoding);
+                return copy;
+            }
+            const copy = wrapNode(id);
             if (customSelector) upgradeSubtree(copy);
             return copy;
         }
@@ -2483,7 +2492,7 @@
         _parsedHrefUrl() {
             const raw = this.getAttribute('href') ?? this.getAttribute('src') ?? '';
             try {
-                return new URL(raw, this.localName === 'base' ? this.ownerDocument.URL : this.baseURI);
+                return new URL(raw, this.localName === 'base' ? host.nodeBaseURI(this[ID], true) : this.baseURI);
             } catch (_) {
                 return null;
             }
@@ -2523,7 +2532,7 @@
         }
         get href() {
             const attr = this.getAttribute('href');
-            if (attr === null) return this.localName === 'base' ? this.ownerDocument.URL : '';
+            if (attr === null) return this.localName === 'base' ? host.nodeBaseURI(this[ID], true) : '';
             if (this.localName === 'link' || this.localName === 'base') {
                 const u = this._parsedHrefUrl();
                 if (u) return u.href;
@@ -4439,7 +4448,7 @@
     const hyperlinkCache = new WeakMap();
     function hyperlink(element) {
         const raw = host.attrNS('get', element[ID], null, 'href', '') ?? null;
-        const base = host.nodeBaseURI(element[ID]);
+        const base = host.nodeBaseURI(element[ID], false);
         let link = hyperlinkCache.get(element);
         if (!link || link.raw !== raw || link.base !== base) {
             link = {raw, base, url: raw === null ? null : host.parseURL(raw, base)};
