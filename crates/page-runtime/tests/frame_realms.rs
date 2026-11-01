@@ -1045,3 +1045,84 @@ fn animation_frame_handles_belong_to_the_window_and_skip_detached_documents() {
     page.advance_timers(Duration::from_millis(16), TIMEOUT).unwrap();
     assert_eq!(page.evaluate_to_string("seen.join()", "seen.js", TIMEOUT).unwrap(), "top,a");
 }
+
+#[test]
+fn frame_parser_runs_fetched_classics_at_the_script_checkpoint() {
+    let mut page = page("<body></body>");
+    page.register_virtual_response_with_headers("/child/first.js", 302,
+        vec![("Location".into(), "final.js".into())], "").unwrap();
+    page.register_virtual_response_with_headers("/child/final.js", 200,
+        vec![("Content-Type".into(), "text/javascript".into())], r#"
+        const fromExternal = 42;
+        parent.trace.push(document.currentScript.id, document.querySelector('#later') === null);
+        throw Error('in child');
+    "#).unwrap();
+    let actual = page.evaluate_to_string(r#"
+        let trace = [];
+        const f = document.createElement('iframe');
+        f.srcdoc = `<base href="/child/">
+        <script>
+        window.onerror = (message, url) => parent.trace.push(url.endsWith('/child/final.js'));
+        for (const type of ['load','error']) document.addEventListener(type,e=>{
+            if(e.target.localName==='script') parent.trace.push(type+':'+e.target.id+':'+e.isTrusted);
+        },true);
+        </script>
+        <script id=one src="first.js"></script><p id=later>later</p>
+        <script id=two src=""></script>
+        <script>parent.trace.push(fromExternal, document.querySelector('#later').textContent)</script>`;
+        window.trace = trace;
+        document.body.append(f);
+        trace.join(',')
+    "#, "parser.js", TIMEOUT).unwrap();
+    assert_eq!(actual, "one,true,true,load:one:true,error:two:true,42,later");
+}
+
+#[test]
+fn frame_scripts_check_child_policy_on_redirects_and_keep_the_creator_origin() {
+    let mut page = page("<body></body>");
+    for (path, content) in [
+        ("/ok.js", "parent.result.push('self')"),
+        ("https://cdn.test/ok.js", "parent.result.push('cross-origin')"),
+    ] {
+        page.register_virtual_response_with_headers(path, 200,
+            vec![("Content-Type".into(), "text/javascript".into())], content).unwrap();
+    }
+    page.register_virtual_response_with_headers("/redirect.js", 302,
+        vec![("Location".into(), "https://cdn.test/ok.js".into())], "").unwrap();
+    let actual = page.evaluate_to_string(r#"
+        window.result = [];
+        for (const markup of [
+            '<meta http-equiv="Content-Security-Policy" content="script-src \'self\'"><base href="https://cdn.test/"><script src="ok.js"></script><script src="https://frames.test/redirect.js"></script><script src="https://frames.test/ok.js"></script>',
+            '<meta http-equiv="Content-Security-Policy" content="base-uri \'none\'; script-src \'nonce-good\'"><base href="https://cdn.test/"><script src="ok.js"></script><script nonce="good" src="ok.js"></script>',
+        ]) {
+            const f = document.createElement('iframe'); f.srcdoc = markup; document.body.append(f);
+        }
+        result.join(',')
+    "#, "policies.js", TIMEOUT).unwrap();
+    assert_eq!(actual, "self,self");
+}
+
+#[test]
+fn frame_classic_scripts_distinguish_fetch_errors_from_muted_script_errors() {
+    let mut page = page("<body></body>");
+    page.register_virtual_response_with_headers("https://cdn.test/throws.js", 200,
+        vec![("Content-Type".into(), "text/javascript".into())], "throw Error('private')").unwrap();
+    page.register_virtual_response_with_headers("/image", 200,
+        vec![("Content-Type".into(), "image/png".into()), ("X-Content-Type-Options".into(),"nosniff".into())],
+        "parent.trace.push('wrong MIME')").unwrap();
+    let trace = page.evaluate_to_string(r#"
+        window.trace = [];
+        const f = document.createElement('iframe'); f.srcdoc = `
+        <script>
+            window.onerror = (msg, url, line, col, err) => parent.trace.push([msg,url,line,col,err===null].join('|'));
+            for(const type of ['load','error']) document.addEventListener(type, e=>{
+                if(e.target.localName==='script') parent.trace.push(type+':'+e.target.id);
+            },true);
+        </script>
+        <script id=image src="/image"></script>
+        <script id=cors crossorigin src="https://cdn.test/throws.js"></script>
+        <script id=opaque src="https://cdn.test/throws.js"></script>`;
+        document.body.append(f); trace.join(',')
+    "#, "muted.js", TIMEOUT).unwrap();
+    assert_eq!(trace, "error:image,error:cors,Script error.||0|0|true,load:opaque");
+}

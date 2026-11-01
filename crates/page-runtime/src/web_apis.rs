@@ -5871,7 +5871,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         host.streamFrames.set(frameDoc, streamFrame);
         commit(state);
         try {
-            if (parser.run && iframeEl._frameState === state) parser.run(frameWin);
+            if (parser.run && iframeEl._frameState === state) parser.run(frameWin, host.fireFrameScript);
         } finally {
             streamFrame.parsing = false;
         }

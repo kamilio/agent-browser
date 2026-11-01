@@ -644,6 +644,21 @@ impl DomState {
         self.about_base_urls.get(&doc).map_or(url, String::as_str)
     }
 
+    // about:blank and srcdoc inherit the creator's origin, even when a base
+    // element resolves relative URLs onto another origin.
+    fn script_client_url(&self, mut doc: NodeId) -> Result<&str, DomError> {
+        loop {
+            let url = self.tree.document_url(doc)?;
+            if matches!(url.split(['?', '#']).next(), Some("about:blank" | "about:srcdoc"))
+                && let Some(&(owner, _)) = self.frame_containers.get(&doc)
+            {
+                doc = owner;
+            } else {
+                return Ok(url);
+            }
+        }
+    }
+
     fn base_for_document(&self, doc: NodeId) -> Result<std::borrow::Cow<'_, str>, DomError> {
         let url = self.tree.document_url(doc)?;
         let fallback = self.fallback_base(doc, url);
@@ -653,7 +668,8 @@ impl DomState {
         Ok(ada_url::Url::parse(href, Some(fallback)).ok()
             .filter(|base| {
                 !matches!(base.protocol(), "data:" | "javascript:")
-                    && self.csp.allows_base_url(url, base.href())
+                    && self.script_policy(doc).is_none_or(|policy| self.script_client_url(doc)
+                        .is_ok_and(|client| policy.allows_base_url(client, base.href())))
             })
             .map_or_else(|| fallback.into(), |base| base.href().to_owned().into()))
     }
@@ -1967,7 +1983,7 @@ fn parse_frame<'js>(
     let filename = std::ffi::CString::new(url)?;
     let run = Function::new(
         ctx.clone(),
-        rquickjs::function::MutFn::new(move |ctx: Ctx<'js>, win: Object<'js>| {
+        rquickjs::function::MutFn::new(move |ctx: Ctx<'js>, win: Object<'js>, fire_script: Function<'js>| {
             use rquickjs::qjs;
             let mut dom = state.borrow_mut();
             while let Some(id) = parser
@@ -1993,40 +2009,67 @@ fn parse_frame<'js>(
                     continue;
                 }
                 if !dom.tree.contains(doc, id)
-                    || node.script_src().is_some()
                     || crate::script_kind(node) != Some(crate::ScriptKind::Classic)
                     || crate::skip_classic_script(node)
                 {
                     continue;
                 }
-                let code = dom
-                    .tree
-                    .child_text_content(id)
-                    .map_err(|e| throw_dom_err(&ctx, e))?;
-                if !code.is_empty() && code.len() <= source_limit {
+                let external = node.script_src().is_some();
+                let loaded;
+                let (code, filename, options, muted) = if let Some(src) = node.script_src() {
+                    // Async and deferred scripts do not execute at parser checkpoints.
+                    if node.is_html_element() && (node.has_attribute("async") || node.has_attribute("defer")) {
+                        continue;
+                    }
+                    let base = dom.base_for_document(doc).map_err(|e| throw_dom_err(&ctx, e))?;
+                    let resolved = (!src.is_empty()).then(|| ada_url::Url::parse(src, Some(&base)).ok()).flatten();
+                    let client = dom.script_client_url(doc).map_err(|e| throw_dom_err(&ctx, e))?;
+                    let fetched = ParsedUrl::parse(client).ok().zip(resolved).and_then(|(client, url)| {
+                        dom.fetch_registered_classic(id, client, url.href().to_owned(), source_limit,
+                            std::time::Duration::from_millis(900)).ok()
+                    });
+                    let Some(script) = fetched else {
+                        drop(dom);
+                        fire_script.call::<_, ()>((win.clone(), id.0, "error"))?;
+                        dom = state.borrow_mut();
+                        if !dom.active_event_target(EventTargetId::Node(doc)) { break; }
+                        continue;
+                    };
+                    loaded = std::ffi::CString::new(script.url)?;
+                    (script.code, &loaded, Some(script.fetch_options), script.muted)
+                } else {
+                    let code = dom.tree.child_text_content(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                    if code.is_empty() || code.len() > source_limit { continue; }
                     if dom.frame_policies.contains_key(&doc) {
-                        let nonce =
-                            inserted_scripts::script_attribute(node, "nonce").map(str::to_owned);
-                        if !dom
-                            .check_inline_script(doc, id, nonce.as_deref(), &code)
-                            .map_err(|e| throw_dom_err(&ctx, e))?
-                        {
-                            continue;
-                        }
+                        let nonce = inserted_scripts::script_attribute(node, "nonce").map(str::to_owned);
+                        if !dom.check_inline_script(doc, id, nonce.as_deref(), &code)
+                            .map_err(|e| throw_dom_err(&ctx, e))? { continue; }
                     }
-                    let child = frame_context(&ctx, &win, doc)?;
-                    dom.frame_script_stack.push((doc, id));
-                    drop(dom);
-                    if eval_classic(&child, code.into_bytes(), &filename).is_err() {
-                        // A throwing parser script does not skip its successors.
-                        child.catch();
-                    }
-                    dom = state.borrow_mut();
-                    dom.frame_script_stack.pop();
-                    if !dom.active_event_target(EventTargetId::Node(doc)) {
-                        break;
-                    }
+                    (code, &filename, None, false)
+                };
+                let child = frame_context(&ctx, &win, doc)?;
+                dom.frame_script_stack.push((doc, id));
+                drop(dom);
+                let result = compile_with_fetch_options(&child, options.as_ref(), || {
+                    eval_classic(&child, code.into_bytes(), filename)
+                });
+                state.borrow_mut().frame_script_stack.pop();
+                if let Err(err) = result {
+                    if !matches!(err, JsError::Exception) { return Err(err); }
+                    let location = if muted { None } else {
+                        state.borrow().error_location(&child, qjs::JS_EXCEPTION)?
+                    };
+                    let thrown = child.catch();
+                    let value = if muted { rquickjs::Value::new_null(ctx.clone()) } else { thrown };
+                    ctx.globals().get::<_, Function>("__agentBrowserReportError")?.call::<_, ()>((
+                        value, location, muted, win.clone(),
+                    ))?;
                 }
+                if external && state.borrow().active_event_target(EventTargetId::Node(doc)) {
+                    fire_script.call::<_, ()>((win.clone(), id.0, "load"))?;
+                }
+                dom = state.borrow_mut();
+                if !dom.active_event_target(EventTargetId::Node(doc)) { break; }
             }
             Ok(())
         }),

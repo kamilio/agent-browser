@@ -5343,6 +5343,11 @@
         dispatchJsListeners(win, event, st, listeners, list);
     }
     host.fireChildLoad = fireChildLoad;
+    host.fireFrameScript = (win, id, type) => {
+        const event = new (host.frameEvents(frameForWindow(win)).Event)(type);
+        event[EV_STATE].isTrusted = true;
+        dispatchOnTarget(id, event);
+    };
     host.fireFrameLoad = frame => {
         // load does not bubble. Without a capture listener, only the element can observe it.
         if (!capturesLoad && !bubbleTargets.has(frame) && !handlerValues.get('onload').get(frame) &&

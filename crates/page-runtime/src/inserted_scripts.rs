@@ -42,6 +42,7 @@ struct ScriptRequest {
     module: bool,
     url: String,
     document: ParsedUrl,
+    document_id: NodeId,
     origin: String,
     cors: Option<FetchCredentials>,
     nonce: Option<String>,
@@ -84,6 +85,7 @@ impl DomState {
         let request = ScriptRequest {
             module: true,
             url: href.to_owned(),
+            document_id: self.tree.root(),
             origin: document.origin(),
             document,
             cors: Some(credentials),
@@ -112,7 +114,7 @@ impl DomState {
             .tree
             .get(id)
             .map_err(|e| NetError::InvalidUrl(e.to_string()))?;
-        let request = ScriptRequest::for_element(node, document, url, false);
+        let request = ScriptRequest::for_element(node, self.tree.node_document(id), document, url, false);
         self.fetch_script_sync(request, limit, timeout, false)
     }
 
@@ -194,6 +196,7 @@ impl DomState {
         let ordered = !node.force_async && attr("async").is_none();
         let mut script = ScriptRequest::for_element(
             node,
+            self.tree.node_document(id),
             document,
             url.as_ref()
                 .map_or_else(String::new, |url| url.href().to_owned()),
@@ -278,6 +281,7 @@ impl DomState {
 impl ScriptRequest {
     fn for_element(
         node: &agent_browser_dom::DocumentNode,
+        document_id: NodeId,
         document: ParsedUrl,
         url: String,
         module: bool,
@@ -292,6 +296,7 @@ impl ScriptRequest {
         Self {
             module,
             url,
+            document_id,
             origin: document.origin(),
             document,
             cors: attr("crossorigin")
@@ -325,10 +330,8 @@ impl ScriptRequest {
         let Ok(url) = ParsedUrl::parse(&self.url) else {
             return None;
         };
-        if dom
-            .csp
-            .allows_script_url(&self.document, &url, self.nonce.as_deref())
-            .is_err()
+        if dom.script_policy(self.document_id).is_some_and(|policy|
+            policy.allows_script_url(&self.document, &url, self.nonce.as_deref()).is_err())
         {
             return None;
         }
