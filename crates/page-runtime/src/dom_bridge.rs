@@ -269,6 +269,7 @@ pub struct DomState {
     source_url: String,
     cross_origin_redirects: std::collections::HashSet<String>,
     pub(crate) unstarted_scripts: HashSet<NodeId>,
+    upgrade_tags: HashSet<String>,
     pub(crate) pending_scripts: Vec<inserted_scripts::PendingScript>,
     pub(crate) load_waiting_for_scripts: bool,
     pub(crate) current_script: Option<NodeId>,
@@ -461,6 +462,7 @@ impl DomState {
             source_url: initial_url.clone(),
             cross_origin_redirects: Default::default(),
             unstarted_scripts: HashSet::new(),
+            upgrade_tags: HashSet::new(),
             pending_scripts: Vec::new(),
             load_waiting_for_scripts: false,
             current_script: None,
@@ -1667,17 +1669,28 @@ fn child_mutation_work(
     pid: NodeId,
     cid: NodeId,
     removing: bool,
-) -> Result<(Vec<u64>, Vec<u64>), DomError> {
+) -> Result<[Vec<u64>; 3], DomError> {
+    let mut upgrades = Vec::new();
     let mut scripts = Vec::new();
     let mut frames = Vec::new();
     let node = dom.tree.get(cid)?;
     let pending_scripts = !removing && !dom.unstarted_scripts.is_empty();
-    if (pending_scripts || node.tag_name == "iframe" || !node.children.is_empty())
+    let pending_upgrades = !removing && !dom.upgrade_tags.is_empty() && dom.tree.custom_element_count() != 0;
+    let can_upgrade = |n: &agent_browser_dom::DocumentNode| {
+        pending_upgrades && !dom.tree.is_defined(n.id) && dom.upgrade_tags.contains(&n.tag_name)
+    };
+    if (pending_scripts
+        || can_upgrade(node)
+        || node.tag_name == "iframe"
+        || !node.children.is_empty())
         && (removing || dom.tree.contains(dom.tree.node_document(pid), pid))
     {
         let mut stack = Vec::new();
         let mut next = Some(node);
         while let Some(node) = next {
+            if can_upgrade(node) {
+                upgrades.push(node.id.0);
+            }
             if node.tag_name == "iframe" && node.is_html_element() {
                 frames.push(node.id.0);
             } else if pending_scripts && dom.unstarted_scripts.contains(&node.id) {
@@ -1690,7 +1703,7 @@ fn child_mutation_work(
             scripts.push(pid.0);
         }
     }
-    Ok((scripts, frames))
+    Ok([scripts, frames, upgrades])
 }
 
 fn frame_context<'js>(ctx: &Ctx<'js>, win: &Object<'js>, doc: NodeId) -> JsResult<Ctx<'js>> {
@@ -1951,8 +1964,23 @@ pub fn install_dom_bindings<'js>(
         Ok(rquickjs::Value::from_raw(ctx, value))
     })?)?;
     let st = state.clone();
-    host.set("registerFormControl", Function::new(ctx.clone(), move |id: u64| {
-        st.borrow_mut().tree.register_form_control(NodeId(id));
+    host.set("validCustomName", Function::new(ctx.clone(), |name: String| {
+        agent_browser_dom::tree::valid_custom_element_name(&name)
+    })?)?;
+    host.set("registerUpgradeTag", Function::new(ctx.clone(), move |tag: String| {
+        st.borrow_mut().upgrade_tags.insert(tag);
+    })?)?;
+    let st = state.clone();
+    host.set("setIsValue", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, name: rquickjs::String<'js>| {
+        st.borrow_mut().tree.initialize_is_value(NodeId(id), string_units(&ctx, &name)?).map_err(|e| throw_dom_err(&ctx, e))
+    })?)?;
+    let st = state.clone();
+    host.set("isValue", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64| {
+        st.borrow().tree.is_value(NodeId(id)).map(|v| js_utf16(ctx, v)).transpose()
+    })?)?;
+    let st = state.clone();
+    host.set("finishCustomElement", Function::new(ctx.clone(), move |id: u64, form: bool| {
+        st.borrow_mut().tree.finish_custom_element(NodeId(id), form);
     })?)?;
     let st = state.clone();
     host.set("handlerEnvironment", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64| {
@@ -2843,7 +2871,7 @@ pub fn install_dom_bindings<'js>(
                     let cid = NodeId(child as u64);
                     // Fragment insertion empties the fragment. Collect the post-insertion
                     // work before moving it; run it only after the mutation succeeds.
-                    let (scripts, frames) = child_mutation_work(&dom, pid, cid, op == "removeChild")
+                    let [scripts, frames, upgrades] = child_mutation_work(&dom, pid, cid, matches!(op, "removeChild" | "removeSelf"))
                         .map_err(|e| throw_dom_err(&ctx, e))?;
                     match op {
                         "append" => dom.tree.append(pid, cid),
@@ -2880,7 +2908,7 @@ pub fn install_dom_bindings<'js>(
                         _ => unreachable!(),
                     }
                     .map_err(|e| throw_dom_err(&ctx, e))?;
-                    Ok((!scripts.is_empty() || !frames.is_empty()).then_some(rquickjs::convert::List((scripts, frames))))
+                    Ok((!scripts.is_empty() || !frames.is_empty() || !upgrades.is_empty()).then_some(rquickjs::convert::List((scripts, frames, upgrades))))
                 },
             )?,
         )?;
@@ -2902,14 +2930,14 @@ pub fn install_dom_bindings<'js>(
                 {
                     return Ok(None);
                 }
-                let (scripts, frames) = match child {
+                let [scripts, frames, upgrades] = match child {
                     Some(id) => child_mutation_work(&dom, parent, id, false)
                         .map_err(|e| throw_dom_err(&ctx, e))?,
                     None => Default::default(),
                 };
                 let mut detached = Vec::new();
                 for &old in dom.tree.children_of(parent).map_err(|e| throw_dom_err(&ctx, e))? {
-                    let (_, old_frames) = child_mutation_work(&dom, parent, old, true)
+                    let [_, old_frames, _] = child_mutation_work(&dom, parent, old, true)
                         .map_err(|e| throw_dom_err(&ctx, e))?;
                     detached.extend(old_frames);
                 }
@@ -2917,8 +2945,8 @@ pub fn install_dom_bindings<'js>(
                     .replace_children(parent, child)
                     .map_err(|e| throw_dom_err(&ctx, e))?;
                 Ok::<_, JsError>(
-                    (!scripts.is_empty() || !frames.is_empty() || !detached.is_empty())
-                        .then_some(rquickjs::convert::List((scripts, frames, detached))),
+                    (!scripts.is_empty() || !frames.is_empty() || !detached.is_empty() || !upgrades.is_empty())
+                        .then_some(rquickjs::convert::List((scripts, frames, upgrades, detached))),
                 )
             })?,
         )?;
@@ -3876,6 +3904,7 @@ pub fn install_dom_bindings<'js>(
                         }
                         Err(err) => return Err(err.into()),
                     };
+                    let before = dom.tree.custom_element_count();
                     match op.as_str() {
                         "setText" => dom.tree.set_text_content(nid, markup),
                         "setInnerHTML" => set_inner_html(&mut dom.tree, nid, markup),
@@ -3887,10 +3916,7 @@ pub fn install_dom_bindings<'js>(
                         _ => return Err(Exception::throw_type(&ctx, "Unknown setContent op")),
                     }
                     .map_err(|e| throw_dom_err(&ctx, e))?;
-                    let custom = detail.as_bool() == Some(true) && markup.split('<').skip(1).any(|part| {
-                        part.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-                            && part.bytes().take_while(|b| !b.is_ascii_whitespace() && !matches!(b, b'/' | b'>')).any(|b| b == b'-')
-                    });
+                    let custom = before != dom.tree.custom_element_count();
                     Ok(u8::from(op == "setText" && dom.unstarted_scripts.contains(&nid))
                         | (u8::from(old_elements) << 1) | (u8::from(custom) << 2))
                 },
@@ -5869,6 +5895,9 @@ fn copy_node_between_trees(
                 node.prefixed_name.as_deref(),
                 node.tag_name.clone(),
             )?;
+            if let Some(name) = src.is_value(src_id) {
+                dst.initialize_is_value(el, name.to_vec())?;
+            }
             dst.copy_attributes_from(el, src, src_id)?;
             el
         }

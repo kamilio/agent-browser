@@ -1252,7 +1252,7 @@ fn matches_simple(
             "open" | "modal" | "popover-open" => {
                 node.is_html_element() && node.has_attribute("open")
             }
-            "defined" => !node.tag_name.contains('-'),
+            "defined" => tree.is_defined(element),
             "valid" | "invalid" => {
                 tree.will_validate(element)
                     && crate::evaluate_full_control_validity(

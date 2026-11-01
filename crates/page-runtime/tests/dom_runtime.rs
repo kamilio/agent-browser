@@ -84,6 +84,44 @@ fn custom_control_constructors_use_the_inserted_nodes_and_destination_document()
 }
 
 #[test]
+fn customized_builtins_keep_creation_identity_across_attribute_edits_and_moves() {
+    let mut page =
+        PageRuntime::from_html(default_limits(), "<main></main>", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const main = document.querySelector('main');
+        const inert = document.implementation.createHTMLDocument('');
+        const holder = inert.createElement('section');
+        holder.innerHTML = '<p is="late-kind"></p><p></p>';
+        const candidate = holder.firstChild, ordinary = holder.lastChild;
+        candidate.removeAttribute('is');
+        ordinary.setAttribute('is','late-kind');
+        const singleton = document.createDocumentFragment(), copy = document.importNode(holder,true);
+        singleton.append(copy);
+        const log = [];
+        class Kind extends HTMLParagraphElement {
+            constructor() { super(); log.push(this); }
+        }
+        customElements.define('late-kind',Kind,{extends:'p'});
+        main.replaceChildren(singleton);
+        if (log.length !== 1 || log[0] !== copy.firstChild || !copy.firstChild.matches(':defined') ||
+            copy.lastChild instanceof Kind || candidate instanceof Kind) throw Error('immutable creation name');
+        document.adoptNode(holder);
+        main.appendChild(holder);
+        if (log.length !== 2 || log[1] !== candidate || ordinary instanceof Kind) throw Error('adopted subtree');
+        const changed = document.createElement('p',{is:'\ud800"&'});
+        if (changed.cloneNode().outerHTML !== '<p is="\ud800&quot;&amp;"></p>') throw Error('DOMString identity');
+        class Auto extends HTMLElement {}
+        customElements.define('x-auto', Auto);
+        if (document.createElement('x-auto', {is:'late-kind'}).outerHTML !== '<x-auto></x-auto>')
+            throw Error('autonomous definition takes precedence');
+        const direct = Reflect.construct(HTMLParagraphElement, [], Kind);
+        if (!(direct instanceof Kind) || direct.localName !== 'p') throw Error('active interface');
+        try { Reflect.construct(HTMLElement, [], Kind); throw Error('wrong interface accepted'); }
+        catch(e) { if (!(e instanceof TypeError)) throw e; }
+    "#).unwrap();
+}
+
+#[test]
 fn page_array_setters_cannot_intercept_event_paths_or_listener_snapshots() {
     let mut page =
         PageRuntime::from_html(default_limits(), "<button></button>", "about:blank", None).unwrap();

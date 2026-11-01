@@ -1131,8 +1131,12 @@ fn build_tree(
                         if is_fragment {
                             continue;
                         }
+                        let new_element = html_id.is_none();
                         let html = ensure_html(tree, &mut html_id, &mut stack, html_tag_idx)?;
                         for (k, v) in attributes {
+                            if new_element && k == "is" {
+                                tree.initialize_is_value(html, v.encode_utf16().collect())?;
+                            }
                             if !tree.has_attribute(html, &k)? {
                                 tree.set_parser_attribute(html, None, &k, &v)?;
                             }
@@ -1140,6 +1144,7 @@ fn build_tree(
                         continue;
                     }
                     if name == "head" && body_id.is_none() {
+                        let new_element = head_id.is_none();
                         let head = ensure_head(
                             tree,
                             &mut html_id,
@@ -1148,6 +1153,9 @@ fn build_tree(
                             html_tag_idx,
                         )?;
                         for (k, v) in attributes {
+                            if new_element && k == "is" {
+                                tree.initialize_is_value(head, v.encode_utf16().collect())?;
+                            }
                             if !tree.has_attribute(head, &k)? {
                                 tree.set_parser_attribute(head, None, &k, &v)?;
                             }
@@ -1163,6 +1171,7 @@ fn build_tree(
                     }
                     if name == "body" {
                         frameset_ok = false;
+                        let new_element = body_id.is_none();
                         let body = ensure_body(
                             tree,
                             &mut html_id,
@@ -1173,6 +1182,9 @@ fn build_tree(
                             body_tag_idx,
                         )?;
                         for (k, v) in attributes {
+                            if new_element && k == "is" {
+                                tree.initialize_is_value(body, v.encode_utf16().collect())?;
+                            }
                             if !tree.has_attribute(body, &k)? {
                                 tree.set_parser_attribute(body, None, &k, &v)?;
                             }
@@ -1583,6 +1595,9 @@ fn build_tree(
                     tree.script_starts.push((el_id, (line, column)));
                 }
                 if is_input {
+                    if let Some((_, value)) = attributes.iter().find(|(k, _)| k == "is") {
+                        tree.initialize_is_value(el_id, value.encode_utf16().collect())?;
+                    }
                     tree.initialize_parsed_input(el_id, attributes)?;
                 } else {
                     for (attr_k, attr_v) in attributes {
@@ -1599,6 +1614,9 @@ fn build_tree(
                             crate::foreign_attribute_namespace(final_k)
                                 .map(|attr| attr.namespace_uri)
                         };
+                        if element_ns == ParserNamespace::Html && final_k == "is" {
+                            tree.initialize_is_value(el_id, attr_v.encode_utf16().collect())?;
+                        }
                         tree.set_parser_attribute(el_id, namespace, final_k, &attr_v)?;
                     }
                 }
@@ -1824,6 +1842,9 @@ fn append_frameset_element(
 ) -> Result<NodeId, DomError> {
     let id = tree.create_element_from_parts(Some(HTML_NAMESPACE), None, name)?;
     for (name, value) in attributes {
+        if name == "is" {
+            tree.initialize_is_value(id, value.encode_utf16().collect())?;
+        }
         tree.set_parser_attribute(id, None, &name, &value)?;
     }
     tree.append(parent, id)?;
@@ -2425,6 +2446,13 @@ pub fn serialize_html_dom_string(
                                 _ => node.qualified_name(),
                             };
                             out.wrapped("<", tag, "")?;
+                            if let Some(value) = tree.is_value(id)
+                                && node.attribute_index_ns(None, "is").is_none()
+                            {
+                                out.append(" is=\"")?;
+                                out.wide_data(value, false, true)?;
+                                out.append("\"")?;
+                            }
                             for (index, (name, val)) in node.attributes.iter().enumerate() {
                                 out.append(" ")?;
                                 let prefix = match node.attribute_namespace(index) {

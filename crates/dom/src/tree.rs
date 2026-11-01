@@ -144,6 +144,34 @@ fn reflected_input_default(ty: &str) -> Option<&'static str> {
     }
 }
 
+/// An HTML custom element name is a local name starting with an ASCII lowercase
+/// letter, containing a hyphen and no uppercase ASCII, excluding reserved names.
+pub fn valid_custom_element_name(name: &str) -> bool {
+    name.as_bytes().contains(&b'-')
+        && name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+        && !name.bytes().any(|b| {
+            b.is_ascii_uppercase()
+                || matches!(b, 0 | b'\t' | b'\n' | b'\x0c' | b'\r' | b' ' | b'/' | b'>')
+        })
+        && !matches!(
+            name,
+            "annotation-xml"
+                | "color-profile"
+                | "font-face"
+                | "font-face-src"
+                | "font-face-uri"
+                | "font-face-format"
+                | "font-face-name"
+                | "missing-glyph"
+        )
+}
+
+#[derive(Clone, Debug, Default)]
+struct CustomElement {
+    is_value: Option<Vec<u16>>,
+    defined: bool,
+}
+
 impl DocumentNode {
     pub fn checkedness(&self) -> bool {
         self.control
@@ -438,6 +466,7 @@ pub struct DocumentTree {
     // Only checked or required radios can change another control or its validity.
     active_radios: BTreeSet<NodeId>,
     custom_controls: HashSet<NodeId>,
+    custom_elements: HashMap<NodeId, CustomElement>,
     pub(crate) parser_form_owners: HashMap<NodeId, NodeId>,
     // Shadow children have a native parent edge to their host but their own form tree.
     shadow_edges: HashMap<NodeId, NodeId>,
@@ -537,6 +566,7 @@ impl DocumentTree {
             root: root_id,
             active_radios: Default::default(),
             custom_controls: Default::default(),
+            custom_elements: Default::default(),
             parser_form_owners: Default::default(),
             shadow_edges: Default::default(),
             secondary_owners: BTreeMap::new(),
@@ -670,6 +700,7 @@ impl DocumentTree {
         self.iterators.clear();
         self.active_radios.clear();
         self.custom_controls.clear();
+        self.custom_elements.clear();
         self.parser_form_owners.clear();
         self.shadow_edges.clear();
         self.secondary_owners.clear();
@@ -980,6 +1011,7 @@ impl DocumentTree {
         }
         self.active_radios.append(&mut parsed.active_radios);
         self.custom_controls.extend(parsed.custom_controls);
+        self.custom_elements.extend(parsed.custom_elements);
         if self.parser_form_owners.is_empty() {
             self.parser_form_owners = parsed.parser_form_owners;
         } else {
@@ -1067,6 +1099,42 @@ impl DocumentTree {
         self.create_element_from_parts(namespace, None, local.to_owned())
     }
 
+    /// Creation-time custom element name, independent of the mutable is attribute.
+    pub fn is_value(&self, id: NodeId) -> Option<&[u16]> {
+        self.custom_elements.get(&id)?.is_value.as_deref()
+    }
+
+    pub fn custom_element_count(&self) -> usize {
+        self.custom_elements.len()
+    }
+
+    pub fn is_defined(&self, id: NodeId) -> bool {
+        self.custom_elements.get(&id).is_none_or(|el| el.defined)
+    }
+
+    pub fn finish_custom_element(&mut self, id: NodeId, form_associated: bool) {
+        if let Some(el) = self.custom_elements.get_mut(&id) {
+            el.defined = true;
+            self.revision += 1;
+            if form_associated {
+                self.register_form_control(id);
+            }
+        }
+    }
+
+    pub fn initialize_is_value(&mut self, id: NodeId, value: Vec<u16>) -> Result<(), DomError> {
+        if self.get(id)?.is_html_element() && self.is_value(id).is_none() {
+            if value.len() > self.limits.max_text_code_units - self.text_code_units {
+                return Err(DomError::ResourceLimit(
+                    "DOM text code unit limit exceeded".to_owned(),
+                ));
+            }
+            self.text_code_units += value.len();
+            self.custom_elements.entry(id).or_default().is_value = Some(value);
+        }
+        Ok(())
+    }
+
     pub fn create_element(&mut self, tag_name: impl Into<String>) -> Result<NodeId, DomError> {
         let mut name = tag_name.into();
         Self::validate_element_name(&name)?;
@@ -1137,6 +1205,7 @@ impl DocumentTree {
         prefixed_name: Option<&str>,
         local: String,
     ) -> Result<NodeId, DomError> {
+        let custom = namespace == Some(HTML_NAMESPACE) && valid_custom_element_name(&local);
         let id = self.allocate_node(
             NodeKind::Element,
             local,
@@ -1144,6 +1213,9 @@ impl DocumentTree {
             String::new(),
             None,
         )?;
+        if custom {
+            self.custom_elements.insert(id, CustomElement::default());
+        }
         if let Some(name) = prefixed_name {
             self.nodes.get_mut(&id).unwrap().prefixed_name = Some(name.into());
         }
@@ -2375,6 +2447,9 @@ impl DocumentTree {
                     node.prefixed_name.as_deref(),
                     node.tag_name.clone(),
                 )?;
+                if let Some(value) = self.is_value(id) {
+                    self.initialize_is_value(el, value.to_vec())?;
+                }
                 let saved = self.unpaired_attributes.get(&id).cloned();
                 self.copy_attribute_values(el, &node, saved.as_deref().unwrap_or_default())?;
                 self.nodes.get_mut(&el).unwrap().control = ControlState {
