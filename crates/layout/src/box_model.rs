@@ -45,6 +45,7 @@ pub struct LayoutTree {
     attribute_dependencies: std::collections::BTreeSet<String>,
     stylesheet: std::sync::Arc<crate::style::StylesheetIndex>,
     paint_order: Vec<NodeId>,
+    caption_heights: BTreeMap<NodeId, (f32, f32)>,
     untranslated_boxes: BTreeMap<NodeId, Rect>,
 }
 
@@ -86,6 +87,7 @@ impl LayoutTree {
         let intrinsic = measure_intrinsic_widths(tree, root, &styles);
         let mut boxes = BTreeMap::new();
         let mut paint_order = Vec::new();
+        let mut caption_heights = BTreeMap::new();
 
         layout_node(
             tree,
@@ -98,6 +100,7 @@ impl LayoutTree {
             &styles,
             &mut boxes,
             &mut paint_order,
+            &mut caption_heights,
         );
 
         for &node_id in &paint_order {
@@ -153,6 +156,7 @@ impl LayoutTree {
             boxes,
             paint_order,
             untranslated_boxes,
+            caption_heights,
             attribute_dependencies,
             stylesheet: std::sync::Arc::new(stylesheet),
         }
@@ -208,6 +212,15 @@ impl LayoutTree {
 
     pub fn rect_of(&self, node_id: NodeId) -> Rect {
         self.boxes.get(&node_id).copied().unwrap_or_default()
+    }
+
+    /// The table background and borders belong to the grid inside the caption margins.
+    pub fn grid_or_border_rect(&self, id: NodeId, mut rect: Rect) -> Rect {
+        if let Some(&(top, bottom)) = self.caption_heights.get(&id) {
+            rect.y += top;
+            rect.height -= top + bottom;
+        }
+        rect
     }
 
     /// CSSOM client metrics: padding-box dimensions and its inset from the
@@ -300,6 +313,10 @@ impl LayoutTree {
         } else {
             1.0
         };
+        for (top, bottom) in self.caption_heights.values_mut() {
+            *top *= f;
+            *bottom *= f;
+        }
         for (&node_id, rect) in self.boxes.iter_mut() {
             let tag = tree
                 .get(node_id)
@@ -467,6 +484,7 @@ fn layout_node(
     styles: &BTreeMap<NodeId, ComputedStyle>,
     boxes: &mut BTreeMap<NodeId, Rect>,
     paint_order: &mut Vec<NodeId>,
+    caption_heights: &mut BTreeMap<NodeId, (f32, f32)>,
 ) -> Rect {
     let Ok(node) = tree.get(node_id) else {
         return Rect::default();
@@ -488,6 +506,7 @@ fn layout_node(
                     styles,
                     boxes,
                     paint_order,
+                    caption_heights,
                 );
                 cursor_y = cursor_y.max(r.bottom());
                 max_w = max_w.max(r.width);
@@ -607,6 +626,23 @@ fn layout_node(
                 content_avail_w = content_avail_w.min(mw);
             }
 
+            let caption = |id: &NodeId| {
+                styles.get(id).filter(|s| {
+                    s.display == Display::TableCaption
+                        && !matches!(s.position, Position::Absolute | Position::Fixed)
+                })
+            };
+            let captioned_table = style.display == Display::Table
+                && node.children.iter().any(|child| caption(child).is_some());
+            if captioned_table {
+                let widths = intrinsic[&node_id];
+                content_avail_w = if explicit_w.is_some() {
+                    content_avail_w.max(widths.min)
+                } else {
+                    widths.shrink_to_fit(content_avail_w)
+                };
+            }
+
             let is_rtl = style
                 .properties
                 .get("direction")
@@ -653,8 +689,47 @@ fn layout_node(
                 _ => origin_y + style.margin.top,
             };
 
+            let layout_captions =
+                |bottom: bool,
+                 y: f32,
+                 boxes: &mut BTreeMap<NodeId, Rect>,
+                 paint_order: &mut Vec<NodeId>,
+                 caption_heights: &mut BTreeMap<NodeId, (f32, f32)>| {
+                    let mut height = 0.0;
+                    for &child in &node.children {
+                        let Some(cs) = caption(&child) else { continue };
+                        if cs
+                            .properties
+                            .get("caption-side")
+                            .is_some_and(|v| v.eq_ignore_ascii_case("bottom"))
+                            != bottom
+                        {
+                            continue;
+                        }
+                        let r = layout_node(
+                            tree,
+                            child,
+                            box_x,
+                            y + height,
+                            content_avail_w,
+                            None,
+                            intrinsic,
+                            styles,
+                            boxes,
+                            paint_order,
+                            caption_heights,
+                        );
+                        height += r.height + cs.margin.vertical();
+                    }
+                    height
+                };
+            let top_captions = if captioned_table {
+                layout_captions(false, box_y, boxes, paint_order, caption_heights)
+            } else {
+                0.0
+            };
             let inner_x = box_x + style.padding.left + style.border.left;
-            let inner_y = box_y + style.padding.top + style.border.top;
+            let inner_y = box_y + top_captions + style.padding.top + style.border.top;
             let inner_avail_w =
                 (content_avail_w - style.padding.horizontal() - style.border.horizontal()).max(0.0);
 
@@ -679,6 +754,7 @@ fn layout_node(
                             styles,
                             boxes,
                             paint_order,
+                            caption_heights,
                         );
                     }
                 }
@@ -700,6 +776,7 @@ fn layout_node(
                             styles,
                             boxes,
                             paint_order,
+                            caption_heights,
                         );
                         children_max_right = children_max_right.max(rect.right());
                         height = height.max(rect.height + cs.map_or(0.0, |s| s.margin.vertical()));
@@ -812,6 +889,7 @@ fn layout_node(
                         styles,
                         boxes,
                         paint_order,
+                        caption_heights,
                     );
                     if !is_out_of_flow && (child_rect.width > 0.0 || child_rect.height > 0.0) {
                         cur_x = child_rect.right() + style.gap;
@@ -853,6 +931,7 @@ fn layout_node(
                         styles,
                         boxes,
                         paint_order,
+                        caption_heights,
                     );
                     if !is_oof && (child_rect.width > 0.0 || child_rect.height > 0.0) {
                         row_h = row_h.max(child_rect.height);
@@ -875,6 +954,9 @@ fn layout_node(
                 for &child in &node.children {
                     let child_pos = styles.get(&child).map_or(Position::Static, |s| s.position);
                     let is_out_of_flow = matches!(child_pos, Position::Absolute | Position::Fixed);
+                    if captioned_table && caption(&child).is_some() {
+                        continue;
+                    }
                     let is_inline_like = !is_out_of_flow && match tree.get(child).ok().map(|n| &n.kind) {
                         Some(NodeKind::Text | NodeKind::CData) => true,
                         Some(NodeKind::Element) => styles.get(&child).is_some_and(|s| {
@@ -898,6 +980,7 @@ fn layout_node(
                             styles,
                             boxes,
                             paint_order,
+                            caption_heights,
                         );
                         if r.width > 0.0 || r.height > 0.0 {
                             let child_margin_bottom = styles.get(&child).map_or(0.0, |s| s.margin.bottom);
@@ -918,6 +1001,7 @@ fn layout_node(
                                     styles,
                                     boxes,
                                     paint_order,
+                                    caption_heights,
                                 );
                                 line_x = wrapped.right() + child_margin_right.max(4.0);
                                 line_height = line_height.max((wrapped.bottom() - line_y) + child_margin_bottom);
@@ -947,6 +1031,7 @@ fn layout_node(
                             styles,
                             boxes,
                             paint_order,
+                            caption_heights,
                         );
                         if !matches!(child_pos, Position::Absolute | Position::Fixed)
                             && (r.width > 0.0 || r.height > 0.0)
@@ -998,11 +1083,18 @@ fn layout_node(
                 total_w = total_w.min(mw);
             }
 
+            let total_h = if captioned_table {
+                total_w = content_avail_w;
+                total_h.max(content_h + edges_h)
+            } else {
+                total_h
+            };
+
             // Resolve percentage heights now that the parent height is known.
             // Widths were resolved against the content box during child layout.
             for &child in &node.children {
                 if let Some(cs) = styles.get(&child) {
-                    if cs.display != Display::None {
+                    if cs.display != Display::None && !(captioned_table && caption(&child).is_some()) {
                         if let Some(cr) = boxes.get_mut(&child) {
                             if let Some(hp) = cs.height_pct {
                                 cr.height = cs.outer_size(
@@ -1077,11 +1169,25 @@ fn layout_node(
                 }
             }
 
+            let bottom_captions = if captioned_table {
+                layout_captions(
+                    true,
+                    box_y + top_captions + total_h,
+                    boxes,
+                    paint_order,
+                    caption_heights,
+                )
+            } else {
+                0.0
+            };
+            if top_captions != 0.0 || bottom_captions != 0.0 {
+                caption_heights.insert(node_id, (top_captions, bottom_captions));
+            }
             let rect = Rect {
                 x: box_x,
                 y: box_y,
                 width: total_w,
-                height: total_h,
+                height: total_h + top_captions + bottom_captions,
             };
             boxes.insert(node_id, rect);
             rect

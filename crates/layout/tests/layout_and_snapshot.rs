@@ -5,6 +5,42 @@ use agent_browser_layout::{
 };
 
 #[test]
+fn captions_surround_the_painted_grid_and_move_following_siblings() {
+    let tree = parse_html_document(
+        r#"<style>
+            main { display:table; width:20px; height:30px; caption-side:bottom; background:red }
+            header, footer, aside { display:table-caption }
+            header { caption-side:top; width:40px; height:10px; margin:1px 2px 3px 4px }
+            footer { height:8px }
+            aside { position:absolute; height:100px }
+        </style><main id="table"><footer id="bottom"></footer><div id="row" style="height:4px"></div>
+            <header id="top"></header><aside></aside></main><div id="next"></div>"#,
+        "about:blank",
+        None,
+    ).unwrap();
+    let layout = LayoutTree::compute(&tree, 320.0, 200.0);
+    let rect = |id| {
+        layout.rect_of(
+            DocumentQueries::get_element_by_id(&tree, tree.root(), id)
+                .unwrap()
+                .unwrap(),
+        )
+    };
+    let table = rect("table");
+    assert_eq!((table.width, table.height), (46.0, 52.0));
+    assert_eq!(rect("top").x, table.x + 4.0);
+    assert_eq!(rect("top").y, table.y + 1.0);
+    assert_eq!(rect("row").y, table.y + 14.0);
+    assert_eq!(rect("bottom").y, table.y + 44.0);
+    assert_eq!(rect("next").y, table.bottom());
+    let frame = agent_browser_layout::render_page_to_framebuffer(&tree, &layout);
+    let pixel = |dy| frame.get_pixel(table.x as u32 + 5, table.y as u32 + dy);
+    assert_eq!(pixel(15), Some([255, 0, 0, 255]));
+    assert_ne!(pixel(5), pixel(15));
+    assert_ne!(pixel(45), pixel(15));
+}
+
+#[test]
 fn logical_sizes_use_the_cascaded_writing_mode_before_competing_with_physical_sizes() {
     let tree = parse_html_document(
         r#"<style>

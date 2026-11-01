@@ -11,7 +11,7 @@ use crate::{FlexJustification, FlexLineItemInput, FlexLineResolvedItem, resolve_
 #[derive(Clone, Copy, Default)]
 pub(crate) struct IntrinsicWidths {
     // Border-box contributions, using the same eight-pixel text advances as layout.
-    min: f32,
+    pub(crate) min: f32,
     max: f32,
 }
 
@@ -73,15 +73,26 @@ pub(crate) fn measure_intrinsic_widths(
             let row = style.is_some_and(|s| {
                 s.display == Display::Flex && s.flex_direction == FlexDirection::Row
             });
+            let mut captions = IntrinsicWidths::default();
             let mut inline_max: f32 = 0.0;
             let mut count = 0;
             for &child in &node.children {
                 let contribution = measure(tree, child, styles, result, nowrap);
                 let cs = styles.get(&child);
-                if !in_flow(cs) || (contribution.min == 0.0 && contribution.max == 0.0) {
+                if !in_flow(cs) {
                     continue;
                 }
                 let margin = cs.map_or(0.0, |s| s.margin.horizontal());
+                if cs.is_some_and(|s| s.display == Display::TableCaption)
+                    && style.is_some_and(|s| s.display == Display::Table)
+                {
+                    captions.min = captions.min.max(contribution.min + margin);
+                    captions.max = captions.max.max(contribution.max + margin);
+                    continue;
+                }
+                if contribution.min == 0.0 && contribution.max == 0.0 {
+                    continue;
+                }
                 if row {
                     if style.is_some_and(wraps) {
                         size.min = size.min.max(contribution.min + margin);
@@ -125,7 +136,11 @@ pub(crate) fn measure_intrinsic_widths(
                 size.max += edges;
                 // Percentage widths have an indefinite containing block here.
                 if let Some(width) = s.width.map(|w| s.outer_size(w, edges)) {
-                    size.min = size.min.min(width);
+                    size.min = if s.display == Display::TableCaption {
+                        width
+                    } else {
+                        size.min.min(width)
+                    };
                     size.max = width;
                 }
                 if let Some(max) = s.max_width.map(|w| s.outer_size(w, edges)) {
@@ -133,7 +148,8 @@ pub(crate) fn measure_intrinsic_widths(
                     size.max = size.max.min(max);
                 }
                 size.min = size.min.max(s.outer_size(s.min_width, edges));
-                size.max = size.max.max(size.min);
+                size.min = size.min.max(captions.min);
+                size.max = size.max.max(size.min).max(captions.max);
             }
         }
         result.insert(id, size);

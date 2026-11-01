@@ -414,7 +414,7 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
         if !layout.is_visible(node_id) {
             return;
         }
-        let rect = layout.rect_of(node_id);
+        let rect = layout.grid_or_border_rect(node_id, layout.rect_of(node_id));
         if let Some(style) = layout.style_of(node_id) {
             if let Some(outline_spec) =
                 crate::parse_css_outline_from_properties(style.properties.ordinary(), &style.color)

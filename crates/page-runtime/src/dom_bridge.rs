@@ -5827,7 +5827,7 @@ pub fn install_dom_bindings<'js>(
                 } else {
                     let (tree, layout) = dom.layout_for_node(id);
                     layout.styles.get(&id).zip(tree.get(id).ok()).map(|(style, node)| {
-                        let r = layout.untranslated_rect_of(id);
+                        let r = layout.grid_or_border_rect(id, layout.untranslated_rect_of(id));
                         (style, (r.width, r.height), node)
                     })
                 };
