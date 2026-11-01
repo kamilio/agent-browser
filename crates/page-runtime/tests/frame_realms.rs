@@ -4,7 +4,7 @@ use std::time::Duration;
 const TIMEOUT: Duration = Duration::from_secs(2);
 
 fn page(html: &str) -> PageRuntime {
-    PageRuntime::from_html(
+    PageRuntime::load_html(
         Limits {
             memory_bytes: 24 << 20,
             stack_bytes: 512 << 10,
@@ -13,6 +13,7 @@ fn page(html: &str) -> PageRuntime {
         html,
         "https://frames.test/",
         None,
+        TIMEOUT,
     )
     .unwrap()
 }
@@ -91,6 +92,52 @@ fn inherited_policy_blocks_eval_but_allows_an_authorized_child_script() {
 }
 
 #[test]
+fn policy_tightens_at_the_meta_and_parser_scripts_do_not_call_page_eval() {
+    let mut page = page("<body></body>");
+    page.evaluate(r#"
+        const f = document.createElement('iframe');
+        f.srcdoc = `<script>window.log = [eval('1')]; window.saved = eval; eval = () => log.push('intercepted');</script>
+            <meta http-equiv="Content-Security-Policy" content="script-src 'unsafe-inline' 'report-sample'">
+            <script>log.push(2); throw Error();</script><script>log.push(3);</script>`;
+        document.body.append(f);
+        const w = f.contentWindow, reports = [];
+        w.document.addEventListener('securitypolicyviolation', e => reports.push(e));
+        const constructors = [w.Function, w.saved];
+        for (const compile of constructors) {
+            try { compile('42'); throw Error('accepted blocked compilation'); }
+            catch (e) { if (!(e instanceof w.EvalError)) throw e; }
+        }
+        if (eval('2 + 2') !== 4 || w.log.join() !== '1,2,3') throw Error(w.log);
+    "#,"ordering.js",TIMEOUT).unwrap();
+    page.advance_timers(Duration::from_millis(5), TIMEOUT)
+        .unwrap();
+    assert_eq!(page.evaluate_to_string(
+        "reports.length === 2 && reports.every(e => e.target === w.document && e.blockedURI === 'eval') && reports[0].sample === 'function anonymous(\\n) {\\n42\\n}' && reports[1].sample === '42'",
+        "reports.js",TIMEOUT).unwrap(), "true");
+}
+
+#[test]
+fn sandboxed_same_origin_frame_preserves_inherited_eval_policy() {
+    let mut page = page(
+        r#"<meta http-equiv="Content-Security-Policy" content="script-src 'unsafe-inline'">
+        <iframe sandbox="allow-same-origin" srcdoc="<body><noscript><b>inert</b></noscript><script>window.ran=true</script>"></iframe>"#,
+    );
+    assert_eq!(
+        page.evaluate_to_string(
+            r#"
+        const w = frames[0]; let blocked = false;
+        try { w.eval('42'); } catch(e) { blocked = e instanceof w.EvalError; }
+        [w.ran === undefined, !!w.document.querySelector('noscript b'), blocked].join();
+    "#,
+            "sandbox.js",
+            TIMEOUT
+        )
+        .unwrap(),
+        "true,true,true"
+    );
+}
+
+#[test]
 fn messages_from_child_scripts_identify_the_sending_window() {
     let mut page = page("<body></body>");
     page.evaluate(
@@ -112,5 +159,30 @@ fn messages_from_child_scripts_identify_the_sending_window() {
         page.evaluate_to_string("correct", "message.js", TIMEOUT)
             .unwrap(),
         "true"
+    );
+}
+
+#[test]
+fn fetched_child_uses_its_response_policy_for_dynamic_code() {
+    let mut page = page("<body></body>");
+    page.set_csp_header("script-src 'self'").unwrap();
+    page.register_virtual_response_with_headers(
+        "/child", 200,
+        vec![("Content-Type".into(),"text/html".into()),("Content-Security-Policy".into(),"script-src 'unsafe-inline' 'unsafe-eval'".into())],
+        "<script>try { parent.eval('1'); } catch(e) { window.parentBlocked = e instanceof parent.EvalError; }</script>"
+    ).unwrap();
+    assert_eq!(
+        page.evaluate_to_string(
+            r#"
+        const f = document.createElement('iframe');
+        f.src = '/child'; document.body.append(f);
+        const w = f.contentWindow;
+        [w.parentBlocked, w.eval('19'), w.Function('return 23')()].join();
+    "#,
+            "response-policy.js",
+            TIMEOUT
+        )
+        .unwrap(),
+        "true,19,23"
     );
 }

@@ -667,9 +667,20 @@ impl DocumentTree {
         markup: &str,
         url: &str,
     ) -> Result<(NodeId, Vec<NodeId>), DomError> {
+        self.parse_frame_html(markup, url, true)
+    }
+
+    /// Preserve policy steps in sandboxed frames while parsing noscript as markup.
+    pub fn parse_frame_html(
+        &mut self,
+        markup: &str,
+        url: &str,
+        scripting: bool,
+    ) -> Result<(NodeId, Vec<NodeId>), DomError> {
         let mut steps = Vec::new();
-        let parsed =
-            parse_html_document_with_policy_steps(markup, url, Some(self.limits()), &mut steps)?;
+        let parsed = parse_document(
+            markup, url, Some(self.limits()), Some(&mut steps), scripting, true,
+        )?;
         Ok((self.import_parsed_document(parsed, true)?, steps))
     }
 }

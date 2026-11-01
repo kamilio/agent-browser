@@ -637,6 +637,7 @@ struct JSContext {
     JSAtom next_script_options, import_options; /* borrowed from the host or referring script */
     JSValue *module_request_data; /* scoped to the host normalizer or root loader */
     JSValue eval_reporter;
+    uint64_t window_document;
 };
 
 typedef union JSFloat64Union {
@@ -21231,15 +21232,29 @@ static JSContext *JS_GetFunctionRealm(JSContext *ctx, JSValueConst func_obj)
     return realm;
 }
 
-JSValue JS_NewWindowIntrinsics(JSContext *parent, JSValueConst window)
+JSValue JS_NewWindowIntrinsics(JSContext *parent, JSValueConst window, uint64_t document, JSValueConst reporter)
 {
     JSContext *child = JS_NewContext(parent->rt);
     if (!child)
         return JS_EXCEPTION;
+    child->window_document = document;
+    JS_SetEvalReporter(child, reporter);
     JSValue builtins = child->global_obj;
     child->global_obj = JS_DupValue(child, window);
     JS_FreeContext(child);
     return builtins;
+}
+
+/* The frame parser can only run its approved source in the matching document. */
+JSContext *JS_GetWindowScriptContext(JSContext *ctx, JSValueConst intrinsic, uint64_t document)
+{
+    JSContext *owner = JS_GetFunctionRealm(ctx, intrinsic);
+    if (owner && !(document && owner->window_document == document &&
+                   JS_IsSameValue(ctx, intrinsic, owner->eval_obj))) {
+        JS_ThrowTypeError(ctx, "Wrong window for parser script");
+        return NULL;
+    }
+    return owner;
 }
 
 JSValue JS_GetCallbackGlobal(JSContext *ctx, JSValueConst fn)
@@ -42949,7 +42964,16 @@ static JSValue js_function_constructor(JSContext *ctx, JSValueConst new_target,
     if (JS_IsException(s))
         goto fail1;
 
-    obj = js_eval_string(ctx, ctx->global_obj, s, JS_EVAL_TYPE_INDIRECT, -1);
+    if (unlikely(ctx->window_document && !JS_IsUndefined(ctx->eval_reporter))) {
+        /* Exclude the parser's outer parentheses from the generated source. */
+        JSString *str = JS_VALUE_GET_STRING(s);
+        JSValue source = js_sub_string(ctx, str, 1, str->len - 1);
+        obj = JS_IsException(source) ? JS_EXCEPTION :
+            js_report_blocked_eval(ctx, source, ctx->eval_reporter, false);
+        JS_FreeValue(ctx, source);
+    } else {
+        obj = js_eval_string(ctx, ctx->global_obj, s, JS_EVAL_TYPE_INDIRECT, -1);
+    }
     JS_FreeValue(ctx, s);
     if (JS_IsException(obj))
         goto fail1;

@@ -1623,11 +1623,12 @@ fn child_mutation_work(
     Ok((scripts, frames))
 }
 
-fn parse_scripted_frame<'js>(
+fn parse_frame<'js>(
     state: &Rc<RefCell<DomState>>,
     ctx: &Ctx<'js>,
     markup: &str,
     url: &str,
+    scripting: bool,
     inherited_from: Option<NodeId>,
     headers: Option<&str>,
     source_limit: usize,
@@ -1635,7 +1636,7 @@ fn parse_scripted_frame<'js>(
     let mut dom = state.borrow_mut();
     let (doc, steps) = dom
         .tree
-        .parse_frame_html_with_policy_steps(markup, url)
+        .parse_frame_html(markup, url, scripting)
         .map_err(|e| throw_dom_err(ctx, e))?;
     let mut policy = inherited_from
         .and_then(|owner| {
@@ -1656,34 +1657,59 @@ fn parse_scripted_frame<'js>(
             policy.add_policy_header(value);
         }
     }
-    if !policy.is_empty() {
-        dom.frame_policies.insert(doc, policy);
-    }
-    if steps.is_empty() {
-        return Ok((doc, None));
-    }
-    // The previous script can see and mutate the prebuilt tree. Snapshot the
-    // parsed policy text before page code runs, and release it with the parser.
+    // An earlier script can mutate later meta elements in the prebuilt tree.
     let mut metas = HashMap::new();
     for &id in &steps {
         let node = dom.tree.get(id).map_err(|e| throw_dom_err(ctx, e))?;
         if node.tag_name == "meta" {
-            metas.insert(id, node.get_attribute("content").unwrap_or("").to_owned());
+            let value = node.get_attribute("content").unwrap_or("");
+            if scripting {
+                metas.insert(id, value.to_owned());
+            } else {
+                policy.add_policy(value);
+            }
         }
+    }
+    if !policy.is_empty() {
+        dom.frame_policies.insert(doc, policy);
+    }
+    if !scripting || steps.is_empty() {
+        return Ok((doc, None));
     }
     drop(dom);
     let state = state.clone();
     let mut steps = steps.into_iter();
+    let mut retry = None;
+    let filename = std::ffi::CString::new(url)?;
     let next = Function::new(
         ctx.clone(),
-        rquickjs::function::MutFn::new(move |ctx: Ctx<'_>| {
+        rquickjs::function::MutFn::new(move |ctx: Ctx<'js>, intrinsic: Option<Function<'js>>| {
+            use rquickjs::qjs;
+            // The intrinsic keeps its native child context alive throughout the call.
+            let child = if let Some(ref eval) = intrinsic {
+                let child = unsafe {
+                    qjs::JS_GetWindowScriptContext(ctx.as_raw().as_ptr(), eval.as_raw(), doc.0)
+                };
+                if child.is_null() { return Err(JsError::Exception); }
+                child
+            } else {
+                std::ptr::null_mut()
+            };
             let mut dom = state.borrow_mut();
-            for id in steps.by_ref() {
+            while let Some(id) = retry.take().or_else(|| steps.next()) {
                 if let Some(value) = metas.remove(&id) {
-                    dom.frame_policies
-                        .entry(doc)
-                        .or_default()
-                        .add_policy(&value);
+                    let policy = dom.frame_policies.entry(doc).or_default();
+                    let was_allowed = policy.allows_eval();
+                    policy.add_policy(&value);
+                    if !child.is_null() && was_allowed && !policy.allows_eval() {
+                        unsafe {
+                            qjs::JS_SetEvalReporter(child, qjs::JS_NULL);
+                        }
+                        let reporter = eval_reporter(&ctx, state.clone(), doc)?;
+                        unsafe {
+                            qjs::JS_SetEvalReporter(child, reporter.as_raw());
+                        }
+                    }
                     continue;
                 }
                 let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
@@ -1709,10 +1735,36 @@ fn parse_scripted_frame<'js>(
                             continue;
                         }
                     }
-                    return Ok::<_, JsError>(Some(code));
+                    if child.is_null() {
+                        // Only now is a realm needed. Recheck the element after initialization.
+                        retry = Some(id);
+                        return Ok(true);
+                    }
+                    drop(dom);
+                    let mut bytes = code.into_bytes();
+                    bytes.push(0);
+                    unsafe {
+                        let result = qjs::JS_Eval(
+                            child,
+                            bytes.as_ptr().cast(),
+                            (bytes.len() - 1) as _,
+                            filename.as_ptr(),
+                            qjs::JS_EVAL_TYPE_GLOBAL as _,
+                        );
+                        // A throwing parser script does not skip its successors.
+                        qjs::JS_FreeValue(
+                            child,
+                            if qjs::JS_IsException(result) {
+                                qjs::JS_GetException(child)
+                            } else {
+                                result
+                            },
+                        );
+                    }
+                    return Ok(true);
                 }
             }
-            Ok(None)
+            Ok(false)
         }),
     )?;
     Ok((doc, Some(next)))
@@ -1807,8 +1859,13 @@ pub fn install_dom_bindings<'js>(
         JS_FreeContext(child);
         Ok(rquickjs::Value::from_raw(ctx, global))
     })?)?;
-    host.set("windowBuiltins", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>| unsafe {
-        let builtins = rquickjs::qjs::JS_NewWindowIntrinsics(ctx.as_raw().as_ptr(), win.as_raw());
+    let st = state.clone();
+    host.set("windowBuiltins", Function::new(ctx.clone(), move |ctx: Ctx<'js>, win: Object<'js>, id: u64| unsafe {
+        let reporter = if st.borrow().frame_policies.get(&NodeId(id)).is_some_and(|p| !p.allows_eval()) {
+            Some(eval_reporter(&ctx, st.clone(), NodeId(id))?)
+        } else { None };
+        let builtins = rquickjs::qjs::JS_NewWindowIntrinsics(ctx.as_raw().as_ptr(), win.as_raw(), id,
+            reporter.as_ref().map_or(rquickjs::qjs::JS_UNDEFINED, |f| f.as_raw()));
         if rquickjs::qjs::JS_IsException(builtins) { return Err(JsError::Exception); }
         Ok(rquickjs::Value::from_raw(ctx, builtins))
     })?)?;
@@ -5439,7 +5496,7 @@ pub fn install_dom_bindings<'js>(
             rquickjs::String::from_str(ctx, value)
         })?)?;
         let st = state.clone();
-        host.set("parseResponseDocument", Function::new(ctx.clone(), move |ctx: Ctx<'js>, source: rquickjs::Value<'js>, url: String, html: bool, label: Option<String>, parent: Option<String>, frame_headers: Option<String>| -> JsResult<_> {
+        host.set("parseResponseDocument", Function::new(ctx.clone(), move |ctx: Ctx<'js>, source: rquickjs::Value<'js>, url: String, html: bool, label: Option<String>, parent: Option<String>, frame: Option<Object<'js>>| -> JsResult<_> {
             let markup;
             let view;
             let bytes = if source.is_string() {
@@ -5451,8 +5508,9 @@ pub fn install_dom_bindings<'js>(
                 unsafe { view.as_bytes() }.unwrap_or_default()
             };
             let (text, encoding) = agent_browser_dom::decode_document(bytes, label.as_deref(), html, Some(parent.as_deref().unwrap_or("UTF-8")));
-            let (doc, scripts) = if let Some(headers) = frame_headers.as_deref() {
-                parse_scripted_frame(&st, &ctx, &text, &url, None, Some(headers), source_limit)?
+            let (doc, scripts) = if let Some(frame) = frame {
+                let headers: Option<String> = frame.get("headers")?;
+                parse_frame(&st, &ctx, &text, &url, frame.get("scripting")?, None, headers.as_deref(), source_limit)?
             } else {
                 let mut dom = st.borrow_mut();
                 let doc = if html {
@@ -5475,8 +5533,8 @@ pub fn install_dom_bindings<'js>(
             "parseFrameMarkup",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'js>, markup: String, url: String, parent: Option<u64>| {
-                    let (doc, scripts) = parse_scripted_frame(&st, &ctx, &markup, &url, parent.map(NodeId), None, source_limit)?;
+                move |ctx: Ctx<'js>, markup: String, url: String, parent: Option<u64>, scripting: bool| {
+                    let (doc, scripts) = parse_frame(&st, &ctx, &markup, &url, scripting, parent.map(NodeId), None, source_limit)?;
                     Ok::<_, JsError>(rquickjs::convert::List((doc.0, scripts)))
                 },
             )?,
@@ -6159,7 +6217,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (!validTypes.includes(type)) {
                 throw new TypeError(`Unsupported DOMParser MIME type: ${type}`);
             }
-            return host.parsedDocument(markup, type, document.URL, false);
+            return host.parsedDocument(markup, type, document.URL);
         }
     };
 
@@ -9659,7 +9717,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const type=(this.#override?.[0] ?? mime?.[0] ?? 'text/xml').split(';')[0];
             if (type==='text/html' ? this.#type!=='document' : !isXmlMime(type)) return this.#value=null;
             return this.#value=host.responseDocument(this.#base64 ? this.#bytes() : this.#text, type,
-                this.#url, false, this.#override?.[1] ?? mime?.[1] ?? null);
+                this.#url, this.#override?.[1] ?? mime?.[1] ?? null);
         }
         #resetResponse() {
             this.#status=0; this.#statusText=''; this.#url='';
@@ -11105,6 +11163,18 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         postToWindow(data, options, transfer, globalThis, host.docStr('url'));
     };
 
+    function activateFrame(frame) {
+        if (!frame.realmEval) {
+            const win = frame.window;
+            const builtins = host.windowBuiltins(win, rangeNodeId(frame.document));
+            frame.realmEval = builtins.eval;
+            for (const name of Object.getOwnPropertyNames(builtins)) {
+                if (!Object.hasOwn(win,name)) Object.defineProperty(win,name,
+                    Object.getOwnPropertyDescriptor(builtins,name));
+            }
+        }
+        return frame.realmEval;
+    }
     let framePrototype;
     function lazyFramePrototype() {
         if (framePrototype) return framePrototype;
@@ -11114,12 +11184,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (key === 'queueMicrotask' || key === 'globalThis') continue;
             Object.defineProperty(framePrototype, key, {configurable:true,
                 get() {
-                    if (!host.frameWindows.has(this)) return undefined;
-                    const builtins = host.windowBuiltins(this);
-                    for (const name of Object.getOwnPropertyNames(builtins)) {
-                        if (!Object.hasOwn(this,name)) Object.defineProperty(this,name,
-                            Object.getOwnPropertyDescriptor(builtins,name));
-                    }
+                    const frame = host.frameWindows.get(this);
+                    if (!frame || frame.realmEval) return undefined;
+                    activateFrame(frame);
                     return this[key];
                 },
                 set(value) { Object.defineProperty(this,key,{configurable:true,writable:true,value}); }
@@ -11212,7 +11279,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         function commit(state) {
             state.owner = owner;
             const win = state.window;
-            const frame = {__proto__: null, window: win, element: iframeEl, state, schedule: null, parent: owner === document ? null : host.frameWindows.get(owner.defaultView)};
+            const frame = {__proto__: null, window: win, document: state.document, element: iframeEl, state, schedule: null, parent: owner === document ? null : host.frameWindows.get(owner.defaultView)};
             host.frameWindows.set(win, frame);
             host.installReportError(frame);
             frame.setTimeout = win.setTimeout = frameTimerMethod(frame, false, windowTimeout);
@@ -11233,7 +11300,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return state;
         }
         if (xmlType) {
-            const doc = host.responseDocument(responseSource, xmlType, responseUrl, false, charset, owner.characterSet);
+            const doc = host.responseDocument(responseSource, xmlType, responseUrl, charset, owner.characterSet);
             const win = {__proto__: EventTarget.prototype, document: doc, location: parsedLoc, Node, Element, DOMException, Document, XMLDocument};
             win.window = win.self = win;
             Object.defineProperties(doc, {defaultView: {value: win}, location: {value: parsedLoc}});
@@ -11241,10 +11308,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 window: win, document: doc, container: doc, activeElement: null});
         }
         const scriptsAllowed = !sandbox || sandbox.includes('allow-scripts');
-        const parser = {nextScript: null, headers: responseHeaders, inheritedFrom: about ? rangeNodeId(owner) : undefined};
+        const parser = {nextScript: null, scripting: scriptsAllowed, headers: responseHeaders, inheritedFrom: about ? rangeNodeId(owner) : undefined};
         const frameDoc = responseSource === undefined
-            ? host.parsedDocument(htmlText, 'text/html', responseUrl, scriptsAllowed, parser)
-            : host.responseDocument(responseSource, 'text/html', responseUrl, scriptsAllowed, charset, owner.characterSet, parser);
+            ? host.parsedDocument(htmlText, 'text/html', responseUrl, parser)
+            : host.responseDocument(responseSource, 'text/html', responseUrl, charset, owner.characterSet, parser);
 
         // A UTF-16 response can contain tags that the UTF-8 preview cannot see.
         const wideEncoding = responseSource !== undefined && frameDoc.characterSet.startsWith('UTF-16');
@@ -11317,12 +11384,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         host.streamFrames.set(frameDoc, streamFrame);
         commit(state);
         const nextScript = parser.nextScript;
-        while (nextScript && iframeEl._frameState === state) {
-            const code = nextScript();
-            if (code == null) break;
-            try {
-                frameWin.eval(code);
-            } catch (_) {}
+        if (nextScript) {
+            const frame = host.frameWindows.get(frameWin);
+            while (iframeEl._frameState === state && nextScript(frame.realmEval)) {
+                if (!frame.realmEval) activateFrame(frame);
+            }
         }
 
         streamFrame.parsing = false;

@@ -3758,18 +3758,18 @@
         hasSecondaryDocuments = true;
         return doc;
     }
-    host.parsedDocument = (markup, type, url, frame, parser) => {
+    host.parsedDocument = (markup, type, url, parser) => {
         markup = markup.toWellFormed();
         let id;
-        if (frame) [id, parser.nextScript] = host.parseFrameMarkup(markup, url, parser.inheritedFrom);
+        if (parser) [id, parser.nextScript] = host.parseFrameMarkup(markup, url, parser.inheritedFrom, parser.scripting);
         else id = host.parseDocument(markup, url, type === 'text/html', false);
         return initDocument(Object.create(Document.prototype), type, id);
     };
     let mainEncoding;
     const responseEncodings = new WeakMap();
-    host.responseDocument = (source, type, url, scripting, label, parentEncoding, parser) => {
+    host.responseDocument = (source, type, url, label, parentEncoding, parser) => {
         const html = type === 'text/html';
-        const result = host.parseResponseDocument(source, url, html, label, parentEncoding, html && scripting ? parser.headers ?? '' : null);
+        const result = host.parseResponseDocument(source, url, html, label, parentEncoding, html ? parser : null);
         if (!result) return null;
         const [id, encoding, scripts] = result;
         if (parser) parser.nextScript = scripts;
