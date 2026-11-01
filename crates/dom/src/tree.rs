@@ -1,6 +1,7 @@
 //! Rust-owned DOM tree, handles, resource bounds, and lifecycle management.
 
 use std::{
+    cell::Cell,
     collections::{BTreeMap, HashSet},
     fmt,
     sync::atomic::{AtomicU64, Ordering},
@@ -374,6 +375,7 @@ pub fn utf16_code_units(text: &str) -> usize {
 pub struct DocumentTree {
     pub(crate) script_starts: Vec<(NodeId, (usize, usize))>,
     pub(crate) iterators: Vec<std::rc::Weak<crate::node_iterator::NodeIterator>>,
+    sibling_hint: Cell<usize>,
     tree_id: u64,
     url: String,
     mode: DocumentMode,
@@ -467,6 +469,7 @@ impl DocumentTree {
         Ok(Self {
             script_starts: Vec::new(),
             tree_id,
+            sibling_hint: Cell::new(0),
             url: normalized_url,
             mode: DocumentMode::NoQuirks,
             encoding: "UTF-8",
@@ -2175,26 +2178,34 @@ impl DocumentTree {
         Ok(self.get(id)?.children.last().copied())
     }
 
+    fn adjacent_sibling(&self, id: NodeId, offset: isize) -> Result<Option<NodeId>, DomError> {
+        let Some(parent) = self.get(id)?.parent else {
+            return Ok(None);
+        };
+        let siblings = &self.get(parent)?.children;
+        // Sequential walks usually resume at the last returned index. Check
+        // the ID so a mutation or another walk can never make the hint stale.
+        let hint = self.sibling_hint.get();
+        let index = if siblings.get(hint) == Some(&id) {
+            hint
+        } else if let Some(index) = siblings.iter().position(|&c| c == id) {
+            index
+        } else {
+            return Ok(None);
+        };
+        Ok(index.checked_add_signed(offset).and_then(|i| {
+            let node = siblings.get(i)?;
+            self.sibling_hint.set(i);
+            Some(*node)
+        }))
+    }
+
     pub fn previous_sibling(&self, id: NodeId) -> Result<Option<NodeId>, DomError> {
-        let Some(parent_id) = self.get(id)?.parent else {
-            return Ok(None);
-        };
-        let siblings = &self.get(parent_id)?.children;
-        let Some(idx) = siblings.iter().position(|&c| c == id) else {
-            return Ok(None);
-        };
-        Ok(idx.checked_sub(1).and_then(|i| siblings.get(i).copied()))
+        self.adjacent_sibling(id, -1)
     }
 
     pub fn next_sibling(&self, id: NodeId) -> Result<Option<NodeId>, DomError> {
-        let Some(parent_id) = self.get(id)?.parent else {
-            return Ok(None);
-        };
-        let siblings = &self.get(parent_id)?.children;
-        let Some(idx) = siblings.iter().position(|&c| c == id) else {
-            return Ok(None);
-        };
-        Ok(siblings.get(idx + 1).copied())
+        self.adjacent_sibling(id, 1)
     }
 
     pub fn previous_element_sibling(&self, mut id: NodeId) -> Result<Option<NodeId>, DomError> {

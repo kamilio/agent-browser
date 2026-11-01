@@ -16,6 +16,28 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn tree_walker_reads_native_relations_after_its_filter_reparents_a_node() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<main><a></a><b></b></main>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const root = document.querySelector('main'), a = root.firstChild, b = root.lastChild;
+        const walker = document.createTreeWalker(root, 1, node => {
+            if (node === a) { a.appendChild(b); return 3; }
+            return 65537;
+        });
+        Object.defineProperty(a, 'firstChild', {get() { throw Error('shadowed'); }});
+        if (!(walker instanceof TreeWalker) || walker.nextNode() !== b) throw Error('stale tree');
+        walker.currentNode = document.createAttribute('x');
+        if (walker.previousNode() || walker.nextNode() || walker.parentNode()) throw Error('Attr relations');
+    "#).unwrap();
+}
+
+#[test]
 fn preserves_canonical_node_identity_expandos_and_window_metadata() {
     let mut page = PageRuntime::from_html(
         default_limits(),

@@ -16,6 +16,14 @@ pub struct NodeIterator {
 }
 
 impl DocumentTree {
+    /// Advance in tree order, pruning the current subtree after FILTER_REJECT.
+    pub fn next_traversal_node(&self, root: NodeId, node: NodeId, descend: bool) -> Option<NodeId> {
+        if descend && let Some(child) = self.first_child(node).ok()? {
+            return Some(child);
+        }
+        following(self, root, node)
+    }
+
     pub fn create_node_iterator(&mut self, root: NodeId) -> Result<Rc<NodeIterator>, DomError> {
         self.get(root)?;
         let initial = Position {
@@ -110,9 +118,7 @@ impl NodeIterator {
         loop {
             if pos.before != forward {
                 pos.node = if forward {
-                    tree.first_child(pos.node)
-                        .ok()?
-                        .or_else(|| following(tree, self.root, pos.node))?
+                    tree.next_traversal_node(self.root, pos.node, true)?
                 } else {
                     if pos.node == self.root {
                         return None;

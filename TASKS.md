@@ -13,6 +13,16 @@
 
 ## Current status
 
+- TreeWalker now traverses the live DOM in both directions and prunes rejected
+  subtrees. At WPT `b05966edb580`, 803/811 TreeWalker checks pass (4/803
+  before across the same-realm fixtures); eight iframe realm checks remain.
+  All 797 NodeIterator and NodeFilter checks still pass. Across 11 paired
+  release runs, ten full walks of 2,000 siblings took 9 ms less at the median;
+  40 first steps took 163 ms less, and 1,000 small walks took 8 ms less.
+  Integrated Zoom showed both cameras, 4.00 s of audio each way with no gaps,
+  verified departure and both browser exits. Next offline gate:
+  `Node-compareDocumentPosition.html` passes 155/1,444.
+
 - Live NodeIterator traversal now handles filtering, removal and reparenting,
   including changes made inside a filter or directly to the Rust tree. At WPT
   `b05966edb580`, all 795 iterator checks pass (0 before), both NodeFilter
@@ -21,7 +31,6 @@
   append, move/remove, HTML replacement and child navigation were +0.09, −0.59,
   −0.24 and +0.42 ms. Integrated Zoom captured both cameras, 4.00/4.00 s of
   inbound/outbound audio (maximum gaps 0/0 ms), departure and both browser exits.
-  Next offline gate: TreeWalker still passes only 3/800 checks in ten fixtures.
 - Request and Response now expose `textStream()`, and finite Response streams
   transfer their owned bytes without copying them again. At WPT `b05966edb580`,
   the text-stream window fixture passed 14/14 (4 before); across 30 related

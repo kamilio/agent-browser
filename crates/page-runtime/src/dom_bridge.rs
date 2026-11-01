@@ -1897,6 +1897,18 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
+            "nextTraversalNode",
+            Function::new(ctx.clone(), move |root: u64, id: u64, descend: bool| {
+                st.borrow()
+                    .tree
+                    .next_traversal_node(NodeId(root), NodeId(id), descend)
+                    .map_or(0, |node| node.0)
+            })?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
             "createNodeIterator",
             Function::new(ctx.clone(), move |ctx: Ctx<'js>, root: u64, mask: u32| {
                 let cursor = st
