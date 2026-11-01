@@ -60,8 +60,13 @@ fn live_pcm_is_delivered_promptly_and_archived_once_without_padding() {
         const worklet = new AudioWorkletNode(context, 'capture-pcm', {processorOptions:{liveAudio:true}});
         const live = [], archive = [], ended = [];
         worklet.port.onmessage = e => {
-            if (e.data.live) live.push([...new Int16Array(e.data.pcm)]);
-            else if (e.data instanceof ArrayBuffer) archive.push([...new Int16Array(e.data)]);
+            if (e.data.live) {
+                const pcm = new Int16Array(e.data.pcm);
+                live.push([...pcm]);
+                // A live encoder owns this buffer and may transfer it immediately.
+                pcm.fill(0);
+                structuredClone(pcm.buffer, {transfer:[pcm.buffer]});
+            } else if (e.data instanceof ArrayBuffer) archive.push([...new Int16Array(e.data)]);
             else if (e.data.ended) ended.push([live.length, archive.length]);
         };
         for (let block = 0; block < 11; block++) {

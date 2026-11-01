@@ -6805,10 +6805,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     while (queue.length >= 1600 || (isFinalTail && queue.length)) {
                         const count = Math.min(1600, queue.length, 16000 - this._liveArchiveOffset);
                         const wholeQueue = count === queue.length;
-                        const pcm = new Int16Array(wholeQueue ? queue : queue.splice(0, count));
+                        const offset = this._liveArchiveOffset;
+                        this._liveArchive.set(wholeQueue ? queue : queue.splice(0, count), offset);
                         if (wholeQueue) queue.length = 0;
-                        if (this._liveAudio) this._emitPortData({ live: true, offset: this._liveArchiveOffset, pcm: pcm.buffer });
-                        this._liveArchive.set(pcm, this._liveArchiveOffset);
+                        if (this._liveAudio) {
+                            const pcm = this._liveArchive.slice(offset, offset + count);
+                            this._emitPortData({ live: true, offset, pcm: pcm.buffer });
+                        }
                         this._liveArchiveOffset += count;
                         this._captureClockSec += count / 16000;
                         if (this._liveArchiveOffset === 16000) {
