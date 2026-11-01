@@ -1,12 +1,7 @@
 use color::{ColorSpaceTag as Space, DynamicColor, HueDirection as Hue};
 
-fn method(text: &str) -> Option<(Space, Hue)> {
-    let text = text.to_ascii_lowercase();
-    let mut words = text.split_ascii_whitespace();
-    if words.next()? != "in" {
-        return None;
-    }
-    let space = match words.next()? {
+pub(super) fn color_space(name: &str) -> Option<Space> {
+    Some(match name {
         "srgb" => Space::Srgb,
         "srgb-linear" => Space::LinearSrgb,
         "display-p3" => Space::DisplayP3,
@@ -22,7 +17,16 @@ fn method(text: &str) -> Option<(Space, Hue)> {
         "oklab" => Space::Oklab,
         "oklch" => Space::Oklch,
         _ => return None,
-    };
+    })
+}
+
+fn method(text: &str) -> Option<(Space, Hue)> {
+    let text = text.to_ascii_lowercase();
+    let mut words = text.split_ascii_whitespace();
+    if words.next()? != "in" {
+        return None;
+    }
+    let space = color_space(words.next()?)?;
     let Some(direction) = words.next() else {
         return Some((space, Hue::Shorter));
     };
@@ -45,15 +49,7 @@ fn method(text: &str) -> Option<(Space, Hue)> {
 }
 
 fn percentage(token: &str) -> Option<f32> {
-    let percent = |token: &str| {
-        let number = token.strip_suffix('%')?;
-        if let Some((_, fraction)) = number.split_once('.')
-            && !fraction.as_bytes().first().is_some_and(u8::is_ascii_digit)
-        {
-            return None;
-        }
-        number.parse::<f32>().ok().filter(|n| n.is_finite())
-    };
+    let percent = |token: &str| crate::css_number(token.strip_suffix('%')?);
     if let Some(n) = percent(token) {
         return (0.0..=100.0).contains(&n).then_some(n);
     }
@@ -62,9 +58,27 @@ fn percentage(token: &str) -> Option<f32> {
 
 // CSS Color 4 §12.2: carry matching components across spaces, and carry
 // the unmatched set only when every component in that set is missing.
-fn converted(mut color: DynamicColor, space: Space) -> DynamicColor {
+pub(super) fn converted(mut color: DynamicColor, space: Space) -> DynamicColor {
     if color.cs == space {
         return color;
+    }
+    // At the color space's achromatic threshold, convert the neutral color.
+    // Within the same space the authored channels remain available to CSS.
+    let neutral = match color.cs {
+        Space::Hsl if color.components[1] <= 0.001 => true,
+        Space::Lch if color.components[1] <= 0.0015 => true,
+        Space::Oklch if color.components[1] <= 0.000004 => true,
+        Space::Hwb if color.components[1] + color.components[2] >= 99.999 => true,
+        _ => false,
+    };
+    if neutral {
+        if color.cs == Space::Hwb {
+            let total = color.components[1] + color.components[2];
+            color.components[1] = 100. * (color.components[1] / total);
+            color.components[2] = 100. - color.components[1];
+        } else {
+            color.components[1] = 0.;
+        }
     }
     let missing = color.flags.missing();
     let channels = |s| match s {
@@ -85,6 +99,7 @@ fn converted(mut color: DynamicColor, space: Space) -> DynamicColor {
         result
             .flags
             .set_missing(result.flags.missing() | color::Missing::single(2));
+        result.components[1] = 0.0;
         result.components[2] = 0.0;
     }
     if missing.is_empty() {

@@ -1472,7 +1472,9 @@ pub(crate) fn compute_element_style(
         if important { important_props.insert("writing-mode"); }
     }
 
-    let mut cascade = |style: &mut ComputedStyle, prop, val: &str, important: bool| {
+    let mut background = None;
+    let mut cascade = |style: &mut ComputedStyle, prop, val, important: bool| {
+        let val: &str = val;
         let prop = style.physical_size_property(canonical_css_property(prop));
         if prop == "writing-mode" || prop.starts_with("--") {
             return;
@@ -1533,10 +1535,18 @@ pub(crate) fn compute_element_style(
         if important {
             important_props.insert(prop);
         }
+        if matches!(prop, "background" | "background-color") {
+            if prop == "background" {
+                let value = resolve_css_variables(val, style.properties.custom());
+                style.properties.insert("background".into(), value);
+            }
+            background = Some(val);
+            return;
+        }
         apply_declaration_with_viewport(style, parent_style, prop, val, viewport_w, viewport_h);
     };
     for (prop, val, important) in matched {
-        cascade(&mut style, prop.as_str(), val, *important);
+        cascade(&mut style, prop.as_str(), val.as_str(), *important);
     }
 
     if node.get_attribute("hidden").is_some()
@@ -1551,7 +1561,7 @@ pub(crate) fn compute_element_style(
     // Inline style attribute (only overrides !important stylesheet rules if inline is also !important)
     if let Some(inline_css) = inline_css {
         for (prop, val, important) in &inline {
-            cascade(&mut style, prop.as_str(), val, *important);
+            cascade(&mut style, prop.as_str(), val.as_str(), *important);
         }
         if style.opacity == 0.0 {
             let ic_lower = inline_css.to_ascii_lowercase();
@@ -1572,12 +1582,16 @@ pub(crate) fn compute_element_style(
         }
     }
 
-    // The foreground may be declared after its use in a background mix.
-    let bg = &style.background_color;
-    if (bg.eq_ignore_ascii_case("currentcolor") || bg.get(..10).is_some_and(|s| s.eq_ignore_ascii_case("color-mix(")))
-        && let Some(c) = parse_color(bg, Some(&style.color))
-    {
-        style.background_color = serialize_css_color(c, bg);
+    // Resolve the winning background after color, regardless of declaration order.
+    if let Some(val) = background {
+        let resolved;
+        let val = if val.contains("var(") {
+            resolved = resolve_css_variables(val, style.properties.custom());
+            resolved.as_str()
+        } else {
+            val
+        };
+        style.background_color = normalize_color(val.trim(), Some(&style.color));
         style.properties.insert("background-color".into(), style.background_color.clone());
     }
 
@@ -1798,8 +1812,6 @@ fn apply_declaration_with_viewport(
     } else {
         raw_val.trim()
     };
-    // Store the computed color once; only the background shorthand also needs
-    // its original value under a different property name.
     if prop == "color" {
         style.color = if val.eq_ignore_ascii_case("inherit") || val.eq_ignore_ascii_case("currentcolor") {
             parent_style.map_or_else(|| "rgb(0, 0, 0)".to_owned(), |p| p.color.clone())
@@ -1807,14 +1819,6 @@ fn apply_declaration_with_viewport(
             normalize_color(val, Some(parent_style.map_or("black", |p| p.color.as_str())))
         };
         style.properties.insert(prop.to_owned(), style.color.clone());
-        return;
-    }
-    if matches!(prop, "background-color" | "background") {
-        if prop == "background" {
-            style.properties.insert(prop.to_owned(), val.to_owned());
-        }
-        style.background_color = normalize_css_color(val);
-        style.properties.insert("background-color".to_owned(), style.background_color.clone());
         return;
     }
     style.properties.insert(prop.to_owned(), val.to_owned());
@@ -2209,6 +2213,9 @@ pub(super) fn color_value(
     let normalized;
     if let Some((name, args)) = raw.split_once('(') {
         let args = args.strip_suffix(')').unwrap_or(args);
+        if let Some(rest) = crate::relative_color::after_from(args) {
+            return if depth < 32 { crate::relative_color::parse(name, rest, current, depth + 1) } else { None };
+        }
         if name.eq_ignore_ascii_case("color-mix") {
             return if depth < 32 {
                 crate::color_mix::mix(args, current, depth + 1)

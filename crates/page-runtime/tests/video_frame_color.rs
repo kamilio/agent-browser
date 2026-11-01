@@ -2,6 +2,32 @@ use agent_browser_page_runtime::{Limits, PageRuntime};
 use std::time::Duration;
 
 #[test]
+fn relative_colors_resolve_typed_channels_and_follow_the_foreground() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<canvas style='background-color:rgb(from currentColor b calc(g / 2) r);color:#4080c0'></canvas>",
+        "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+        const relative = 'rgb(from currentColor b calc(g / 2) r)';
+        ctx.fillStyle = relative;
+        if (ctx.fillStyle !== getComputedStyle(canvas).backgroundColor) throw Error('style and canvas disagree');
+        ctx.fillRect(0,0,1,1);
+        if (String(ctx.getImageData(0,0,1,1).data) !== '192,64,64,255') throw Error('relative pixel');
+        canvas.style.color = 'green';
+        if (getComputedStyle(canvas).backgroundColor === ctx.fillStyle) throw Error('stale foreground');
+        ctx.fillStyle = 'color(from color(display-p3 none 1 0 / none) display-p3 b g r)';
+        if (ctx.fillStyle !== 'color(display-p3 0 1 none / none)') throw Error('missing channels');
+        for (const value of ['rgb(from red r g calc(b + 1%))', 'hsl(from red calc(h + 10deg) s l)',
+                             'rgb(from red r g 1.)', 'rgb(from red r g b / alpha / 1)'])
+            if (CSS.supports('color', value)) throw Error('accepted ' + value);
+        if (!CSS.supports('color', 'hsl(from red calc(0.5turn + 45deg) s calc(sin(l) * 100))'))
+            throw Error('channel arithmetic');
+    "#, "relative-color.js", Duration::from_secs(2)).unwrap();
+}
+
+#[test]
 fn color_mix_uses_the_cascaded_foreground_and_matches_canvas_pixels() {
     let mut page = PageRuntime::from_html(
         Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },

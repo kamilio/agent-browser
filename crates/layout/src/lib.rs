@@ -1,4 +1,5 @@
 mod color_mix;
+mod relative_color;
 mod flex_layout;
 mod translation;
 pub mod box_model;
@@ -4253,19 +4254,61 @@ fn evaluate_dimension_math(expr: &str, dimension: impl Fn(&str) -> Option<f32>) 
     if expr.len() > 4096 || !is_css_length_math(expr) {
         return None;
     }
+    let (value, power, angles) = evaluate_css_math(expr, |token| dimension(token).map(|v| (v, 1)))?;
+    (power == 1 && angles == 0).then_some(value)
+}
+
+fn css_number(token: &str) -> Option<f32> {
+    if let Some((_, fraction)) = token.split_once('.')
+        && !fraction.as_bytes().first().is_some_and(u8::is_ascii_digit)
+    {
+        return None;
+    }
+    token.parse::<f32>().ok().filter(|v| v.is_finite())
+}
+
+fn css_angle_radians(s: &str) -> Option<f32> {
+    for (suffix, scale) in [
+        ("grad", std::f32::consts::PI / 200.),
+        ("rad", 1.),
+        ("deg", std::f32::consts::PI / 180.),
+        ("turn", std::f32::consts::TAU),
+    ] {
+        if let Some(n) = s.strip_suffix(suffix) {
+            return Some(css_number(n)? * scale);
+        }
+    }
+    None
+}
+
+fn evaluate_css_math(
+    expr: &str,
+    token_value: impl Fn(&str) -> Option<(f32, i32)>,
+) -> Option<(f32, i32, i32)> {
+    if expr.len() > 4096
+        || !expr
+            .trim_start()
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphabetic)
+        || !expr.trim_end().ends_with(')')
+    {
+        return None;
+    }
     #[derive(Clone, Copy)]
     struct Term {
         value: f32,
         // One for a dimension, zero for a number; products and quotients combine powers.
         power: i32,
+        angles: i32,
     }
 
     struct MathParser<'a, F> {
         src: &'a str,
         pos: usize,
-        dimension: F,
+        token_value: F,
     }
-    impl<F: Fn(&str) -> Option<f32>> MathParser<'_, F> {
+    impl<F: Fn(&str) -> Option<(f32, i32)>> MathParser<'_, F> {
         fn skip_ws(&mut self) {
             while let Some(b) = self.src.as_bytes().get(self.pos) {
                 if b.is_ascii_whitespace() {
@@ -4301,7 +4344,7 @@ fn evaluate_dimension_math(expr: &str, dimension: impl Fn(&str) -> Option<f32>) 
                 }
                 self.pos += 1;
                 let right = self.parse_product(depth)?;
-                if left.power != right.power {
+                if (left.power, left.angles) != (right.power, right.angles) {
                     return None;
                 }
                 left.value = if op == b'+' {
@@ -4333,9 +4376,11 @@ fn evaluate_dimension_math(expr: &str, dimension: impl Fn(&str) -> Option<f32>) 
                 if op == b'*' {
                     left.value *= right.value;
                     left.power += right.power;
+                    left.angles += right.angles;
                 } else {
                     left.value /= right.value;
                     left.power -= right.power;
+                    left.angles -= right.angles;
                 }
                 if !left.value.is_finite() {
                     return None;
@@ -4359,11 +4404,10 @@ fn evaluate_dimension_math(expr: &str, dimension: impl Fn(&str) -> Option<f32>) 
                 self.pos += 1;
                 return Some(val);
             }
-            for fn_name in ["calc(", "min(", "max(", "clamp("] {
-                if rest
-                    .get(..fn_name.len())
-                    .is_some_and(|name| name.eq_ignore_ascii_case(fn_name))
-                {
+            if rest.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) {
+                let len = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
+                if rest.as_bytes().get(len) == Some(&b'(') {
+                    let fn_name = &rest[..=len];
                     self.pos += fn_name.len();
                     let mut args = Vec::new();
                     loop {
@@ -4380,21 +4424,49 @@ fn evaluate_dimension_math(expr: &str, dimension: impl Fn(&str) -> Option<f32>) 
                     }
                     self.pos += 1;
                     let first = args[0];
-                    if !args.iter().all(|a| a.power == first.power) {
+                    if !args
+                        .iter()
+                        .all(|a| (a.power, a.angles) == (first.power, first.angles))
+                    {
                         return None;
                     }
-                    let value = match fn_name {
+                    let mut angles = first.angles;
+                    let value = match fn_name.to_ascii_lowercase().as_str() {
                         "calc(" if args.len() == 1 => first.value,
                         "min(" => args.iter().fold(first.value, |a, b| a.min(b.value)),
                         "max(" => args.iter().fold(first.value, |a, b| a.max(b.value)),
                         "clamp(" if args.len() == 3 => {
                             first.value.max(args[1].value.min(args[2].value))
                         }
+                        trig @ ("sin(" | "cos(" | "tan(")
+                            if args.len() == 1 && first.power == 0 && matches!(angles, 0 | 1) =>
+                        {
+                            angles = 0;
+                            match trig {
+                                "sin(" => first.value.sin(),
+                                "cos(" => first.value.cos(),
+                                _ => first.value.tan(),
+                            }
+                        }
+                        trig @ ("asin(" | "acos(" | "atan(")
+                            if args.len() == 1 && first.power == 0 && angles == 0 =>
+                        {
+                            angles = 1;
+                            match trig {
+                                "asin(" => first.value.asin(),
+                                "acos(" => first.value.acos(),
+                                _ => first.value.atan(),
+                            }
+                        }
+                        "pow(" if args.len() == 2 && first.power == 0 && angles == 0 => {
+                            first.value.powf(args[1].value)
+                        }
                         _ => return None,
                     };
                     return Some(Term {
                         value,
                         power: first.power,
+                        angles,
                     });
                 }
             }
@@ -4410,21 +4482,41 @@ fn evaluate_dimension_math(expr: &str, dimension: impl Fn(&str) -> Option<f32>) 
             if token.is_empty() {
                 return None;
             }
-            if let Some(value) = (self.dimension)(&token) {
-                return value.is_finite().then_some(Term { value, power: 1 });
+            if let Some((value, power)) = (self.token_value)(&token) {
+                return value.is_finite().then_some(Term {
+                    value,
+                    power,
+                    angles: 0,
+                });
             }
-            let n: f32 = token.parse().ok()?;
-            n.is_finite().then_some(Term { value: n, power: 0 })
+            if let Some(value) = css_angle_radians(&token) {
+                return Some(Term {
+                    value,
+                    power: 0,
+                    angles: 1,
+                });
+            }
+            let n: f32 = match token.as_str() {
+                "pi" => std::f32::consts::PI,
+                "e" => std::f32::consts::E,
+                _ => css_number(&token)?,
+            };
+            n.is_finite().then_some(Term {
+                value: n,
+                power: 0,
+                angles: 0,
+            })
         }
     }
     let mut parser = MathParser {
         src: expr.trim(),
         pos: 0,
-        dimension,
+        token_value,
     };
     let val = parser.parse_atom(0)?;
     parser.skip_ws();
-    (parser.pos == parser.src.len() && val.power == 1 && val.value.is_finite()).then_some(val.value)
+    (parser.pos == parser.src.len() && val.value.is_finite())
+        .then_some((val.value, val.power, val.angles))
 }
 
 /// Bounded cache for custom property (`--var`) resolution (`src/css-variable-resolution-cache.ts`).
