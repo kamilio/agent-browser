@@ -2601,6 +2601,37 @@ pub fn install_dom_bindings<'js>(
     )?;
     let st = state.clone();
     host.set(
+        "sheetMedia",
+        Function::new(ctx.clone(), move |id: u64, generation: u64| {
+            let mut dom = st.borrow_mut();
+            let tree = &mut dom.tree;
+            let id = NodeId(id);
+            (tree.observe_stylesheet(id) == Some(generation)).then(|| {
+                tree.get(id).ok().and_then(|node| tree.sheet_media(node)).unwrap_or("").to_owned()
+            })
+        })?,
+    )?;
+    let st = state.clone();
+    host.set(
+        "setSheetMedia",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, id: u64, generation: u64, media: String| {
+                st.borrow_mut()
+                    .tree
+                    .set_sheet_media(NodeId(id), Some(generation), Some(media))
+                    .map_err(|e| throw_dom_err(&ctx, e))
+            },
+        )?,
+    )?;
+    host.set(
+        "parseMedia",
+        Function::new(ctx.clone(), |text: String| {
+            agent_browser_layout::media::parse_list(&text)
+        })?,
+    )?;
+    let st = state.clone();
+    host.set(
         "disableSheet",
         Function::new(
             ctx.clone(),
@@ -2639,12 +2670,14 @@ pub fn install_dom_bindings<'js>(
         Function::new(
             ctx.clone(),
             |query: String, width: f64, height: f64, coarse: bool| {
-                agent_browser_layout::style::evaluate_media_query_with_pointer(
-                    &query,
-                    width as f32,
-                    height as f32,
-                    coarse,
-                )
+                let viewport = agent_browser_layout::MediaViewport {
+                    width: width as f32,
+                    height: height as f32,
+                    ..Default::default()
+                };
+                let (queries, matched) =
+                    agent_browser_layout::media::parse(&query, Some((&viewport, coarse)));
+                rquickjs::convert::List((queries.join(", "), matched))
             },
         )?,
     )?;

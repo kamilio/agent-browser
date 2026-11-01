@@ -793,8 +793,7 @@ fn rendered_for_focus(
 fn stylesheet_texts(tree: &DocumentTree, document: NodeId, width: f32, height: f32) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
     tree.stylesheet_owners_in(document).into_iter().filter_map(move |id| {
         let style = tree.get(id).ok()?;
-        if style.attribute_index_ns(None, "media").is_some_and(|i| {
-            let media = style.attributes[i].1.trim();
+        if tree.sheet_media(style).is_some_and(|media| {
             !media.is_empty() && !evaluate_media_query_with_pointer(media, width, height, coarse_pointer(tree))
         }) { return None; }
         let linked = style.tag_name == "link";
@@ -853,28 +852,6 @@ fn parse_document_sheets<S: AsRef<str>>(
     rules
 }
 
-fn split_top_level_commas(input: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut paren_depth = 0usize;
-    let mut bracket_depth = 0usize;
-    let mut start = 0usize;
-    for (idx, ch) in input.char_indices() {
-        match ch {
-            '(' => paren_depth += 1,
-            ')' => paren_depth = paren_depth.saturating_sub(1),
-            '[' => bracket_depth += 1,
-            ']' => bracket_depth = bracket_depth.saturating_sub(1),
-            ',' if paren_depth == 0 && bracket_depth == 0 => {
-                out.push(&input[start..idx]);
-                start = idx + 1;
-            }
-            _ => {}
-        }
-    }
-    out.push(&input[start..]);
-    out
-}
-
 pub fn evaluate_media_query(query: &str, viewport_w: f32, viewport_h: f32) -> bool {
     evaluate_media_query_with_pointer(query, viewport_w, viewport_h, false)
 }
@@ -885,97 +862,12 @@ pub fn evaluate_media_query_with_pointer(
     viewport_h: f32,
     coarse_pointer: bool,
 ) -> bool {
-    let sub_queries = split_top_level_commas(query);
-    sub_queries
-        .into_iter()
-        .any(|sub| evaluate_single_media_query(sub, viewport_w, viewport_h, coarse_pointer))
-}
-
-fn evaluate_single_media_query(
-    query: &str,
-    viewport_w: f32,
-    viewport_h: f32,
-    coarse_pointer: bool,
-) -> bool {
-    let q = query.trim().to_ascii_lowercase();
-    // A query-level modifier applies to the entire conjunction, not just its
-    // media type. Fresnel uses `not all and (...)` to hide inactive breakpoints.
-    let (modifier, rest) = q
-        .split_once(char::is_whitespace)
-        .map(|(modifier, rest)| (modifier, rest.trim()))
-        .unwrap_or((q.as_str(), ""));
-    match modifier {
-        "not" if !rest.is_empty() => {
-            !evaluate_media_conjunction(rest, viewport_w, viewport_h, coarse_pointer)
-        }
-        "only" if !rest.is_empty() => {
-            evaluate_media_conjunction(rest, viewport_w, viewport_h, coarse_pointer)
-        }
-        "not" | "only" => false,
-        _ => evaluate_media_conjunction(&q, viewport_w, viewport_h, coarse_pointer),
-    }
-}
-
-fn evaluate_media_conjunction(
-    q: &str,
-    viewport_w: f32,
-    viewport_h: f32,
-    coarse_pointer: bool,
-) -> bool {
-    if q.is_empty() || q == "all" || q == "screen" {
-        return true;
-    }
-    if q.starts_with("print") {
-        return false;
-    }
-    for part in q.split("and") {
-        let cond = part
-            .trim()
-            .trim_start_matches("screen")
-            .trim_start_matches("all")
-            .trim();
-        if cond.is_empty() {
-            continue;
-        }
-        if let Some(inner) = cond.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
-            if let Some((k, v)) = inner.split_once(':') {
-                let key = k.trim();
-                let val_str = v.trim();
-                let px = val_str
-                    .trim_end_matches("px")
-                    .trim()
-                    .parse::<f32>()
-                    .unwrap_or(0.0);
-                match key {
-                    "min-width" if viewport_w < px => return false,
-                    "max-width" if viewport_w > px => return false,
-                    "min-height" if viewport_h < px => return false,
-                    "max-height" if viewport_h > px => return false,
-                    "pointer" | "any-pointer" => {
-                        if coarse_pointer {
-                            if val_str != "coarse" && val_str != "fine" {
-                                return false;
-                            }
-                        } else if val_str != "fine" {
-                            return false;
-                        }
-                    }
-                    "hover" | "any-hover" => {
-                        if coarse_pointer {
-                            if val_str != "none" && val_str != "hover" {
-                                return false;
-                            }
-                        } else if val_str != "hover" {
-                            return false;
-                        }
-                    }
-                    "prefers-reduced-motion" if val_str != "no-preference" => return false,
-                    _ => {}
-                }
-            }
-        }
-    }
-    true
+    let viewport = crate::MediaViewport {
+        width: viewport_w,
+        height: viewport_h,
+        ..Default::default()
+    };
+    crate::media::matches(query, &viewport, coarse_pointer)
 }
 
 fn parse_stylesheet_with_pointer(

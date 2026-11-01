@@ -148,6 +148,11 @@ fn cssom_uses_fetch_origin_across_redirects_and_reloads() {
             }
         }
         assertOpaque(dirty);
+        dirty.media = 'print';
+        if (target.offsetWidth !== 5 || opaque.hasAttribute('media')) throw Error('opaque sheet media edit');
+        assertOpaque(dirty);
+        dirty.media.deleteMedium('print');
+        if (target.offsetWidth !== 81) throw Error('opaque sheet media not restored');
         dirty.disabled = true;
         if (target.offsetWidth !== 5) throw Error('disabled opaque sheet still applied');
         dirty.disabled = false;

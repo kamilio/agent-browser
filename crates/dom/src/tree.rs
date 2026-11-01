@@ -493,6 +493,7 @@ struct LinkedSheet {
 }
 
 struct SheetState {
+    media: Option<String>,
     generation: u64,
     source: Option<String>,
     disabled: bool,
@@ -750,6 +751,7 @@ impl DocumentTree {
                 .entry(id)
                 .or_insert(SheetState {
                     generation: self.revision,
+                    media: None,
                     source: None,
                     disabled: false,
                 })
@@ -802,6 +804,44 @@ impl DocumentTree {
         Ok(())
     }
 
+    pub fn sheet_media<'a>(&'a self, node: &'a DocumentNode) -> Option<&'a str> {
+        let id = node.id;
+        self.inline_sheets
+            .get(&id)
+            .or_else(|| self.linked_styles.get(&id).map(|sheet| &sheet.state))
+            .and_then(|state| state.media.as_deref())
+            .or_else(|| node.input_attribute("media"))
+    }
+
+    pub fn set_sheet_media(
+        &mut self,
+        id: NodeId,
+        generation: Option<u64>,
+        media: Option<String>,
+    ) -> Result<(), DomError> {
+        let Some(state) = self.inline_sheets.get_mut(&id).or_else(|| {
+            self.linked_styles
+                .get_mut(&id)
+                .map(|sheet| &mut sheet.state)
+        }) else {
+            return Ok(());
+        };
+        if generation.is_some_and(|g| g != state.generation) || state.media == media {
+            return Ok(());
+        }
+        let old = state.media.as_deref().map_or(0, utf16_code_units);
+        let new = media.as_deref().map_or(0, utf16_code_units);
+        if new > self.limits.max_text_code_units - self.text_code_units + old {
+            return Err(DomError::ResourceLimit(
+                "Stylesheet media limit exceeded".into(),
+            ));
+        }
+        self.text_code_units = self.text_code_units - old + new;
+        state.media = media;
+        self.revision += 1;
+        Ok(())
+    }
+
     pub fn disable_stylesheet(&mut self, id: NodeId, generation: u64, disabled: bool) {
         let state = self
             .linked_styles
@@ -818,11 +858,9 @@ impl DocumentTree {
     }
 
     fn forget_inline_sheet(&mut self, id: NodeId) {
-        if let Some(SheetState {
-            source: Some(text), ..
-        }) = self.inline_sheets.remove(&id)
-        {
-            self.text_code_units -= utf16_code_units(&text);
+        if let Some(state) = self.inline_sheets.remove(&id) {
+            self.text_code_units -= state.source.as_deref().map_or(0, utf16_code_units)
+                + state.media.as_deref().map_or(0, utf16_code_units);
         }
     }
 
@@ -901,6 +939,7 @@ impl DocumentTree {
     ) {
         if let Some(old) = self.linked_styles.remove(&id) {
             self.text_code_units -= old.state.source.as_deref().map_or(0, utf16_code_units)
+                + old.state.media.as_deref().map_or(0, utf16_code_units)
                 + old.href.as_deref().map_or(0, utf16_code_units);
             self.revision += 1;
         }
@@ -916,6 +955,7 @@ impl DocumentTree {
                         origin_clean,
                         state: SheetState {
                             generation: self.revision,
+                            media: None,
                             source: Some(text),
                             disabled: false,
                         },
@@ -2497,6 +2537,9 @@ impl DocumentTree {
         if !affected.is_empty() {
             self.finish_radio_move(affected)?;
         }
+        if is_html && normalized_name == "media" {
+            self.set_sheet_media(element, None, None)?;
+        }
         if normalized_name == "type" && !self.inline_sheets.is_empty() {
             self.forget_inline_sheet(element);
         }
@@ -2733,6 +2776,9 @@ impl DocumentTree {
             self.select_radio(element);
         }
         self.finish_radio_move(affected)?;
+        if is_html && name == "media" {
+            self.set_sheet_media(element, None, None)?;
+        }
         if name == "type" && !self.inline_sheets.is_empty() {
             self.forget_inline_sheet(element);
         }

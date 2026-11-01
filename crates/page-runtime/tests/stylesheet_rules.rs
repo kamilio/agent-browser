@@ -23,6 +23,21 @@ fn nested_rule_edits_change_layout_without_changing_style_text() {
         if (sheet !== document.styleSheets.item(0) || tile.offsetWidth !== 42 ||
             old.parentRule !== group || old.parentStyleSheet !== sheet ||
             !old.cssText.includes('"} ; /*keep*/"')) throw Error('initial rule tree');
+        const ruleMedia = media.media, sheetMedia = sheet.media;
+        media.media = 'PRINT';
+        if (media.media !== ruleMedia || media.conditionText !== 'print' || tile.offsetWidth === 42)
+            throw Error('rule media edit ignored');
+        ruleMedia.appendMedium('screen');
+        if (tile.offsetWidth !== 42 || !media.cssText.startsWith('@media print, screen {'))
+            throw Error('media edit did not restore applied rule');
+        sheet.media = 'print';
+        if (tile.offsetWidth === 42 || el.hasAttribute('media') || sheetMedia[0] !== 'print')
+            throw Error('sheet edit reflected or failed to update layout');
+        el.media = 'screen';
+        if (tile.offsetWidth !== 42 || sheet.media !== sheetMedia || sheetMedia[0] !== 'screen')
+            throw Error('owner did not update retained media');
+        el.removeAttribute('media');
+        if (sheetMedia.length) throw Error('removed owner media still visible');
         group.insertRule('.tile {width:57px}', 1);
         if (list.length !== 2 || tile.offsetWidth !== 57 || text !== el.textContent)
             throw Error('CSSOM insert must affect layout only');
@@ -39,6 +54,11 @@ fn nested_rule_edits_change_layout_without_changing_style_text() {
         group.insertRule('.tile {width:90px}', 1);
         if (sheet.ownerNode !== null || fresh === sheet || tile.offsetWidth !== 23 ||
             old.parentStyleSheet !== sheet) throw Error('stale sheet still affects owner');
+        sheetMedia.mediaText = 'print';
+        if (fresh.media.length || sheetMedia[0] !== 'print' || tile.offsetWidth !== 23)
+            throw Error('detached media affected replacement');
+        const fromList = new CSSStyleSheet({media:ruleMedia});
+        if (fromList.media.mediaText !== 'print, screen') throw Error('constructor media');
         fresh.insertRule('.tile {width:51px}', 1);
         el.remove(); document.head.appendChild(el);
         if (el.sheet === fresh || tile.offsetWidth !== 23 || fresh.ownerNode !== null)

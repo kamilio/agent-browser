@@ -29,6 +29,52 @@
         item(index) { return data.get(this)()[index >>> 0] ?? null; }
         [Symbol.iterator]() { return data.get(this)().values(); }
     }
+    const mediaOwners = new WeakMap();
+    function mediaValues(owner) {
+        const s = data.get(owner);
+        const raw = s.owner ? host.sheetMedia(s.id, s.generation) : null;
+        if (raw != null && raw !== s.mediaSource) {
+            s.mediaSource = raw;
+            s.queries = host.parseMedia(raw);
+        }
+        return s.queries ??= host.parseMedia(s.mediaSource ?? '');
+    }
+    function writeMedia(list, queries) {
+        const owner = mediaOwners.get(list), s = data.get(owner), text = queries.join(', ');
+        if (s.owner) host.setSheetMedia(s.id, s.generation, text);
+        if (owner instanceof CSSMediaRule) updateField(owner, 'condition', text);
+        s.queries = queries;
+        s.mediaSource = text;
+    }
+    class MediaList {
+        constructor(token, owner) {
+            if (token !== key) throw new TypeError('Illegal constructor');
+            const list = indexed(this, () => mediaValues(owner));
+            mediaOwners.set(list, owner);
+            return list;
+        }
+        get length() { return data.get(this)().length; }
+        item(index) {
+            if (!arguments.length) throw new TypeError('item requires an index');
+            return data.get(this)()[index >>> 0] ?? null;
+        }
+        [Symbol.iterator]() { return data.get(this)().values(); }
+        get mediaText() { return data.get(this)().join(', '); }
+        set mediaText(value) { writeMedia(this, host.parseMedia(value === null ? '' : `${value}`)); }
+        toString() { return this.mediaText; }
+        appendMedium(value) {
+            if (!arguments.length) throw new TypeError('appendMedium requires a query');
+            const next = host.parseMedia(`${value}`), old = data.get(this)();
+            if (next.length === 1 && !old.includes(next[0])) writeMedia(this, [...old, next[0]]);
+        }
+        deleteMedium(value) {
+            if (!arguments.length) throw new TypeError('deleteMedium requires a query');
+            const next = host.parseMedia(`${value}`), old = data.get(this)();
+            if (next.length !== 1) return;
+            if (!old.includes(next[0])) throw error('NotFoundError');
+            writeMedia(this, old.filter(q => q !== next[0]));
+        }
+    }
     class StyleSheetList {
         constructor(token, root) {
             if (token !== key) throw new TypeError('Illegal constructor');
@@ -67,6 +113,11 @@
         const s = data.get(rule);
         const body = s.children ? s.children.map(r => serializeRule(r, canonical)).join('\n') :
             canonical && s.type === 1 ? host.serializeDeclarationBlock(s.body) : s.body;
+        if (s.type === 4) {
+            if (!canonical) return '@media ' + s.condition + ' {' + body + '}';
+            const rules = body ? '  ' + body.replaceAll('\n', '\n  ') + '\n' : '';
+            return '@media ' + s.condition + ' {\n' + rules + '}';
+        }
         return body === undefined ? s.head + ';' : s.head + ' {' + (body ? ' ' + body.trim() + ' ' : ' ') + '}';
     }
     const types = {STYLE_RULE:1, IMPORT_RULE:3, MEDIA_RULE:4, FONT_FACE_RULE:5, PAGE_RULE:6,
@@ -104,7 +155,10 @@
     class CSSConditionRule extends CSSGroupingRule {
         get conditionText() { return data.get(this).condition; }
     }
-    class CSSMediaRule extends CSSConditionRule {}
+    class CSSMediaRule extends CSSConditionRule {
+        get media() { return data.get(this).media ??= new MediaList(key, this); }
+        set media(value) { this.media.mediaText = value; }
+    }
     class CSSSupportsRule extends CSSConditionRule {}
     class CSSLayerBlockRule extends CSSGroupingRule { get name() { return data.get(this).condition; } }
 
@@ -154,6 +208,10 @@
                 continue;
             }
             const s = {head, body, type, condition, parent, sheet:parent ? null : sheet};
+            if (type === 4) {
+                s.queries = host.parseMedia(condition);
+                s.condition = s.queries.join(', ');
+            }
             const rule = new cls(key, s);
             if (rule instanceof CSSGroupingRule) {
                 s.children = parseRules(body, sheet, rule, false, depth + 1);
@@ -194,7 +252,11 @@
         data.get(rule).sheet = data.get(rule).parent = null;
     }
     class CSSStyleSheet {
-        constructor(options = {}) { data.set(this, {owner:null, disabled:!!options?.disabled, children:[]}); }
+        constructor(options = {}) {
+            data.set(this, {owner:null, disabled:!!options?.disabled, children:[], mediaSource:String(options?.media ?? '')});
+        }
+        get media() { return data.get(this).media ??= new MediaList(key, this); }
+        set media(value) { this.media.mediaText = value; }
         get disabled() { return data.get(this).disabled; }
         set disabled(value) {
             const s = data.get(this);
@@ -236,7 +298,7 @@
         async replace(text) { this.replaceSync(text); return this; }
     }
     Object.assign(globalThis, {CSSRule, CSSStyleRule, CSSRuleList, CSSGroupingRule, CSSConditionRule,
-        CSSMediaRule, CSSSupportsRule, CSSLayerBlockRule, CSSStyleSheet, StyleSheetList});
+        CSSMediaRule, CSSSupportsRule, CSSLayerBlockRule, CSSStyleSheet, StyleSheetList, MediaList});
     function associatedSheet() {
         const id = host.rangeNodeId(this), generation = host.sheetGeneration(id);
         if (generation == null) return null;
@@ -246,7 +308,7 @@
         if (!info) return null;
         sheet = new CSSStyleSheet();
         Object.assign(data.get(sheet), {
-            owner:this, id, generation, href:info[0], opaque:info[1] == null, source:info[1],
+            owner:this, id, generation, mediaSource:this.getAttributeNS(null, 'media') ?? '', href:info[0], opaque:info[1] == null, source:info[1],
         });
         sheets.set(this, sheet);
         return sheet;
@@ -254,6 +316,10 @@
     for (const proto of [HTMLStyleElement.prototype, HTMLLinkElement.prototype]) {
         Object.defineProperty(proto, 'sheet', {configurable:true, get:associatedSheet});
     }
+    Object.defineProperty(HTMLStyleElement.prototype, 'media', {
+        configurable:true, get() { return this.getAttribute('media') ?? ''; },
+        set(v) { this.setAttribute('media', v); }
+    });
     Object.defineProperty(HTMLStyleElement.prototype, 'disabled', {
         configurable:true, get() { return this.sheet?.disabled ?? false; },
         set(v) { const sheet = this.sheet; if (sheet) sheet.disabled = v; }

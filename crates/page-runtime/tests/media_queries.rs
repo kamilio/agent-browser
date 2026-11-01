@@ -15,6 +15,12 @@ fn match_media_and_styles_agree_on_negation_and_fractional_breakpoints() {
             ['not all and (min-width:0px) and (max-width:559.98px)', true],
             ['not all and (max-width:-0.02px)', true],
             ['not print', true],
+            ['projection', false],
+            ['not all and (missing-feature: 2)', false],
+            ['(orientation: landscape) and (400px < width <= 2000px)', true],
+            ['(width: 1px) or (orientation: landscape)', true],
+            ['(width: 1px) or (orientation: landscape) and (color)', false],
+            ['not ((width: 1px) or (orientation: portrait))', true],
             ['not all, (max-width:500px)', false],
         ]) {
             if (matchMedia(query).matches !== expected) throw Error(query);

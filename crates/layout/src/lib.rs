@@ -6,6 +6,7 @@ mod properties;
 pub use properties::StyleProperties;
 pub mod raster;
 pub mod snapshot;
+pub mod media;
 pub mod style;
 
 pub use box_model::{LayoutTree, Rect};
@@ -2637,138 +2638,17 @@ impl Default for MediaViewport {
 /// `orientation`, `prefers-color-scheme`, `prefers-reduced-motion`, and `color`/`monochrome`,
 /// mirroring `src/css-media.ts`.
 pub fn evaluate_css_media_query(query: &str, viewport: &MediaViewport) -> bool {
-    let trimmed = query.trim();
-    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("all") {
-        return true;
-    }
-    for comma_branch in trimmed.split(',') {
-        if eval_media_branch(comma_branch.trim(), viewport) {
-            return true;
-        }
-    }
-    false
-}
-
-fn eval_media_branch(branch: &str, vp: &MediaViewport) -> bool {
-    let mut s = branch.trim();
-    let mut negate = false;
-    if let Some(rest) = s.strip_prefix("not ").or_else(|| s.strip_prefix("NOT ")) {
-        negate = true;
-        s = rest.trim();
-    } else if let Some(rest) = s.strip_prefix("only ").or_else(|| s.strip_prefix("ONLY ")) {
-        s = rest.trim();
-    }
-    let mut matched = true;
-    for part in s.split(" and ") {
-        let p = part.trim();
-        if p.is_empty() || p.eq_ignore_ascii_case("all") || p.eq_ignore_ascii_case("screen") {
-            continue;
-        }
-        if p.eq_ignore_ascii_case("print") {
-            matched = false;
-            break;
-        }
-        let inner = p
-            .strip_prefix('(')
-            .and_then(|r| r.strip_suffix(')'))
-            .unwrap_or(p)
-            .trim();
-        if !eval_media_feature(inner, vp) {
-            matched = false;
-            break;
-        }
-    }
-    if negate { !matched } else { matched }
-}
-
-fn eval_media_feature(expr: &str, vp: &MediaViewport) -> bool {
-    let low = expr.to_ascii_lowercase();
-    if let Some((k_raw, v_raw)) = low.split_once(':') {
-        let k = k_raw.trim();
-        let v = v_raw.trim();
-        return match k {
-            "prefers-color-scheme" => vp.color_scheme.eq_ignore_ascii_case(v),
-            "prefers-reduced-motion" => {
-                (v == "reduce" && vp.reduced_motion) || (v == "no-preference" && !vp.reduced_motion)
-            }
-            "orientation" => {
-                (v == "portrait" && vp.height >= vp.width)
-                    || (v == "landscape" && vp.width > vp.height)
-            }
-            "min-width" => parse_media_length(v).is_some_and(|px| vp.width >= px),
-            "max-width" => parse_media_length(v).is_some_and(|px| vp.width <= px),
-            "width" => parse_media_length(v).is_some_and(|px| (vp.width - px).abs() < 0.5),
-            "min-height" => parse_media_length(v).is_some_and(|px| vp.height >= px),
-            "max-height" => parse_media_length(v).is_some_and(|px| vp.height <= px),
-            "height" => parse_media_length(v).is_some_and(|px| (vp.height - px).abs() < 0.5),
-            "aspect-ratio" => parse_media_ratio(v)
-                .is_some_and(|r| ((vp.width / vp.height.max(1.0)) - r).abs() < 0.02),
-            "min-aspect-ratio" => {
-                parse_media_ratio(v).is_some_and(|r| (vp.width / vp.height.max(1.0)) >= r - 1e-4)
-            }
-            "max-aspect-ratio" => {
-                parse_media_ratio(v).is_some_and(|r| (vp.width / vp.height.max(1.0)) <= r + 1e-4)
-            }
-            "resolution" => parse_media_resolution(v)
-                .is_some_and(|dpr| (vp.device_pixel_ratio - dpr).abs() < 0.05),
-            "min-resolution" => {
-                parse_media_resolution(v).is_some_and(|dpr| vp.device_pixel_ratio >= dpr)
-            }
-            "max-resolution" => {
-                parse_media_resolution(v).is_some_and(|dpr| vp.device_pixel_ratio <= dpr)
-            }
-            _ => false,
-        };
-    }
-    // Media Queries Level 4 range syntax: e.g. `400px <= width <= 1200px` or `width >= 600px`
-    if low.contains("width") || low.contains("height") {
-        let actual = if low.contains("height") {
-            vp.height
-        } else {
-            vp.width
-        };
-        let feat_name = if low.contains("height") {
-            "height"
-        } else {
-            "width"
-        };
-        if let Some((left, right)) = low.split_once(feat_name) {
-            let l = left.trim();
-            let r = right.trim();
-            let left_ok = if l.is_empty() {
-                true
-            } else if let Some(val_s) = l.strip_suffix("<=") {
-                parse_media_length(val_s.trim()).is_some_and(|v| v <= actual)
-            } else if let Some(val_s) = l.strip_suffix('<') {
-                parse_media_length(val_s.trim()).is_some_and(|v| v < actual)
-            } else {
-                false
-            };
-            let right_ok = if r.is_empty() {
-                true
-            } else if let Some(val_s) = r.strip_prefix(">=") {
-                parse_media_length(val_s.trim()).is_some_and(|v| actual >= v)
-            } else if let Some(val_s) = r.strip_prefix('>') {
-                parse_media_length(val_s.trim()).is_some_and(|v| actual > v)
-            } else if let Some(val_s) = r.strip_prefix("<=") {
-                parse_media_length(val_s.trim()).is_some_and(|v| actual <= v)
-            } else if let Some(val_s) = r.strip_prefix('<') {
-                parse_media_length(val_s.trim()).is_some_and(|v| actual < v)
-            } else {
-                false
-            };
-            return left_ok && right_ok;
-        }
-    }
-    matches!(low.as_str(), "color" | "width" | "height" | "orientation")
+    media::matches(query, viewport, false)
 }
 
 fn parse_media_length(s: &str) -> Option<f32> {
-    let t = s.trim();
-    if let Some(rem) = t.strip_suffix("rem").or_else(|| t.strip_suffix("em")) {
-        return rem.trim().parse::<f32>().ok().map(|v| v * 16.0);
+    if let Some(rem) = s.strip_suffix("rem").or_else(|| s.strip_suffix("em")) {
+        return rem.parse::<f32>().ok().map(|v| v * 16.0);
     }
-    t.trim_end_matches("px").trim().parse::<f32>().ok()
+    if let Some(px) = s.strip_suffix("px") {
+        return px.parse().ok();
+    }
+    s.parse::<f32>().ok().filter(|v| *v == 0.)
 }
 
 fn parse_media_ratio(s: &str) -> Option<f32> {

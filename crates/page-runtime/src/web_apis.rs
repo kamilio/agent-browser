@@ -5246,14 +5246,30 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         },
     };
     Object.defineProperty(CSS.supports, 'length', {value: 1});
+    // Sites repeatedly ask about the same breakpoints. Reuse their native result
+    // only while viewport and pointer inputs match, and bound retained page text.
+    const mediaQueries = new Map();
+    let mediaWidth, mediaHeight, mediaPointer;
     globalThis.matchMedia = (query) => {
         const raw = String(query ?? '');
         const vw = Number(globalThis.innerWidth || 1280);
         const vh = Number(globalThis.innerHeight || 720);
         const coarse = Boolean(globalThis.__touchEmulationEnabled || (document.documentElement && document.documentElement.getAttribute("data-touch-emulation") === "true"));
-        const matches = host.matchMedia(raw, vw, vh, coarse);
+        if (vw !== mediaWidth || vh !== mediaHeight || coarse !== mediaPointer) {
+            mediaQueries.clear();
+            mediaWidth = vw; mediaHeight = vh; mediaPointer = coarse;
+        }
+        let result = mediaQueries.get(raw);
+        if (!result) {
+            result = host.matchMedia(raw, vw, vh, coarse);
+            if (raw.length <= 512) {
+                if (mediaQueries.size >= 64) mediaQueries.clear();
+                mediaQueries.set(raw, result);
+            }
+        }
+        const [media, matches] = result;
         return {
-            media: String(query ?? ''),
+            media,
             matches,
             onchange: null,
             addListener() {},
