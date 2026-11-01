@@ -71,11 +71,14 @@
   syntax errors there; the lexical-scope page now finishes. Live form and fieldset
   collections bring the 13 handler pages to 37/45 (34 before collections, 17 before
   handler compilation); listener ordering and DOM property exposure still fail.
-  Across 14 form and handler pages, 46/47 pass (16/47 before collections). A checked
-  radio still leaves its new group mate checked after reassociation; parser-assigned
-  form owners in malformed tables also remain open. In 31 paired release runs,
-  1,200 indexed/named reads fell from 11/24 to 1/1 ms, 600 mutations with reads
-  from 6 to 4 ms; event dispatch and synthetic PCM held at 22 and 45 ms.
+  The 14 form and handler pages now pass 47/47 (16 before collections, 46 before
+  radio reassociation). The eight radio pages pass 33/36 (28 before); synthetic
+  MouseEvent activation, canceled selection, and input/change event trust still fail.
+  Parser-assigned form owners in malformed tables remain open. In 31 paired release
+  runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
+  fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
+  For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
+  one series and +1 ms in the repeat. Keep the performance gate open.
   Native and scripted dispatch now tolerate indexed setters on Array.prototype.
   In 31 paired release runs after 500 frame creations/removals, 20,000 dispatches
   took 42 ms on a detached node and 55 ms on a connected node (46/70 ms before;
