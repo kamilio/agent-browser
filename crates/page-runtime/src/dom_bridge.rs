@@ -2047,6 +2047,19 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
+            "comparePosition",
+            Function::new(ctx.clone(), move |reference: u64, other: u64| {
+                agent_browser_dom::compare_document_position(
+                    &st.borrow().tree,
+                    NodeId(reference),
+                    NodeId(other),
+                )
+            })?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
             "contains",
             Function::new(
                 ctx.clone(),

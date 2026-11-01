@@ -3438,6 +3438,77 @@ pub fn node_contains(doc: &DocumentTree, container_id: NodeId, other_id: NodeId)
     false
 }
 
+fn disconnected_position(reference_root: NodeId, other_root: NodeId) -> u16 {
+    let order = if other_root < reference_root {
+        DOCUMENT_POSITION_PRECEDING
+    } else {
+        DOCUMENT_POSITION_FOLLOWING
+    };
+    DOCUMENT_POSITION_DISCONNECTED | DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC | order
+}
+
+#[derive(Default)]
+pub(crate) struct DocumentOrder {
+    revision: u64,
+    comparisons: usize,
+    // Root, preorder index, exclusive end of the subtree.
+    spans: std::collections::HashMap<NodeId, (NodeId, usize, usize)>,
+}
+
+impl DocumentOrder {
+    fn span(&mut self, tree: &DocumentTree, id: NodeId) -> Option<(NodeId, usize, usize)> {
+        if let Some(&span) = self.spans.get(&id) {
+            return Some(span);
+        }
+        let mut root = id;
+        while let Some(parent) = tree.get(root).ok()?.parent {
+            root = parent;
+        }
+        let mut stack = vec![(root, false)];
+        while let Some((node, leaving)) = stack.pop() {
+            let offset = self.spans.len();
+            if leaving {
+                self.spans.get_mut(&node).unwrap().2 = offset;
+            } else {
+                self.spans.insert(node, (root, offset, offset + 1));
+                let children = &tree.get(node).ok()?.children;
+                if !children.is_empty() {
+                    stack.push((node, true));
+                    stack.extend(children.iter().rev().map(|&child| (child, false)));
+                }
+            }
+        }
+        self.spans.get(&id).copied()
+    }
+
+    fn compare(&mut self, tree: &DocumentTree, a: NodeId, b: NodeId) -> Option<u16> {
+        if self.revision != tree.revision() {
+            self.spans.clear();
+            self.comparisons = 0;
+            self.revision = tree.revision();
+        }
+        // Index only heavily queried, unchanged trees. Each visited root is
+        // indexed once, so the total indexing cost is bounded by prior queries.
+        if self.comparisons < tree.node_count() {
+            self.comparisons += 1;
+            return None;
+        }
+        let (ra, sa, ea) = self.span(tree, a)?;
+        let (rb, sb, eb) = self.span(tree, b)?;
+        Some(if ra != rb {
+            disconnected_position(ra, rb)
+        } else if sb >= ea {
+            DOCUMENT_POSITION_FOLLOWING
+        } else if sa >= eb {
+            DOCUMENT_POSITION_PRECEDING
+        } else if sa < sb {
+            DOCUMENT_POSITION_FOLLOWING | DOCUMENT_POSITION_CONTAINED_BY
+        } else {
+            DOCUMENT_POSITION_PRECEDING | DOCUMENT_POSITION_CONTAINS
+        })
+    }
+}
+
 /// Computes the WHATWG DOM `compareDocumentPosition` bitmask between `reference_id` and `other_id` (`src/node-relations.ts`).
 pub fn compare_document_position(
     doc: &DocumentTree,
@@ -3446,6 +3517,9 @@ pub fn compare_document_position(
 ) -> u16 {
     if reference_id == other_id {
         return 0;
+    }
+    if let Some(position) = doc.order.borrow_mut().compare(doc, reference_id, other_id) {
+        return position;
     }
     let ancestor_chain = |start: NodeId| -> Vec<NodeId> {
         let mut chain = Vec::new();
@@ -3460,13 +3534,7 @@ pub fn compare_document_position(
     let ref_chain = ancestor_chain(reference_id);
     let other_chain = ancestor_chain(other_id);
     if ref_chain.first() != other_chain.first() {
-        return DOCUMENT_POSITION_DISCONNECTED
-            | DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC
-            | if other_id < reference_id {
-                DOCUMENT_POSITION_PRECEDING
-            } else {
-                DOCUMENT_POSITION_FOLLOWING
-            };
+        return disconnected_position(ref_chain[0], other_chain[0]);
     }
     if other_chain.contains(&reference_id) {
         return DOCUMENT_POSITION_CONTAINED_BY | DOCUMENT_POSITION_FOLLOWING;

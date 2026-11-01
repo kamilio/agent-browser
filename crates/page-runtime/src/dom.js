@@ -797,6 +797,14 @@
         }
     }
 
+    // Native wrappers remain canonical for the lifetime of their document.
+    let positionReference;
+    function requireNodeId(node) {
+        const id = node?.[ID];
+        if (id && nodeCache.get(id) === node) return id;
+        if (attrData.has(node)) return 0;
+        throw new TypeError('Expected a Node');
+    }
     class Node extends EventTarget {
         get nodeType() { return host.nodeType(this[ID]); }
         get nodeName() { return host.getContent(this[ID], 'nodeName'); }
@@ -914,12 +922,15 @@
             return wrapNode(host.cloneNode(this[ID], Boolean(deep)));
         }
         compareDocumentPosition(other) {
-            if (!other || !(ID in other) || this === other) return 0;
-            if (this.contains(other)) return 16 | 4;
-            if (other.contains(this)) return 8 | 2;
-            return 4;
+            if (this === other && this && this === positionReference) return 0;
+            const a = this && this === positionReference ? this[ID] : requireNodeId(this);
+            if (a) positionReference = this;
+            if (this === other) return 0;
+            const b = requireNodeId(other);
+            return a && b ? host.comparePosition(a, b) : compareAttributePosition(this, other, a, b);
         }
     }
+    Object.defineProperty(Node.prototype, 'compareDocumentPosition', {enumerable:true});
     Object.assign(Node, {
         ELEMENT_NODE: 1,
         ATTRIBUTE_NODE: 2,
@@ -1372,6 +1383,7 @@
                 {colorSpace:settings?.colorSpace ?? space,pixelFormat:settings?.pixelFormat});
         }
     };
+    let nextDetachedAttrOrder = 0;
     const attrData = new WeakMap(), mapForElement = new WeakMap(), mapData = new WeakMap();
     const attributeNameInvalid = /[\0\t\n\f\r />=]/;
     const prefixInvalid = /[\0\t\n\f\r />]/;
@@ -1464,6 +1476,30 @@
             s.revision = revision;
         }
         return s.items;
+    }
+    function compareAttributePosition(self, other, refId, otherId) {
+        const a = !refId && currentAttr(self);
+        const b = !otherId && currentAttr(other);
+        const reference = a ? a.owner : self, node = b ? b.owner : other;
+        if (!reference || !node) {
+            // Detached attributes precede native trees; order them stably amongst themselves.
+            if (!reference && !node) {
+                a.order ??= nextDetachedAttrOrder++;
+                b.order ??= nextDetachedAttrOrder++;
+                return a.order < b.order ? 37 : 35;
+            }
+            return reference ? 35 : 37;
+        }
+        if (reference === node) {
+            if (!a || !b) return a ? 10 : 20;
+            const attrs = mapItems(mapData.get(mapForElement.get(reference)));
+            return attrs.indexOf(self) < attrs.indexOf(other) ? 36 : 34;
+        }
+        const position = host.comparePosition(reference[ID], node[ID]);
+        // Attributes precede their owner's children, but do not contain them.
+        if (a && position === 20) return 4;
+        if (b && position === 10) return 2;
+        return position;
     }
     function currentAttr(attr) {
         const d = attrData.get(attr);
@@ -3585,13 +3621,9 @@
         catch (e) { streams.delete(doc); throw e; }
     }
     const iteratorKey = Symbol();
-    function requireTraversalNode(node) {
-        if (!attrData.has(node) && (!node || nodeCache.get(node[ID]) !== node))
-            throw new TypeError('Expected a Node');
-    }
     function createTraversal(doc, ctor, root, whatToShow, filter) {
         if (!(doc instanceof Document) || nodeCache.get(doc[ID]) !== doc) throw new TypeError('Expected a Document');
-        requireTraversalNode(root);
+        requireNodeId(root);
         const mask = whatToShow >>> 0;
         if (filter !== null && typeof filter !== 'object' && typeof filter !== 'function')
             throw new TypeError('Expected a NodeFilter');
@@ -3658,7 +3690,7 @@
         get whatToShow() { return this.#mask; }
         get filter() { return this.#filter; }
         get currentNode() { return this.#current; }
-        set currentNode(node) { requireTraversalNode(node); this.#current = node; }
+        set currentNode(node) { requireNodeId(node); this.#current = node; }
         #accept(node) {
             if (this.#active) throw new DOMException('Recursive TreeWalker filter', 'InvalidStateError');
             if (this.#mask !== 0xffffffff && !(this.#mask & (1 << (host.nodeType(node[ID]) - 1)))) return 3;

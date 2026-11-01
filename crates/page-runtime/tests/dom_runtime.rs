@@ -16,6 +16,50 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn document_position_tracks_attribute_owners_and_live_tree_order() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<main a='' b=''><i></i><p></p></main>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const compare = Node.prototype.compareDocumentPosition;
+        function pair(a, b, expected, reverse) {
+            if (compare.call(a,b) !== expected || compare.call(b,a) !== reverse)
+                throw Error('position: ' + expected + '/' + reverse);
+        }
+        const el = document.querySelector('main'), [i,p] = el.children;
+        const a = el.getAttributeNode('a'), b = el.getAttributeNode('b');
+        pair(el, a, 20, 10);
+        pair(a, b, 36, 34);
+        pair(a, i, 4, 2);
+        pair(document.body, a, 20, 10);
+        for (let n = 0; n < 100; n++) pair(i, p, 4, 2);
+        el.insertBefore(p, i);
+        pair(p, i, 4, 2);
+        const nested = document.createAttribute('x');
+        i.setAttributeNode(nested);
+        pair(a, nested, 4, 2);
+        el.removeAttribute('a');
+        el.removeAttribute('b');
+        const detached = compare.call(a,b);
+        if (detached !== 35 && detached !== 37) throw Error('disconnected attributes');
+        pair(a,b,detached,detached === 35 ? 37 : 35);
+        const disjoint = compare.call(a,i);
+        if (disjoint !== 35 && disjoint !== 37) throw Error('detached Attr against tree');
+        pair(a,i,disjoint,disjoint === 35 ? 37 : 35);
+        el.setAttributeNode(b); el.setAttributeNode(a);
+        pair(a,b,34,36);
+        for (const [receiver, arg] of [[{},i], [i,{}], [i,null], [i,undefined]]) {
+            try { compare.call(receiver,arg); } catch (e) { if (e instanceof TypeError) continue; }
+            throw Error('expected a Node brand check');
+        }
+    "#).unwrap();
+}
+
+#[test]
 fn tree_walker_reads_native_relations_after_its_filter_reparents_a_node() {
     let mut page = PageRuntime::from_html(
         default_limits(),

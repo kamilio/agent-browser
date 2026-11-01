@@ -375,6 +375,7 @@ pub fn utf16_code_units(text: &str) -> usize {
 pub struct DocumentTree {
     pub(crate) script_starts: Vec<(NodeId, (usize, usize))>,
     pub(crate) iterators: Vec<std::rc::Weak<crate::node_iterator::NodeIterator>>,
+    pub(crate) order: std::cell::RefCell<crate::DocumentOrder>,
     sibling_hint: Cell<usize>,
     tree_id: u64,
     url: String,
@@ -469,6 +470,7 @@ impl DocumentTree {
         Ok(Self {
             script_starts: Vec::new(),
             tree_id,
+            order: Default::default(),
             sibling_hint: Cell::new(0),
             url: normalized_url,
             mode: DocumentMode::NoQuirks,
@@ -595,6 +597,7 @@ impl DocumentTree {
         }
         self.closed = true;
         self.nodes.clear();
+        *self.order.get_mut() = Default::default();
         self.unpaired_data.clear();
         self.unpaired_attributes.clear();
         self.observed_attribute_lists.clear();

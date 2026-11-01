@@ -13,6 +13,17 @@
 
 ## Current status
 
+- At WPT `b05966edb580`, `Node.compareDocumentPosition` passes 1,444/1,444
+  checks (155 before); the related node and traversal run passes 4,544/4,552,
+  with eight existing iframe failures. Across 11 paired release runs, 40,000
+  comparisons took 5–11 ms less at the median for distinct nodes and were
+  unchanged for identity. Moving a child between each of 5,000 comparisons
+  took 1 ms less. Zoom passed twice on the candidate; one run failed tone
+  duration (4.30/3.53 s). The final paired control and candidate received
+  3.99/4.00 and 4.01/4.00 s, respectively, with no gaps, both cameras,
+  verified departure and both browser exits. Next: Range point comparisons
+  (`comparePoint` 0/5,580; `isPointInRange` 63/5,733).
+
 - TreeWalker now traverses the live DOM in both directions and prunes rejected
   subtrees. At WPT `b05966edb580`, 803/811 TreeWalker checks pass (4/803
   before across the same-realm fixtures); eight iframe realm checks remain.
@@ -20,8 +31,7 @@
   release runs, ten full walks of 2,000 siblings took 9 ms less at the median;
   40 first steps took 163 ms less, and 1,000 small walks took 8 ms less.
   Integrated Zoom showed both cameras, 4.00 s of audio each way with no gaps,
-  verified departure and both browser exits. Next offline gate:
-  `Node-compareDocumentPosition.html` passes 155/1,444.
+  verified departure and both browser exits.
 
 - Live NodeIterator traversal now handles filtering, removal and reparenting,
   including changes made inside a filter or directly to the Rust tree. At WPT
