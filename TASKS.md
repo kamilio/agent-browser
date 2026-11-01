@@ -68,11 +68,14 @@
   Synthetic PCM took 45 ms versus 44 ms, with a median paired difference of zero.
   Child Window prototype inheritance and initial constructor descriptors remain open.
   Inline event handlers now compile in their element's document realm and report
-  syntax errors there. Across 13 handler WPT pages, 34/45 assertions pass (17/45
-  before); the lexical-scope page now finishes. Listener ordering, DOM property
-  exposure and form.elements collection identity still fail. In 31 paired release
-  runs the median paired difference was zero for compilation, reads, dispatch
-  with and without a handler, blank frames and synthetic PCM capture.
+  syntax errors there; the lexical-scope page now finishes. Live form and fieldset
+  collections bring the 13 handler pages to 37/45 (34 before collections, 17 before
+  handler compilation); listener ordering and DOM property exposure still fail.
+  Across 14 form and handler pages, 46/47 pass (16/47 before collections). A checked
+  radio still leaves its new group mate checked after reassociation; parser-assigned
+  form owners in malformed tables also remain open. In 31 paired release runs,
+  1,200 indexed/named reads fell from 11/24 to 1/1 ms, 600 mutations with reads
+  from 6 to 4 ms; event dispatch and synthetic PCM held at 22 and 45 ms.
   Native and scripted dispatch now tolerate indexed setters on Array.prototype.
   In 31 paired release runs after 500 frame creations/removals, 20,000 dispatches
   took 42 ms on a detached node and 55 ms on a connected node (46/70 ms before;
