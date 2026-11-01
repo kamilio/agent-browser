@@ -19,6 +19,31 @@ fn page(html: &str) -> PageRuntime {
 }
 
 #[test]
+fn offsets_follow_changes_to_the_containing_block_in_the_elements_document() {
+    let mut page = page(
+        r#"<iframe srcdoc="<main style='position:relative;border:3px solid;padding:10px'><section style='padding:4px'><div></div></section></main>"></iframe>"#,
+    );
+    page.evaluate(r#"
+        const f = document.querySelector('iframe'), d = f.contentDocument;
+        const section = d.querySelector('section'), target = d.querySelector('div');
+        if (target.offsetParent !== d.querySelector('main') || target.offsetLeft !== 14)
+            throw Error('offset must skip static ancestors inside the frame');
+        section.style.willChange = 'position';
+        if (target.offsetParent !== section || target.offsetLeft !== 4) throw Error('stale parent');
+        section.style.transform = 'translateX(50px)';
+        if (target.offsetLeft !== 4) throw Error('translation changed offset');
+        section.style.display = 'none';
+        if (target.offsetParent !== null || target.offsetLeft || target.offsetWidth)
+            throw Error('hidden frame descendant has a box');
+        section.style.display = 'contents';
+        if (section.offsetWidth || section.offsetHeight || target.offsetParent !== d.querySelector('main'))
+            throw Error('display:contents generated a principal box');
+        target.remove();
+        if (target.offsetParent !== null || target.offsetTop) throw Error('detached offset');
+    "#, "offset-frame.js", TIMEOUT).unwrap();
+}
+
+#[test]
 fn client_metrics_use_each_documents_viewport_and_the_elements_padding_box() {
     let mut page = page(
         r#"<!doctype html><iframe style="width:90px;height:60px"

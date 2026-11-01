@@ -605,12 +605,12 @@ impl DomState {
         Some(doc)
     }
 
-    fn layout_for_node(&mut self, id: NodeId) -> (&DocumentTree, &LayoutTree) {
+    fn layout_for_node(&mut self, id: NodeId) -> (&DocumentTree, &mut LayoutTree) {
         if let Some(doc) = self.ensure_frame_layout(id) {
-            (&self.tree, &self.frame_layouts[&doc])
+            (&self.tree, self.frame_layouts.get_mut(&doc).unwrap())
         } else {
             self.layout();
-            (&self.tree, &self.cached_layout.as_ref().unwrap().3)
+            (&self.tree, &mut self.cached_layout.as_mut().unwrap().3)
         }
     }
 
@@ -5876,24 +5876,41 @@ pub fn install_dom_bindings<'js>(
         )?;
         let st = state.clone();
         host.set(
+            "offsetMetric",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64, metric: u8| {
+                let mut dom = st.borrow_mut();
+                if dom.is_closed() { return Err(throw_dom_err(&ctx, DomError::Closed)); }
+                let id = NodeId(id);
+                let (tree, layout) = dom.layout_for_node(id);
+                Ok(match metric {
+                    0..=2 => {
+                        let (parent, x, y) = layout.offset_origin(tree, id);
+                        match metric {
+                            0 => parent.map_or(0, |p| p.0 as i64),
+                            1 => x.round() as i64,
+                            _ => y.round() as i64,
+                        }
+                    }
+                    _ => {
+                        let r = layout.offset_border_box(id);
+                        (if metric == 3 { r.width } else { r.height }).round() as i64
+                    }
+                })
+            })?,
+        )?;
+        let st = state.clone();
+        host.set(
             "getBoxRect",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>,
-                      raw_id: i64,
-                      rquickjs::function::Opt(untranslated): rquickjs::function::Opt<bool>|
-                      -> JsResult<Vec<f64>> {
+                move |ctx: Ctx<'_>, raw_id: i64| -> JsResult<Vec<f64>> {
                     let mut dom = st.borrow_mut();
                     if dom.is_closed() {
                         return Err(throw_dom_err(&ctx, DomError::Closed));
                     }
                     let id = NodeId(raw_id as u64);
                     let (_, layout) = dom.layout_for_node(id);
-                    let r = if untranslated.unwrap_or(false) {
-                        layout.untranslated_rect_of(id)
-                    } else {
-                        layout.rect_of(id)
-                    };
+                    let r = layout.rect_of(id);
                     Ok(vec![
                         f64::from(r.x),
                         f64::from(r.y),

@@ -2176,11 +2176,6 @@
                 },
             };
         }
-        get offsetWidth() { return Math.round(host.getBoxRect(this[ID])[2]); }
-        get offsetHeight() { return Math.round(host.getBoxRect(this[ID])[3]); }
-        get offsetLeft() { return Math.round(host.getBoxRect(this[ID], true)[0]); }
-        get offsetTop() { return Math.round(host.getBoxRect(this[ID], true)[1]); }
-        get offsetParent() { return this.parentElement; }
         get clientWidth() { return host.clientMetric(this[ID], 0); }
         get clientHeight() { return host.clientMetric(this[ID], 1); }
         get clientLeft() { return host.clientMetric(this[ID], 2); }
@@ -2188,14 +2183,14 @@
         get scrollWidth() {
             let maxW = Math.max(this.clientWidth, Number(this._scrollWidth || 0));
             for (const ch of this.children) {
-                maxW = Math.max(maxW, ch.offsetWidth);
+                maxW = Math.max(maxW, host.offsetMetric(ch[ID], 3));
             }
             return maxW;
         }
         get scrollHeight() {
             let maxH = Math.max(this.clientHeight, Number(this._scrollHeight || 0));
             for (const ch of this.children) {
-                maxH = Math.max(maxH, ch.offsetHeight);
+                maxH = Math.max(maxH, host.offsetMetric(ch[ID], 4));
             }
             return maxH;
         }
@@ -2377,6 +2372,11 @@
         constructor() {
             return constructCustom(new.target, HTMLElement);
         }
+        get offsetParent() { return wrapNode(host.offsetMetric(this[ID], 0)); }
+        get offsetLeft() { return host.offsetMetric(this[ID], 1); }
+        get offsetTop() { return host.offsetMetric(this[ID], 2); }
+        get offsetWidth() { return host.offsetMetric(this[ID], 3); }
+        get offsetHeight() { return host.offsetMetric(this[ID], 4); }
         get hidden() { return this.hasAttribute('hidden'); }
         set hidden(v) {
             if (v) this.setAttribute('hidden', '');

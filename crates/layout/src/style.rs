@@ -295,6 +295,58 @@ impl ComputedStyle {
             )
     }
 
+    pub(crate) fn has_principal_box(&self) -> bool {
+        self.display != Display::None
+            && !self
+                .properties
+                .get("display")
+                .is_some_and(|v| v.eq_ignore_ascii_case("contents"))
+    }
+
+    pub(crate) fn establishes_containing_block(&self, tag: &str, root: bool, fixed: bool) -> bool {
+        if !fixed && self.position != Position::Static {
+            return true;
+        }
+        let p = &self.properties;
+        let active = |key| {
+            p.get(key).is_some_and(|v| {
+                !["none", "initial", "unset", "revert", "revert-layer"]
+                    .iter()
+                    .any(|keyword| v.eq_ignore_ascii_case(keyword))
+            })
+        };
+        let transformable = !self.is_non_replaced_inline(tag)
+            || matches!(self.position, Position::Absolute | Position::Fixed);
+        if transformable
+            && (["transform", "translate", "rotate", "scale", "perspective"]
+                .iter()
+                .any(|key| active(key))
+                || p.get("transform-style")
+                    .is_some_and(|v| v.eq_ignore_ascii_case("preserve-3d"))
+                || p.get("contain").is_some_and(|v| {
+                    v.to_ascii_lowercase()
+                        .split_ascii_whitespace()
+                        .any(|c| matches!(c, "layout" | "paint" | "content" | "strict"))
+                })
+                || p.get("content-visibility").is_some_and(|v| {
+                    v.eq_ignore_ascii_case("auto") || v.eq_ignore_ascii_case("hidden")
+                }))
+        {
+            return true;
+        }
+        // Filters on the document root do not establish a containing block.
+        (!root && (active("filter") || active("backdrop-filter")))
+            || p.get("will-change").is_some_and(|v| {
+                v.to_ascii_lowercase().split(',').any(|p| match p.trim() {
+                    "transform" | "translate" | "rotate" | "scale" | "perspective"
+                    | "transform-style" | "contain" | "content-visibility" => transformable,
+                    "filter" | "backdrop-filter" => !root,
+                    "position" => !fixed,
+                    _ => false,
+                })
+            })
+    }
+
     pub fn has_vertical_writing_mode(&self) -> bool {
         self.properties.get("writing-mode").is_some_and(|mode|
             matches!(mode.as_str(), "vertical-rl" | "vertical-lr" | "sideways-rl" | "sideways-lr"))

@@ -45,6 +45,7 @@ pub struct LayoutTree {
     attribute_dependencies: std::collections::BTreeSet<String>,
     stylesheet: std::sync::Arc<crate::style::StylesheetIndex>,
     paint_order: Vec<NodeId>,
+    offset_origins: BTreeMap<NodeId, (Option<NodeId>, f32, f32)>,
     caption_heights: BTreeMap<NodeId, (f32, f32)>,
     untranslated_boxes: BTreeMap<NodeId, Rect>,
 }
@@ -154,6 +155,7 @@ impl LayoutTree {
             boxes,
             paint_order,
             untranslated_boxes,
+            offset_origins: BTreeMap::new(),
             caption_heights,
             attribute_dependencies,
             stylesheet: std::sync::Arc::new(stylesheet),
@@ -219,6 +221,94 @@ impl LayoutTree {
             rect.height -= top + bottom;
         }
         rect
+    }
+
+    fn offset_parent(&self, tree: &DocumentTree, id: NodeId) -> Option<NodeId> {
+        let node = tree.get(id).ok()?;
+        let style = self.styles.get(&id)?;
+        if !self.boxes.contains_key(&id)
+            || !style.has_principal_box()
+            || (node.is_html_element() && node.tag_name == "body")
+        {
+            return None;
+        }
+
+        let fixed = style.position == Position::Fixed;
+        let mut parent = node.parent;
+        let mut child_style = style;
+        while let Some(pid) = parent {
+            let ancestor = tree.get(pid).ok()?;
+            let s = self.styles.get(&pid)?;
+            if s.has_principal_box() {
+                if !fixed
+                    && (ancestor.is_html_element()
+                        && (ancestor.tag_name == "body"
+                            || style.position == Position::Static
+                                && matches!(ancestor.tag_name.as_str(), "table" | "td" | "th"))
+                        || child_style.properties.get("zoom").is_some_and(|v| {
+                            let zoom = v
+                                .strip_suffix('%')
+                                .and_then(|n| n.parse::<f32>().ok())
+                                .map(|n| n / 100.)
+                                .or_else(|| v.parse().ok())
+                                .unwrap_or(1.);
+                            zoom.is_finite() && zoom > 0. && zoom != 1.
+                        }))
+                {
+                    return Some(pid);
+                }
+                if s.establishes_containing_block(
+                    &ancestor.tag_name,
+                    ancestor.parent == Some(tree.node_document(pid)),
+                    fixed,
+                ) {
+                    return Some(pid);
+                }
+            }
+            child_style = s;
+            parent = ancestor.parent;
+        }
+        None
+    }
+
+    pub fn offset_origin(&mut self, tree: &DocumentTree, id: NodeId) -> (Option<NodeId>, f32, f32) {
+        if let Some(&origin) = self.offset_origins.get(&id) {
+            return origin;
+        }
+        let parent = self.offset_parent(tree, id);
+        let r = self.offset_border_box(id);
+        let (x, y) = if let Some(parent) = parent {
+            let p = self.untranslated_rect_of(parent);
+            let s = &self.styles[&parent];
+            // The table wrapper has no border; its grid is painted inside it.
+            let border = if s.display == Display::Table {
+                Default::default()
+            } else {
+                s.border
+            };
+            (r.x - p.x - border.left, r.y - p.y - border.top)
+        } else if tree
+            .get(id)
+            .is_ok_and(|n| n.is_html_element() && n.tag_name == "body")
+        {
+            (0., 0.)
+        } else {
+            (r.x, r.y)
+        };
+        let origin = (parent, x, y);
+        // A layout is replaced whenever geometry or the associated document changes.
+        if self.boxes.contains_key(&id) {
+            self.offset_origins.insert(id, origin);
+        }
+        origin
+    }
+
+    pub fn offset_border_box(&self, id: NodeId) -> Rect {
+        if self.styles.get(&id).is_some_and(|s| !s.has_principal_box()) {
+            Rect::default()
+        } else {
+            self.untranslated_rect_of(id)
+        }
     }
 
     /// CSSOM client metrics: padding-box dimensions and its inset from the
@@ -311,6 +401,7 @@ impl LayoutTree {
         } else {
             1.0
         };
+        self.offset_origins.clear();
         for (top, bottom) in self.caption_heights.values_mut() {
             *top *= f;
             *bottom *= f;
