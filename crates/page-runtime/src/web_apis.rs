@@ -5241,12 +5241,23 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         back() { this.go(-1); },
         forward() { this.go(1); },
     };
+    let lastCondition, lastValue, lastSupport;
     globalThis.CSS = {
-        supports(propOrCond, val) {
-            if (val === undefined) {
-                return typeof propOrCond === 'string' && propOrCond.includes(':');
+        supports(query, value) {
+            'use strict';
+            const count = arguments.length;
+            if (query === lastCondition && value === lastValue &&
+                (value !== undefined || query !== undefined && count === 1)) return lastSupport;
+            if (!count) throw new TypeError('CSS.supports requires a condition');
+            query = `${query}`;
+            if (count > 1 && typeof value !== 'string') value = `${value}`;
+            const result = value === undefined ? host.cssSupports(query) : host.cssSupports(query, value);
+            if (query.length <= 1024 && (value === undefined || value.length <= 1024)) {
+                lastCondition = query;
+                lastValue = value;
+                lastSupport = result;
             }
-            return typeof propOrCond === 'string' && propOrCond.length > 0 && typeof val === 'string' && val.length > 0;
+            return result;
         },
         escape(ident) {
             if (arguments.length === 0) throw new TypeError('CSS.escape requires an identifier');
@@ -5266,6 +5277,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return start ? result + value.slice(start) : value;
         },
     };
+    Object.defineProperty(CSS.supports, 'length', {value: 1});
     globalThis.matchMedia = (query) => {
         const raw = String(query ?? '');
         const vw = Number(globalThis.innerWidth || 1280);

@@ -842,10 +842,10 @@ fn parse_document_sheets<S: AsRef<str>>(
             sheet.as_ref(),
             &mut order,
             &mut rules,
-            width,
-            height,
+            (width, height),
             coarse,
             &[],
+            0,
         );
     }
     rules
@@ -980,11 +980,14 @@ fn parse_stylesheet_with_pointer(
     css: &str,
     order: &mut StylesheetOrder,
     out: &mut Vec<CssRule>,
-    viewport_w: f32,
-    viewport_h: f32,
+    viewport: (f32, f32),
     coarse_pointer: bool,
     layer: &[String],
+    nesting: usize,
 ) {
+    if nesting > 64 {
+        return;
+    }
     let stripped = strip_css_comments(css);
     let mut pos = 0usize;
     let bytes = stripped.as_bytes();
@@ -1033,10 +1036,32 @@ fn parse_stylesheet_with_pointer(
         let body = &stripped[open_idx + 1..body_end];
         pos = idx;
 
-        if let Some(media_cond) = header.strip_prefix("@media") {
-            if evaluate_media_query_with_pointer(media_cond, viewport_w, viewport_h, coarse_pointer) {
+        let matches_group = if let Some(media) = header.strip_prefix("@media") {
+            Some(evaluate_media_query_with_pointer(
+                media,
+                viewport.0,
+                viewport.1,
+                coarse_pointer,
+            ))
+        } else if header
+            .get(..9)
+            .is_some_and(|name| name.eq_ignore_ascii_case("@supports"))
+            && header[9..].starts_with(|c: char| c == '(' || c.is_ascii_whitespace())
+        {
+            Some(crate::evaluate_css_supports(&header[9..], false))
+        } else {
+            None
+        };
+        if let Some(matches) = matches_group {
+            if matches {
                 parse_stylesheet_with_pointer(
-                    body, order, out, viewport_w, viewport_h, coarse_pointer, layer,
+                    body,
+                    order,
+                    out,
+                    viewport,
+                    coarse_pointer,
+                    layer,
+                    nesting + 1,
                 );
             }
             continue;
@@ -1047,7 +1072,13 @@ fn parse_stylesheet_with_pointer(
             }
             let path = order.register_layer(layer, name);
             parse_stylesheet_with_pointer(
-                body, order, out, viewport_w, viewport_h, coarse_pointer, &path,
+                body,
+                order,
+                out,
+                viewport,
+                coarse_pointer,
+                &path,
+                nesting + 1,
             );
             continue;
         }

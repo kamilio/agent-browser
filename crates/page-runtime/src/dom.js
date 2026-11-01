@@ -1342,6 +1342,11 @@
         sizeGroups[prefix + 'inline-size'] = sizeGroups[prefix + 'block-size'] = -(i + 1);
     }
 
+    function styleAttributeName(prop) {
+        if (prop === 'cssFloat') return 'float';
+        return prop.startsWith('webkit') && prop[6] >= 'A' && prop[6] <= 'Z' ? '-' + prop : prop;
+    }
+
     function createStyleDeclaration(element) {
         const toKebab = prop => String(prop).startsWith('--')
             ? String(prop)
@@ -1423,13 +1428,17 @@
             },
         };
         return new Proxy(base, {
+            has(target, prop) {
+                return prop in target || typeof prop === 'string' && !prop.startsWith('--') &&
+                    host.cssSupports(toKebab(styleAttributeName(prop)), 'inherit');
+            },
             get(target, prop) {
                 if (prop in target) {
                     const v = target[prop];
                     return typeof v === 'function' ? v.bind(target) : v;
                 }
                 if (typeof prop === 'string') {
-                    return target.getPropertyValue(toKebab(prop));
+                    return target.getPropertyValue(styleAttributeName(prop));
                 }
                 return undefined;
             },
@@ -1439,7 +1448,7 @@
                     return true;
                 }
                 if (typeof prop === 'string') {
-                    target.setProperty(toKebab(prop), value);
+                    target.setProperty(styleAttributeName(prop), value);
                     return true;
                 }
                 return false;

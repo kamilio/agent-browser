@@ -2140,7 +2140,7 @@ pub fn evaluate_css_supports(source: &str, allow_bare_declaration: bool) -> bool
     false
 }
 
-fn eval_supports_condition(expr: &str, depth: usize) -> Option<bool> {
+fn eval_supports_condition<'a>(expr: &'a str, depth: usize) -> Option<bool> {
     if depth > 32 {
         return None;
     }
@@ -2148,11 +2148,14 @@ fn eval_supports_condition(expr: &str, depth: usize) -> Option<bool> {
     if s.is_empty() {
         return None;
     }
-    if let Some(rest) = s
-        .strip_prefix("not ")
-        .or_else(|| s.strip_prefix("NOT "))
-        .or_else(|| s.strip_prefix("Not "))
-    {
+    let keyword = |s: &'a str, word: &str| {
+        s.get(..word.len())
+            .filter(|v| v.eq_ignore_ascii_case(word))?;
+        let rest = &s[word.len()..];
+        rest.starts_with(char::is_whitespace)
+            .then(|| rest.trim_start())
+    };
+    if let Some(rest) = keyword(s, "not") {
         let (term_val, rem) = eval_supports_term(rest.trim(), depth + 1)?;
         if rem.trim().is_empty() {
             return Some(!term_val);
@@ -2163,13 +2166,12 @@ fn eval_supports_condition(expr: &str, depth: usize) -> Option<bool> {
     let mut active_op: Option<&str> = None;
     while !rem.trim().is_empty() {
         let r = rem.trim_start();
-        let (op, after_op) =
-            if let Some(after) = r.strip_prefix("and ").or_else(|| r.strip_prefix("AND ")) {
-                ("and", after.trim_start())
-            } else {
-                let after = r.strip_prefix("or ").or_else(|| r.strip_prefix("OR "))?;
-                ("or", after.trim_start())
-            };
+        let (op, after_op) = if let Some(after) = keyword(r, "and") {
+            ("and", after.trim_start())
+        } else {
+            let after = keyword(r, "or")?;
+            ("or", after.trim_start())
+        };
         if let Some(prev) = active_op
             && prev != op
         {
@@ -2198,16 +2200,22 @@ fn eval_supports_term(s: &str, depth: usize) -> Option<(bool, &str)> {
             .unwrap_or_else(|| eval_supports_declaration(inner));
         return Some((val, after));
     }
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("selector(") {
-        let open_pos = "selector".len();
-        let close_idx = find_matching_paren(&trimmed[open_pos..])? + open_pos;
-        let sel_inner = trimmed[open_pos + 1..close_idx].trim();
-        let after = &trimmed[close_idx + 1..];
-        let valid_sel = agent_browser_dom::selectors::supports_selector(sel_inner);
-        return Some((valid_sel, after));
+    let (name, _) = trimmed.split_once('(')?;
+    if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphabetic() || c == b'-') {
+        return None;
     }
-    None
+    let close = find_matching_paren(&trimmed[name.len()..])? + name.len();
+    let args = trimmed[name.len() + 1..close].trim();
+    let supported = if name.eq_ignore_ascii_case("selector") {
+        agent_browser_dom::selectors::supports_selector(args)
+    } else if name.eq_ignore_ascii_case("at-rule") {
+        ["@supports", "@media", "@layer"]
+            .iter()
+            .any(|rule| args.eq_ignore_ascii_case(rule))
+    } else {
+        false
+    };
+    Some((supported, &trimmed[close + 1..]))
 }
 
 fn find_matching_paren(s: &str) -> Option<usize> {
@@ -2244,22 +2252,131 @@ fn find_matching_paren(s: &str) -> Option<usize> {
 }
 
 fn eval_supports_declaration(decl: &str) -> bool {
-    let trimmed = decl.trim().trim_end_matches(';').trim();
+    let trimmed = decl.trim();
     let Some((prop_raw, val_raw)) = trimmed.split_once(':') else {
         return false;
     };
-    let prop = prop_raw.trim();
-    let val = val_raw.trim();
-    if prop.is_empty() || val.is_empty() {
+    supports_css_value(prop_raw.trim(), val_raw)
+}
+
+/// The two-argument CSS.supports overload receives a property name, not a declaration.
+pub fn supports_css_value(prop: &str, value: &str) -> bool {
+    if prop.len() > 65_536 || value.len() > 65_536 {
         return false;
     }
-    if prop.starts_with("--") && prop.len() > 2 {
+    let val = value.trim();
+    let prop = prop.to_ascii_lowercase();
+    let canonical = canonical_css_property(&prop);
+    let is_css_name_char =
+        |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_') || !c.is_ascii();
+    let custom = prop
+        .strip_prefix("--")
+        .is_some_and(|name| !name.is_empty() && name.chars().all(is_css_name_char));
+    if !custom && (val.is_empty() || !supports_css_property(canonical)) {
+        return false;
+    }
+    if val.eq_ignore_ascii_case("inherit") {
         return true;
     }
-    let canonical = canonical_css_property(prop);
+    let mut closers = Vec::new();
+    let mut quote = None;
+    let mut escaped = false;
+    let mut variable = false;
+    for (i, c) in val.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if c == '\\' {
+            escaped = true;
+        } else if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            } else if c == '\n' {
+                return false;
+            }
+        } else {
+            match c {
+                '"' | '\'' => quote = Some(c),
+                '(' => {
+                    let prefix = &val[..i];
+                    variable |= prefix
+                        .get(i.saturating_sub(3)..)
+                        .is_some_and(|f| f.eq_ignore_ascii_case("var"))
+                        && prefix[..i.saturating_sub(3)]
+                            .chars()
+                            .next_back()
+                            .is_none_or(|c| !is_css_name_char(c))
+                        && val[i + 1..]
+                            .trim_start()
+                            .strip_prefix("--")
+                            .is_some_and(|s| s.starts_with(is_css_name_char));
+                    closers.push(')');
+                }
+                '[' => closers.push(']'),
+                '{' => closers.push('}'),
+                ')' | ']' | '}' if closers.pop() != Some(c) => return false,
+                ';' | '!' if closers.is_empty() => return false,
+                _ => (),
+            }
+        }
+    }
+    if escaped || quote.is_some() || !closers.is_empty() {
+        return false;
+    }
+    let lower = val.to_ascii_lowercase();
+    let val = lower.as_str();
+    if custom
+        || variable
+        || matches!(
+            val,
+            "initial" | "inherit" | "unset" | "revert" | "revert-layer"
+        )
+    {
+        return true;
+    }
+    match canonical {
+        "display" => Display::parse(val).is_some(),
+        "visibility" => Visibility::parse(val).is_some(),
+        "flex-direction" => FlexDirection::parse(val).is_some(),
+        "position" | "overflow" | "overflow-x" | "overflow-y" | "z-index" | "float" | "clear" => {
+            parse_flow_declarations(canonical, val).is_some()
+        }
+        "width" | "height" | "inline-size" | "block-size" | "min-width" | "min-height"
+        | "max-width" | "max-height" => {
+            if is_css_length_math(val) {
+                return evaluate_css_length_math(val, 100.0, 16.0, 16.0, (1280.0, 720.0)).is_some();
+            }
+            match val {
+                "auto" => !canonical.starts_with("max-"),
+                "none" => canonical.starts_with("max-"),
+                _ if val.contains(char::is_whitespace) => false,
+                _ if let Some(pct) = val.strip_suffix('%') => {
+                    pct.parse::<f32>().is_ok_and(|v| v.is_finite() && v >= 0.0)
+                }
+                _ if let Ok(n) = val.parse::<f32>() => n == 0.0,
+                _ => style::parse_px(val, 16.0).is_some_and(|n| n.is_finite() && n >= 0.0),
+            }
+        }
+        "pointer-events" | "cursor" => parse_interaction_value(val, canonical).is_some(),
+        "outline" => parse_outline_declarations(canonical, val).is_some(),
+        "border-radius" => parse_radius_declarations(canonical, val).is_some(),
+        "flex-flow" | "flex" => parse_flex_declarations(canonical, val).is_some(),
+        _ if is_css_paint_property(canonical) => parse_paint_value(canonical, val).is_some(),
+        _ => true,
+    }
+}
+
+fn supports_css_property(canonical: &str) -> bool {
     matches!(
         canonical,
-        "display"
+        "inline-size"
+            | "block-size"
+            | "flex-flow"
+            | "overflow-x"
+            | "overflow-y"
+            | "float"
+            | "clear"
+            | "z-index"
+            | "display"
             | "visibility"
             | "position"
             | "top"

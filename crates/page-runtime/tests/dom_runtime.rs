@@ -2478,6 +2478,43 @@ fn validates_html5_form_constraints_validity_state_and_invalid_events() {
 }
 
 #[test]
+fn supports_rules_and_script_select_the_same_layout() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        r#"<style>
+            @media screen { @layer tiles {
+                @SuPpOrTs selector(div > .tile) AnD (DISPLAY: grid) { .tile { width: 63px } }
+                @supports (width: bogus) { .tile { width: 99px } }
+                @supports (color: red) and (unimplemented: 1) { .tile { width: 81px } }
+                @supportsselector(div) { .tile { width: 70px } }
+            }}
+        </style><div><div class="tile"></div></div>"#,
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const tile = document.querySelector('.tile');
+        if (tile.getBoundingClientRect().width !== 63 ||
+            !CSS.supports('selector(div > .tile) AnD (DISPLAY: grid)') ||
+            CSS.supports('width', 'bogus') || CSS.supports('display: grid', 'inherit') ||
+            CSS.supports('color', 'red; width: 10px') || CSS.supports('width', 'myvar(--x)') ||
+            CSS.supports('width', undefined)) throw Error('condition disagrees with layout');
+        let order = '';
+        const arg = (v, n) => ({toString() { order += n; return v }});
+        if (!CSS.supports(arg('width', 'a'), arg('12px', 'b')) || order !== 'ab' ||
+            CSS.supports.length !== 1) throw Error('CSS.supports overload conversion');
+        for (const args of [[], [Symbol()], ['width', Symbol()]]) {
+            let error;
+            try { CSS.supports(...args) } catch (e) { error = e }
+            if (!(error instanceof TypeError)) throw Error('missing TypeError');
+        }
+        if (!('backgroundColor' in tile.style) || !('background-color' in tile.style) ||
+            '--theme' in tile.style || 'unknownThing' in tile.style) throw Error('style attributes');
+    "#).unwrap();
+}
+
+#[test]
 fn supports_canvas_2d_details_toggle_dialog_modal_css_supports_matchmedia_and_webauthn() {
     use agent_browser_layout::render_page_to_framebuffer;
 

@@ -2534,6 +2534,16 @@ pub fn install_dom_bindings<'js>(
         )?,
     )?;
     host.set(
+        "cssSupports",
+        Function::new(
+            ctx.clone(),
+            |query: String, value: rquickjs::function::Opt<String>| match value.0 {
+                Some(value) => agent_browser_layout::supports_css_value(&query, &value),
+                None => agent_browser_layout::evaluate_css_supports(&query, true),
+            },
+        )?,
+    )?;
+    host.set(
         "matchMedia",
         Function::new(
             ctx.clone(),
