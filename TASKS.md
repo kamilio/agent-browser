@@ -331,6 +331,13 @@
   runs gallery took 42→41 ms, PCM stayed at 8 ms, and 15,000 matchMedia calls
   took 31→12 ms. Frame relayout took 20→21 ms; 100,000 retained matches reads
   took 1→12 ms. Those timings, full WPT and live Zoom remain open.
+  Prototype `08cffa1` fires parser-created blank iframe loads before later
+  scripts and preserves the inherited base URL, sandbox and CSP until first read.
+  At WPT `b05966edb`, 374 of 566 selected pages reported: 928/1,923 assertions
+  passed versus 926/1,921. Two existing frame navigation failures now time out
+  instead of throwing. All 253 selected Rust tests and 69 offline Zoom tests
+  passed. Across 19 paired release runs, gallery and PCM medians held at 41
+  and 8 ms; 500 unread, accessed and dynamic frames held at 0, 9 and 11 ms.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
