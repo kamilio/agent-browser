@@ -2,7 +2,7 @@
 
 use std::{
     cell::Cell,
-    collections::{BTreeMap, HashSet},
+    collections::BTreeMap,
     fmt,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -1780,6 +1780,7 @@ impl DocumentTree {
         parent_id: NodeId,
         child_id: NodeId,
         before_id: Option<NodeId>,
+        replacing: bool,
     ) -> Result<Option<Vec<NodeId>>, DomError> {
         let parent = self.get(parent_id)?;
         if !matches!(
@@ -1790,20 +1791,7 @@ impl DocumentTree {
                 "Target parent cannot have child nodes".to_owned(),
             ));
         }
-        if let Some(before) = before_id
-            && parent.children.last() != Some(&before)
-            && !parent.children.contains(&before)
-        {
-            return Err(DomError::NotFound(
-                "Insertion reference is not a child of parent".to_owned(),
-            ));
-        }
         let child = self.get(child_id)?;
-        if child.kind == NodeKind::Document {
-            return Err(DomError::HierarchyRequest(
-                "Cannot insert a Document node as a child".to_owned(),
-            ));
-        }
         // Template fragments are disconnected in the DOM, but their host is
         // an ancestor for cycle checks and the native tree depth limit.
         let mut ancestor = parent;
@@ -1826,10 +1814,23 @@ impl DocumentTree {
             };
             parent_depth += 1;
             // A document cannot be inserted as a child and has no parent.
-            if next == self.root {
+            if next == self.root && next != child_id {
                 break;
             }
             ancestor = &self.nodes[&next];
+        }
+        if let Some(before) = before_id
+            && parent.children.last() != Some(&before)
+            && self.parent_of(before)? != Some(parent_id)
+        {
+            return Err(DomError::NotFound(
+                "Reference is not a child of parent".into(),
+            ));
+        }
+        if child.kind == NodeKind::Document {
+            return Err(DomError::HierarchyRequest(
+                "Cannot insert a Document node as a child".into(),
+            ));
         }
         let incoming = if child.kind == NodeKind::Fragment {
             child.children.as_slice()
@@ -1837,34 +1838,17 @@ impl DocumentTree {
             std::slice::from_ref(&child_id)
         };
         if parent.kind == NodeKind::Document {
-            let incoming_set: HashSet<NodeId> = incoming.iter().copied().collect();
-            let remaining: Vec<NodeId> = parent
-                .children
+            let children = &parent.children;
+            let pos = before_id.map_or(children.len(), |id| {
+                children.iter().position(|&c| c == id).unwrap()
+            });
+            let prospective = children[..pos]
                 .iter()
-                .copied()
-                .filter(|id| !incoming_set.contains(id))
-                .collect();
-            let pos = match before_id {
-                None => remaining.len(),
-                Some(before) => {
-                    let before_idx = parent
-                        .children
-                        .iter()
-                        .position(|&c| c == before)
-                        .unwrap_or(0);
-                    parent.children[..before_idx]
-                        .iter()
-                        .filter(|id| !incoming_set.contains(id))
-                        .count()
-                }
-            };
-            let mut prospective = Vec::with_capacity(remaining.len() + incoming.len());
-            prospective.extend_from_slice(&remaining[..pos]);
-            prospective.extend_from_slice(incoming);
-            prospective.extend_from_slice(&remaining[pos..]);
+                .chain(incoming)
+                .chain(&children[pos + usize::from(replacing)..]);
             let mut elements = 0usize;
             let mut doctypes = 0usize;
-            for cid in prospective {
+            for &cid in prospective {
                 let cnode = self.get(cid)?;
                 if cnode.kind == NodeKind::Element {
                     elements += 1;
@@ -1914,18 +1898,41 @@ impl DocumentTree {
         child_id: NodeId,
         before_id: Option<NodeId>,
     ) -> Result<NodeId, DomError> {
-        let fragment_children = self.validate_insertion(parent_id, child_id, before_id)?;
+        self.insert_or_replace(parent_id, child_id, before_id, false)
+    }
+
+    fn insert_or_replace(
+        &mut self,
+        parent_id: NodeId,
+        child_id: NodeId,
+        before_id: Option<NodeId>,
+        replacing: bool,
+    ) -> Result<NodeId, DomError> {
+        let fragment_children =
+            self.validate_insertion(parent_id, child_id, before_id, replacing)?;
         let incoming = fragment_children
             .as_deref()
             .unwrap_or(std::slice::from_ref(&child_id));
-        if before_id == Some(child_id) && incoming.len() == 1 {
-            return Ok(child_id);
-        }
         let doc = (!self.secondary_owners.is_empty()).then(|| self.node_document(parent_id));
         if let Some(doc) = doc
-            && fragment_children.is_some()
+            && (fragment_children.is_some() || self.node_document(child_id) != doc)
         {
             self.check_template_adoption(child_id, doc)?;
+        }
+        if before_id == Some(child_id) {
+            // The position is unchanged, but a live iterator observes removal.
+            if !self.iterators.is_empty() {
+                self.adjust_iterators_before_removal(child_id);
+            }
+            return Ok(child_id);
+        }
+        let mut reference = before_id;
+        if replacing {
+            let old = before_id.unwrap();
+            reference = self.detach(old)?;
+            if reference == Some(child_id) {
+                reference = self.next_sibling(child_id)?;
+            }
         }
         for &inc_id in incoming {
             if let Some(doc) = doc
@@ -1947,7 +1954,7 @@ impl DocumentTree {
                 old_parent_node.children.retain(|&c| c != inc_id);
             }
             let parent_node = self.nodes.get_mut(&parent_id).unwrap();
-            if let Some(before) = before_id {
+            if let Some(before) = reference {
                 // Foster-parented nodes usually precede the last child (the open table).
                 let idx = if parent_node.children.last() == Some(&before) {
                     parent_node.children.len() - 1
@@ -1968,20 +1975,33 @@ impl DocumentTree {
     }
 
     pub fn remove(&mut self, child_id: NodeId) -> Result<NodeId, DomError> {
+        self.detach(child_id)?;
+        Ok(child_id)
+    }
+
+    // Return the following sibling while the removal index is known.
+    fn detach(&mut self, child_id: NodeId) -> Result<Option<NodeId>, DomError> {
         let parent = self.get(child_id)?.parent;
+        let mut next = None;
         if parent.is_some() && !self.iterators.is_empty() {
             self.adjust_iterators_before_removal(child_id);
         }
         if let Some(parent_id) = parent
             && let Some(parent_node) = self.nodes.get_mut(&parent_id)
         {
-            parent_node.children.retain(|&c| c != child_id);
+            let siblings = &mut parent_node.children;
+            if siblings.last() == Some(&child_id) {
+                siblings.pop();
+            } else if let Some(index) = siblings.iter().position(|&id| id == child_id) {
+                siblings.remove(index);
+                next = siblings.get(index).copied();
+            }
         }
         if let Some(child_node) = self.nodes.get_mut(&child_id) {
             child_node.parent = None;
         }
         self.revision += 1;
-        Ok(child_id)
+        Ok(next)
     }
 
     pub fn replace_child(
@@ -1990,16 +2010,7 @@ impl DocumentTree {
         new_child: NodeId,
         old_child: NodeId,
     ) -> Result<NodeId, DomError> {
-        if !self.get(parent_id)?.children.contains(&old_child) {
-            return Err(DomError::NotFound(
-                "Node to be replaced is not a child of parent".to_owned(),
-            ));
-        }
-        if new_child == old_child {
-            return Ok(old_child);
-        }
-        self.insert(parent_id, new_child, Some(old_child))?;
-        self.remove(old_child)?;
+        self.insert_or_replace(parent_id, new_child, Some(old_child), true)?;
         Ok(old_child)
     }
 

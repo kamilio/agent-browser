@@ -779,13 +779,18 @@
     }
 
     function insertNode(parent, child, op, ref) {
-        const observed = host.hasMutationObservers;
-        const fragment = observed && child instanceof DocumentFragment;
-        const added = observed ? (fragment ? child.childNodes : [child]) : null;
-        const inserted = host.mutateTree(op, parent[ID], child[ID], ref ? ref[ID] : 0);
-        if (observed) {
+        let added, fragment;
+        if (host.hasMutationObservers) {
+            fragment = child instanceof DocumentFragment;
+            added = fragment ? child.childNodes : [child];
+        }
+        const childId = child[ID], refId = ref == null ? 0 : ref[ID];
+        if (nodeCache.get(childId) !== child || (ref != null && ref !== child && nodeCache.get(refId) !== ref))
+            throw new TypeError('Expected a DOM Node');
+        const inserted = op(parent[ID], childId, refId);
+        if (added) {
             if (fragment && added.length) globalThis.__notifyMutation('childList', child, { removedNodes: added });
-            if (op === 'replaceChild') {
+            if (op === host.replaceChild) {
                 globalThis.__notifyMutation('childList', parent, { addedNodes: added, removedNodes: [ref] });
             } else if (added.length) {
                 globalThis.__notifyMutation('childList', parent, { addedNodes: added });
@@ -882,20 +887,19 @@
             return host.contains(this[ID], other[ID]);
         }
         appendChild(child) {
-            if (!child || !(ID in child)) throw new TypeError('Expected a DOM Node');
-            insertNode(this, child, 'append', null);
+            insertNode(this, child, host.append, null);
             if (child instanceof HTMLLinkElement) queueLinkLoad(child);
             return child;
         }
-        insertBefore(child, refNode = null) {
-            if (!child || !(ID in child)) throw new TypeError('Expected a DOM Node');
-            insertNode(this, child, 'insertBefore', refNode);
+        insertBefore(child, refNode) {
+            if (arguments.length < 2) throw new TypeError('Expected a node and reference');
+            insertNode(this, child, host.insertBefore, refNode);
             if (child instanceof HTMLLinkElement) queueLinkLoad(child);
             return child;
         }
         removeChild(child) {
             if (!child || !(ID in child)) throw new TypeError('Expected a DOM Node');
-            const removed = host.mutateTree('removeChild', this[ID], child[ID], 0);
+            const removed = host.removeChild(this[ID], child[ID], 0);
             if (removed) for (const id of removed[1]) {
                 const f = nodeCache.get(id) ?? wrapNode(id);
                 delete f._frameState;
@@ -913,10 +917,8 @@
             return child;
         }
         replaceChild(newChild, oldChild) {
-            if (!newChild || !(ID in newChild) || !oldChild || !(ID in oldChild)) {
-                throw new TypeError('Expected DOM Nodes');
-            }
-            insertNode(this, newChild, 'replaceChild', oldChild);
+            if (oldChild == null) throw new TypeError('Expected a DOM Node');
+            insertNode(this, newChild, host.replaceChild, oldChild);
             return oldChild;
         }
         cloneNode(deep = false) {
@@ -1045,7 +1047,7 @@
             if (arguments.length < 3) throw new TypeError('Expected offset, count and data');
             replaceCharacterData(this, offset >>> 0, count >>> 0, `${value}`);
         }
-        remove() { host.mutateTree('removeSelf', 0, this[ID], 0); }
+        remove() { host.removeSelf(0, this[ID], 0); }
         before(...nodes) {
             const parent = this.parentNode;
             if (!parent) return;
@@ -1108,6 +1110,10 @@
         return n !== 0xffffffff && String(n) === key ? n : -1;
     };
     class DocumentType extends Node {
+        remove() {
+            const parent = this.parentNode;
+            if (parent) parent.removeChild(this);
+        }
         get publicId() { return host.getContent(this[ID], 'publicId'); }
         get systemId() { return host.getContent(this[ID], 'systemId'); }
         get name() { return this.nodeName; }
@@ -2081,7 +2087,7 @@
         remove() {
             const parent = this.parentNode;
             if (parent) parent.removeChild(this);
-            else host.mutateTree('removeSelf', 0, this[ID], 0);
+            else host.removeSelf(0, this[ID], 0);
         }
         append(...nodes) {
             for (const n of nodes) {

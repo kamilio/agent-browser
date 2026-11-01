@@ -1,5 +1,7 @@
 # Browser priorities
 
+- Pass the full upstream Web Platform Tests suite without performance regressions.
+  Keep Zoom audio, video and cleanup working throughout.
 - Rewrite the standalone browser in Rust with embedded QuickJS-NG via rquickjs.
   Preserve independence from Chromium, Firefox and remote browsers. Keep the
   TypeScript/SafeJS implementation and its history as the behavior reference.
@@ -12,6 +14,17 @@
   can remain useful for checking JavaScript behavior independently.
 
 ## Current status
+
+- Child insertion and replacement now validate the document hierarchy before
+  detaching nodes. At WPT `b05966edb580`, insertBefore passes 40/40 (37
+  before), replaceChild 29/29 (21 before), and DocumentType.remove 4/4
+  (0 before). AppendChild remains 11/11. Across nine paired release runs,
+  300,000 insertions or replacements took 5 ms and 11 ms less at the median;
+  10,000 replacements among 1,000 siblings took 3 ms less. No measured
+  child-list benchmark regressed. Final Zoom: both cameras, 4.00 s of audio
+  each way with no gaps, zero remaining bots and both processes exited.
+  Removing a paragraph through Rust also leaves an endpoint in its detached
+  text at offset 2 instead of in its former parent at index 1.
 
 - Range boundary points pass 34,542/34,549 checks across 17 upstream fixtures
   at WPT `b05966edb580`, including all 10,920 setters, 9,313 boundary

@@ -6,6 +6,37 @@ use agent_browser_dom::{
 };
 
 #[test]
+fn replacing_and_reinserting_children_updates_native_iterators_in_removal_order() {
+    let mut tree =
+        parse_html_document("<p><i></i><b></b><em></em></p>", "about:blank", None).unwrap();
+    let parent = tree
+        .first_child(tree.body().unwrap().unwrap())
+        .unwrap()
+        .unwrap();
+    let first = tree.first_child(parent).unwrap().unwrap();
+    let last = tree.last_child(parent).unwrap().unwrap();
+    let it = tree.create_node_iterator(parent).unwrap();
+    for expected in [parent, first] {
+        it.begin();
+        assert_eq!(it.advance(&tree, true, u32::MAX), Some(expected));
+        it.accept();
+    }
+    tree.replace_child(parent, last, first).unwrap();
+    assert_eq!(it.reference(), parent);
+    it.begin();
+    assert_eq!(it.advance(&tree, true, u32::MAX), Some(last));
+    it.accept();
+    tree.insert(parent, last, Some(last)).unwrap();
+    assert_eq!(it.reference(), parent);
+    assert_eq!(tree.first_child(parent).unwrap(), Some(last));
+    it.begin();
+    assert_eq!(it.advance(&tree, true, u32::MAX), Some(last));
+    it.accept();
+    tree.replace_child(parent, last, last).unwrap();
+    assert_eq!(it.reference(), parent);
+}
+
+#[test]
 fn trailing_html_text_keeps_the_open_element_but_comments_follow_the_insertion_mode() {
     let tree = parse_html_document(
         "<body><p>x</body> <!--one--></html> <!--two-->!",
@@ -3150,6 +3181,16 @@ fn creating_or_adopting_templates_at_the_node_limit_is_atomic() {
     assert_eq!(tree.node_document(container), tree.root());
     assert_eq!(tree.node_document(template), tree.root());
     assert_eq!(tree.node_document(content), owner);
+    assert_eq!(tree.revision(), revision);
+
+    tree.append(target, first).unwrap();
+    let revision = tree.revision();
+    assert!(matches!(
+        tree.replace_child(target, container, first),
+        Err(DomError::ResourceLimit(_))
+    ));
+    assert_eq!(tree.children_of(target).unwrap(), &[first]);
+    assert_eq!(tree.parent_of(container).unwrap(), Some(frag));
     assert_eq!(tree.revision(), revision);
 }
 

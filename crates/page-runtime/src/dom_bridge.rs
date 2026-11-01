@@ -2081,14 +2081,13 @@ pub fn install_dom_bindings<'js>(
     }
 
     // 5. Tree mutation
-    {
+    for op in ["append", "insertBefore", "removeChild", "removeSelf", "replaceChild"] {
         let st = state.clone();
         host.set(
-            "mutateTree",
+            op,
             Function::new(
                 ctx.clone(),
                 move |ctx: Ctx<'_>,
-                      op: String,
                       parent: i64,
                       child: i64,
                       ref_node: i64|
@@ -2124,7 +2123,7 @@ pub fn install_dom_bindings<'js>(
                             }
                         }
                     }
-                    match op.as_str() {
+                    match op {
                         "append" => dom.tree.append(pid, cid),
                         "insertBefore" => {
                             let before = if ref_node > 0 {
@@ -2155,7 +2154,7 @@ pub fn install_dom_bindings<'js>(
                             let old_id = NodeId(ref_node as u64);
                             dom.tree.replace_child(pid, cid, old_id)
                         }
-                        _ => Err(DomError::InvalidInput("Unknown mutateTree op".to_owned())),
+                        _ => unreachable!(),
                     }
                     .map_err(|e| throw_dom_err(&ctx, e))?;
                     Ok((!scripts.is_empty() || !frames.is_empty()).then_some(rquickjs::convert::List((scripts, frames))))
