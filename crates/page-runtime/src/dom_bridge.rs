@@ -2775,6 +2775,20 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
+            "dataLength",
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64| {
+                let dom = st.borrow();
+                let node = dom
+                    .tree
+                    .get(NodeId(id))
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                Ok::<_, JsError>(agent_browser_dom::utf16_code_units(&node.data))
+            })?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
             "getData",
             Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64| {
                 js_node_data(ctx, &st.borrow().tree, NodeId(id))
@@ -7542,15 +7556,17 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         gaps.set(offset, new WeakRef(point));
         return zero.last = point;
     }
-    const deadEndpoints = new FinalizationRegistry(ref => ref.bucket.delete(ref));
+    const deadEndpoints = new FinalizationRegistry(ref => ref.bucket?.delete(ref));
     function moveBoundary(point, node, offset, id) {
         if (point.node === node && point.offset === offset) return point;
-        if (point.ref && point.node === node) {
-            point.offset = offset;
-            return point;
-        }
-        if (point === hotStart || point === hotEnd) hotStart = hotEnd = hotNode = null;
-        if (point.ref) point.ref.bucket.delete(point.ref);
+        if (point.ref && !point.shared) {
+            if (point.node === node) {
+                point.offset = offset;
+                return point;
+            }
+            if (point === hotStart || point === hotEnd) hotStart = hotEnd = hotNode = null;
+            point.ref.bucket.delete(point.ref);
+        } else point = rangeRoot;
         let bucket = host.rangeEndpoints?.get(node);
         if (!bucket) {
             if (!id || parentGaps.has(node)) return childGap(node, id, offset);
@@ -7571,24 +7587,102 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         bucket.add(point.ref);
         return point;
     }
-    host.splitRangePoints = (node, tail, offset, parent) => {
+    // Merging can leave several positions at the same child gap. Keep
+    // each one live; childGap() only needs one for new ranges at that offset.
+    function keepGap(gaps, offset, ref) {
+        if (offset) gaps.set(gaps.has(offset) ? ref : offset, ref);
+    }
+    let hasSharedText = false;
+    function transferTextPoint(point, ref, node, id, offset) {
+        if (point.ref) point.ref.bucket.delete(ref);
+        else {
+            point.ref = ref;
+            hasSharedText = point.shared = true; // Ranges that shared the old gap still share this position.
+            delete point.zero;
+            if (ref.bucket === undefined) deadEndpoints.register(point, ref);
+        }
+        let bucket = (host.rangeEndpoints ??= new WeakMap()).get(node);
+        if (!bucket) host.rangeEndpoints.set(node, bucket = new Set());
+        point.node = node; point.id = id; point.offset = offset;
+        ref.bucket = bucket;
+        bucket.add(ref);
+    }
+    host.normalizeRangePoints = (parent, index, removed, survivor, offsets, id) => {
+        if (!host.rangeEndpoints && !parentGaps.has(parent)) return;
+        let zero = parentGaps.get(parent);
+        const end = index + removed.length;
+        if (zero?.gaps) {
+            const updated = new Map();
+            for (const ref of zero.gaps.values()) {
+                const p = ref.deref();
+                if (!p) continue;
+                const at = p.offset;
+                if (survivor && at >= index && at < end) {
+                    transferTextPoint(p, ref, survivor, id, offsets[at - index]);
+                } else {
+                    if (at > index) p.offset = Math.max(index, at - removed.length);
+                    keepGap(updated, p.offset, ref);
+                }
+            }
+            zero.gaps = updated;
+            zero.last = null;
+        }
+        for (let i = 0; i < removed.length; i++) {
+            const points = host.rangeEndpoints?.get(removed[i]);
+            if (!points) continue;
+            const byOffset = survivor && points.size > 1 && new Map();
+            for (const ref of points) {
+                const p = ref.deref();
+                if (!p) continue;
+                if (p === hotStart || p === hotEnd) hotStart = hotEnd = hotNode = null;
+                if (survivor) {
+                    // Coincident endpoints travel together until a setter separates
+                    // them. Keep one registration when the same text is split again.
+                    const offset = offsets[i] + p.offset;
+                    const shared = byOffset && byOffset.get(offset);
+                    if (shared && !p.shared) {
+                        points.delete(ref);
+                        ref.bucket = null;
+                        delete p.node; delete p.id; delete p.offset; delete p.ref;
+                        hasSharedText = shared.shared = true;
+                        Object.setPrototypeOf(p, shared);
+                    } else {
+                        transferTextPoint(p, ref, survivor, id, offset);
+                        if (byOffset) byOffset.set(offset, p);
+                    }
+                } else {
+                    points.delete(ref);
+                    ref.bucket = null;
+                    delete p.ref;
+                    delete p.shared;
+                    zero ??= childGap(parent, host.rangeNodeId(parent), 0);
+                    p.node = parent; p.id = zero.id; p.offset = index; p.zero = zero;
+                    if (index) keepGap(zero.gaps ??= new Map(), index, ref);
+                }
+            }
+        }
+    };
+    host.splitRangePoints = (node, tail, offset, parent, id, tailId) => {
         const points = host.rangeEndpoints?.get(node);
         if (points) for (const ref of points) {
             const p = ref.deref();
             if (p && p.offset > offset) {
-                if (parent) moveBoundary(p, tail, p.offset - offset, host.rangeNodeId(tail));
+                if (parent) {
+                    if (p === hotStart || p === hotEnd) hotStart = hotEnd = hotNode = null;
+                    transferTextPoint(p, ref, tail, tailId, p.offset - offset);
+                }
                 else p.offset = offset;
             }
         }
         const zero = parent && parentGaps.get(parent);
         if (zero?.gaps) {
-            const index = host.childPosition(host.rangeNodeId(node))[1];
+            const index = host.childPosition(id)[1];
             const updated = new Map();
             for (const ref of zero.gaps.values()) {
                 const p = ref.deref();
                 if (!p) continue;
                 if (p.offset > index) p.offset++;
-                updated.set(p.offset, ref);
+                keepGap(updated, p.offset, ref);
             }
             zero.gaps = updated;
         }
@@ -7655,8 +7749,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             new RangeSlots(this, {node: start, offset: startOffset}, {node: end, offset: endOffset});
         }
     }
+    const {dataLength, selectableLength, rangeNodeId} = host;
     const rangeDocument = globalThis.document;
-    const rangeRoot = {node: rangeDocument, id: host.rangeNodeId(rangeDocument), offset: 0};
+    const rangeRoot = {node: rangeDocument, id: rangeNodeId(rangeDocument), offset: 0};
     class Range {
         #start = rangeRoot; #end = rangeRoot;
         constructor() {
@@ -7703,12 +7798,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         #validatedSet(start, node, offset, argc) {
             if (argc < 2) throw new TypeError('Expected a node and offset');
             const previous = start ? this.#start : this.#end;
-            const id = previous.node === node ? previous.id : host.rangeNodeId(node);
+            const id = previous.node === node ? previous.id : rangeNodeId(node);
             offset >>>= 0;
             // Conversion may run script. Compare against the current positions.
+            if (hasSharedText && (this.#start.shared || this.#end.shared)) this.#unshare();
             const a = this.#start, b = this.#end;
             if (a.node === node && b.node === node && !a.ref) {
-                if (offset && offset > (id ? host.selectableLength(id) : 0))
+                if (offset && offset > (id ? selectableLength(id) : 0))
                     throw new DOMException('Offset exceeds node length', 'IndexSizeError');
                 const gap = offset === a.offset ? a : offset === b.offset ? b :
                     offset ? childGap(node, id, offset) : a.zero;
@@ -7721,7 +7817,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
             if (!id || id !== textCheck.id || offset > textCheck.length) {
                 hotStart = hotEnd = hotNode = null;
-                const length = id ? host.selectableLength(id, textCheck) : 0;
+                const length = id ? selectableLength(id, textCheck) : 0;
                 if (offset > length) throw new DOMException('Offset exceeds node length', 'IndexSizeError');
             }
             if (a.node === node && b.node === node) {
@@ -7733,6 +7829,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     hotStart = this.#start; hotEnd = this.#end; hotNode = node;
                 }
             }
+        }
+        #unshare() {
+            const a = this.#start, b = this.#end;
+            this.#replace(a.shared ? moveBoundary(rangeRoot, a.node, a.offset, a.id) : a,
+                b.shared ? moveBoundary(rangeRoot, b.node, b.offset, b.id) : b);
         }
         #relative(start, node, after) {
             const [parent, index, id] = parentPoint(node);
@@ -7749,19 +7850,22 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         selectNodeContents(node) {
             const start = this.#start, end = this.#end;
             if (start.node === node && end.node === node) {
-                const length = start.id ? host.selectableLength(start.id) : 0;
+                const id = start.id;
                 if (start.ref) {
-                    start.offset = 0;
-                    end.offset = length;
-                } else if (start.offset || end.offset !== length) {
-                    this.#replace(start.offset ? start.zero : start,
-                        end.offset === length ? end : childGap(node, start.id, length));
+                    const length = dataLength(id);
+                    if (hasSharedText && (start.shared || end.shared))
+                        this.#replace(moveBoundary(start, node, 0, id), moveBoundary(end, node, length, id));
+                    else { start.offset = 0; end.offset = length; }
+                } else {
+                    const length = id ? selectableLength(id) : 0;
+                    if (start.offset || end.offset !== length)
+                        this.#replace(start.offset ? start.zero : start, end.offset === length ? end : childGap(node, id, length));
                 }
                 return;
             }
             const zero = parentGaps.get(node);
-            const id = zero ? zero.id : host.rangeNodeId(node);
-            const length = id ? host.selectableLength(id) : 0;
+            const id = zero ? zero.id : rangeNodeId(node);
+            const length = id ? selectableLength(id) : 0;
             if (zero && !start.ref && !end.ref) {
                 this.#replace(zero, length ? childGap(node, id, length) : zero);
             } else {

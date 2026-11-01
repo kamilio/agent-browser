@@ -16,6 +16,96 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn normalize_moves_shared_gaps_without_coupling_ranges_or_losing_surrogates() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(
+        &mut page,
+        r#"
+        const p = document.createElement('p');
+        const mark = document.createElement('b');
+        const [head, empty, a, b, c] = ['x', '', 'A\ud83d', '\ude00', 'C'].map(s => document.createTextNode(s));
+        p.append(head, mark, empty, a, b, c);
+        const gap = new Range();
+        gap.setStart(p, 4); gap.setEnd(p, 5);
+        const copy = gap.cloneRange();
+        const dropped = new Range();
+        dropped.selectNodeContents(empty);
+        const parked = new Range();
+        parked.setStart(p, 3); parked.collapse(true);
+        const fixed = new StaticRange({startContainer:b, startOffset:1, endContainer:p, endOffset:5});
+        const observer = new MutationObserver(() => {});
+        observer.observe(p, {childList:true, characterDataOldValue:true, subtree:true});
+        p.normalize();
+        function at(r, sc, so, ec, eo) {
+            if (r.startContainer !== sc || r.startOffset !== so || r.endContainer !== ec || r.endOffset !== eo)
+                throw Error('wrong range: ' + [r.startOffset, r.endOffset] + ' expected ' + [so, eo]);
+        }
+        at(gap, a, 2, a, 3);
+        at(dropped, p, 2, p, 2);
+        at(parked, p, 2, p, 2);
+        at(fixed, b, 1, p, 5);
+        if (p.lastChild !== a || a.data !== 'A\u{1f600}C' || b.data !== '\ude00') throw Error('lost UTF-16 data');
+        const [one, two, three, four, five, extra] = observer.takeRecords();
+        if (one.target !== head || one.oldValue !== 'x' || two.removedNodes[0] !== empty ||
+            two.previousSibling !== mark || two.nextSibling !== a || three.oldValue !== 'A\ud83d' ||
+            four.removedNodes[0] !== b || four.previousSibling !== a || four.nextSibling !== c ||
+            five.removedNodes[0] !== c || five.nextSibling !== null || extra) throw Error('normalize records');
+        const tail = a.splitText(1);
+        at(gap, tail, 1, tail, 2); at(copy, tail, 1, tail, 2);
+        tail.insertData(0, 's');
+        at(gap, tail, 2, tail, 3);
+        gap.setStart(tail, 0); at(copy, tail, 2, tail, 3);
+        copy.selectNodeContents(tail); at(gap, tail, 0, tail, 3);
+        head.splitText(1);
+        at(dropped, p, 3, p, 3); at(parked, p, 3, p, 3);
+        dropped.setStart(p, 0); at(parked, p, 3, p, 3);
+        const x = document.createElement('p');
+        x.append('ab', 'cd');
+        const left = x.firstChild, right = x.lastChild;
+        const first = new Range(), second = new Range();
+        first.selectNodeContents(right); second.selectNodeContents(right);
+        x.normalize();
+        at(first, left, 2, left, 4); at(second, left, 2, left, 4);
+        second.setEnd(left, 3); at(first, left, 2, left, 4);
+        left.data = '';
+        x.normalize();
+        at(first, x, 0, x, 0); at(second, x, 0, x, 0);
+    "#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn normalize_keeps_shadow_and_light_text_separate() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(
+        &mut page,
+        r#"
+        const x = document.createElement('div');
+        const shadow = x.attachShadow({mode:'open'});
+        const light = x.appendChild(document.createTextNode('light'));
+        const dark = shadow.appendChild(document.createTextNode('one'));
+        const detached = shadow.appendChild(document.createTextNode('two'));
+        x.normalize();
+        if (light.data !== 'light' || dark.data !== 'one' || !detached.parentNode) throw Error('crossed shadow boundary');
+        Node.prototype.normalize.call(shadow);
+        if (light.data !== 'light' || dark.data !== 'onetwo' || detached.parentNode) throw Error('shadow text');
+        const split = dark.splitText(3);
+        const front = document.createTextNode('A');
+        shadow.prepend(front, '+'); shadow.append('Z');
+        shadow.normalize();
+        if (split.parentNode || dark.parentNode || light.data !== 'light' ||
+            front.data !== 'A+onetwoZ') throw Error('shadow string insertion or split');
+        const loose = detached.splitText(1);
+        x.appendChild(loose);
+        x.normalize();
+        if (light.data !== 'lightwo' || loose.parentNode) throw Error('detached text inherited a shadow owner');
+    "#,
+    )
+    .unwrap();
+}
+
+#[test]
 fn split_text_transfers_utf16_boundaries_and_queues_mutations_in_order() {
     let mut page =
         PageRuntime::from_html(default_limits(), "<main></main>", "about:blank", None).unwrap();

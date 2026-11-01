@@ -19,6 +19,7 @@
     };
     const EV_STATE = Symbol('eventState');
     const nodeCache = new Map();
+    let shadowHosts;
     const callbackIds = new WeakMap();
     const callbacksByKey = new Map();
     const compiledHandlers = new WeakMap();
@@ -970,29 +971,73 @@
     });
 
     Node.prototype.normalize = function() {
-        const walk = (parent) => {
-            const children = (parent.childNodes || []).slice();
-            let prevText = null;
-            for (const child of children) {
-                if (child.nodeType === 3) {
-                    const txt = child.textContent || "";
-                    if (txt.length === 0) {
-                        parent.removeChild(child);
-                    } else if (prevText) {
-                        prevText.textContent = (prevText.textContent || "") + txt;
-                        parent.removeChild(child);
-                    } else {
-                        prevText = child;
-                    }
-                } else {
-                    prevText = null;
-                    if (child.nodeType === 1 || child.nodeType === 11) {
-                        walk(child);
-                    }
-                }
+        const id = requireNodeId(this);
+        if (!id) return; // Attr has no children.
+        // Shadow fragments use the host for native storage. Visit only the
+        // children of the requested tree, even when both trees contain text.
+        function childrenOf(parent) {
+            const owner = shadowHosts?.get(parent);
+            const children = host.navList((owner ?? parent)[ID], 'childNodes');
+            const root = owner ? parent : shadowHosts && parent._attachedShadow;
+            return root ? children.filter(id =>
+                (nodeCache.get(id)?._shadowRootOwner === root) === Boolean(owner)) : children;
+        }
+        const stack = [];
+        let parent = this, children = childrenOf(this), i = 0, index = 0, previous;
+        const observed = host.hasMutationObservers;
+        function remove(text, previous, next) {
+            host.removeChild((shadowHosts?.get(parent) ?? parent)[ID], text[ID], 0);
+            if (observed) globalThis.__notifyMutation('childList', parent, {
+                removedNodes: [text], previousSibling: wrapNode(previous), nextSibling: wrapNode(next)
+            });
+        }
+        for (;;) {
+            if (i === children.length) {
+                if (!stack.length) return;
+                [parent, children, i, index, previous] = stack.pop();
+                continue;
             }
-        };
-        walk(this);
+            const child = children[i++], type = host.nodeType(child);
+            if (type !== 3) {
+                previous = child;
+                index++;
+                if (type === 1 || type === 11) {
+                    stack.push([parent, children, i, index, previous]);
+                    parent = nodeCache.get(child) ?? wrapNode(child);
+                    children = childrenOf(parent);
+                    previous = null;
+                    i = index = 0;
+                }
+                continue;
+            }
+            const data = host.getData(child);
+            if (!data.length) {
+                const empty = nodeCache.get(child) ?? wrapNode(child);
+                remove(empty, previous, children[i]);
+                host.normalizeRangePoints(parent, index, [empty], null, null);
+                continue;
+            }
+            const survivor = nodeCache.get(child) ?? wrapNode(child);
+            previous = child;
+            index++;
+            if (i === children.length || host.nodeType(children[i]) !== 3) {
+                if (observed) setCharacterData(survivor, data, data.length, 0, 0);
+                continue;
+            }
+            const parts = [data], removed = [], offsets = [];
+            let length = data.length;
+            do {
+                const sibling = children[i++], part = host.getData(sibling);
+                removed.push(nodeCache.get(sibling) ?? wrapNode(sibling));
+                offsets.push(length);
+                parts.push(part);
+                length += part.length;
+            } while (i < children.length && host.nodeType(children[i]) === 3);
+            setCharacterData(survivor, parts.join(''), data.length, 0, length - data.length);
+            host.normalizeRangePoints(parent, index, removed, survivor, offsets, child);
+            for (let j = 0; j < removed.length; j++)
+                remove(removed[j], child, children[i - removed.length + j + 1]);
+        }
     };
 
     function setCharacterData(node, data, offset, removed, added) {
@@ -1001,7 +1046,7 @@
         const oldValue = host.setData(id, data, observed);
         if (host.rangeTextCheck?.id === id && host.rangeTextCheck.length >= 0) host.rangeTextCheck.length = data.length;
         const points = host.rangeEndpoints?.get(node);
-        if (points) {
+        if (points && !(removed === 0 && offset + added === data.length)) {
             const end = offset + removed;
             for (const ref of points) {
                 const point = ref.deref();
@@ -1021,7 +1066,7 @@
     class CharacterData extends Node {
         get data() { return host.getData(this[ID]); }
         set data(v) { setCharacterData(this, typeof v === 'string' ? v : v === null ? '' : `${v}`); }
-        get length() { return host.getData(this[ID]).length; }
+        get length() { return host.dataLength(this[ID]); }
         substringData(offset, count) {
             if (arguments.length < 2) throw new TypeError('Expected offset and count');
             offset >>>= 0; count >>>= 0;
@@ -1097,10 +1142,11 @@
             offset >>>= 0;
             const observed = host.hasMutationObservers;
             const oldValue = observed ? host.getData(id) : null;
-            const tail = wrapNode(host.splitText(id, offset));
+            const tailId = host.splitText(id, offset), tail = wrapNode(tailId);
             if (host.rangeTextCheck?.id === id) host.rangeTextCheck.length = offset;
             const parent = wrapNode(host.navOne(id, 'parentNode'));
-            host.splitRangePoints(this, tail, offset, parent);
+            if (parent && shadowHosts && this._shadowRootOwner) tail._shadowRootOwner = this._shadowRootOwner;
+            host.splitRangePoints(this, tail, offset, parent, id, tailId);
             if (observed) {
                 if (parent) globalThis.__notifyMutation('childList', parent, {
                     addedNodes: [tail], previousSibling: this, nextSibling: wrapNode(host.navOne(tail[ID], 'nextSibling'))
@@ -1694,6 +1740,7 @@
             }
             const frag = document.createDocumentFragment();
             const hostEl = this;
+            (shadowHosts ??= new WeakMap()).set(frag, hostEl);
             frag.host = hostEl;
             frag.mode = init.mode;
             frag.delegatesFocus = Boolean(init.delegatesFocus);
@@ -1708,6 +1755,16 @@
             frag.appendChild = function(child) {
                 markShadowOwner(child);
                 return hostEl.appendChild(child);
+            };
+            // Convert strings to Text before recording shadow ownership.
+            frag.append = DocumentFragment.prototype.append;
+            frag.prepend = function(...nodes) {
+                const children = nodes.map(node => {
+                    const child = typeof node === 'object' && node !== null && ID in node ? node : new Text(String(node));
+                    markShadowOwner(child);
+                    return child;
+                });
+                hostEl.prepend(...children);
             };
             frag.querySelector = (s) => hostEl.querySelector(s);
             frag.querySelectorAll = (s) => hostEl.querySelectorAll(s);
