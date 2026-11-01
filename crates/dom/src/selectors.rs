@@ -203,15 +203,20 @@ pub fn parse_selector_list(input: &str) -> Result<Vec<ComplexSelector>, DomError
             "Selector length limit exceeded".to_owned(),
         ));
     }
-    let mut parser = SelectorParser::new(input, 0);
-    let list = parser.parse_complex_list()?;
-    parser.skip_whitespace();
-    if !parser.is_eof() {
-        return Err(DomError::SyntaxError(format!(
-            "Unexpected trailing tokens in selector: {input:?}"
-        )));
+    SelectorParser::new(input).parse_complex_list(false)
+}
+
+/// selector() feature queries require one fully supported complex selector,
+/// even where ordinary matching would discard an invalid list member.
+pub fn supports_selector(input: &str) -> bool {
+    if utf16_code_units(input) > MAX_SELECTOR_CODE_UNITS {
+        return false;
     }
-    Ok(list)
+    let mut parser = SelectorParser::new(input);
+    parser.strict_support = true;
+    parser
+        .parse_complex_list(false)
+        .is_ok_and(|list| list.len() == 1)
 }
 
 /// Generate a selector for automation locators from a nonempty element ID.
@@ -245,15 +250,28 @@ struct SelectorParser<'a> {
     pos: usize,
     nesting: usize,
     components: usize,
+    inside_has: bool,
+    strict_support: bool,
 }
 
 impl<'a> SelectorParser<'a> {
-    fn new(input: &'a str, nesting: usize) -> Self {
+    fn new(input: &'a str) -> Self {
         Self {
             input,
             pos: 0,
-            nesting,
+            nesting: 0,
             components: 0,
+            inside_has: false,
+            strict_support: false,
+        }
+    }
+
+    fn nested(&self, input: &'a str) -> Self {
+        Self {
+            input,
+            pos: 0,
+            nesting: self.nesting + 1,
+            ..*self
         }
     }
 
@@ -271,16 +289,24 @@ impl<'a> SelectorParser<'a> {
         Some(ch)
     }
 
+    fn skip_comment(&mut self) {
+        let body = &self.input[self.pos + 2..];
+        self.pos += 2 + body.find("*/").map_or(body.len(), |end| end + 2);
+    }
+
     fn skip_whitespace(&mut self) -> bool {
-        let start = self.pos;
+        let mut spaced = false;
         while let Some(ch) = self.peek() {
-            if ch.is_ascii_whitespace() {
-                self.pos += ch.len_utf8();
+            if matches!(ch, ' ' | '\t' | '\n' | '\r' | '\x0c') {
+                self.pos += 1;
+                spaced = true;
+            } else if ch == '/' && self.input[self.pos..].starts_with("/*") {
+                self.skip_comment();
             } else {
                 break;
             }
         }
-        self.pos > start
+        spaced
     }
 
     fn bump_component(&mut self) -> Result<(), DomError> {
@@ -293,27 +319,28 @@ impl<'a> SelectorParser<'a> {
         Ok(())
     }
 
-    fn parse_complex_list(&mut self) -> Result<Vec<ComplexSelector>, DomError> {
-        self.skip_whitespace();
-        if self.is_eof() {
-            return Err(DomError::SyntaxError("Selector cannot be empty".to_owned()));
-        }
+    fn parse_complex_list(&mut self, forgiving: bool) -> Result<Vec<ComplexSelector>, DomError> {
         let mut list = Vec::new();
         loop {
-            let complex = self.parse_complex()?;
-            list.push(complex);
-            self.skip_whitespace();
-            if self.peek() == Some(',') {
-                self.next_char();
-                self.skip_whitespace();
-                if self.is_eof() {
+            let start = self.pos;
+            match self.parse_complex() {
+                Ok(complex) if self.is_eof() || self.peek() == Some(',') => list.push(complex),
+                Err(e @ DomError::ResourceLimit(_)) => return Err(e),
+                _ if forgiving && !self.strict_support => {
+                    self.pos = start;
+                    self.take_component_values(b',')?;
+                }
+                Err(e) => return Err(e),
+                _ => {
                     return Err(DomError::SyntaxError(
-                        "Trailing comma in selector list".to_owned(),
+                        "Unexpected token in selector list".to_owned(),
                     ));
                 }
-            } else {
+            }
+            if self.is_eof() {
                 break;
             }
+            self.pos += 1; // comma
         }
         Ok(list)
     }
@@ -357,8 +384,12 @@ impl<'a> SelectorParser<'a> {
                         "Trailing comma in relative selector list".to_owned(),
                     ));
                 }
-            } else {
+            } else if self.is_eof() {
                 break;
+            } else {
+                return Err(DomError::SyntaxError(
+                    "Unexpected token in relative selector list".to_owned(),
+                ));
             }
         }
         Ok(list)
@@ -403,7 +434,8 @@ impl<'a> SelectorParser<'a> {
         loop {
             match self.peek() {
                 None | Some(',' | ')' | '>' | '+' | '~') => break,
-                Some(c) if c.is_ascii_whitespace() => break,
+                Some(' ' | '\t' | '\n' | '\r' | '\x0c') => break,
+                Some('/') if self.input[self.pos..].starts_with("/*") => self.skip_comment(),
                 Some('#') => {
                     self.next_char();
                     let id = self.parse_identifier()?;
@@ -666,32 +698,22 @@ impl<'a> SelectorParser<'a> {
                 "Selector nesting limit exceeded".to_owned(),
             ));
         }
-        let inner_raw = self.read_balanced_parens()?;
+        let inner_raw = self.take_component_values(b')')?;
+        self.pos += 1;
         match name.as_str() {
-            "is" | "matches" => {
-                let mut sub = SelectorParser::new(&inner_raw, self.nesting + 1);
-                sub.components = self.components;
-                let list = sub.parse_complex_list()?;
+            "is" | "where" | "matches" | "not" => {
+                let mut sub = self.nested(inner_raw);
+                let list = sub.parse_complex_list(matches!(name.as_str(), "is" | "where"))?;
                 self.components = sub.components;
-                Ok(SimpleSelector::Is(list))
+                Ok(match name.as_str() {
+                    "where" => SimpleSelector::Where(list),
+                    "not" => SimpleSelector::Not(list),
+                    _ => SimpleSelector::Is(list),
+                })
             }
-            "where" => {
-                let mut sub = SelectorParser::new(&inner_raw, self.nesting + 1);
-                sub.components = self.components;
-                let list = sub.parse_complex_list()?;
-                self.components = sub.components;
-                Ok(SimpleSelector::Where(list))
-            }
-            "not" => {
-                let mut sub = SelectorParser::new(&inner_raw, self.nesting + 1);
-                sub.components = self.components;
-                let list = sub.parse_complex_list()?;
-                self.components = sub.components;
-                Ok(SimpleSelector::Not(list))
-            }
-            "has" => {
-                let mut sub = SelectorParser::new(&inner_raw, self.nesting + 1);
-                sub.components = self.components;
+            "has" if !self.inside_has => {
+                let mut sub = self.nested(inner_raw);
+                sub.inside_has = true;
                 let list = sub.parse_relative_list()?;
                 self.components = sub.components;
                 Ok(SimpleSelector::Has(list))
@@ -711,14 +733,13 @@ impl<'a> SelectorParser<'a> {
                 let from_end = name.contains("last");
                 let of_type = name.contains("of-type");
                 let (formula_str, of_selectors) =
-                    if !of_type && let Some((lhs, rhs)) = split_nth_of(&inner_raw) {
-                        let mut sub = SelectorParser::new(rhs, self.nesting + 1);
-                        sub.components = self.components;
-                        let list = sub.parse_complex_list()?;
+                    if !of_type && let Some((lhs, rhs)) = split_nth_of(inner_raw) {
+                        let mut sub = self.nested(rhs);
+                        let list = sub.parse_complex_list(false)?;
                         self.components = sub.components;
                         (lhs, Some(list))
                     } else {
-                        (inner_raw.as_str(), None)
+                        (inner_raw, None)
                     };
                 let (step, offset) = parse_an_plus_b(formula_str)?;
                 Ok(SimpleSelector::Nth {
@@ -735,37 +756,59 @@ impl<'a> SelectorParser<'a> {
         }
     }
 
-    fn read_balanced_parens(&mut self) -> Result<String, DomError> {
+    // Stop at a separator only between CSS component values, never inside a
+    // string, escape, comment or nested block. Leave the separator for the caller.
+    fn take_component_values(&mut self, delimiter: u8) -> Result<&'a str, DomError> {
         let start = self.pos;
-        let mut depth = 1usize;
-        let mut in_quote: Option<char> = None;
-        while let Some(ch) = self.next_char() {
-            if ch == '\\' {
-                let _ = self.next_char();
-                continue;
+        let bytes = self.input.as_bytes();
+        let mut ends = Vec::new();
+        let mut quote = None;
+        while let Some(&b) = bytes.get(self.pos) {
+            if quote.is_none() && b == delimiter && ends.is_empty() {
+                return Ok(&self.input[start..self.pos]);
             }
-            if let Some(q) = in_quote {
-                if ch == q {
-                    in_quote = None;
+            self.pos += 1;
+            if b == b'\\' {
+                if bytes.get(self.pos..self.pos + 2) == Some(b"\r\n") {
+                    self.pos += 2;
+                } else if self.pos < bytes.len() {
+                    self.pos += 1;
                 }
-                continue;
-            }
-            match ch {
-                '"' | '\'' => in_quote = Some(ch),
-                '(' => depth += 1,
-                ')' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        let end = self.pos - 1;
-                        return Ok(self.input[start..end].to_owned());
+            } else if let Some(q) = quote {
+                if b == q {
+                    quote = None;
+                } else if matches!(b, b'\n' | b'\r' | 0x0c) {
+                    break;
+                }
+            } else {
+                match b {
+                    b'"' | b'\'' => quote = Some(b),
+                    b'/' if bytes.get(self.pos) == Some(&b'*') => {
+                        self.pos += 1;
+                        let Some(n) = self.input[self.pos..].find("*/") else {
+                            break;
+                        };
+                        self.pos += n + 2;
                     }
+                    b'(' => ends.push(b')'),
+                    b'[' => ends.push(b']'),
+                    b'{' => ends.push(b'}'),
+                    b')' | b']' | b'}' if ends.pop() != Some(b) => {
+                        return Err(DomError::SyntaxError(
+                            "Unmatched block in selector".to_owned(),
+                        ));
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
         }
-        Err(DomError::SyntaxError(
-            "Unclosed parenthesis in selector".to_owned(),
-        ))
+        if delimiter == b',' && self.is_eof() && ends.is_empty() && quote.is_none() {
+            Ok(&self.input[start..])
+        } else {
+            Err(DomError::SyntaxError(
+                "Unclosed block or string in selector".to_owned(),
+            ))
+        }
     }
 }
 
@@ -774,8 +817,8 @@ fn split_nth_of(input: &str) -> Option<(&str, &str)> {
     for idx in 0..bytes.len() {
         if idx > 0
             && bytes[idx - 1].is_ascii_whitespace()
-            && input[idx..].len() >= 3
-            && input[idx..idx + 2].eq_ignore_ascii_case("of")
+            && bytes.len() - idx >= 3
+            && bytes[idx..idx + 2].eq_ignore_ascii_case(b"of")
             && bytes[idx + 2].is_ascii_whitespace()
         {
             return Some((input[..idx - 1].trim(), input[idx + 3..].trim()));

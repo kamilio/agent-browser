@@ -43,3 +43,54 @@ fn dash_match_compares_whole_utf8_prefixes() {
         assert_eq!(DocumentQueries::matches(&tree, p, selector).unwrap(), expected);
     }
 }
+
+#[test]
+fn forgiving_lists_recover_at_component_boundaries_without_ignoring_limits() {
+    use agent_browser_dom::selectors::{MAX_SELECTOR_COMPONENTS, supports_selector};
+    use agent_browser_dom::{DomError, selector_specificity};
+    let tree = parse_html_document(
+        "<main><p id='hit' title='x,y'></p></main>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    let root = tree.root();
+    let hit = DocumentQueries::get_element_by_id(&tree, root, "hit").unwrap();
+    for selector in [
+        r#":is(:bad("),,", [a=',']), [title='x,y'])"#,
+        r":where(.broken!/**/, #hit/*,)*/,)",
+        r":is(:not(), :is(:unknown, #hit))",
+        r":is(:bad\,escaped, #hit)",
+    ] {
+        assert_eq!(
+            DocumentQueries::query_selector(&tree, root, selector).unwrap(),
+            hit
+        );
+        assert!(!supports_selector(selector));
+    }
+    for selector in [
+        ":not(#hit,)",
+        ":has(:has(p))",
+        ":not(a || b)",
+        ":is([oops))",
+        ":nth-child(2n 🌱)",
+    ] {
+        assert!(
+            DocumentQueries::query_selector(&tree, root, selector).is_err(),
+            "{selector}"
+        );
+    }
+    assert!(supports_selector(":has(:is(p, #hit))"));
+    assert!(!supports_selector("main, p"));
+    assert_eq!(
+        selector_specificity(":is(#discarded:bad, .ok)").unwrap(),
+        [0, 1, 0]
+    );
+    assert!(matches!(
+        selector_specificity(&format!(
+            ":is({}, p)",
+            ".a".repeat(MAX_SELECTOR_COMPONENTS + 1)
+        )),
+        Err(DomError::ResourceLimit(_))
+    ));
+}

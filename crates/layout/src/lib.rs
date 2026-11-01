@@ -2204,9 +2204,7 @@ fn eval_supports_term(s: &str, depth: usize) -> Option<(bool, &str)> {
         let close_idx = find_matching_paren(&trimmed[open_pos..])? + open_pos;
         let sel_inner = trimmed[open_pos + 1..close_idx].trim();
         let after = &trimmed[close_idx + 1..];
-        let valid_sel = !sel_inner.is_empty()
-            && !sel_inner.contains("??")
-            && agent_browser_dom::selectors::selector_specificity(sel_inner).is_ok();
+        let valid_sel = agent_browser_dom::selectors::supports_selector(sel_inner);
         return Some((valid_sel, after));
     }
     None
