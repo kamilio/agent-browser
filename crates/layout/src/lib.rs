@@ -3338,12 +3338,14 @@ pub fn parse_text_decoration_declarations(
     property: &str,
     source: &str,
 ) -> Option<Vec<(&'static str, String)>> {
-    let prop = property.trim().to_ascii_lowercase();
-    let val = source.trim().to_ascii_lowercase();
-    if val.is_empty() || source.len() > 4096 {
+    if source.is_empty()
+        || source.len() > 4096
+        || !property.trim().eq_ignore_ascii_case("text-decoration")
+    {
         return None;
     }
-    if prop != "text-decoration" {
+    let val = source.trim().to_ascii_lowercase();
+    if val.is_empty() {
         return None;
     }
     if matches!(val.as_str(), "initial" | "inherit" | "unset" | "revert") {
@@ -3358,21 +3360,49 @@ pub fn parse_text_decoration_declarations(
     let mut thickness = None;
     let mut style = None;
     let mut color = None;
-    for part in val.split_whitespace() {
-        if matches!(part, "none" | "underline" | "overline" | "line-through") {
+    let mut end_of_lines = false;
+    let mut rest = val.as_str();
+    while !rest.is_empty() {
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        let part = &rest[..end];
+        let mut consumed = end;
+        if matches!(
+            part,
+            "none" | "underline" | "overline" | "line-through" | "blink"
+        ) {
+            if end_of_lines || line_parts.contains(&part) {
+                return None;
+            }
             line_parts.push(part);
-        } else if style.is_none() && part == "solid" {
-            style = Some("solid".to_owned());
+            rest = rest[end..].trim_start();
+            continue;
+        } else if style.is_none()
+            && matches!(part, "solid" | "double" | "dotted" | "dashed" | "wavy")
+        {
+            style = Some(part.to_owned());
         } else if thickness.is_none()
-            && (matches!(part, "auto" | "from-font" | "thin" | "medium" | "thick")
-                || normalize_border_width(part).is_some())
+            && (matches!(part, "auto" | "from-font")
+                || part
+                    .strip_suffix('%')
+                    .is_some_and(|n| n.parse::<f32>().is_ok_and(|n| n.is_finite()))
+                || !part.starts_with(char::is_alphabetic) && normalize_border_width(part).is_some())
         {
             thickness = Some(part.to_owned());
-        } else if color.is_none() && (part == "currentcolor" || is_valid_css_color(part)) {
-            color = Some(part.to_owned());
+        } else if color.is_none() {
+            if part != "currentcolor" {
+                consumed = color::parse_color_prefix(rest).ok()?.0;
+                if !rest[consumed..].is_empty()
+                    && !rest[consumed..].starts_with(char::is_whitespace)
+                {
+                    return None;
+                }
+            }
+            color = Some(rest[..consumed].to_owned());
         } else {
             return None;
         }
+        end_of_lines = !line_parts.is_empty();
+        rest = rest[consumed..].trim_start();
     }
     let line_str = if line_parts.is_empty() || line_parts == ["none"] {
         "none".to_owned()
@@ -3380,7 +3410,7 @@ pub fn parse_text_decoration_declarations(
         return None;
     } else {
         let mut canonical = Vec::new();
-        for candidate in ["underline", "overline", "line-through"] {
+        for candidate in ["underline", "overline", "line-through", "blink"] {
             if line_parts.contains(&candidate) {
                 canonical.push(candidate);
             }

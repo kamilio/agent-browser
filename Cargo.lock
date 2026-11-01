@@ -59,6 +59,7 @@ version = "0.1.0"
 dependencies = [
  "agent-browser-dom",
  "agent-browser-svg",
+ "color",
  "jpeg-decoder",
  "jpeg-encoder",
  "png",

@@ -242,6 +242,13 @@ impl Default for ComputedStyle {
     }
 }
 
+const TEXT_DECORATION: [(&str, &str); 4] = [
+    ("text-decoration-line", "none"),
+    ("text-decoration-thickness", "auto"),
+    ("text-decoration-style", "solid"),
+    ("text-decoration-color", "currentcolor"),
+];
+
 impl ComputedStyle {
     fn set_margin(&mut self, side: usize, value: &str) {
         let auto = value.eq_ignore_ascii_case("auto");
@@ -403,11 +410,33 @@ impl ComputedStyle {
                 Display::TableCell => "table-cell".to_owned(),
                 Display::None => "none".to_owned(),
             },
+            "text-decoration" => {
+                let mut parts = Vec::new();
+                for (name, initial) in TEXT_DECORATION {
+                    if let Some(v) = self.properties.get(name)
+                        && !v.eq_ignore_ascii_case(initial)
+                    {
+                        parts.push(if name == "text-decoration-color" {
+                            normalize_css_color(v)
+                        } else {
+                            v.clone()
+                        });
+                    }
+                }
+                return if parts.is_empty() {
+                    "none".into()
+                } else {
+                    parts.join(" ")
+                };
+            }
             "color" => return self.color.clone(),
             "background-color" => return self.background_color.clone(),
             _ => {}
         }
         if let Some(val) = self.properties.get(key) {
+            if key == "text-decoration-color" {
+                return if val.eq_ignore_ascii_case("currentcolor") { self.color.clone() } else { normalize_css_color(val) };
+            }
             return val.clone();
         }
         match key {
@@ -451,6 +480,10 @@ impl ComputedStyle {
                 .cloned()
                 .unwrap_or_else(|| "visible".to_owned()),
             "overflow" => "visible".to_owned(),
+            "text-decoration-line" => "none".to_owned(),
+            "text-decoration-style" => "solid".to_owned(),
+            "text-decoration-thickness" => "auto".to_owned(),
+            "text-decoration-color" => self.color.clone(),
             "caption-side" => "top".to_owned(),
             "writing-mode" => "horizontal-tb".to_owned(),
             "direction" => "ltr".to_owned(),
@@ -1415,13 +1448,71 @@ pub(crate) fn compute_element_style(
         if important { important_props.insert("writing-mode"); }
     }
 
-    for (prop, val, important) in matched {
-        if prop == "writing-mode" || prop.starts_with("--") { continue; }
-        let prop = style.physical_size_property(prop);
-        if *important {
+    let mut cascade = |style: &mut ComputedStyle, prop, val: &str, important: bool| {
+        let prop = style.physical_size_property(canonical_css_property(prop));
+        if prop == "writing-mode" || prop.starts_with("--") {
+            return;
+        }
+        if !important && important_props.contains(prop) {
+            return;
+        }
+        if prop == "text-decoration" {
+            let resolved;
+            let value = if val.contains("var(") {
+                resolved = resolve_css_variables(val, style.properties.custom());
+                resolved.as_str()
+            } else {
+                val
+            };
+            // For a single line keyword, the other three properties return to their defaults.
+            let mut expanded = if matches!(
+                value,
+                "none" | "underline" | "overline" | "line-through" | "blink"
+            ) {
+                None
+            } else {
+                let Some(parts) = crate::parse_text_decoration_declarations(prop, value) else {
+                    return;
+                };
+                Some(parts.into_iter())
+            };
+            for (name, initial) in TEXT_DECORATION {
+                let part = if let Some(parts) = &mut expanded {
+                    parts.next().map(|(longhand, v)| {
+                        debug_assert_eq!(longhand, name);
+                        v
+                    })
+                } else {
+                    (name == "text-decoration-line" && value != "none").then(|| value.to_owned())
+                };
+                if !important && important_props.contains(name) {
+                    continue;
+                }
+                if important {
+                    important_props.insert(name);
+                }
+                let part = match part.as_deref() {
+                    Some("inherit") => parent_style.map(|p| p.get_property_value(name)),
+                    Some("initial" | "unset" | "revert") => None,
+                    _ => part,
+                };
+                if let Some(part) = part
+                    && part != initial
+                {
+                    style.properties.insert(name.to_owned(), part);
+                } else {
+                    style.properties.remove_ordinary(name);
+                }
+            }
+            return;
+        }
+        if important {
             important_props.insert(prop);
         }
-        apply_declaration_with_viewport(&mut style, parent_style, prop, val, viewport_w, viewport_h);
+        apply_declaration_with_viewport(style, parent_style, prop, val, viewport_w, viewport_h);
+    };
+    for (prop, val, important) in matched {
+        cascade(&mut style, prop.as_str(), val, *important);
     }
 
     if node.get_attribute("hidden").is_some()
@@ -1436,12 +1527,7 @@ pub(crate) fn compute_element_style(
     // Inline style attribute (only overrides !important stylesheet rules if inline is also !important)
     if let Some(inline_css) = inline_css {
         for (prop, val, important) in &inline {
-            if prop == "writing-mode" || prop.starts_with("--") { continue; }
-            let prop = style.physical_size_property(prop);
-            if *important || !important_props.contains(prop) {
-                if *important { important_props.insert(prop); }
-                apply_declaration_with_viewport(&mut style, parent_style, prop, val, viewport_w, viewport_h);
-            }
+            cascade(&mut style, prop.as_str(), val, *important);
         }
         if style.opacity == 0.0 {
             let ic_lower = inline_css.to_ascii_lowercase();
@@ -1661,12 +1747,11 @@ pub fn unicode_titlecase_mapping(ch: char) -> Option<&'static str> {
 fn apply_declaration_with_viewport(
     style: &mut ComputedStyle,
     parent_style: Option<&ComputedStyle>,
-    raw_prop: &str,
+    prop: &str,
     raw_val: &str,
     viewport_w: f32,
     viewport_h: f32,
 ) {
-    let prop = canonical_css_property(raw_prop);
     if prop.starts_with("--") {
         style
             .properties
@@ -2127,7 +2212,7 @@ pub fn parse_grid_columns_count(raw: &str) -> usize {
 
 pub fn normalize_css_color(raw: &str) -> String {
     let s = raw.trim().to_ascii_lowercase();
-    if let Some(hex) = s.strip_prefix('#') {
+    if let Some(hex) = s.strip_prefix('#').filter(|hex| hex.is_ascii()) {
         match hex.len() {
             3 => {
                 let r = u8::from_str_radix(&hex[0..1], 16).unwrap_or(0) * 17;

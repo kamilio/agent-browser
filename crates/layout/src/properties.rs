@@ -34,6 +34,10 @@ impl StyleProperties {
         }
     }
 
+    pub(crate) fn remove_ordinary(&mut self, name: &str) {
+        self.ordinary.remove(name);
+    }
+
     pub fn len(&self) -> usize {
         self.ordinary.len() + self.custom.len()
     }

@@ -770,6 +770,7 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                     let deco_rgba = p_style
                         .properties
                         .get("text-decoration-color")
+                        .filter(|c| !c.eq_ignore_ascii_case("currentcolor"))
                         .map(|c| parse_rgba(&crate::style::normalize_css_color(c)))
                         .unwrap_or(fg);
                     let thickness = p_style

@@ -2754,3 +2754,34 @@ fn content_and_border_box_sizes_place_flex_siblings_at_the_outer_edge() {
     assert_eq!((border.width, border.height), (100.0, 40.0));
     assert_eq!(content.right(), border.x);
 }
+
+#[test]
+fn text_decoration_longhands_follow_the_cascade_and_current_color() {
+    let tree = parse_html_document(
+        r#"<style>#a {text-decoration-line:overline!important} #b {text-decoration:wavy underline!important}</style>
+        <div id=a style="--decor: underline dotted rgb(10, 11, 12);text-decoration:var(--decor)"></div>
+        <div id=b style="color:red;text-decoration:line-through blue"><span id=c style="text-decoration:inherit"></span></div>
+        <div id=d style="text-decoration:wavy blue underline;text-decoration:overline"></div>"#,
+        "about:blank", None,
+    ).unwrap();
+    let layout = LayoutTree::compute(&tree, 800., 600.);
+    let prop = |id, name| {
+        let node = DocumentQueries::get_element_by_id(&tree, tree.root(), id)
+            .unwrap()
+            .unwrap();
+        layout.style_of(node).unwrap().get_property_value(name)
+    };
+    assert_eq!(
+        prop("a", "text-decoration"),
+        "overline dotted rgb(10, 11, 12)"
+    );
+    assert_eq!(prop("a", "text-decoration-line"), "overline");
+    assert_eq!(prop("a", "text-decoration-style"), "dotted");
+    assert_eq!(prop("a", "text-decoration-color"), "rgb(10, 11, 12)");
+    assert_eq!(prop("d", "text-decoration"), "overline");
+    for id in ["b", "c"] {
+        assert_eq!(prop(id, "text-decoration-line"), "underline");
+        assert_eq!(prop(id, "text-decoration-style"), "wavy");
+        assert_eq!(prop(id, "text-decoration-color"), "rgb(255, 0, 0)");
+    }
+}
