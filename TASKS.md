@@ -338,6 +338,16 @@
   instead of throwing. All 253 selected Rust tests and 69 offline Zoom tests
   passed. Across 19 paired release runs, gallery and PCM medians held at 41
   and 8 ms; 500 unread, accessed and dynamic frames held at 0, 9 and 11 ms.
+  Prototype `6479f82` uses the layout viewport for top-level media queries,
+  resolves absolute lengths and ratios, and exposes cascaded text-decoration
+  longhands. At WPT `b05966edb`, 294/316 selected pages reported: 2,267/3,833
+  assertions passed versus 1,879/3,830, with no new failures or lost subtests.
+  Closed audio contexts no longer consume another recorder’s PCM. The layout
+  and selected runtime tests and all 69 offline Zoom checks passed. In 31 paired
+  release runs, 100,000 retained reads took 12→9 ms, gallery 40→39 ms and
+  60,000 PCM ticks 83→81 ms. Creating 15,000 lists took 12→13 ms and decorated
+  relayout 41→42 ms. Performance is still open; reference Chrome again failed
+  to start its sandbox, so this build has no live Zoom result.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
