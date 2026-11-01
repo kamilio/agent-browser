@@ -559,6 +559,28 @@ fn srcdoc_load_uses_a_browser_task_and_skips_removed_frames() {
 }
 
 #[test]
+fn frame_window_can_add_the_first_dom_capture_listener_during_dispatch() {
+    let mut page = page("<iframe></iframe>");
+    let trace = page
+        .evaluate_to_string(
+            r#"
+        const win = frames[0], seen = [];
+        win.addEventListener('x', () => {
+            seen.push('window');
+            win.document.addEventListener('x', () => seen.push('document'), true);
+        }, true);
+        win.document.body.addEventListener('x', () => seen.push('body'));
+        win.document.body.dispatchEvent(new Event('x'));
+        seen.join()
+        "#,
+            "frame-capture.js",
+            TIMEOUT,
+        )
+        .unwrap();
+    assert_eq!(trace, "window,document,body");
+}
+
+#[test]
 fn initial_blank_load_reaches_capture_listeners_and_inline_handlers_during_insertion() {
     let mut page = page("<body></body>");
     let seen = page

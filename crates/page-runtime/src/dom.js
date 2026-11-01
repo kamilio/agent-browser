@@ -393,7 +393,7 @@
     // A target absent from a set has never registered a listener for that pass.
     // The host registry still decides which listeners are currently active.
     const captureTargets = new WeakSet(), bubbleTargets = new WeakSet();
-    let capturesLoad = false;
+    let capturesDom = false, capturesLoad = false;
     const eventWindow = globalThis;
     const JS_LISTENERS = Symbol('jsListeners');
     host.jsListenerKey = JS_LISTENERS;
@@ -406,7 +406,10 @@
     };
     const targetOps = {
         __proto__:null, host, pageWindow:eventWindow, ID, JS_LISTENERS, setOwner, Map,
-        captureTargets, bubbleTargets, markLoadCapture() { capturesLoad = true; },
+        captureTargets, bubbleTargets, markCapture(type) {
+            capturesDom = true;
+            if (type === 'load') capturesLoad = true;
+        },
         getCallbackKey, callbackIds, Event, messages, isChildEvent, EV_STATE, dispatchJsTarget, dispatchOnTarget,
     };
     const EventTarget = makeEventTarget(targetOps, eventWindow);
@@ -662,7 +665,8 @@
         const end = depth + (st.bubbles ? depth : 1);
         try {
             if (frame && !st.stopped) invokeFrameWindow(frame.state.window, event, st, true);
-            for (let i = 0; i < end; i++) {
+            // The frame Window's capture listener above can register a DOM listener.
+            for (let i = capturesDom ? 0 : depth; i < end; i++) {
                 if (st.stopped) break;
                 const capture = i < depth;
                 const index = capture ? depth - 1 - i : i - depth;

@@ -1,5 +1,5 @@
 (({
-    host, pageWindow, ID, JS_LISTENERS, setOwner, Map, captureTargets, bubbleTargets, markLoadCapture,
+    host, pageWindow, ID, JS_LISTENERS, setOwner, Map, captureTargets, bubbleTargets, markCapture,
     getCallbackKey, callbackIds, Event, messages, isChildEvent, EV_STATE, dispatchJsTarget, dispatchOnTarget
 }, eventWindow, frame, errors) => {
     const TypeError = errors?.TypeError ?? globalThis.TypeError;
@@ -44,7 +44,7 @@
                 }
                 return;
             }
-            if (capture && type === 'load') markLoadCapture();
+            if (capture) markCapture(type);
             const key = getCallbackKey(listener);
             passive = host.addListener(targetId, type, key, capture, once, passive);
             (capture ? captureTargets : bubbleTargets).add(selfObj);
