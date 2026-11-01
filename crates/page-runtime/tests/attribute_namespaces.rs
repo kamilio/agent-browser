@@ -177,3 +177,37 @@ fn detached_document_ownership_survives_moves_without_activating_the_page() {
             throw Error('removed attribute followed its former owner');
     "#, "detached-document.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn ordinary_attribute_writes_convert_in_order_before_observing_the_change() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<div></div>", "https://attributes.example/", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const el = document.querySelector('div'), order = [];
+        const observer = new MutationObserver(() => {});
+        const name = { [Symbol.toPrimitive](hint) { order.push('name:'+hint); return 'data-x' } };
+        const value = { [Symbol.toPrimitive](hint) {
+            order.push('value:'+hint);
+            el.setAttribute('data-x', 'during conversion');
+            observer.observe(el, {attributes:true, attributeOldValue:true});
+            return 12.5;
+        }};
+        el.setAttribute(name, value);
+        const records = observer.takeRecords();
+        if (order.join() !== 'name:string,value:string' || records.length !== 1 ||
+            records[0].oldValue !== 'during conversion' || el.getAttribute('data-x') !== '12.5')
+            throw Error('Mutation observed before DOMString conversion');
+        observer.disconnect();
+        for (const n of [-0, 1.5, NaN, Infinity, -2147483648]) {
+            el.setAttribute('data-x', n);
+            if (el.getAttribute('data-x') !== String(n)) throw Error('numeric value');
+        }
+        for (const args of [[], ['x'], ['x', Symbol()], [Symbol(), 'x']]) {
+            let threw = false;
+            try { el.setAttribute(...args) } catch (e) { threw = e instanceof TypeError }
+            if (!threw) throw Error('Expected TypeError');
+        }
+    "#, "attribute-conversion.js", Duration::from_secs(2)).unwrap();
+}

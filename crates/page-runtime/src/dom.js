@@ -1842,7 +1842,7 @@
         }
         return new (host.rectInterfaces(doc).DOMRect)(x, y, width, height);
     }
-    const writeAttribute = host.setAttr, toDOMString = String;
+    const writeAttribute = host.setAttr;
     class Element extends Node {
         get tagName() { return this.nodeName; }
         get prefix() { return host.getContent(this[ID], 'prefix') || null; }
@@ -2068,20 +2068,23 @@
             return val === undefined ? null : val;
         }
         setAttribute(name, value) {
-            const k = typeof name === 'string' ? name : toDOMString(name);
-            const v = typeof value === 'string' ? value : toDOMString(value);
+            if (value === undefined && arguments.length < 2) throw new TypeError('Expected an attribute name and value');
+            if (typeof name !== 'string') name = `${name}`;
+            // Object conversion can install an observer or change the old attribute.
+            if (typeof value !== 'string' && typeof value !== 'number') value = `${value}`;
             const observed = host.hasMutationObservers;
-            const typeChange = k.length === 4 && this instanceof HTMLInputElement && k.toLowerCase() === 'type';
-            const oldValue = typeChange || observed ? this.getAttribute(k) : null;
-            const hasPolicy = writeAttribute(this[ID], k, v);
-            if (typeChange) inputTypeChanged(this, oldValue, v);
-            if (!observed && hasPolicy == null) return;
-            const lower = k.toLowerCase();
-            if (lower.startsWith('on') && (k === lower || (this.namespaceURI === htmlNS && this.ownerDocument.contentType === 'text/html')))
-                updateHandler(this, lower, v, hasPolicy);
-            if ((lower === 'src' && this instanceof HTMLScriptElement) || (k === 'href' && this instanceof SVGScriptElement)) host.prepareScripts([this[ID]]);
+            const typeChange = name.length === 4 && this instanceof HTMLInputElement && name.toLowerCase() === 'type';
+            const oldValue = typeChange || observed ? this.getAttribute(name) : null;
+            const hasPolicy = writeAttribute(this[ID], name, value);
+            if (!observed && hasPolicy == null && !typeChange) return;
+            if (typeof value !== 'string') value = `${value}`;
+            if (typeChange) inputTypeChanged(this, oldValue, value);
+            const lower = name.toLowerCase();
+            if (lower.startsWith('on') && (name === lower || (this.namespaceURI === htmlNS && this.ownerDocument.contentType === 'text/html')))
+                updateHandler(this, lower, value, hasPolicy);
+            if ((lower === 'src' && this instanceof HTMLScriptElement) || (name === 'href' && this instanceof SVGScriptElement)) host.prepareScripts([this[ID]]);
             if ((lower === 'src' || lower === 'srcdoc') && this instanceof HTMLIFrameElement)
-                frameSourceChanged(this, lower, v);
+                frameSourceChanged(this, lower, value);
             if (observed) globalThis.__notifyMutation('attributes', this, {attributeName: lower, oldValue});
         }
         removeAttribute(name) {

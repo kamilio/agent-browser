@@ -3714,8 +3714,13 @@ pub fn install_dom_bindings<'js>(
             "setAttr",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'js>, id: i64, name: rquickjs::String<'js>, value: rquickjs::String<'js>| {
-                    let name = name.to_cstring()?;
+                move |ctx: Ctx<'js>, id: i64, name: rquickjs::CString<'js>, value: rquickjs::Value<'js>| {
+                    let value = if value.is_string() {
+                        rquickjs::String::from_value(value)?
+                    } else {
+                        use rquickjs::FromJs;
+                        rquickjs::Coerced::<rquickjs::String>::from_js(&ctx, value)?.0
+                    };
                     let name = std::str::from_utf8(js_string_bytes(&name))?;
                     let mut dom = st.borrow_mut();
                     let previous = dom.tree.revision();
