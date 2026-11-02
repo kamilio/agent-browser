@@ -1452,6 +1452,9 @@ pub(crate) fn compute_element_style(
     check_banner_text: &mut bool,
 ) -> ComputedStyle {
     let mut style = default_style_for_tag(tag, parent_style);
+    if tag == "body" && node.is_html_element() {
+        style.margin = EdgeSizes { top: 8., right: 8., bottom: 8., left: 8. };
+    }
     if let Some(dir) = node.get_attribute("dir").filter(|v| v.eq_ignore_ascii_case("rtl") || v.eq_ignore_ascii_case("ltr")) {
         style.properties.insert("direction".into(), dir.to_ascii_lowercase());
     }

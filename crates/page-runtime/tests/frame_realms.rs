@@ -1421,7 +1421,7 @@ fn observers_use_frame_styles_viewports_and_document_order() {
         const seen = [], frameset = Array.from(document.querySelectorAll('iframe'));
         for (const [i, f] of frameset.entries()) {
             f.style.cssText = 'width:200px; height:80px; padding:3px; border:2px solid';
-            f.srcdoc = '<style>:root .probe {width:50%;height:10vh} body:has([data-wide]) .probe {width:75%}</style><div class=probe></div>';
+            f.srcdoc = '<style>body{margin:0}:root .probe {width:50%;height:10vh} body:has([data-wide]) .probe {width:75%}</style><div class=probe></div>';
         }
         for (const [i, f] of [...frameset.entries()].reverse()) {
             const w = f.contentWindow, el = w.document.querySelector('.probe');
@@ -1481,7 +1481,8 @@ fn nested_frame_geometry_uses_the_content_viewport_and_stops_at_detached_frames(
             TIMEOUT,
         )
         .unwrap();
-    assert_eq!(result, "100,25,40,25,0,0");
+    // The middle document's default body margins reduce its available width by 16px.
+    assert_eq!(result, "96,25,36,25,0,0");
 }
 
 #[test]
