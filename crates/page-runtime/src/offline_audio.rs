@@ -1,6 +1,23 @@
 use agent_browser_media::{AUDIO_QUANTUM_FRAMES, NativeAudioGraph};
 use rquickjs::{Array, Ctx, Exception, Function, Object, Result, TypedArray};
 
+pub(super) fn biquad_coefficients(
+    ctx: Ctx,
+    kind: String,
+    rate: f64,
+    frequency: f32,
+    detune: f32,
+    q: f32,
+    gain: f32,
+) -> Result<Vec<f64>> {
+    let kind: agent_browser_media::BiquadType = kind
+        .parse()
+        .map_err(|e: String| Exception::throw_message(&ctx, &e))?;
+    Ok(kind
+        .coefficients(rate, [frequency, detune, q, gain])
+        .to_vec())
+}
+
 pub(super) fn render<'js>(
     ctx: Ctx<'js>,
     rate: u32,
@@ -163,6 +180,36 @@ pub(super) fn render<'js>(
                     item.get("discrete")?,
                 )
                 .map_err(error)?,
+            "biquad" => {
+                let kind: String = item.get("type")?;
+                let id = graph
+                    .create_biquad_filter(kind.parse().map_err(error)?)
+                    .map_err(error)?;
+                let params: Array = item.get("params")?;
+                if params.len() != 4 {
+                    return Err(error("Expected four biquad parameters".into()));
+                }
+                let mut cost =
+                    32 * size_of::<[f64; 4]>() + 4 * AUDIO_QUANTUM_FRAMES * size_of::<f32>();
+                for (index, param) in params.iter::<Object>().enumerate() {
+                    let param = param?;
+                    let timeline: Array = param.get("events")?;
+                    if timeline.len() > agent_browser_media::audio_graph::MAX_AUTOMATION_EVENTS {
+                        return Err(error("Audio automation event limit exceeded".into()));
+                    }
+                    cost += (1 + timeline.len()) * 3 * size_of::<f64>();
+                    let dest = graph.biquad_parameter(id, index).map_err(error)?;
+                    dest.set(param.get("value")?, 0.).map_err(error)?;
+                    for event in timeline.iter::<Array>() {
+                        let e = event?;
+                        dest.set(e.get(1)?, e.get(0)?).map_err(error)?;
+                    }
+                }
+                remaining = remaining
+                    .checked_sub(cost)
+                    .ok_or_else(|| error("Offline biquad exceeds page memory budget".into()))?;
+                id
+            }
             "iir" => {
                 let coeff = |key| -> Result<Vec<f64>> {
                     let values: Array = item.get(key)?;
@@ -201,7 +248,14 @@ pub(super) fn render<'js>(
         };
         if matches!(
             kind.as_str(),
-            "delay" | "gain" | "stereoPanner" | "convolver" | "iir" | "shaper" | "destination"
+            "delay"
+                | "gain"
+                | "stereoPanner"
+                | "convolver"
+                | "biquad"
+                | "iir"
+                | "shaper"
+                | "destination"
         ) {
             graph
                 .set_input_channels(id, item.get("count")?, item.get("discrete")?)
@@ -219,7 +273,9 @@ pub(super) fn render<'js>(
                 .ok_or_else(|| error("Invalid offline audio connection".into()))?;
             let input = edge.get(1)?;
             let output = edge.get(2)?;
-            if kind == "constant"
+            if kind == "biquad" && input > 0 {
+                graph.connect_biquad_parameter(*source, output, id, input - 1)
+            } else if kind == "constant"
                 || (matches!(kind.as_str(), "delay" | "gain" | "stereoPanner") && input == 1)
             {
                 graph.connect_param_output(*source, output, id)

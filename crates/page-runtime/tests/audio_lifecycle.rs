@@ -1104,3 +1104,56 @@ fn iir_snapshots_iterables_and_preserves_double_precision_feedback() {
     ).unwrap();
     assert_eq!(page.evaluate_to_string("outcome", "iir.js", Duration::from_secs(2)).unwrap(), "ok");
 }
+
+#[test]
+fn biquad_applies_scheduled_values_and_connected_controls_per_sample() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const rate = 16000, n = 257, c = new OfflineAudioContext(1, n, rate);
+        const filter = new BiquadFilterNode(c, {type:'bandpass', frequency:1000, Q:2});
+        const source = new ConstantSourceNode(c, {offset:1});
+        const mod = c.createBufferSource(), b = c.createBuffer(1,n,rate);
+        const delta = Float32Array.from({length:n}, (_,i) => i%2 ? 800 : -500);
+        b.copyToChannel(delta,0); mod.buffer = b; mod.connect(filter.frequency);
+        filter.frequency.setValueAtTime(10000, 193/rate);
+        filter.detune.setValueAtTime(1200, 128/rate);
+        filter.detune.setValueAtTime(-1200, 193/rate);
+        source.connect(filter).connect(c.destination); source.start(); mod.start();
+        c.startRendering().then(buf => {
+            const actual = buf.getChannelData(0);
+            let y1=0, y2=0;
+            for (let i=0;i<n;i++) {
+                const w=2*Math.PI*((i>=193?10000:1000)+delta[i])*(i>=193?.5:i>=128?2:1)/rate;
+                const a=Math.sin(w)/4;
+                const y=(a*(i<2?1:0)+2*Math.cos(w)*y1-(1-a)*y2)/(1+a);
+                if (Math.abs(actual[i]-y)>1e-6) throw Error('frame '+i+': '+actual[i]+' vs '+y);
+                y2=y1; y1=y;
+            }
+        }).then(()=>globalThis.outcome='ok', e=>globalThis.outcome=String(e));
+        "#,
+        "biquad-controls.js",
+        Duration::from_secs(2),
+    ).unwrap();
+    assert_eq!(page.evaluate_to_string("outcome", "samples.js", Duration::from_secs(2)).unwrap(), "ok");
+}
+
+#[test]
+fn tone_capture_respects_biquad_gain_at_each_oscillator_frequency() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new AudioContext();
+        const f = new BiquadFilterNode(c, {type:'highpass', frequency:1000, Q:0});
+        f.connect(c.destination);
+        for (const hz of [100,1000]) {
+            const o = new OscillatorNode(c,{frequency:hz}); o.connect(f); o.start();
+        }
+        const tones = __getActiveWebAudioTones();
+        if (tones.length !== 2 || !(tones[0].amp>0 && tones[0].amp<.02)
+            || Math.abs(tones[1].amp-1)>1e-5) throw Error(JSON.stringify(tones));
+        "#,
+        "biquad-capture.js",
+        Duration::from_secs(2),
+    ).unwrap();
+}

@@ -6469,6 +6469,10 @@ pub fn install_dom_bindings<'js>(
     }
 
     host.set(
+        "biquadCoefficients",
+        Function::new(ctx.clone(), offline_audio::biquad_coefficients)?,
+    )?;
+    host.set(
         "renderOfflineAudio",
         Function::new(ctx.clone(), offline_audio::render)?,
     )?;

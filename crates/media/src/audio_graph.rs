@@ -365,6 +365,7 @@ pub enum AudioNodeKind {
     StereoPanner,
     WaveShaper,
     IirFilter,
+    BiquadFilter,
     Delay,
     Buffer,
     Destination,
@@ -442,6 +443,7 @@ impl GraphNode {
 struct RenderHistory {
     filters: BTreeMap<AudioNodeId, Box<crate::convolution::Convolution>>,
     waves: BTreeMap<AudioNodeId, (usize, Vec<f64>)>,
+    biquad: BTreeMap<AudioNodeId, Vec<[f64; 4]>>,
     iir: BTreeMap<AudioNodeId, Vec<Vec<f64>>>,
     shapers: BTreeMap<AudioNodeId, crate::waveshaper::Oversampler>,
     delays: BTreeMap<AudioNodeId, crate::delay::DelayLine>,
@@ -450,6 +452,7 @@ struct RenderHistory {
 pub struct NativeAudioGraph {
     pub sample_rate: u32,
     nodes: BTreeMap<AudioNodeId, GraphNode>,
+    biquads: BTreeMap<AudioNodeId, crate::biquad::Biquad>,
     iir_taps: BTreeMap<AudioNodeId, Vec<(f64, f64)>>,
     next_id: u64,
     node_limit: usize,
@@ -470,6 +473,7 @@ impl NativeAudioGraph {
             sample_rate,
             nodes: BTreeMap::new(),
             iir_taps: BTreeMap::new(),
+            biquads: BTreeMap::new(),
             next_id: 1,
             node_limit,
             edges: 0,
@@ -549,6 +553,36 @@ impl NativeAudioGraph {
             AudioNodeKind::Gain,
             Some(AudioValue::new(1., f32::MIN.into(), f32::MAX.into())),
         )
+    }
+
+    pub fn create_biquad_filter(&mut self, kind: crate::BiquadType) -> Result<AudioNodeId, String> {
+        let id = self.alloc_node(AudioNodeKind::BiquadFilter, None)?;
+        self.biquads.insert(id, crate::biquad::Biquad::new(kind));
+        Ok(id)
+    }
+
+    pub fn biquad_parameter(
+        &mut self,
+        id: AudioNodeId,
+        index: usize,
+    ) -> Result<&mut AudioValue, String> {
+        self.biquads
+            .get_mut(&id)
+            .and_then(|b| b.params.get_mut(index))
+            .ok_or_else(|| "Invalid biquad parameter".into())
+    }
+
+    pub fn connect_biquad_parameter(
+        &mut self,
+        from: AudioNodeId,
+        output: usize,
+        to: AudioNodeId,
+        index: usize,
+    ) -> Result<(), String> {
+        if !self.biquads.contains_key(&to) || index >= 4 {
+            return Err("Invalid biquad parameter".into());
+        }
+        self.connect_edge(from, to, 1 + index, output)
     }
 
     pub fn create_iir_filter(&mut self, b: &[f64], a: &[f64]) -> Result<AudioNodeId, String> {
@@ -633,6 +667,7 @@ impl NativeAudioGraph {
             AudioNodeKind::WaveShaper
                 | AudioNodeKind::Delay
                 | AudioNodeKind::IirFilter
+                | AudioNodeKind::BiquadFilter
                 | AudioNodeKind::Gain
                 | AudioNodeKind::StereoPanner
                 | AudioNodeKind::Convolver
@@ -703,6 +738,7 @@ impl NativeAudioGraph {
                 AudioNodeKind::WaveShaper
                     | AudioNodeKind::Delay
                     | AudioNodeKind::IirFilter
+                    | AudioNodeKind::BiquadFilter
                     | AudioNodeKind::Gain
                     | AudioNodeKind::StereoPanner
                     | AudioNodeKind::Convolver
@@ -1151,6 +1187,7 @@ impl NativeAudioGraph {
                     {
                         1
                     }
+                    AudioNodeKind::BiquadFilter => frame / AUDIO_QUANTUM_FRAMES,
                     AudioNodeKind::IirFilter => {
                         let taps = &self.iir_taps[&current];
                         if taps[1..].iter().any(|&(_, a)| a != 0.) {
@@ -1241,6 +1278,16 @@ impl NativeAudioGraph {
                 let width = if node.kind == AudioNodeKind::IirFilter {
                     history
                         .iir
+                        .get(&node_id)
+                        .and_then(|channels| {
+                            channels
+                                .iter()
+                                .rposition(|state| state.iter().any(|&x| x != 0.))
+                        })
+                        .map_or(width, |last| width.max(last + 1))
+                } else if node.kind == AudioNodeKind::BiquadFilter {
+                    history
+                        .biquad
                         .get(&node_id)
                         .and_then(|channels| {
                             channels
@@ -1388,6 +1435,31 @@ impl NativeAudioGraph {
                         i = limit;
                     }
                 }
+            }
+            AudioNodeKind::BiquadFilter => {
+                let mut controls: [Vec<Vec<f32>>; 4] = Default::default();
+                for &(source, input, output) in &node.inputs {
+                    let src = input_block(source, output);
+                    if src.is_empty() {
+                        continue;
+                    }
+                    if input == 0 {
+                        sum(src, &mut pcm, node.discrete);
+                    } else {
+                        let buffer = &mut controls[input - 1];
+                        if buffer.is_empty() {
+                            *buffer = silence(1);
+                        }
+                        sum(src, buffer, false);
+                    }
+                }
+                self.biquads[&node_id].render(
+                    &mut pcm,
+                    history.biquad.entry(node_id).or_default(),
+                    &controls,
+                    start_frame,
+                    sr,
+                );
             }
             AudioNodeKind::WaveShaper
             | AudioNodeKind::Delay

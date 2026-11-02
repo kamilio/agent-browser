@@ -329,3 +329,24 @@ fn seek_reconstructs_separate_iir_tails_after_the_stereo_source_ends() {
         assert_eq!(tail[1][i], -0.5 * expected);
     }
 }
+
+#[test]
+fn biquad_seek_keeps_the_stereo_tail_after_an_impulse() {
+    use agent_browser_media::{BiquadType, NativeAudioGraph};
+    let mut g = NativeAudioGraph::new(8192).unwrap();
+    let s = g.create_buffer_source().unwrap();
+    g.set_buffer(s, vec![vec![1.], vec![-0.5]], 8192).unwrap();
+    g.start(s, 127. / 8192., 0., None).unwrap();
+    let f = g.create_biquad_filter(BiquadType::Bandpass).unwrap();
+    g.biquad_parameter(f, 2).unwrap().set(50., 0.).unwrap();
+    g.connect(s, f).unwrap();
+    let [left, right] = g.render_quantum(f, 193).unwrap();
+    let mut blocks = g.render_channels(f);
+    let stereo: Vec<_> = (0..3).map(|_| blocks.next().unwrap().unwrap()).collect();
+    assert!(left.iter().any(|&v| v.abs() > 0.001));
+    for (i, (&l, &r)) in left.iter().zip(&right).enumerate() {
+        let frame = i + 193;
+        assert_eq!(l, stereo[frame / 128][0][frame % 128]);
+        assert_eq!(r, -0.5 * l);
+    }
+}

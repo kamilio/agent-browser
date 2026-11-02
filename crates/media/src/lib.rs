@@ -1,5 +1,7 @@
 pub mod audio_graph;
 pub mod audio_hub;
+mod biquad;
+pub use biquad::BiquadType;
 mod channel_mix;
 mod convolution;
 mod delay;

@@ -2146,7 +2146,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return value;
     }
     const audioParamKey = Symbol();
-    let effectiveRates, parameterTimeline, paramContext;
+    let effectiveRates, parameterTimeline, paramContext, intrinsicAudioValue;
     class AudioParam {
         #value;
         #context;
@@ -2165,12 +2165,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         get minValue() { return this.#minimum; }
         get maxValue() { return this.#limit ?? 3.4028234663852886e38; }
         get value() {
-            let value = this.#value;
-            if (this.#events) {
-                const now = this.#context.currentTime;
-                for (let i = this.#events.length - 1; i >= 0; i--)
-                    if (this.#events[i][0] <= now) { value = this.#events[i][1]; break; }
-            }
+            const value = this.#events ? intrinsicAudioValue(this) : this.#value;
             return this.#limit === undefined ? value : Math.max(this.#minimum, Math.min(this.#limit, value));
         }
         set value(v) {
@@ -2190,6 +2185,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return this;
         }
         static {
+            intrinsicAudioValue = param => {
+                let value = param.#value;
+                if (param.#events) {
+                    const now = param.#context.currentTime;
+                    for (let i = param.#events.length - 1; i >= 0; i--)
+                        if (param.#events[i][0] <= now) { value = param.#events[i][1]; break; }
+                }
+                return value;
+            };
             paramContext = param => param.#context;
             parameterTimeline = param => ({value:param.#value, events:param.#events ?? []});
             effectiveRates = (rate, detune) => {
@@ -2251,28 +2255,72 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         get numberOfInputs() { return 1; }
         get numberOfOutputs() { return 1; }
         getFrequencyResponse(frequencyHz, magResponse, phaseResponse) {
-            let b = this.#feedforward, a = this.#feedback;
-            const freq = audioSamples(frequencyHz), mag = audioSamples(magResponse), phase = audioSamples(phaseResponse);
-            if (freq.length !== mag.length || freq.length !== phase.length)
-                throw new DOMException('Response lengths must match', 'InvalidAccessError');
-            const scale = a[0];
-            if (scale !== 1) {
-                b = b.map(v => v / scale);
-                a = a.map(v => v / scale);
-            }
-            const nyquist = this.context.sampleRate / 2;
-            for (let i = 0; i < freq.length; ++i) {
-                const f = freq[i];
-                if (!(f >= 0 && f <= nyquist)) { mag[i] = phase[i] = NaN; continue; }
-                const w = -Math.PI * f / nyquist, x = Math.cos(w), y = f === nyquist ? 0 : Math.sin(w);
-                const [br, bi] = polynomialAt(b, x, y), [ar, ai] = polynomialAt(a, x, y);
-                mag[i] = Math.hypot(br, bi) / Math.hypot(ar, ai);
-                const angle = Math.atan2(bi, br) - Math.atan2(ai, ar);
-                phase[i] = angle > Math.PI ? angle - 2*Math.PI : angle < -Math.PI ? angle + 2*Math.PI : angle;
-            }
+            filterResponse(this.#feedforward, this.#feedback, this.context.sampleRate / 2, frequencyHz, magResponse, phaseResponse);
+        }
+    }
+    function filterResponse(b, a, nyquist, frequencyHz, magResponse, phaseResponse) {
+        const freq = audioSamples(frequencyHz), mag = audioSamples(magResponse), phase = audioSamples(phaseResponse);
+        if (freq.length !== mag.length || freq.length !== phase.length)
+            throw new DOMException('Response lengths must match', 'InvalidAccessError');
+        const scale = a[0];
+        if (scale !== 1) {
+            b = b.map(v => v / scale);
+            a = a.map(v => v / scale);
+        }
+        for (let i = 0; i < freq.length; ++i) {
+            const f = freq[i];
+            if (!(f >= 0 && f <= nyquist)) { mag[i] = phase[i] = NaN; continue; }
+            const w = -Math.PI * f / nyquist, x = Math.cos(w), y = f === nyquist ? 0 : Math.sin(w);
+            const [br, bi] = polynomialAt(b, x, y), [ar, ai] = polynomialAt(a, x, y);
+            mag[i] = Math.hypot(br, bi) / Math.hypot(ar, ai);
+            const angle = Math.atan2(bi, br) - Math.atan2(ai, ar);
+            phase[i] = angle > Math.PI ? angle - 2*Math.PI : angle < -Math.PI ? angle + 2*Math.PI : angle;
         }
     }
     globalThis.IIRFilterNode = IIRFilterNode;
+    const biquadTypes = ['lowpass','highpass','bandpass','lowshelf','highshelf','peaking','notch','allpass'];
+    let biquadCoefficients;
+    class BiquadFilterNode extends AudioNode {
+        #type = 'lowpass';
+        #frequency;
+        #detune;
+        #q;
+        #gain;
+        static { biquadCoefficients = node => host.biquadCoefficients(node.#type, node.context.sampleRate,
+            intrinsicAudioValue(node.#frequency), intrinsicAudioValue(node.#detune), intrinsicAudioValue(node.#q), intrinsicAudioValue(node.#gain)); }
+        constructor(context, options) {
+            if (!isAudioContext(context)) throw new TypeError('Expected an audio context');
+            super(context, options);
+            this.#q = new AudioParam(audioParamKey, 1, context);
+            this.#detune = new AudioParam(audioParamKey, 0, context, 153600);
+            this.#frequency = new AudioParam(audioParamKey, 350, context, context.sampleRate / 2, 0);
+            const max = 3.4028234663852886e38;
+            this.#gain = new AudioParam(audioParamKey, 0, context, Math.fround(40*Math.log10(max)), -max);
+            for (const key of ['Q','detune','frequency','gain']) {
+                const value = options?.[key];
+                if (value !== undefined) this[key].value = value;
+            }
+            const type = options?.type;
+            if (type !== undefined) {
+                const mode = String(type);
+                if (!biquadTypes.includes(mode)) throw new TypeError('Invalid biquad filter type');
+                this.#type = mode;
+            }
+        }
+        get numberOfInputs() { return 1; }
+        get numberOfOutputs() { return 1; }
+        get type() { return this.#type; }
+        set type(v) { const mode = String(v); if (biquadTypes.includes(mode)) this.#type = mode; }
+        get frequency() { return this.#frequency; }
+        get detune() { return this.#detune; }
+        get Q() { return this.#q; }
+        get gain() { return this.#gain; }
+        getFrequencyResponse(frequencyHz, magResponse, phaseResponse) {
+            const [b0,b1,b2,a1,a2] = biquadCoefficients(this);
+            filterResponse([b0,b1,b2], [1,a1,a2], this.context.sampleRate / 2, frequencyHz, magResponse, phaseResponse);
+        }
+    }
+    globalThis.BiquadFilterNode = BiquadFilterNode;
     let waveShaperInfo;
     class WaveShaperNode extends AudioNode {
         #curve = null;
@@ -2718,11 +2766,17 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             inputAmp += computeNodeAmplitude(inp, visited);
         }
         visited.delete(curr);
-        let nodeGain = (curr.gain && typeof curr.gain.value === 'number') ? curr.gain.value : 1.0;
+        let nodeGain = curr instanceof GainNode ? curr.gain.value : 1.0;
         if (curr._isChannelMerger && curr.numberOfInputs > 1) {
             nodeGain /= curr.numberOfInputs;
         }
         return inputAmp * nodeGain;
+    }
+
+    function biquadToneGain(node, frequency) {
+        const mag = new Float32Array(1);
+        node.getFrequencyResponse(new Float32Array([frequency]), mag, new Float32Array(1));
+        return mag[0];
     }
 
     function getUpstreamTones(targetNode) {
@@ -2731,7 +2785,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         const walkUp = (curr, gainAcc, visited) => {
             if (!curr || visited.has(curr)) return;
             let nextGain = gainAcc;
-            if (curr.gain && typeof curr.gain.value === 'number') {
+            if (curr instanceof GainNode) {
                 nextGain *= curr.gain.value;
             }
             if (curr._isChannelMerger && curr.numberOfInputs > 1) {
@@ -2747,11 +2801,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 }
                 return;
             }
+            const first = tones.length;
             visited.add(curr);
             for (const inp of (curr._inputs || [])) {
                 walkUp(inp, nextGain, visited);
             }
             visited.delete(curr);
+            if (curr instanceof BiquadFilterNode) {
+                for (let i=first; i<tones.length; i++) tones[i].amp *= biquadToneGain(curr, tones[i].freq);
+            }
         };
         walkUp(targetNode, 1.0, new Set());
         return { foundStreamDest, tones };
@@ -2806,23 +2864,28 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
             if (ctx._oscillators?.size) {
                 const visited = new Set();
-                const walk = (curr, currentGain) => {
+                const walk = (curr, currentGain, freq) => {
                     if (curr === ctx.destination) return currentGain;
                     if (visited.has(curr)) return 0;
                     const gain = curr.gain?.value;
-                    let nextGain = typeof gain === 'number' ? currentGain * gain : currentGain;
+                    let nextGain = typeof gain === 'number' ? currentGain *
+                        (curr instanceof BiquadFilterNode ? biquadToneGain(curr, freq) : gain) : currentGain;
                     if (curr._isChannelMerger && curr.numberOfInputs > 1) nextGain /= curr.numberOfInputs;
                     let sum = curr._isMediaStreamDestination &&
                         (mediaDestNodes ??= attachedAudioDestinations()).has(curr) ? nextGain : 0;
+                    const outputs = curr._outputs;
+                    if (!outputs?.length) return sum;
+                    if (outputs.length === 1 && outputs[0] === ctx.destination) return sum + nextGain;
                     visited.add(curr);
-                    for (const out of curr._outputs ?? []) sum += walk(out, nextGain);
+                    for (const out of outputs) sum += walk(out, nextGain, freq);
                     visited.delete(curr);
                     return sum;
                 };
                 for (const osc of ctx._oscillators) {
                     if (!osc._playing) continue;
                     hasAnyOscillator = true;
-                    tones.push({freq:osc._toneFrequency, amp:walk(osc, 1.0)});
+                    const freq = osc._toneFrequency;
+                    tones.push({freq, amp:walk(osc, 1.0, freq)});
                 }
             }
             if (Array.isArray(ctx._recentBufferTones)) {
@@ -2965,15 +3028,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (!isAudioContext(this)) throw new TypeError('Expected an audio context');
             return new IIRFilterNode(this, {feedforward:filterCoefficients(feedforward), feedback});
         }
-        createBiquadFilter() {
-            const node = new AudioNode(this);
-            node.type = 'lowpass';
-            node.frequency = { value: 350, setValueAtTime(v) { this.value = v; } };
-            node.detune = { value: 0, setValueAtTime(v) { this.value = v; } };
-            node.Q = { value: 1, setValueAtTime(v) { this.value = v; } };
-            node.gain = { value: 0, setValueAtTime(v) { this.value = v; } };
-            return node;
-        }
+        createBiquadFilter() { return new BiquadFilterNode(this); }
         createDynamicsCompressor() {
             const node = new AudioNode(this);
             node.threshold = { value: -24, setValueAtTime(v) { this.value = v; } };
@@ -3149,6 +3204,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         if (node instanceof GainNode) {
                             addInputs(node.gain, 1);
                             description = {kind:'gain', inputs, ...parameterTimeline(node.gain)};
+                        } else if (node instanceof BiquadFilterNode) {
+                            const params = [node.frequency, node.detune, node.Q, node.gain];
+                            params.forEach((param, k) => addInputs(param, k+1));
+                            description = {kind:'biquad', inputs, type:node.type, params:params.map(parameterTimeline)};
                         } else if (node instanceof IIRFilterNode) {
                             description = {kind:'iir', inputs, ...iirInfo(node)};
                         } else if (node instanceof WaveShaperNode) {
