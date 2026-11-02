@@ -485,3 +485,19 @@ fn grid_line_edits_preserve_priorities_and_place_escaped_lines() {
         check(c.gridRowStart === 'auto', 'invalid substitution');
     "#, "grid-line-placement.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn inline_resize_still_updates_children_with_explicit_inheritance() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<style>#p{width:100px;opacity:.25}i{display:block;width:50%;opacity:inherit}b{opacity:var(--a,inherit)}</style><div id=p><i></i><b></b></div>",
+        "about:blank",None,
+    ).unwrap();
+    page.evaluate(r#"
+        const p=document.querySelector('#p'), i=p.firstElementChild, b=p.lastElementChild;
+        const check=(w,n)=>{if (i.offsetWidth!==w || getComputedStyle(i).opacity!==n || getComputedStyle(b).opacity!==n) throw Error('stale child');};
+        check(50,'0.25'); p.style.width='80px'; check(40,'0.25'); p.style.opacity='.75'; check(40,'0.75');
+        p.style.color='blue';
+        if (getComputedStyle(i).color!=='rgb(0, 0, 255)') throw Error('stale inherited color');
+    "#,"resize-inheritance.js",Duration::from_secs(2)).unwrap();
+}

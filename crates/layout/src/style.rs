@@ -1553,10 +1553,27 @@ pub(crate) fn compute_node_style_recursive<const INLINE_EDIT: bool>(
         let style = compute_element_style(tree, node, &tag, parent_style, index, viewport_w, viewport_h, &mut check_banner_text);
         // With only one inline edit, an identical cascade here gives every
         // descendant the same inheritance and the same matching selectors.
-        if INLINE_EDIT && !node.children.is_empty() && out.get(&node_id) == Some(&style) {
-            return;
+        let mut inherited_unchanged = false;
+        if INLINE_EDIT
+            && !node.children.is_empty()
+            && let Some(old) = out.get(&node_id)
+        {
+            if old == &style {
+                return;
+            }
+            inherited_unchanged = (old.display == Display::None)
+                == (style.display == Display::None)
+                && ComputedStyle::with_parent(Some(old))
+                    == ComputedStyle::with_parent(Some(&style));
         }
         for &child in &node.children {
+            if inherited_unchanged
+                && out
+                    .get(&child)
+                    .is_some_and(|s| !s.properties.explicit_inheritance)
+            {
+                continue;
+            }
             compute_node_style_recursive::<INLINE_EDIT>(tree, child, Some(&style), index, viewport_w, viewport_h, check_banner_text, out);
         }
         out.insert(node_id, style);
@@ -1791,6 +1808,10 @@ fn cascade_declarations(
     let mut important_props = std::collections::BTreeSet::new();
     let mut modes = Vec::new();
     for (prop, value, important) in declarations() {
+        // A child can read otherwise non-inherited values through an explicit
+        // inherit, including one produced by custom-property substitution.
+        style.properties.explicit_inheritance |=
+            value.eq_ignore_ascii_case("inherit") || value.contains("var(");
         if matches!(prop.as_str(), "writing-mode" | "direction") {
             modes.push((prop.as_str(), value, *important));
         } else if prop.starts_with("--") && (*important || !important_props.contains(prop.as_str())) {
