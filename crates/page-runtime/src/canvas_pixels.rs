@@ -84,6 +84,56 @@ fn source_over(dst: &mut [u8], src: &[u8]) {
     dst[3] = ((alpha + 127) / 255) as u8;
 }
 
+pub(crate) fn copy_rows<'js>(
+    src: TypedArray<'js, rquickjs::U8Clamped>,
+    dst: TypedArray<'js, rquickjs::U8Clamped>,
+    List((src_stride, dst_stride, width, rows, sx, dx)): List<(
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+    )>,
+) -> rquickjs::Result<bool> {
+    if rows == 0 || width == 0 || width > src_stride || width > dst_stride {
+        return Ok(false);
+    }
+    for view in [&src, &dst] {
+        let buffer = view.arraybuffer()?;
+        if !unsafe { rquickjs::qjs::JS_IsArrayBuffer(buffer.as_value().as_raw()) } {
+            return Ok(false);
+        }
+    }
+    let (Some(src), Some(dst)) = (src.as_raw(), dst.as_raw()) else {
+        return Ok(false);
+    };
+    let span = |stride: usize| (rows - 1).checked_mul(stride)?.checked_add(width);
+    let (Some(slen), Some(dlen)) = (span(src_stride), span(dst_stride)) else {
+        return Ok(false);
+    };
+    if sx > src.len() || slen > src.len() - sx || dx > dst.len() || dlen > dst.len() - dx {
+        return Ok(false);
+    }
+    let s = src.cast::<u8>().as_ptr().wrapping_add(sx);
+    let d = dst.cast::<u8>().as_ptr().wrapping_add(dx);
+    if (s as usize) < d as usize + dlen && (d as usize) < s as usize + slen {
+        return Ok(false);
+    }
+    // Only borrow the validated, disjoint spans of the two unshared, live views.
+    // No JS runs while copying.
+    let (source, dest) = unsafe {
+        (
+            std::slice::from_raw_parts(s, slen),
+            std::slice::from_raw_parts_mut(d, dlen),
+        )
+    };
+    for (s, d) in source.chunks(src_stride).zip(dest.chunks_mut(dst_stride)) {
+        d[..width].copy_from_slice(&s[..width]);
+    }
+    Ok(true)
+}
+
 pub(crate) fn draw(
     source: TypedArray<'_, u8>,
     destination: TypedArray<'_, u8>,

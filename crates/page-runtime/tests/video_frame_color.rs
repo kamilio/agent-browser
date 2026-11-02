@@ -321,3 +321,23 @@ fn image_data_preserves_buffer_identity_through_clone_and_uploads_half_float_sam
         .unwrap();
     assert_eq!(result, "128,64,255,255");
 }
+
+#[test]
+fn canvas_tile_writes_clip_rows_and_respect_the_image_data_view_offset() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<canvas width='6' height='5'></canvas>", "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const c=document.querySelector('canvas').getContext('2d');
+        const bytes=new Uint8ClampedArray(7+4*4*4+11);
+        const tile=new ImageData(bytes.subarray(7,71),4,4);
+        for(let i=0;i<tile.data.length;i++) tile.data[i]=i+1;
+        c.putImageData(tile,-1,1,0,1,4,3);
+        const result=c.getImageData(0,0,6,5).data;
+        for(let y=0;y<5;y++) for(let x=0;x<6;x++) for(let k=0;k<4;k++){
+            const expected=y>=2 && x<3 ? tile.data[((y-1)*4+x+1)*4+k] : 0;
+            if(result[(y*6+x)*4+k]!==expected) throw Error('pixel '+[x,y,k]);
+        }
+    "#,"clipped-tile.js",Duration::from_secs(2)).unwrap();
+}

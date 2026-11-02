@@ -5730,6 +5730,7 @@ pub fn install_dom_bindings<'js>(
     host.set("bitmapPixels", Function::new(ctx.clone(), crate::canvas_pixels::bitmap)?)?;
     host.set("canvasStyle", Function::new(ctx.clone(), crate::canvas_pixels::style)?)?;
     host.set("canvasBlendRect", Function::new(ctx.clone(), crate::canvas_pixels::blend_rect)?)?;
+    host.set("canvasCopyRows", Function::new(ctx.clone(), crate::canvas_pixels::copy_rows)?)?;
     host.set("canvasDrawPixels", Function::new(ctx.clone(), crate::canvas_pixels::draw)?)?;
     host.set("frameRgba", Function::new(ctx.clone(), crate::video_color::rgba)?)?;
     host.set(

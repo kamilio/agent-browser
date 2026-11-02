@@ -3747,8 +3747,13 @@
                     const buf=ensurePixels(cw,ch);
                     if (!dx && !dy && iw===cw && left===0 && right===cw && top===0 && bottom===ih)
                         buf.set(data);
-                    else for (let row=top;row<bottom;row++)
-                        buf.set(data.subarray((row*iw+left)*4,(row*iw+right)*4),((dy+row)*cw+dx+left)*4);
+                    else {
+                        const srcOffset=(top*iw+left)*4, dstOffset=((dy+top)*cw+dx+left)*4;
+                        if (bottom>top+1 && data instanceof ClampedPixels && buf instanceof ClampedPixels &&
+                            host.canvasCopyRows(data,buf,[iw*4,cw*4,(right-left)*4,bottom-top,srcOffset,dstOffset])) return;
+                        for (let row=top;row<bottom;row++)
+                            buf.set(data.subarray((row*iw+left)*4,(row*iw+right)*4),((dy+row)*cw+dx+left)*4);
+                    }
                 },
             });
             Object.defineProperties(this._ctx2d,{
