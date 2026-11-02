@@ -4319,6 +4319,42 @@ fn cloning_nested_declarative_roots_preserves_element_internals_access() {
 }
 
 #[test]
+fn sibling_markup_stays_in_its_closed_root_and_uses_its_registry() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const host = document.createElement('section'), scope = new CustomElementRegistry();
+        const root = host.attachShadow({mode:'closed', customElementRegistry:scope});
+        const light = document.createElement('u');
+        const anchor = document.createElement('i');
+        root.appendChild(anchor);
+        host.appendChild(light);
+        const seen = [];
+        scope.define('x-private', class extends HTMLElement {
+            constructor() { super(); seen.push(this.getRootNode()); }
+        });
+        customElements.define('x-private', class extends HTMLElement {});
+        const observer = new MutationObserver(() => {});
+        observer.observe(root, {childList:true});
+        observer.observe(host, {childList:true});
+        anchor.insertAdjacentHTML('beforebegin', '<x-private></x-private>');
+        anchor.insertAdjacentHTML('afterend', '<b><x-private></x-private></b>');
+        anchor.outerHTML = '<x-private></x-private>';
+        const [first, replacement, last] = root.children;
+        if (seen.length !== 3 || seen.some(r => r !== root) || anchor.parentNode ||
+            first.customElementRegistry !== scope || last.firstChild.customElementRegistry !== scope)
+            throw Error('upgrade used the wrong tree or registry');
+        if (host.innerHTML !== '<u></u>' || host.querySelector('x-private') || host.shadowRoot !== null)
+            throw Error('markup escaped its closed root');
+        const records = observer.takeRecords();
+        if (records.length !== 3 || records.some(r => r.target !== root) ||
+            records[0].nextSibling !== anchor || records[1].previousSibling !== anchor ||
+            records[2].previousSibling !== first || records[2].nextSibling !== last ||
+            records[2].removedNodes[0] !== anchor || records[2].addedNodes[0] !== replacement)
+            throw Error('incorrect child-list mutation records');
+    "#).unwrap();
+}
+
+#[test]
 fn shadow_markup_preserves_light_children_and_opt_in_boundaries() {
     let mut page = PageRuntime::load_html(
         default_limits(),

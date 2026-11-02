@@ -2994,26 +2994,40 @@ pub fn set_html_contents(
     Ok(())
 }
 
-pub fn set_outer_html(tree: &mut DocumentTree, target: NodeId, html: &str) -> Result<(), DomError> {
-    let Some(parent_id) = tree.parent_of(target)? else {
-        return Err(DomError::HierarchyRequest(
-            "outerHTML cannot be set on an element without a parent".to_owned(),
-        ));
-    };
-    let parent_kind = tree.get(parent_id)?.kind;
-    if parent_kind == NodeKind::Document {
-        return Err(DomError::HierarchyRequest(
-            "outerHTML cannot be set on the document root element".to_owned(),
+fn insert_sibling_markup(
+    tree: &mut DocumentTree,
+    parent: NodeId,
+    target: NodeId,
+    before: Option<NodeId>,
+    html: &str,
+) -> Result<(), DomError> {
+    let node = tree.get(parent)?;
+    if node.kind == NodeKind::Document {
+        return Err(DomError::NoModificationAllowed(
+            "Cannot insert markup beside the document element".into(),
         ));
     }
-    let context_el = if parent_kind == NodeKind::Element {
-        parent_id
+    let shadow = tree.is_shadow_child(target);
+    // A fragment parent uses a synthetic body in the same document for parsing.
+    let context = if shadow || node.kind == NodeKind::Fragment {
+        tree.node_document(parent)
     } else {
-        target
+        parent
     };
-    let fragment = parse_html_fragment(tree, html, context_el)?;
-    tree.insert(parent_id, fragment, Some(target))?;
-    tree.remove(target)?;
+    let fragment = parse_html_fragment(tree, html, context)?;
+    if shadow {
+        tree.insert_shadow_child(parent, fragment, before)?;
+    } else {
+        tree.insert(parent, fragment, before)?;
+    }
+    Ok(())
+}
+
+pub fn set_outer_html(tree: &mut DocumentTree, target: NodeId, html: &str) -> Result<(), DomError> {
+    if let Some(parent) = tree.parent_of(target)? {
+        insert_sibling_markup(tree, parent, target, Some(target), html)?;
+        tree.remove(target)?;
+    }
     Ok(())
 }
 
@@ -3024,25 +3038,16 @@ pub fn insert_adjacent_html(
     html: &str,
 ) -> Result<(), DomError> {
     match position.to_ascii_lowercase().as_str() {
-        "beforebegin" => {
-            let Some(parent_id) = tree.parent_of(target)? else {
-                return Err(DomError::HierarchyRequest(
-                    "beforebegin requires a parent node".to_owned(),
-                ));
-            };
-            if tree.get(parent_id)?.kind == NodeKind::Document {
-                return Err(DomError::HierarchyRequest(
-                    "beforebegin cannot insert into Document".to_owned(),
-                ));
-            }
-            let context_el = if tree.get(parent_id)?.kind == NodeKind::Element {
-                parent_id
+        pos @ ("beforebegin" | "afterend") => {
+            let parent = tree.parent_of(target)?.ok_or_else(|| {
+                DomError::NoModificationAllowed("Sibling insertion requires a parent".into())
+            })?;
+            let before = if pos == "beforebegin" {
+                Some(target)
             } else {
-                target
+                tree.next_sibling(target)?
             };
-            let fragment = parse_html_fragment(tree, html, context_el)?;
-            tree.insert(parent_id, fragment, Some(target))?;
-            Ok(())
+            insert_sibling_markup(tree, parent, target, before, html)
         }
         "afterbegin" => {
             let fragment = parse_html_fragment(tree, html, target)?;
@@ -3053,27 +3058,6 @@ pub fn insert_adjacent_html(
         "beforeend" => {
             let fragment = parse_html_fragment(tree, html, target)?;
             tree.append(target, fragment)?;
-            Ok(())
-        }
-        "afterend" => {
-            let Some(parent_id) = tree.parent_of(target)? else {
-                return Err(DomError::HierarchyRequest(
-                    "afterend requires a parent node".to_owned(),
-                ));
-            };
-            if tree.get(parent_id)?.kind == NodeKind::Document {
-                return Err(DomError::HierarchyRequest(
-                    "afterend cannot insert into Document".to_owned(),
-                ));
-            };
-            let context_el = if tree.get(parent_id)?.kind == NodeKind::Element {
-                parent_id
-            } else {
-                target
-            };
-            let fragment = parse_html_fragment(tree, html, context_el)?;
-            let next = tree.next_sibling(target)?;
-            tree.insert(parent_id, fragment, next)?;
             Ok(())
         }
         other => Err(DomError::SyntaxError(format!(

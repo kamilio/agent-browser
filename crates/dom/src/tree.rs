@@ -470,6 +470,7 @@ pub enum DomError {
     NotFound(String),
     Namespace(String),
     HierarchyRequest(String),
+    NoModificationAllowed(String),
     ResourceLimit(String),
     SyntaxError(String),
 }
@@ -484,6 +485,7 @@ impl fmt::Display for DomError {
             | Self::InvalidInput(msg)
             | Self::NotFound(msg)
             | Self::Namespace(msg)
+            | Self::NoModificationAllowed(msg)
             | Self::HierarchyRequest(msg)
             | Self::ResourceLimit(msg)
             | Self::SyntaxError(msg) => f.write_str(msg),

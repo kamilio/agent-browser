@@ -1372,10 +1372,7 @@
         for (const id of host.navList(el[ID], 'shadowChildren')) {
             const child = mutationNode(id);
             setShadowOwner(child, root);
-            if (storeRegistry && child instanceof Element) {
-                nodeRegistries.set(id, registry);
-                setParsedRegistry(child, registry);
-            }
+            if (storeRegistry && child instanceof Element) setParsedRegistry(child, registry);
         }
     }
     class ShadowRoot extends DocumentFragment {
@@ -2897,28 +2894,11 @@
         get outerHTML() { return host.serializeHTML(this[ID], true); }
         set outerHTML(v) {
             const markup = typeof v === 'string' ? v : v === null ? '' : `${v}`;
-            const parent = registeredTags.size && (markup.includes('-') || (builtinTags.size && markup.includes('&'))) && this.parentNode;
-            const prev = parent && this.previousSibling, next = parent && this.nextSibling;
-            const flags = host.setContent(this[ID], 'setOuterHTML', markup, '');
-            if (flags & 2) host.pruneFrameTimers?.();
-            if ((flags & 4) && parent) upgradeInserted(parent, prev, next);
+            insertMarkup(this, markup);
         }
         insertAdjacentHTML(pos, html) {
-            pos = String(pos).toLowerCase();
-            const markup = String(html ?? '');
-            let parent, prev, next;
-            if (registeredTags.size && (markup.includes('-') || (builtinTags.size && markup.includes('&')))) {
-                parent = pos === 'beforebegin' || pos === 'afterend' ? this.parentNode : this;
-                prev = pos === 'beforebegin' ? this.previousSibling : pos === 'afterend' ? this :
-                    pos === 'beforeend' ? this.lastChild : null;
-                next = pos === 'afterend' ? this.nextSibling : pos === 'beforebegin' ? this :
-                    pos === 'afterbegin' ? this.firstChild : null;
-            }
-            const flags = host.setContent(this[ID], 'insertAdjacentHTML', markup, pos);
-            if ((flags & 4) && parent) upgradeInserted(parent, prev, next);
-            if (typeof globalThis.__notifyMutation === 'function') {
-                globalThis.__notifyMutation('childList', this, { addedNodes: this.childNodes });
-            }
+            const position = `${pos}`.toLowerCase();
+            insertMarkup(this, `${html}`, position);
         }
         insertAdjacentElement(where, el) {
             if (!el || !(ID in el)) throw new TypeError('Expected Element');
@@ -6355,10 +6335,8 @@
         return id;
     }
     function setParsedRegistry(root, registry) {
-        // Only newly parsed light descendants take their parsing context's registry.
-        for (const id of host.navList(root[ID], 'lightElements')) {
-            if (id !== root[ID]) nodeRegistries.set(id, registry);
-        }
+        const elements = host.navList(root[ID], 'lightElements');
+        for (let i = 0; i < elements.length; i++) nodeRegistries.set(elements[i], registry);
     }
     function creationRegistry(value, doc, is) {
         if (value === undefined) return documentRegistry(doc);
@@ -6520,14 +6498,42 @@
             if (!registry || elementRegistry(el) === registry) upgradeElement(el);
         }
     }
-    function upgradeInserted(parent, prev, next) {
-        const candidates = [];
-        for (let el = prev ? prev.nextSibling : parent.firstChild; el && el !== next; el = el.nextSibling) {
-            if (el instanceof Element) {
-                for (const id of host.customElementCandidates(el[ID], false, null)) candidates.push(mutationNode(id));
+    function insertMarkup(target, markup, position) {
+        const replace = position === undefined, observed = host.childListObservers;
+        const upgrade = registeredTags.size && (markup.includes('-') || (builtinTags.size && markup.includes('&')));
+        let parent, prev, next, registry, shadow;
+        if (observed || upgrade || nodeRegistries.size || (shadowChildren && target._shadowRootOwner)) {
+            parent = replace || position === 'beforebegin' || position === 'afterend' ? target.parentNode : target;
+            if (parent) {
+                registry = nodeRegistries.get(parent[ID]);
+                shadow = shadowHosts?.has(parent) ? parent : shadowChildren && parent._shadowRootOwner;
+                if (observed || upgrade || registry !== undefined || shadow) {
+                    prev = replace || position === 'beforebegin' ? target.previousSibling :
+                        position === 'afterend' ? target : position === 'beforeend' ? target.lastChild : null;
+                    next = replace || position === 'afterend' ? target.nextSibling :
+                        position === 'beforebegin' ? target : position === 'afterbegin' ? target.firstChild : null;
+                }
             }
         }
-        for (const el of candidates) upgradeElement(el);
+        const flags = host.setContent(target[ID], replace ? 'setOuterHTML' : 'insertAdjacentHTML', markup, position ?? '');
+        if (flags & 2) host.pruneFrameTimers?.();
+        if (!parent || !(observed || ((flags & 4) && upgrade) || registry !== undefined || shadow)) return;
+        if (replace && shadow) setShadowOwner(target, null);
+        const added = observed && [], candidates = (flags & 4) && upgrade && [];
+        for (let node = prev ? prev.nextSibling : parent.firstChild; node && node !== next; node = node.nextSibling) {
+            if (added) added.push(node);
+            if (shadow) setShadowOwner(node, shadow);
+            if (node instanceof Element) {
+                if (registry !== undefined) setParsedRegistry(node, registry);
+                if (candidates) {
+                    for (const id of host.customElementCandidates(node[ID], false, null)) candidates.push(mutationNode(id));
+                }
+            }
+        }
+        if (added && (replace || added.length)) globalThis.__notifyMutation('childList', parent, {
+            addedNodes:added, removedNodes:replace ? [target] : [], previousSibling:prev, nextSibling:next
+        });
+        if (candidates) for (const el of candidates) upgradeElement(el);
     }
     const builtinTags = new Set(), registeredTags = new Set();
     function stringSequence(value) {
