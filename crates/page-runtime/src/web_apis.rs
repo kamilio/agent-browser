@@ -2212,6 +2212,46 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     globalThis.AudioParam = AudioParam;
 
+    let waveShaperInfo;
+    class WaveShaperNode extends AudioNode {
+        #curve = null;
+        #curveSet = false;
+        #oversample = 'none';
+        static { waveShaperInfo = node => ({channels:node.#curve ? [node.#curve] : [],
+            factor:node.#oversample === '4x' ? 4 : node.#oversample === '2x' ? 2 : 1}); }
+        constructor(context, options) {
+            if (!isAudioContext(context)) throw new TypeError('Expected an audio context');
+            super(context, options);
+            const curve = options?.curve;
+            const values = curve === undefined ? null : audioFloatSequence(curve);
+            const mode = options?.oversample;
+            if (mode !== undefined) {
+                const value = String(mode);
+                if (!['none','2x','4x'].includes(value)) throw new TypeError('Invalid oversampling mode');
+                this.#oversample = value;
+            }
+            if (values) this.#install(values);
+        }
+        #install(values) {
+            if (this.#curveSet || values.length < 2)
+                throw new DOMException('The node accepts one curve with at least two values', 'InvalidStateError');
+            this.#curveSet = true;
+            this.#curve = values;
+        }
+        get curve() { return this.#curve && new Float32Array(this.#curve); }
+        set curve(values) {
+            if (values == null) this.#curve = null;
+            else this.#install(new Float32Array(audioSamples(values)));
+        }
+        get oversample() { return this.#oversample; }
+        set oversample(mode) {
+            const value = String(mode);
+            if (['none','2x','4x'].includes(value)) this.#oversample = value;
+        }
+        get numberOfInputs() { return 1; }
+        get numberOfOutputs() { return 1; }
+    }
+    globalThis.WaveShaperNode = WaveShaperNode;
     let delayMaximum;
     class DelayNode extends AudioNode {
         #delay;
@@ -2332,9 +2372,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         get offset() { return this.#offset; }
     }
     globalThis.ConstantSourceNode = ConstantSourceNode;
-    function waveCoefficients(sequence) {
+    function audioFloatSequence(sequence) {
         if (sequence === null || (typeof sequence !== 'object' && typeof sequence !== 'function'))
-            throw new TypeError('Expected a sequence of Fourier coefficients');
+            throw new TypeError('Expected a sequence of audio values');
         const values = [];
         for (const value of sequence) values.push(audioDouble(Math.fround(value)));
         return new Float32Array(values);
@@ -2365,9 +2405,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 throw new TypeError('Expected periodic wave options');
             const normalize = !options?.disableNormalization;
             const sin = options?.imag;
-            let imag = sin === undefined ? undefined : waveCoefficients(sin);
+            let imag = sin === undefined ? undefined : audioFloatSequence(sin);
             const cos = options?.real;
-            const real = cos === undefined ? new Float32Array(imag?.length ?? 2) : waveCoefficients(cos);
+            const real = cos === undefined ? new Float32Array(imag?.length ?? 2) : audioFloatSequence(cos);
             if (!imag) imag = cos === undefined ? new Float32Array([0,1]) : new Float32Array(real.length);
             initPeriodicWave(this, real, imag, normalize);
         }
@@ -2873,13 +2913,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             node.release = { value: 0.25, setValueAtTime(v) { this.value = v; } };
             return node;
         }
+        createWaveShaper() { return new WaveShaperNode(this); }
         createDelay(maxDelayTime = 1) { return new DelayNode(this, {maxDelayTime}); }
         createStereoPanner() { return new StereoPannerNode(this); }
         createPeriodicWave(real, imag, constraints = {}) {
             if (!isAudioContext(this)) throw new TypeError('Expected an audio context');
             // Web IDL converts the two sequences in argument order before the constraints.
-            real = waveCoefficients(real);
-            imag = waveCoefficients(imag);
+            real = audioFloatSequence(real);
+            imag = audioFloatSequence(imag);
             if (constraints != null && typeof constraints !== 'object' && typeof constraints !== 'function')
                 throw new TypeError('Expected periodic wave constraints');
             return initPeriodicWave(Object.create(PeriodicWave.prototype), real, imag, !constraints?.disableNormalization);
@@ -3038,6 +3079,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         if (node instanceof GainNode) {
                             addInputs(node.gain, 1);
                             description = {kind:'gain', inputs, ...parameterTimeline(node.gain)};
+                        } else if (node instanceof WaveShaperNode) {
+                            description = {kind:'shaper', inputs, ...waveShaperInfo(node)};
                         } else if (node instanceof DelayNode) {
                             addInputs(node.delayTime, 1);
                             description = {kind:'delay', inputs, maximum:delayMaximum(node), ...parameterTimeline(node.delayTime)};

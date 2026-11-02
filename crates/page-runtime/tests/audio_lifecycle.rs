@@ -971,3 +971,83 @@ fn long_modulated_delay_must_fit_the_page_memory_budget() {
         "{error}"
     );
 }
+
+#[test]
+fn oversampling_suppresses_aliases_created_by_the_transfer_curve() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new OfflineAudioContext(6, 4096, 48000);
+        const b = c.createBuffer(1, c.length, c.sampleRate);
+        const x = b.getChannelData(0);
+        for (let i=0; i<x.length; i++) x[i]=Math.cos(2*Math.PI*3*i/8);
+        const src = new AudioBufferSourceNode(c,{buffer:b});
+        const merge = c.createChannelMerger(6); merge.connect(c.destination);
+        for(let power=0;power<2;power++) {
+            const curve = Float32Array.from({length:1025},(_,k)=>{
+                const t=k/512-1;
+                return power===0 ? t*t : 16*t**5-20*t**3+5*t;
+            });
+            for(const [k,oversample] of ['none','2x','4x'].entries()) {
+                const s = new WaveShaperNode(c,{oversample,curve});
+                src.connect(s).connect(merge,0,power*3+k);
+            }
+        }
+        src.start();
+        c.startRendering().then(result=>{
+            function magnitude(ch, f) {
+                const samples=result.getChannelData(ch);
+                let re=0, im=0;
+                for(let i=2048;i<4096;i++){
+                    re+=samples[i]*Math.cos(2*Math.PI*f*i);
+                    im+=samples[i]*Math.sin(2*Math.PI*f*i);
+                }
+                return Math.hypot(re,im)/1024;
+            }
+            const second=[0,1,2].map(ch=>magnitude(ch,1/4));
+            const fifth=[3,4,5].map(ch=>magnitude(ch,1/8));
+            if(second[0]<0.49 || second[1]>0.01 || second[2]>0.01 ||
+                fifth[0]<0.99 || fifth[1]<0.5 || fifth[2]>0.02)
+                throw Error('alias amplitudes '+second+'; '+fifth);
+        }).then(()=>globalThis.outcome='ok',e=>globalThis.outcome=String(e));
+        "#,
+        "distortion.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("outcome", "samples.js", Duration::from_secs(2))
+            .unwrap(),
+        "ok"
+    );
+}
+
+#[test]
+fn wave_shaper_renders_an_immutable_curve_and_accepts_only_one_assignment() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new OfflineAudioContext(1, 257, 16000);
+        const s = c.createWaveShaper();
+        try { s.curve=new Float32Array(1); throw Error('accepted short curve'); }
+        catch(e){ if(e.name!=='InvalidStateError') throw e; }
+        const v = new Float32Array([0,2,0]);
+        s.curve=v; s.oversample='4x';
+        v.fill(0); s.curve.fill(0); s.connect(c.destination);
+        c.startRendering().then(b=>{
+            if (!b.getChannelData(0).every(x=>x===2)) throw Error('incorrect silence bias');
+            s.curve=null;
+            try { s.curve=v; throw Error('accepted second curve'); }
+            catch(e){ if(e.name!=='InvalidStateError') throw e; }
+        }).then(()=>globalThis.outcome='ok',e=>globalThis.outcome=String(e));
+        "#,
+        "curve.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("outcome", "samples.js", Duration::from_secs(2))
+            .unwrap(),
+        "ok"
+    );
+}

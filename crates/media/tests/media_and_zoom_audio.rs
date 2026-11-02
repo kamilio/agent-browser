@@ -282,3 +282,33 @@ fn seeking_into_cascaded_delays_preserves_fractional_impulse_tails() {
     assert_eq!(&left[..7], &[0., 0., 0., 0.5, 0.5, 0., 0.]);
     assert_eq!(left, right);
 }
+
+#[test]
+fn seek_preserves_the_oversampling_filter_tail_on_each_channel() {
+    use agent_browser_media::NativeAudioGraph;
+    let mut graph = NativeAudioGraph::new(8192).unwrap();
+    let source = graph.create_buffer_source().unwrap();
+    graph
+        .set_buffer(source, vec![vec![1.], vec![-1.]], 8192)
+        .unwrap();
+    graph.start(source, 255. / 8192., 0., None).unwrap();
+    let shaper = graph
+        .create_wave_shaper(Some(vec![-1., 0., 1.]), 4)
+        .unwrap();
+    graph.set_input_channels(shaper, Some(2), true).unwrap();
+    graph.connect(source, shaper).unwrap();
+    let mut stream = graph.render_quanta(shaper);
+    let blocks: Vec<_> = (0..4).map(|_| stream.next().unwrap().unwrap()).collect();
+    let actual = graph.render_quantum(shaper, 271).unwrap();
+    for ch in 0..2 {
+        let expected: Vec<_> = (271..399).map(|i| blocks[i / 128][ch][i % 128]).collect();
+        assert_eq!(actual[ch], expected);
+    }
+    assert!(actual[0].iter().any(|&v| v > 0.5));
+    let residual = actual[0]
+        .iter()
+        .zip(&actual[1])
+        .map(|(&l, &r)| (l + r).abs())
+        .fold(0.0f32, f32::max);
+    assert!(residual <= f32::EPSILON, "stereo residual: {residual}");
+}

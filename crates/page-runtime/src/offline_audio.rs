@@ -33,7 +33,10 @@ pub(super) fn render<'js>(
         let item = item?;
         let kind: String = item.get("kind")?;
         let mut pcm: Vec<Vec<f32>> = Vec::new();
-        if matches!(kind.as_str(), "buffer" | "convolver" | "periodic") {
+        if matches!(
+            kind.as_str(),
+            "buffer" | "convolver" | "periodic" | "shaper"
+        ) {
             let channels: Array = item.get("channels")?;
             if channels.len() > if kind == "buffer" { 32 } else { 4 } {
                 return Err(error("Unsupported offline channel count".into()));
@@ -160,12 +163,26 @@ pub(super) fn render<'js>(
                     item.get("discrete")?,
                 )
                 .map_err(error)?,
+            "shaper" => {
+                if pcm.len() > 1 {
+                    return Err(error("Expected one shaping curve".into()));
+                }
+                let factor = item.get("factor")?;
+                if !pcm.is_empty() {
+                    remaining = agent_browser_media::wave_shaper_workspace_bytes(factor)
+                        .and_then(|cost| remaining.checked_sub(cost))
+                        .ok_or_else(|| {
+                            error("Offline oversampling exceeds page memory budget".into())
+                        })?;
+                }
+                graph.create_wave_shaper(pcm.pop(), factor).map_err(error)?
+            }
             "destination" => graph.create_destination().map_err(error)?,
             _ => return Err(error("Unsupported offline audio node".into())),
         };
         if matches!(
             kind.as_str(),
-            "delay" | "gain" | "stereoPanner" | "convolver" | "destination"
+            "delay" | "gain" | "stereoPanner" | "convolver" | "shaper" | "destination"
         ) {
             graph
                 .set_input_channels(id, item.get("count")?, item.get("discrete")?)

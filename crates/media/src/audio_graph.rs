@@ -363,6 +363,7 @@ pub enum AudioNodeKind {
     Oscillator,
     Gain,
     StereoPanner,
+    WaveShaper,
     Delay,
     Buffer,
     Destination,
@@ -407,6 +408,7 @@ struct GraphNode {
     kind: AudioNodeKind,
     inputs: BTreeSet<(AudioNodeId, usize, usize)>,
     parameter: Option<AudioValue>,
+    oversample: u8,
     wave: Option<Box<crate::periodic_wave::PeriodicWave>>,
     started: Option<f64>,
     stopped: f64,
@@ -439,6 +441,7 @@ impl GraphNode {
 struct RenderHistory {
     filters: BTreeMap<AudioNodeId, Box<crate::convolution::Convolution>>,
     waves: BTreeMap<AudioNodeId, (usize, Vec<f64>)>,
+    shapers: BTreeMap<AudioNodeId, crate::waveshaper::Oversampler>,
     delays: BTreeMap<AudioNodeId, crate::delay::DelayLine>,
 }
 
@@ -490,6 +493,7 @@ impl NativeAudioGraph {
                 inputs: BTreeSet::new(),
                 parameter: param,
                 wave: None,
+                oversample: 1,
                 started: None,
                 stopped: f64::INFINITY,
                 playback: Vec::new(),
@@ -543,6 +547,21 @@ impl NativeAudioGraph {
         )
     }
 
+    pub fn create_wave_shaper(
+        &mut self,
+        curve: Option<Vec<f32>>,
+        factor: u8,
+    ) -> Result<AudioNodeId, String> {
+        if !matches!(factor, 1 | 2 | 4) || curve.as_ref().is_some_and(|c| c.len() < 2) {
+            return Err("Invalid wave shaping curve or oversampling factor".into());
+        }
+        let id = self.alloc_node(AudioNodeKind::WaveShaper, None)?;
+        let node = self.nodes.get_mut(&id).unwrap();
+        node.oversample = factor;
+        node.buffer_channels.extend(curve);
+        Ok(id)
+    }
+
     pub fn create_delay(&mut self, maximum: f64) -> Result<AudioNodeId, String> {
         if !(maximum > 0. && maximum < 180.) {
             return Err("Invalid maximum delay".into());
@@ -585,7 +604,8 @@ impl NativeAudioGraph {
         let node = self.nodes.get_mut(&id).ok_or("Audio node not found")?;
         if !matches!(
             node.kind,
-            AudioNodeKind::Delay
+            AudioNodeKind::WaveShaper
+                | AudioNodeKind::Delay
                 | AudioNodeKind::Gain
                 | AudioNodeKind::StereoPanner
                 | AudioNodeKind::Convolver
@@ -653,7 +673,8 @@ impl NativeAudioGraph {
         if !(1..=32).contains(&limit)
             || !matches!(
                 node.kind,
-                AudioNodeKind::Delay
+                AudioNodeKind::WaveShaper
+                    | AudioNodeKind::Delay
                     | AudioNodeKind::Gain
                     | AudioNodeKind::StereoPanner
                     | AudioNodeKind::Convolver
@@ -1097,6 +1118,11 @@ impl NativeAudioGraph {
             order
                 .iter()
                 .map(|(_, node)| match node.kind {
+                    AudioNodeKind::WaveShaper
+                        if node.oversample != 1 && !node.buffer_channels.is_empty() =>
+                    {
+                        1
+                    }
                     AudioNodeKind::Delay => node.delay_blocks(self.sample_rate.into()),
                     AudioNodeKind::Convolver => node.buffer_channels.first().map_or(0, |c| {
                         c.len().saturating_sub(1).div_ceil(AUDIO_QUANTUM_FRAMES)
@@ -1314,7 +1340,8 @@ impl NativeAudioGraph {
                     }
                 }
             }
-            AudioNodeKind::Delay
+            AudioNodeKind::WaveShaper
+            | AudioNodeKind::Delay
             | AudioNodeKind::Gain
             | AudioNodeKind::StereoPanner
             | AudioNodeKind::Destination
@@ -1340,6 +1367,19 @@ impl NativeAudioGraph {
                         sum(src, &mut modulation, false);
                     } else {
                         sum(src, &mut pcm, node.discrete);
+                    }
+                }
+                if node.kind == AudioNodeKind::WaveShaper
+                    && let Some(curve) = node.buffer_channels.first()
+                {
+                    if node.oversample == 1 {
+                        crate::waveshaper::apply_curve(&mut pcm, curve);
+                    } else {
+                        history.shapers.entry(node_id).or_default().process(
+                            &mut pcm,
+                            curve,
+                            node.oversample,
+                        );
                     }
                 }
                 if node.kind == AudioNodeKind::Delay {

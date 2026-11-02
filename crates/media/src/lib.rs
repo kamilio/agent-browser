@@ -4,6 +4,8 @@ mod channel_mix;
 mod convolution;
 mod delay;
 mod periodic_wave;
+mod waveshaper;
+pub use waveshaper::wave_shaper_workspace_bytes;
 pub mod mp4;
 pub mod wasm_and_worker;
 pub mod webgl_and_codecs;
