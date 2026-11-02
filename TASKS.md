@@ -422,6 +422,17 @@
   resizes 30.9→31.0 and synthetic PCM 32.5→32.8. Offline Zoom/media and screenshot
   checks passed. Reference Chrome aborted on about:blank with “No usable sandbox”;
   live Zoom, full WPT and broader performance remain unverified.
+  Prototype `f2b4a18d` uses explicit horizontal grid column sizes for placement,
+  percentage spacing and CSSOM. Against `7b1426ef`, the offline CSS Grid HTML
+  testharness sweep rose from 758 to 815/4,920: 59 gained, two offsets lost in
+  subgrid-baseline-008/009. Of 763 pages, 730 reported and 378 ran assertions.
+  The 13 percentage-grid pages with zero assertions wait on the missing
+  document.fonts.ready. CSSOM/box/logical held at 1,785/3,085 with no lost passes.
+  Across 41 paired release runs, medians (ms) were gallery 59.5→59.2, four-column
+  gallery 59.6→59.9, synthetic PCM 31.7→32.3, and 12,000 track reads 22.3→18.6
+  (30.8→26.4 with a fresh computed style each time). Offline Zoom/media and
+  screenshot checks passed. Subgrid, intrinsic tracks, vertical grids, web fonts,
+  full WPT, broader performance and live Zoom remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
