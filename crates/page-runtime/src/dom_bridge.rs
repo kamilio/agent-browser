@@ -3638,11 +3638,22 @@ pub fn install_dom_bindings<'js>(
             "cloneNode",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, id: i64, deep: bool| -> JsResult<i64> {
+                move |ctx: Ctx<'js>, id: i64, deep: bool, doc: rquickjs::function::Opt<u64>, copies: rquickjs::function::Opt<Option<rquickjs::Array<'js>>>| -> JsResult<i64> {
                     let mut dom = st.borrow_mut();
                     let source = NodeId(id as u64);
-                    let cloned = dom.tree.clone_node(source, deep).map_err(|e| throw_dom_err(&ctx, e))?;
-                    if dom.tree.node_document(cloned) == cloned {
+                    let doc = doc.0.filter(|id| *id != 0).map(NodeId).unwrap_or_else(|| dom.tree.node_document(source));
+                    let cloned = if let Some(copies) = copies.0.flatten() {
+                        let mut elements = Vec::new();
+                        let clone = dom.tree.clone_node_into(source, deep, doc, &mut |src, dst, owner| {
+                            elements.extend([src.0 as f64, dst.0 as f64, owner.0 as f64]);
+                        }).map_err(|e| throw_dom_err(&ctx, e))?;
+                        copies.set(0, rquickjs::TypedArray::new(ctx.clone(), elements)?)?;
+                        clone
+                    } else {
+                        dom.tree.clone_node_into(source, deep, doc, &mut |_, _, _| {})
+                            .map_err(|e| throw_dom_err(&ctx, e))?
+                    };
+                    if source == doc {
                         if let Some(base) = dom.about_base_urls.get(&source).cloned() {
                             dom.about_base_urls.insert(cloned, base);
                         }

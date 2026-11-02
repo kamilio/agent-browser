@@ -4171,3 +4171,42 @@ fn scoped_definitions_upgrade_a_snapshot_in_document_association_order() {
         if (!(root.firstChild instanceof Item)) throw Error('failed to initialize null registry');
     "#).unwrap();
 }
+
+#[test]
+fn imports_select_each_elements_registry_and_respect_shadow_cloning_rules() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const source = document.implementation.createHTMLDocument('');
+        const own = new CustomElementRegistry(), fallback = new CustomElementRegistry();
+        class Own extends HTMLElement {}
+        class Other extends HTMLElement {}
+        own.define('x-copy', Own);
+        fallback.define('x-copy', Other);
+        const container = source.createElement('div');
+        const child = source.createElement('x-copy', {customElementRegistry:own});
+        child.append(source.createElement('x-copy'));
+        container.append(child);
+        source.body.append(container);
+        const clonedDoc = source.cloneNode(true);
+        const clonedChild = clonedDoc.querySelector('x-copy');
+        if (!(clonedChild instanceof Own) || clonedChild.ownerDocument !== clonedDoc)
+            throw Error('document clone lost scoped element');
+        const target = document.importNode(container, {customElementRegistry:fallback});
+        if (!(target.firstChild instanceof Own) || !(target.firstChild.firstChild instanceof Other))
+            throw Error('registry inherited from intermediate ancestor');
+        if (target.firstChild.ownerDocument !== document || child.ownerDocument !== source)
+            throw Error('wrong owner document');
+        const host = document.createElement('section');
+        const shadow = host.attachShadow({mode:'closed', clonable:true, customElementRegistry:own});
+        shadow.innerHTML = '<x-copy></x-copy>';
+        host.append(document.createElement('p'));
+        const clone = host.cloneNode(false);
+        if (clone.shadowRoot !== null) throw Error('exposed closed root');
+        try { clone.attachShadow({mode:'open'}); throw Error('lost closed root'); }
+        catch (e) { if (e.message === 'lost closed root') throw e; }
+        const privateHost = document.createElement('div');
+        privateHost.attachShadow({mode:'closed'}).innerHTML = '<input value="private">';
+        if (privateHost.cloneNode(true).hasChildNodes() || document.importNode(privateHost, true).hasChildNodes())
+            throw Error('non-clonable shadow contents escaped into light DOM');
+    "#).unwrap();
+}

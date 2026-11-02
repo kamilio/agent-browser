@@ -2720,7 +2720,7 @@ impl DocumentTree {
         element: NodeId,
         source: &DocumentNode,
     ) -> Result<(), DomError> {
-        self.copy_attribute_values(element, source, &[])
+        self.copy_attribute_values(element, &source.attributes, &source.attribute_namespaces, &[])
     }
 
     /// Copy DOMString values, including unpaired UTF-16 units, from another tree.
@@ -2733,7 +2733,8 @@ impl DocumentTree {
         let source = tree.get(source)?;
         self.copy_attribute_values(
             element,
-            source,
+            &source.attributes,
+            &source.attribute_namespaces,
             tree.unpaired_attributes
                 .get(&source.id)
                 .map_or(&[], Vec::as_slice),
@@ -2743,17 +2744,18 @@ impl DocumentTree {
     fn copy_attribute_values(
         &mut self,
         element: NodeId,
-        source: &DocumentNode,
+        attributes: &[(String, String)],
+        namespaces: &[Option<String>],
         saved: &[(usize, Vec<u16>)],
     ) -> Result<(), DomError> {
-        for (index, (name, value)) in source.attributes.iter().enumerate() {
+        for (index, (name, value)) in attributes.iter().enumerate() {
             let units = saved
                 .iter()
                 .find(|(i, _)| *i == index)
                 .map(|(_, u)| u.as_slice());
             self.set_attribute_impl(
                 element,
-                source.attribute_namespace(index),
+                namespaces.get(index).and_then(Option::as_deref),
                 name,
                 (value, units),
                 AttributeMatch::Namespace,
@@ -3594,69 +3596,136 @@ impl DocumentTree {
     }
 
     pub fn clone_node(&mut self, id: NodeId, deep: bool) -> Result<NodeId, DomError> {
-        let node = self.get(id)?.clone();
-        let cloned_id = match node.kind {
+        self.clone_node_into(id, deep, self.node_document(id), &mut |_, _, _| {})
+    }
+
+    pub fn clone_node_into(
+        &mut self,
+        id: NodeId,
+        deep: bool,
+        doc: NodeId,
+        on_element: &mut impl FnMut(NodeId, NodeId, NodeId),
+    ) -> Result<NodeId, DomError> {
+        let node = self.get(id)?;
+        let kind = node.kind;
+        let template = node.template_content;
+        let children = if deep {
+            node.children.clone()
+        } else {
+            Vec::new()
+        };
+        let cloned_id = match kind {
             NodeKind::Document => {
                 let copy = self.create_document(node.in_html_document)?;
-                let mode = if id == self.root { self.mode } else { self.parsed_document_mode(id) };
-                self.parsed_documents.insert(copy, (self.document_url(id)?.to_owned(), mode));
+                let mode = if id == self.root {
+                    self.mode
+                } else {
+                    self.parsed_document_mode(id)
+                };
+                self.parsed_documents
+                    .insert(copy, (self.document_url(id)?.to_owned(), mode));
                 copy
             }
-            NodeKind::Fragment => self.create_fragment()?,
             NodeKind::Element => {
-                let el = self.create_element_from_parts(
-                    node.namespace_uri.as_deref(),
-                    node.prefixed_name.as_deref(),
-                    node.tag_name.clone(),
+                let html = node.is_html_element();
+                let namespace = if html {
+                    None
+                } else {
+                    node.namespace_uri.clone()
+                };
+                let prefixed = node.prefixed_name.clone();
+                let tag = node.tag_name.clone();
+                let state =
+                    if !node.attributes.is_empty() || node.control != ControlState::default() {
+                        Some((
+                            node.attributes.clone(),
+                            node.attribute_namespaces.clone(),
+                            node.control.clone(),
+                            node.is_named_radio(),
+                        ))
+                    } else {
+                        None
+                    };
+                let el = self.create_element_in(
+                    doc,
+                    if html {
+                        Some(HTML_NAMESPACE)
+                    } else {
+                        namespace.as_deref()
+                    },
+                    prefixed.as_deref(),
+                    tag,
                 )?;
                 if let Some(value) = self.is_value(id) {
                     self.initialize_is_value(el, value.to_vec())?;
                 }
-                let saved = self.unpaired_attributes.get(&id).cloned();
-                self.copy_attribute_values(el, &node, saved.as_deref().unwrap_or_default())?;
-                self.nodes.get_mut(&el).unwrap().control = ControlState {
-                    custom_validity: None,
-                    indeterminate: false,
-                    ..node.control.clone()
-                };
-                if node.is_named_radio() {
-                    self.index_radio(el);
+                if let Some((attrs, namespaces, control, radio)) = state {
+                    let saved = self.unpaired_attributes.get(&id).cloned();
+                    self.copy_attribute_values(
+                        el,
+                        &attrs,
+                        &namespaces,
+                        saved.as_deref().unwrap_or_default(),
+                    )?;
+                    self.nodes.get_mut(&el).unwrap().control = ControlState {
+                        custom_validity: None,
+                        indeterminate: false,
+                        ..control
+                    };
+                    if radio {
+                        self.index_radio(el);
+                    }
                 }
+                on_element(id, el, doc);
                 el
             }
-            NodeKind::Text => self.create_text(&node.data)?,
-            NodeKind::CData => self.create_cdata(&node.data)?,
-            NodeKind::ProcessingInstruction => {
-                self.create_processing_instruction(&node.tag_name, &node.data)?
-            }
-            NodeKind::Comment => self.create_comment(&node.data)?,
-            NodeKind::Doctype => {
-                let dt = node.doctype.as_ref().unwrap();
-                self.create_doctype(&dt.name, &dt.public_id, &dt.system_id)?
-            }
+            _ => self.allocate_node(
+                doc,
+                kind,
+                node.tag_name.clone(),
+                node.namespace_uri.clone(),
+                node.data.clone(),
+                node.doctype.as_deref().cloned(),
+            )?,
         };
-        if node.kind != NodeKind::Document && let Some(&doc) = self.secondary_owners.get(&id) {
-            self.set_node_document(cloned_id, doc)?;
-        }
         if let Some(units) = self.unpaired_data.get(&id) {
             self.unpaired_data.insert(cloned_id, units.clone());
         }
         if deep {
-            for child_id in node.children {
-                let cloned_child = self.clone_node(child_id, true)?;
-                self.append(cloned_id, cloned_child)?;
+            let doc = if kind == NodeKind::Document {
+                cloned_id
+            } else {
+                doc
+            };
+            for child_id in children {
+                if self.is_shadow_child(child_id) {
+                    continue;
+                }
+                let cloned_child = self.clone_node_into(child_id, true, doc, on_element)?;
+                self.append_cloned_child(cloned_id, cloned_child)?;
             }
-            if let Some(src_tpl) = node.template_content
+            if let Some(src_tpl) = template
                 && let Some(dst_tpl) = self.get(cloned_id)?.template_content
             {
                 let tpl_children = self.get(src_tpl)?.children.clone();
+                let owner = self.node_document(dst_tpl);
                 for child_id in tpl_children {
-                    let cloned_child = self.clone_node(child_id, true)?;
-                    self.append(dst_tpl, cloned_child)?;
+                    let cloned_child = self.clone_node_into(child_id, true, owner, on_element)?;
+                    self.append_cloned_child(dst_tpl, cloned_child)?;
                 }
             }
         }
         Ok(cloned_id)
+    }
+
+    // The nodes are fresh, in the same document, and their source already had this
+    // edge. No adoption, cycle, depth, or removal checks are needed here.
+    fn append_cloned_child(&mut self, parent: NodeId, child: NodeId) -> Result<(), DomError> {
+        let radios = self.radio_move_states(child, Some(parent))?;
+        self.nodes.get_mut(&child).unwrap().parent = Some(parent);
+        self.nodes.get_mut(&parent).unwrap().children.push(child);
+        self.revision += 1;
+        self.finish_radio_move(radios)
     }
 
     pub fn text_content(&self, id: NodeId) -> Result<String, DomError> {

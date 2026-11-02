@@ -32,7 +32,7 @@
     };
     const EV_STATE = Symbol('eventState');
     const nodeCache = new Map(), cachedNode = nodeCache.get.bind(nodeCache);
-    let shadowHosts, shadowChildren;
+    let shadowHosts, shadowChildren, clonableShadows;
     const callbackIds = new WeakMap();
     const callbacksByKey = new Map();
     let nextCallbackKey = 1, foreignCallbacks;
@@ -996,14 +996,24 @@
             return oldChild;
         }
         cloneNode(deep = false) {
-            const id = host.cloneNode(this[ID], Boolean(deep));
+            if (shadowHosts?.has(this)) throw new DOMException('Cannot clone a shadow root', 'NotSupportedError');
+            const shallow = !deep && !clonableShadows?.has(this[ID]);
+            const id = shallow ? host.cloneNode(this[ID], false) : cloneInto(this, Boolean(deep), null, null);
             if (this === docObj || (hasSecondaryDocuments && secondaryTypes.has(this))) {
                 const type = this === docObj ? 'text/html' : secondaryTypes.get(this);
                 const proto = this instanceof XMLDocument ? XMLDocument.prototype : Document.prototype;
-                const copy = initDocument(Object.create(proto), type, id);
+                const copy = initDocument(cachedNode(id) ? Object.setPrototypeOf(cachedNode(id), proto) : Object.create(proto), type, id);
                 const encoding = this === docObj ? (mainEncoding ??= host.docStr('encoding')) : responseEncodings.get(this);
                 if (encoding) responseEncodings.set(copy, encoding);
+                if (registeredTags.size) upgradeSubtree(copy);
                 return copy;
+            }
+            if (shallow && nodeRegistries.size) {
+                const registry = nodeRegistries.get(this[ID]);
+                if (registry !== undefined) {
+                    if (!registryData.get(registry)?.globalDocument) nodeRegistries.set(id, registry);
+                    else if (!registryData.get(documentRegistry(this.ownerDocument))?.globalDocument) nodeRegistries.set(id, null);
+                }
             }
             const copy = wrapNode(id);
             if (registeredTags.size) upgradeSubtree(copy);
@@ -1304,6 +1314,11 @@
     class ShadowRoot extends DocumentFragment {
         constructor() { throw new TypeError('Illegal constructor'); }
         get customElementRegistry() { return elementRegistry(this); }
+        get clonable() {
+            const hostEl = shadowHosts?.get(this);
+            if (!hostEl) throw new TypeError('Expected a shadow root');
+            return clonableShadows?.has(hostEl[ID]) ?? false;
+        }
     }
 
     const tokenLists = new WeakMap();
@@ -2645,7 +2660,8 @@
         get className() { return this.getAttribute('class') ?? ''; }
         set className(v) { this.setAttribute('class', String(v)); }
         attachShadow(init) {
-            if (!init || (init.mode !== 'open' && init.mode !== 'closed')) {
+            const mode = init?.mode;
+            if (mode !== 'open' && mode !== 'closed') {
                 throw new TypeError("Failed to execute 'attachShadow': mode must be 'open' or 'closed'");
             }
             if (this._attachedShadow) {
@@ -2662,8 +2678,12 @@
             frag.host = hostEl;
             frag.elementFromPoint = Document.prototype.elementFromPoint;
             frag.elementsFromPoint = Document.prototype.elementsFromPoint;
-            frag.mode = init.mode;
-            frag.delegatesFocus = Boolean(init.delegatesFocus);
+            const clonable = Boolean(init.clonable);
+            if (clonable) (clonableShadows ??= new Map()).set(this[ID], frag);
+            Object.defineProperties(frag, {
+                mode:{value:mode, enumerable:true},
+                delegatesFocus:{value:Boolean(init.delegatesFocus), enumerable:true}
+            });
             frag.appendChild = function(child) {
                 insertNode(hostEl, child, host.insertShadowChild, null, frag);
                 if (child instanceof HTMLLinkElement) queueLinkLoad(child);
@@ -2683,6 +2703,7 @@
             const children = () => host.navList(hostEl[ID], 'shadowChildren');
             Object.defineProperties(frag, {
                 childNodes: {configurable:true, get() { return children().map(mutationNode); }},
+                children: {configurable:true, get() { return children().map(mutationNode).filter(node => node instanceof Element); }},
                 firstChild: {configurable:true, get() { return mutationNode(children()[0]); }},
                 lastChild: {configurable:true, get() { return mutationNode(children().at(-1)); }},
             });
@@ -2727,7 +2748,7 @@
                 configurable: true,
             });
             this._attachedShadow = frag;
-            if (init.mode === 'open') {
+            if (mode === 'open') {
                 this._openShadowRoot = frag;
             }
             return frag;
@@ -2785,7 +2806,7 @@
             const removedNodes = target?.childNodes;
             const flags = host.setContent(this[ID], 'setInnerHTML', markup, '');
             if (flags & 2) host.pruneFrameTimers?.();
-            if (nodeRegistries.has(this)) setParsedRegistry(this, elementRegistry(this));
+            if (nodeRegistries.has(this[ID])) setParsedRegistry(this, elementRegistry(this));
             if ((flags & 4) && registeredTags.size && !(this instanceof HTMLTemplateElement))
                 upgradeSubtree(this);
             if (target) {
@@ -5370,15 +5391,26 @@
             if (arguments.length < 2) throw new TypeError('Expected two coordinates');
             return hitTest(this, x, y, true).map(id => wrapNode(id));
         }
-        importNode(node, deep = false) {
+        importNode(node, options = false) {
+            if (this !== docObj && !secondaryTypes.has(this)) throw new TypeError('Expected a Document');
             if (!(node instanceof Node)) throw new TypeError('Expected a Node');
-            if (node.nodeType === 9 || node.host && node.nodeType === 11) throw new DOMException('Cannot import this node', 'NotSupportedError');
-            const copy = attrData.has(node) ? node.cloneNode() : wrapNode(host.cloneNode(node[ID], Boolean(deep)));
-            if (attrData.has(copy)) attrData.get(copy).doc = this;
-            else {
-                host.setNodeDocument(copy[ID], this[ID]);
-                if (this === docObj && registeredTags.size) upgradeSubtree(copy);
+            let deep, fallback = documentRegistry(this);
+            if (typeof options === 'object' || typeof options === 'function') {
+                const registry = options?.customElementRegistry;
+                if (registry !== undefined) {
+                    if (!registryData.has(registry)) throw new TypeError('Expected a custom element registry');
+                    fallback = registry;
+                }
+                deep = !options?.selfOnly;
+            } else deep = Boolean(options);
+            if (node instanceof Document || shadowHosts?.has(node)) throw new DOMException('Cannot import this node', 'NotSupportedError');
+            if (attrData.has(node)) {
+                const copy = node.cloneNode();
+                attrData.get(copy).doc = this;
+                return copy;
             }
+            const copy = wrapNode(cloneInto(node, deep, this, fallback));
+            if (registeredTags.size) upgradeSubtree(copy);
             return copy;
         }
         adoptNode(node) {
@@ -6066,33 +6098,85 @@
         }});
     }
     // CustomElements Registry (window.customElements)
-    const registryData = new WeakMap(), nodeRegistries = new WeakMap();
+    const registryData = new WeakMap(), nodeRegistries = new Map();
     let activeDefinition, globalDefinitions;
     function documentRegistry(doc) {
-        return doc === docObj ? globalRegistry : nodeRegistries.get(doc) ?? null;
+        return doc === docObj ? globalRegistry : nodeRegistries.get(doc[ID]) ?? null;
     }
     host.installFrameRegistry = (win, doc) => {
         const registry = new CustomElementRegistry();
         registryData.get(registry).globalDocument = doc;
-        registryData.get(registry).documents.add(doc);
-        nodeRegistries.set(doc, registry);
+        registryData.get(registry).documents.add(doc[ID]);
+        nodeRegistries.set(doc[ID], registry);
         Object.defineProperty(win, 'customElements', {get:() => registry, enumerable:true, configurable:true});
     };
     function elementRegistry(el) {
-        if (nodeRegistries.has(el)) return nodeRegistries.get(el);
+        if (nodeRegistries.has(el[ID])) return nodeRegistries.get(el[ID]);
         const doc = host.navOne(el[ID], 'ownerDocument');
         return doc === docObj[ID] ? globalRegistry : documentRegistry(wrapNode(doc));
     }
     function associateRegistry(node, registry, doc) {
         if (registry === null || registryData.get(registry).globalDocument !== doc) {
-            nodeRegistries.set(node, registry);
-            if (registry) registryData.get(registry).documents.add(doc);
+            nodeRegistries.set(node[ID], registry);
+            if (registry) registryData.get(registry).documents.add(doc[ID]);
         }
+    }
+    const attachClonedShadow = Element.prototype.attachShadow;
+    function cloneInto(source, deep, target, fallback) {
+        const copies = clonableShadows || nodeRegistries.size || (target && fallback !== documentRegistry(target)) ? [null] : null;
+        const id = host.cloneNode(source[ID], deep, target?.[ID] ?? 0, copies);
+        if (!copies || !copies[0].length) return id;
+        const sourceDoc = source instanceof Document ? source : mutationNode(host.navOne(source[ID], 'ownerDocument'));
+        const targetId = target?.[ID] ?? (source instanceof Document ? id : sourceDoc[ID]);
+        const sourceDefault = documentRegistry(sourceDoc);
+        const targetDefault = targetId === docObj[ID] ? globalRegistry : nodeRegistries.get(targetId) ?? null;
+        const targetGlobal = registryData.get(targetDefault)?.globalDocument ? targetDefault : null;
+        // Without an explicit source association, an ordinary copy already has
+        // its destination's default. Avoid materializing a registry for it.
+        const implicit = sourceDefault ?? (target ? fallback : null);
+        const followsDocument = !clonableShadows && (registryData.get(implicit)?.globalDocument
+            ? targetGlobal === targetDefault : implicit === null && targetDefault === null);
+        const elements = copies[0];
+        for (let i = 0; i < elements.length; i += 3) {
+            const src = elements[i], copy = elements[i+1], owner = elements[i+2];
+            // Template contents belong to an inert document with its own fallback.
+            const nested = owner !== targetId;
+            const original = nodeRegistries.get(src);
+            if (original === undefined && followsDocument) continue;
+            let registry = original === undefined ? (nested ? null : sourceDefault) : original;
+            if (registry === null && target && !nested) registry = fallback;
+            let data = registryData.get(registry);
+            if (data?.globalDocument) {
+                registry = nested ? null : targetGlobal;
+                data = registryData.get(registry);
+            }
+            if (data && !data.globalDocument) {
+                nodeRegistries.set(copy, registry);
+                data.documents.add(owner);
+            } else if (!registry && (original === null || (!nested && targetDefault !== null))) {
+                nodeRegistries.set(copy, null);
+            }
+            const shadow = clonableShadows?.get(src);
+            if (shadow) {
+                const doc = mutationNode(owner);
+                let registry = elementRegistry(shadow);
+                if (registryData.get(registry)?.globalDocument) registry = nested ? null : targetGlobal;
+                const clonedRoot = attachClonedShadow.call(mutationNode(copy), {
+                    mode:shadow.mode, delegatesFocus:shadow.delegatesFocus, clonable:true, customElementRegistry:registry
+                });
+                for (const child of host.navList(src, 'shadowChildren')) {
+                    const cloned = cloneInto(mutationNode(child), true, doc, null);
+                    host.insertShadowChild(copy, cloned, 0);
+                    setShadowOwner(mutationNode(cloned), clonedRoot);
+                }
+            }
+        }
+        return id;
     }
     function setParsedRegistry(root, registry) {
         // Only newly parsed light descendants take their parsing context's registry.
         for (const id of host.navList(root[ID], 'lightElements')) {
-            if (id !== root[ID]) nodeRegistries.set(mutationNode(id), registry);
+            if (id !== root[ID]) nodeRegistries.set(id, registry);
         }
     }
     function creationRegistry(value, doc, is) {
@@ -6157,7 +6241,7 @@
             el = Object.create(proto);
             registerNode(el, id);
         }
-        if (def.registry !== globalRegistry) nodeRegistries.set(el, def.registry);
+        if (def.registry !== globalRegistry) nodeRegistries.set(el[ID], def.registry);
         customStates.set(el, {def});
         host.finishCustomElement(el[ID], def.formAssociated);
         return el;
@@ -6182,7 +6266,7 @@
         const id = prefix === null ? host.createElement(def.name) :
             host.createNode('elementNS', htmlNS, prefix + ':' + def.name);
         const el = wrapNode(id, def.name);
-        if (def.registry !== globalRegistry) nodeRegistries.set(el, def.registry);
+        if (def.registry !== globalRegistry) nodeRegistries.set(el[ID], def.registry);
         if (def.legacy) upgradeCustomElement(el, def);
         else {
             Object.setPrototypeOf(el, HTMLUnknownElement.prototype);
@@ -6313,9 +6397,10 @@
             if (local !== null) builtinTags.add(local);
             const candidates = [];
             for (const doc of data.documents) {
-                for (const id of host.customElementCandidates(doc[ID], false, candidateTag)) {
+                const defaultRegistry = doc === docObj[ID] ? globalRegistry : nodeRegistries.get(doc) ?? null;
+                for (const id of host.customElementCandidates(doc, false, candidateTag)) {
                     const el = mutationNode(id);
-                    const registry = nodeRegistries.has(el) ? nodeRegistries.get(el) : documentRegistry(doc);
+                    const registry = nodeRegistries.has(id) ? nodeRegistries.get(id) : defaultRegistry;
                     if (registry === this && (local === null || host.isValue(id) === tag)) candidates.push(el);
                 }
             }
@@ -6355,7 +6440,7 @@
             const doc = root instanceof Document ? root : root.ownerDocument;
             if (root instanceof Document && registryData.get(this).globalDocument && root !== registryData.get(this).globalDocument)
                 throw new DOMException('Document belongs to a different global registry', 'NotSupportedError');
-            if (root instanceof Document && !root.customElementRegistry) nodeRegistries.set(root, this);
+            if (root instanceof Document && !root.customElementRegistry) nodeRegistries.set(root[ID], this);
             const backing = shadowHosts?.get(root);
             if (backing && elementRegistry(root) === null) associateRegistry(root, this, doc);
             const roots = backing ? host.navList(backing[ID], 'shadowChildren') : [root[ID]];
@@ -6363,11 +6448,11 @@
             for (const id of roots) {
                 for (const child of host.navList(id, 'lightElements')) {
                     const el = mutationNode(child);
-                    if (elementRegistry(el) === null) nodeRegistries.set(el, this);
+                    if (elementRegistry(el) === null) nodeRegistries.set(el[ID], this);
                     if (elementRegistry(el) === this && registeredTags.size) candidates.push(el);
                 }
             }
-            registryData.get(this).documents.add(doc);
+            registryData.get(this).documents.add(doc[ID]);
             for (const el of candidates) upgradeElement(el);
         }
         upgrade(root) {
@@ -7067,7 +7152,7 @@
 
     const docObj = wrapNode(host.docNode('root'));
     globalData.globalDocument = docObj;
-    globalData.documents.add(docObj);
+    globalData.documents.add(docObj[ID]);
     const setWindowPrototype = Object.setPrototypeOf;
     function windowInterface(doc, proto, Window) {
         const id = requireNodeId(doc);
