@@ -504,6 +504,17 @@
   release runs, decoding 500 speech chunks took 28→23 ms, stereo PCM writes
   60→60, chunks through gain 21→21 and gallery resizes 78→77. An isolated loop
   comparison took 210→205 ms and the counted-loop deadline still fired.
+  At `59be2fc`, 62/82 offline Web Audio pages pass at the same WPT revision
+  (56/82 at `49cee7a`; four HTTPS pages excluded). Passing assertions rose
+  from 1073/1162 to 1158/1239 as more tests ran. No passing page was lost.
+  Sine oscillators render with scheduled frequency and detune steps, sources
+  report completion at the corresponding render block, and resampled buffers
+  extrapolate their fractional tail. Sub-sample stitching still exceeds the
+  1024-node cap. PeriodicWave, non-sine rendering and ramps remain open.
+  The Zoom avatar, speech and capture-tone checks and all 66 isolated media
+  checks passed. Across 15 pinned groups of four release runs, median times
+  (ms) were three-tone capture 101→93, PCM through gain 78→63 and gallery
+  canvas writes 21→20. These timings cover only those workloads.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
