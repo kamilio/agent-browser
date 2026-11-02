@@ -485,6 +485,14 @@
   The two known page-runtime failures (suites 24/25) remain. Reference Chrome's
   sandbox blocked the last live attempt; full WPT, broader performance and live
   Zoom remain unverified.
+  Offline convolution (`4033b95a`) closes the AudioBuffer gap: 142/142 on six
+  pages. Four of 12 offline ConvolverNode pages pass (130/165 assertions);
+  source-node reports are unchanged. Discrete input mixing, larger channel
+  graphs, real-time rendering and three HTTPS pages remain open. In 25 groups
+  of four pinned release runs, baseline and candidate medians matched: stereo
+  writes 63 ms, streaming 51 ms, gallery resizes 80 ms, offline rendering 8 ms.
+  All 66 offline Zoom media checks passed. Reference Chrome aborted on
+  about:blank with “No usable sandbox”; live Zoom remains unverified.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
