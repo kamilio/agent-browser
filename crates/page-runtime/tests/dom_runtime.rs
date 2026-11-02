@@ -4355,6 +4355,39 @@ fn sibling_markup_stays_in_its_closed_root_and_uses_its_registry() {
 }
 
 #[test]
+fn document_parser_requires_shadow_flags_and_preserves_nested_null_registries() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r#"<div id="closed"><template shadowrootmode="closed">private</template></div>
+           <div id="open"><template shadowrootmode="open"><b></b></template></div>
+           <div id="outer"><template shadowrootmode="open" shadowrootclonable="false">
+             <section><template shadowrootmode="open" shadowrootcustomelementregistry
+                 shadowrootclonable shadowrootdelegatesfocus shadowrootserializable><b></b></template></section>
+           </template></div>"#,
+        "about:blank",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const closed = document.getElementById('closed');
+        if (closed.getHTML({serializableShadowRoots:true}) !== '') throw Error('serialized a private root');
+        closed.cloneNode(true).attachShadow({mode:'open'});
+        const open = document.getElementById('open').shadowRoot;
+        if (open.clonable || open.serializable || open.delegatesFocus ||
+            open.customElementRegistry !== customElements || open.firstChild.customElementRegistry !== customElements)
+            throw Error('wrong defaults for an unmarked root');
+        const outer = document.getElementById('outer');
+        for (const host of [outer, outer.cloneNode(true)]) {
+            const nested = host.shadowRoot.firstElementChild.shadowRoot;
+            if (!nested.clonable || !nested.serializable || !nested.delegatesFocus ||
+                nested.customElementRegistry !== null || nested.firstChild.customElementRegistry !== null)
+                throw Error('lost nested registry or explicit flags');
+        }
+    "#).unwrap();
+}
+
+#[test]
 fn shadow_markup_preserves_light_children_and_opt_in_boundaries() {
     let mut page = PageRuntime::load_html(
         default_limits(),

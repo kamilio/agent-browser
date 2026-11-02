@@ -1368,7 +1368,7 @@
         if (removed && (removed.length || root.firstChild)) globalThis.__notifyMutation('childList', root, {addedNodes:root.childNodes, removedNodes:removed});
     }
     function associateShadowChildren(el, root, registry) {
-        const storeRegistry = registry ? !registryData.get(registry).globalDocument : documentRegistry(el.ownerDocument) !== null;
+        const storeRegistry = nodeRegistries.has(root[ID]);
         for (const id of host.navList(el[ID], 'shadowChildren')) {
             const child = mutationNode(id);
             setShadowOwner(child, root);
@@ -2768,10 +2768,11 @@
             if (customStates.get(this)?.def?.noShadow)
                 throw new DOMException('Shadow roots are disabled for this element', 'NotSupportedError');
             const doc = this.ownerDocument;
-            const registry = creationRegistry(init.customElementRegistry, doc);
+            const selected = init.customElementRegistry;
+            const registry = creationRegistry(selected, doc);
             const frag = doc.createDocumentFragment();
             Object.setPrototypeOf(frag, ShadowRoot.prototype);
-            associateRegistry(frag, registry, doc);
+            if (selected !== undefined || registry !== null) associateRegistry(frag, registry, doc);
             const hostEl = this;
             const clonable = Boolean(init.clonable), delegatesFocus = Boolean(init.delegatesFocus);
             const serializable = Boolean(init.serializable), slot = init.slotAssignment;
@@ -6264,10 +6265,10 @@
         const mode = attr('shadowrootmode')?.toLowerCase();
         if (mode !== 'open' && mode !== 'closed') return;
         const root = attachClonedShadow.call(el, {
-            mode, delegatesFocus:attr('shadowrootdelegatesfocus') !== null,
-            clonable:attr('shadowrootclonable') !== null, serializable:attr('shadowrootserializable') !== null,
+            mode, delegatesFocus:attr('shadowrootdelegatesfocus') !== undefined,
+            clonable:attr('shadowrootclonable') !== undefined, serializable:attr('shadowrootserializable') !== undefined,
             slotAssignment:attr('shadowrootslotassignment')?.toLowerCase() === 'manual' ? 'manual' : 'named',
-            customElementRegistry:attr('shadowrootcustomelementregistry') !== null ? null : undefined
+            customElementRegistry:attr('shadowrootcustomelementregistry') !== undefined ? null : undefined
         }, parsedShadowToken);
         const content = host.navOne(id, 'templateContent');
         host.insertShadowChild(el[ID], content, 0);
