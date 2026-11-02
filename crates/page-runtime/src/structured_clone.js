@@ -95,7 +95,8 @@
         };
         // These geometry objects have no outgoing references. Copy their slots
         // directly, without invoking a constructor or iterating a page array.
-        function cloneGeometry(geo,frame,worker) {
+        function cloneGeometry(geo,frame,worker,errorFrame) {
+            if (geo.type==='Path2D') bad(errorFrame);
             const type=geo.type, C=worker ? workerGeometry(worker)[type] : geometryInterface(frame,type);
             const copy=create(C.prototype);
             let slots;
@@ -118,7 +119,7 @@
             const realm = targetFrame?.html ? messageBuiltins(targetFrame) : localBuiltins;
             if (transfer === undefined && typeof input === 'object' && input !== globalThis) {
                 const geo=geometryGet(input);
-                if (geo && geo.type!=='DOMQuad') return cloneGeometry(geo,targetFrame,worker);
+                if (geo && geo.type!=='DOMQuad') return cloneGeometry(geo,targetFrame,worker,errorFrame);
                 if (!geo && !imageDataView(input) && !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
                     const flat = flatRecord(input, plainPrototype, realm.Object.prototype);
                     if (flat) return flat;
@@ -156,7 +157,7 @@
                         const points = [];
                         resizeOps.geometrySet(r.value,{type:'DOMQuad',points});
                         for (let i=0;i<4;i++) append(points,read(visit(geo.points[i])));
-                    } else r.value=cloneGeometry(geo,targetFrame,worker);
+                    } else r.value=cloneGeometry(geo,targetFrame,worker,errorFrame);
                     return r;
                 }
                 const type = kind(v);

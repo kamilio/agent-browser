@@ -6655,6 +6655,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     Object.defineProperty(frameAccessors, 'name', nameDescriptor);
     host.installFrameHandlers(frameAccessors);
+    Object.defineProperty(frameAccessors,'Path2D',{configurable:true,
+        get() {
+            const frame=frameOf(this);
+            const C=host.frameCanvasPathFactory(this,frame.documentId)(host.canvasPathOps,messageBuiltins(frame).DOMException);
+            Object.defineProperty(this,'Path2D',{value:C,writable:true,configurable:true});
+            return C;
+        },
+        set(value) {Object.defineProperty(this,'Path2D',{value,writable:true,configurable:true});}
+    });
     for (const key of ['DOMMatrix','DOMMatrixReadOnly','WebKitCSSMatrix','SVGMatrix','DOMPoint','SVGPoint','DOMPointReadOnly','DOMQuad','DOMRect','DOMRectList','SVGRect','DOMRectReadOnly','ResizeObserver','ResizeObserverEntry','ResizeObserverSize']) {
         Object.defineProperty(frameAccessors, key, {configurable:true,
             get() {
@@ -7048,6 +7057,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     __proto__: globalThis.EventTarget.prototype,
                     onerror: null,
                     navigator: globalThis.navigator,
+                    get Path2D() {
+                        const value=host.newCanvasPathClass();
+                        Object.defineProperty(this,'Path2D',{value,writable:true,configurable:true});
+                        return value;
+                    },
+                    set Path2D(value) {Object.defineProperty(this,'Path2D',{value,writable:true,configurable:true});},
                     structuredClone(value) {
                         if (!arguments.length) throw new TypeError('Expected a value');
                         return cloneForMessage(value,arguments[1]?.transfer,null,null,null,null,workerInstance);
@@ -7140,7 +7155,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         host.setResizeDelivery(resizeObservers.size || pendingIntersections.length ? deliverObservations : null);
     }
     const pageArray = Array;
-    const geometrySlots = new WeakMap(), geometryGet = geometrySlots.get.bind(geometrySlots);
+    const geometrySlots = host.canvasPathOps.geometrySlots, geometryGet = geometrySlots.get.bind(geometrySlots);
     const rectLists = new WeakMap(), rectListSet = rectLists.set.bind(rectLists);
     function rectInit(rect,TypeError) {
         if (rect!=null && typeof rect !== 'object' && typeof rect !== 'function') throw new TypeError('Expected DOMRectInit');

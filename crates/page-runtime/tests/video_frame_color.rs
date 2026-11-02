@@ -588,3 +588,41 @@ fn rounded_panel_and_clipped_translucent_strokes_match_page_paint() {
         }
     }
 }
+
+#[test]
+fn reusable_paths_draw_under_the_current_transform_without_changing_the_default_path() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<canvas width=30 height=17></canvas><iframe srcdoc=''></iframe>", "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const c=document.querySelector('canvas').getContext('2d');
+        const w=document.querySelector('iframe').contentWindow;
+        const src=new w.Path2D('m 1 1 h 4 v 3 h -4 z'), copy=new Path2D(src), dst=new Path2D();
+        if(w.Path2D===Path2D || !(src instanceof w.Path2D)) throw Error('child path prototype');
+        try {src.arc(0,0,-1,0,1);throw Error('accepted negative radius');}
+        catch(e) {if(!(e instanceof w.DOMException) || e.name!=='IndexSizeError') throw e;}
+        try {structuredClone(src);throw Error('cloned a Path2D');}
+        catch(e) {if(e.name!=='DataCloneError') throw e;}
+        dst.addPath(copy,{a:2,d:2,e:3,f:1});
+        copy.rect(0,0,30,17); src.rect(0,0,30,17);
+        c.rect(0,0,2,2); c.translate(4,2);
+        c.fillStyle='red'; c.fill(dst);
+        c.fillStyle='blue'; c.fill();
+        for(let y=0;y<17;y++) for(let x=0;x<30;x++) {
+            const inside=x>=9 && x<17 && y>=5 && y<11;
+            if(c.isPointInPath(dst,x+.5,y+.5)!==inside) throw Error('hit test '+[x,y]);
+            const expect=inside ? '255,0,0,255' : x<2 && y<2 ? '0,0,255,255' : '0,0,0,0';
+            if(String(c.getImageData(x,y,1,1).data)!==expect) throw Error('pixel '+[x,y]);
+        }
+        const line=new Path2D(); line.moveTo(1,1); line.lineTo(5,1);
+        line.addPath(line,{f:3}); line.lineTo(5,8);
+        c.resetTransform(); c.lineWidth=2; c.strokeStyle='lime'; c.stroke(line);
+        if(!c.isPointInStroke(line,5,7) || c.isPointInStroke(line,2,2.5) ||
+           String(c.getImageData(5,7,1,1).data)!=='0,255,0,255') throw Error('self-add endpoint');
+        const curved=new Path2D(); curved.moveTo(0,0); curved.quadraticCurveTo(5,10,10,0);
+        c.scale(2,2); c.clip(curved); c.fillStyle='white'; c.fillRect(0,0,15,8);
+        if(String(c.getImageData(10,8,1,1).data)!=='255,255,255,255' ||
+           String(c.getImageData(10,10,1,1).data)!=='255,0,0,255') throw Error('curve clip');
+    "#,"reusable-path.js",Duration::from_secs(2)).unwrap();
+}

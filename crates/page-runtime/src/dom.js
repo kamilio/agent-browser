@@ -1,4 +1,4 @@
-((makeEventInterfaces, makeEventTarget) => {
+((makeEventInterfaces, makeEventTarget, makePath2D) => {
     const host = globalThis.__agentBrowserHost;
     delete globalThis.__agentBrowserHost;
     Object.defineProperty(globalThis, '__agentBrowserHostRef', {
@@ -1853,6 +1853,33 @@
     }
     host.pointInit=pointInit;
     host.readMatrix2D=readMatrix2D; host.fixMatrix2D=fixMatrix2D;
+    // Store the original curves so subdivision happens in device coordinates at draw time.
+    const geometrySlots=new WeakMap(), getGeometry=geometrySlots.get.bind(geometrySlots);
+    const commandsOf=value=>{
+        const slots=getGeometry(value);
+        return slots?.type==='Path2D' ? slots.commands : undefined;
+    };
+    function pathRadii(radii,ErrorCtor=TypeError) {
+        const radius=v=>{
+            if (v===null || v===undefined || typeof v==='object' || typeof v==='function') {
+                const {x,y}=pointInit(v,ErrorCtor); return [x,y];
+            }
+            const n=+v; return [n,n];
+        };
+        return radii!=null && typeof radii==='object' && typeof radii[Symbol.iterator]==='function' ?
+            Array.from(radii,radius) : [radius(radii)];
+    }
+    function validRadii(corners,ErrorCtor=RangeError) {
+        if (!corners.length || corners.length>4) throw new ErrorCtor('Expected one to four radii');
+        for (const pair of corners) {
+            if (!pair.every(Number.isFinite)) return false;
+            if (pair[0]<0 || pair[1]<0) throw new ErrorCtor('Negative corner radius');
+        }
+        return true;
+    }
+    host.canvasPathOps={geometrySlots,commandsOf,parseCanvasPath:host.parseCanvasPath,fixMatrix2D,readMatrix2D,pathRadii,validRadii};
+    host.newCanvasPathClass=()=>makePath2D(host.canvasPathOps,DOMException);
+    Object.defineProperty(globalThis,'Path2D',{value:host.newCanvasPathClass(),writable:true,configurable:true});
     // The current path is already in device coordinates. Close each contour for
     // filling, accumulating crossings across contours for holes and overlap.
     function canvasPathSpans(paths,ellipse,w,h,rule,span) {
@@ -3905,7 +3932,46 @@
                 }
             };
             const outline=paths=>strokeContours(paths,matrix,lineWidth,lineCap,lineJoin,miterLimit);
-            this._ctx2d = Object.assign(new PageContext2D(host,space),{
+            const rounded=(x,y,w,h,corners)=>{
+                const [tl,tr=tl,br=tl,bl=tr]=corners, W=Math.abs(w), H=Math.abs(h);
+                const maxW=Math.max(tl[0]+tr[0],bl[0]+br[0]), maxH=Math.max(tl[1]+bl[1],tr[1]+br[1]);
+                if (!maxW && !maxH) {methods.rect(x,y,w,h);return;}
+                const scale=Math.min(1,maxW ? W/maxW : 1,maxH ? H/maxH : 1);
+                materializePath(); rectOnly=null;
+                const rs=[tl,tr,br,bl].map(([rx,ry])=>[rx*scale,ry*scale]);
+                if (!paths.length && (!matrix || (!matrix[1]&&!matrix[2]))) {
+                    const [X,Y]=point(x,y), a=matrix?.[0]??1, d=matrix?.[3]??1;
+                    roundOnly=[X,Y,a*w,d*h,rs.map(([u,v])=>[Math.abs(a)*u,Math.abs(d)*v])];
+                } else {
+                    const p=roundedContour(x,y,w,h,rs,matrix);
+                    paths.push(p,point(x,y));
+                }
+            };
+            // An explicit path starts afresh under the drawing transform. Restore the
+            // context's default path even when a painting operation fails.
+            const withPath=(commands,draw,...args)=>{
+                const saved=[paths,rectOnly,ellipseOnly,roundOnly,matrix], stack=[];
+                methods.beginPath();
+                try {
+                    for (const [op,params] of commands) {
+                        if (op==='beginAdded') {
+                            stack.push([paths,rectOnly,ellipseOnly,roundOnly,matrix]);
+                            methods.beginPath(); multiply(...params);
+                        } else if (op==='endAdded') {
+                            materializePath();
+                            const added=paths;
+                            [paths,rectOnly,ellipseOnly,roundOnly,matrix]=stack.pop();
+                            if (!added.length) continue;
+                            materializePath(); rectOnly=null;
+                            for (const p of added) paths.push(p);
+                            paths.push(added[added.length-1].slice(-2));
+                        } else if (op==='rounded') rounded(...params);
+                        else methods[op](...params);
+                    }
+                    return methods[draw](...args);
+                } finally { [paths,rectOnly,ellipseOnly,roundOnly,matrix]=saved; }
+            };
+            const methods={
                 canvas,
                 font: '10px sans-serif',
                 fillRect(x,y,w,h) { paintRect(x,y,w,h,false); },
@@ -3963,41 +4029,23 @@
                     x=+x;y=+y;w=+w;h=+h;
                     if (![x,y,w,h].every(Number.isFinite)) return;
                     materializePath();
-                    const p=point(x,y), q=point(x+w,y+h);
-                    rectOnly=!paths.length && (!matrix || (!matrix[1]&&!matrix[2])) ? [Math.min(p[0],q[0]),Math.min(p[1],q[1]),Math.max(p[0],q[0]),Math.max(p[1],q[1])] : null;
-                    const contour=[...p,...point(x+w,y),...q,...point(x,y+h)];
-                    contour.closed=true; paths.push(contour,p);
+                    if (!matrix) {
+                        const r=x+w,b=y+h;
+                        rectOnly=!paths.length ? [Math.min(x,r),Math.min(y,b),Math.max(x,r),Math.max(y,b)] : null;
+                        const contour=[x,y,r,y,r,b,x,b]; contour.closed=true;
+                        paths.push(contour,[x,y]);
+                    } else {
+                        const p=point(x,y), q=point(x+w,y+h);
+                        rectOnly=!paths.length && !matrix[1] && !matrix[2] ? [Math.min(p[0],q[0]),Math.min(p[1],q[1]),Math.max(p[0],q[0]),Math.max(p[1],q[1])] : null;
+                        const contour=[...p,...point(x+w,y),...q,...point(x,y+h)];
+                        contour.closed=true; paths.push(contour,p);
+                    }
                 },
                 roundRect(x,y,w,h,radii=0) {
                     if (arguments.length<4) throw new TypeError('Expected four coordinates');
                     x=+x;y=+y;w=+w;h=+h;
-                    const radius=v=>{
-                        if (v===null || v===undefined || typeof v==='object' || typeof v==='function') {
-                            const {x,y}=pointInit(v); return [x,y];
-                        }
-                        const n=+v; return [n,n];
-                    };
-                    const corners=radii!=null && typeof radii==='object' && typeof radii[Symbol.iterator]==='function' ?
-                        Array.from(radii,radius) : [radius(radii)];
-                    if (![x,y,w,h].every(Number.isFinite)) return;
-                    if (!corners.length || corners.length>4) throw new RangeError('Expected one to four radii');
-                    for (const pair of corners) {
-                        if (!pair.every(Number.isFinite)) return;
-                        if (pair[0]<0 || pair[1]<0) throw new RangeError('Negative corner radius');
-                    }
-                    const [tl,tr=tl,br=tl,bl=tr]=corners, W=Math.abs(w), H=Math.abs(h);
-                    const maxW=Math.max(tl[0]+tr[0],bl[0]+br[0]), maxH=Math.max(tl[1]+bl[1],tr[1]+br[1]);
-                    if (!maxW && !maxH) {this.rect(x,y,w,h);return;}
-                    const scale=Math.min(1,maxW ? W/maxW : 1,maxH ? H/maxH : 1);
-                    materializePath(); rectOnly=null;
-                    const rs=[tl,tr,br,bl].map(([rx,ry])=>[rx*scale,ry*scale]);
-                    if (!paths.length && (!matrix || (!matrix[1]&&!matrix[2]))) {
-                        const [X,Y]=point(x,y), a=matrix?.[0]??1, d=matrix?.[3]??1;
-                        roundOnly=[X,Y,a*w,d*h,rs.map(([u,v])=>[Math.abs(a)*u,Math.abs(d)*v])];
-                    } else {
-                        const p=roundedContour(x,y,w,h,rs,matrix);
-                        paths.push(p,point(x,y));
-                    }
+                    const corners=pathRadii(radii);
+                    if ([x,y,w,h].every(Number.isFinite) && validRadii(corners)) rounded(x,y,w,h,corners);
                 },
                 quadraticCurveTo(cx,cy,x,y) {
                     if (arguments.length<4) throw new TypeError('Expected four coordinates');
@@ -4010,6 +4058,11 @@
                     if ([ax,ay,bx,by,x,y].every(Number.isFinite)) addCurve(point(ax,ay),point(bx,by),point(x,y));
                 },
                 isPointInPath(x,y,rule='nonzero') {
+                    if (arguments.length>=3 && (commandsOf(x) || arguments.length>3)) {
+                        const commands=commandsOf(x);
+                        if (!commands) throw new TypeError('Expected Path2D');
+                        return withPath(commands,'isPointInPath',+y,+arguments[2],arguments[3]===undefined ? 'nonzero' : `${arguments[3]}`);
+                    }
                     if (arguments.length<2) throw new TypeError('Expected two coordinates');
                     x=+x; y=+y; rule=String(rule);
                     if (rule!=='nonzero' && rule!=='evenodd') throw new TypeError('Invalid fill rule');
@@ -4031,15 +4084,27 @@
                     if (p?.length>2) { p.closed=true; paths.push(p.slice(0,2)); }
                 },
                 stroke() {
+                    if (arguments.length) {
+                        const commands=commandsOf(arguments[0]);
+                        if (!commands) throw new TypeError('Expected Path2D');
+                        return withPath(commands,'stroke');
+                    }
                     paintPath(outline(currentContours()),null,'nonzero',stroke[1]);
                 },
                 isPointInStroke(x,y) {
+                    if (arguments.length>=3) {
+                        const commands=commandsOf(x);
+                        if (!commands) throw new TypeError('Expected Path2D');
+                        return withPath(commands,'isPointInStroke',+y,+arguments[2]);
+                    }
                     if (arguments.length<2) throw new TypeError('Expected two coordinates');
                     x=+x;y=+y;
                     return Number.isFinite(x) && Number.isFinite(y) &&
                         containsPoint(outline(currentContours()),x,y,'nonzero');
                 },
                 fill(rule='nonzero') {
+                    if (arguments.length && commandsOf(rule))
+                        return withPath(commandsOf(rule),'fill',arguments[1]===undefined ? 'nonzero' : `${arguments[1]}`);
                     if (rule!=='nonzero' && rule!=='evenodd') throw new TypeError('Invalid fill rule');
                     if (roundOnly && !operation && !clipMask) {
                         const [w,h]=host.canvasSize(canvas[ID]), buf=ensurePixels(w,h);
@@ -4061,6 +4126,8 @@
                     paintPath(roundOnly ? currentContours() : paths,ellipseOnly,rule,fill[1]);
                 },
                 clip(rule='nonzero') {
+                    if (arguments.length && commandsOf(rule))
+                        return withPath(commandsOf(rule),'clip',arguments[1]===undefined ? 'nonzero' : `${arguments[1]}`);
                     if (rule!=='nonzero' && rule!=='evenodd') throw new TypeError('Invalid fill rule');
                     const [w,h]=host.canvasSize(canvas[ID]);
                     if (rectOnly || (!paths.length && !ellipseOnly && !roundOnly)) {
@@ -4248,7 +4315,8 @@
                     }
                     if (bitmapPaint) publish(buf,cw,ch,[dx+left,dy+top,dx+right,dy+bottom]);
                 },
-            });
+            };
+            this._ctx2d=Object.assign(new PageContext2D(host,space),methods);
             Object.defineProperties(this._ctx2d,{
                 fillStyle: {get:()=>fill[0],set:v=>{fill=parseStyle(v,fill);}},
                 lineWidth: {get:()=>lineWidth,set:v=>{v=+v;if (Number.isFinite(v)&&v>0) lineWidth=v;}},

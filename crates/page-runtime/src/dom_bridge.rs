@@ -2455,6 +2455,9 @@ pub fn install_dom_bindings<'js>(
     host.set("frameResizeFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("resize_interfaces.js"))
     })?)?;
+    host.set("frameCanvasPathFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
+        frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("canvas_path.js"))
+    })?)?;
     host.set("frameGeometryFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("geometry_interfaces.js"))
     })?)?;
@@ -5768,6 +5771,21 @@ pub fn install_dom_bindings<'js>(
     }
     host.set("canvasCompositeModes", crate::canvas_composite::mode_names())?;
     host.set("canvasCompositeRect", Function::new(ctx.clone(), crate::canvas_composite::composite_rect)?)?;
+    host.set("parseCanvasPath", Function::new(ctx.clone(), |text: String| {
+        use agent_browser_layout::SvgPathCommand::*;
+        let mut result = Vec::new();
+        for command in agent_browser_layout::parse_svg_path(&text) {
+            let (name, args) = match command {
+                MoveTo(x, y) => ("moveTo", vec![x, y]),
+                LineTo(x, y) => ("lineTo", vec![x, y]),
+                QuadTo(a, b, x, y) => ("quadraticCurveTo", vec![a, b, x, y]),
+                CubicTo(a, b, c, d, x, y) => ("bezierCurveTo", vec![a, b, c, d, x, y]),
+                ClosePath => ("closePath", vec![]),
+            };
+            result.push(rquickjs::convert::List((name, args)));
+        }
+        result
+    })?)?;
     host.set("parseTransformList", Function::new(ctx.clone(), |text: String| {
         agent_browser_layout::parse_absolute_transform(&text)
             .map(|ops| ops.into_iter().map(rquickjs::convert::List).collect::<Vec<_>>())
@@ -7035,7 +7053,7 @@ pub fn install_dom_bindings<'js>(
     #[cfg(not(native_bootstrap))]
     {
         ctx.eval::<(), _>(concat!(
-            include_str!("dom.js"), "(", include_str!("event_interfaces.js"), ",", include_str!("event_target.js"), ");"
+            include_str!("dom.js"), "(", include_str!("event_interfaces.js"), ",", include_str!("event_target.js"), ",", include_str!("canvas_path.js"), ");"
         ))?;
         ctx.eval::<(), _>(include_str!("file_list.js"))?;
         ctx.eval::<(), _>(include_str!("../../../vendor/web-streams-polyfill/polyfill.js"))?;
