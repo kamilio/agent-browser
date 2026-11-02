@@ -493,14 +493,19 @@
   3/4 pages, including 100 mono and 100 stereo impulses. The remaining page
   needs suspend-time graph changes and OscillatorNode. Ramp/target automation
   and decoding formats beyond PCM16 WAV remain open.
-  Atomic writes reject immutable buffers: 87/87 selected Test262 Atomics cases
-  pass, up from 79. Of 30 immutable-buffer cases, 29 pass; Uint8Array.from
-  still ignores custom constructors and string mapping. All 66 isolated Zoom
-  media checks and the page speech lifecycle passed. Across 25 pinned groups
-  of four release runs, streaming tones took 16→15 ms (through gain 23→21),
-  stereo PCM writes 62→62, gallery resizes 78→79 and offline stereo 6→6.5.
-  Broader performance, full WPT and live Zoom remain unverified. Reference
-  Chrome aborted on about:blank with “No usable sandbox”. The two baseline
+  At `49cee7a`, native typed-array mapping and base64 conversion pass the window
+  atob/btoa WPT (380/380, previously 378) and both data-URL fetch pages (154/154).
+  At the same WPT revision, 140/140 Test262 from/fromBase64 variants pass in
+  separate realms (112/140 before), as do all 30 selected immutable-buffer cases
+  (29 before). The 55/76 Web Audio result holds. Data-URL iframe navigation still
+  fails four valid loads: opaque child documents do not execute scripts.
+  A two-minute speech WAV retained its final sample. All 66 isolated Zoom media
+  checks and the page speech lifecycle passed. In 25 pinned groups of four
+  release runs, decoding 500 speech chunks took 28→23 ms, stereo PCM writes
+  60→60, chunks through gain 21→21 and gallery resizes 78→77. An isolated loop
+  comparison took 210→205 ms and the counted-loop deadline still fired.
+  Full WPT, broad performance and live Zoom remain unverified. The last reference
+  Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
