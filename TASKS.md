@@ -548,6 +548,14 @@
   scan for speaker-only paths. In 15 pinned groups of four release runs,
   median ms were tone capture 70.3→59.3, PCM 35.2→34.9, sine 17.8→17.7
   and gallery canvas writes 27.9→27.8.
+  At `f6ed8b6`, IIRFilterNode renders independent double-precision channel tails
+  and reports frequency response. With the IIR and Biquad suites included,
+  passing offline testharness pages rose from 88/123 to 92/123 at the same WPT
+  revision. One crashtest loaded and painted; five HTTPS pages were not run.
+  Two IIR pages still fail on Biquad comparisons. All 33 audio lifecycle, 12
+  native media integration and 66 isolated Zoom checks passed. In-page medians
+  (ms) were PCM 2.33→2.33, sine 1.67→1.67, gallery writes 2.00→2.00 and tone
+  capture 30.00→28.33. End-to-end gallery time rose from 18.99 to 20.48 ms.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
