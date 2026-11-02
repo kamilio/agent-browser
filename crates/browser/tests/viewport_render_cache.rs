@@ -217,3 +217,22 @@ fn inline_custom_property_changes_cross_only_inheriting_subtrees() {
         "10,20;30,20"
     );
 }
+
+#[test]
+fn body_offset_origin_tracks_the_containing_block() {
+    let page = agent_browser::PlaywrightBrowser::launch().new_page();
+    page.set_content("<!doctype html><body style='margin:8px 11px;border:2px solid;padding:3px'><div id=target></div></body>").unwrap();
+    assert_eq!(
+        page.evaluate(r#"
+            const target = document.getElementById('target');
+            const offsets = () => [target.offsetParent === document.body, target.offsetLeft, target.offsetTop].join(',');
+            const initial = offsets();
+            document.body.style.position = 'relative';
+            const relative = offsets();
+            document.body.style.position = 'static';
+            document.body.style.transform = 'translateX(20px)';
+            [initial, relative, offsets()].join(';')
+        "#).unwrap(),
+        "true,16,13;true,3,3;true,3,3"
+    );
+}

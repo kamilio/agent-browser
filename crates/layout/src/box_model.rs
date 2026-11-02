@@ -429,7 +429,15 @@ impl LayoutTree {
             } else {
                 s.border
             };
-            (r.x - p.x - border.left, r.y - p.y - border.top)
+            let origin = (p.x + border.left, p.y + border.top);
+            // If body is merely the fallback offsetParent, measure from the
+            // initial containing block. A containing block uses its padding edge.
+            if origin != (0., 0.) && tree.get(parent).is_ok_and(|n| n.is_html_element()
+                && n.tag_name == "body" && !s.establishes_containing_block("body", false, false)) {
+                (r.x, r.y)
+            } else {
+                (r.x - origin.0, r.y - origin.1)
+            }
         } else if tree
             .get(id)
             .is_ok_and(|n| n.is_html_element() && n.tag_name == "body")
