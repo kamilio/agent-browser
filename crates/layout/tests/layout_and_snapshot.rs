@@ -483,16 +483,14 @@ fn decodes_png_gif_jpeg_svg_images_and_computes_intrinsic_img_layout() {
     assert_eq!(gif.format, ImageFormat::Gif);
     assert_eq!((gif.width, gif.height), (1, 1));
 
-    // Minimal JPEG with SOF0 (width=32, height=16, 3 components)
-    let jpeg_bytes: Vec<u8> = vec![
-        0xff, 0xd8, // SOI
-        0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x10, 0x00, 0x20, 0x03, 0x01, 0x11, 0x00, 0x02, 0x11,
-        0x00, 0x03, 0x11, 0x00, // SOF0: 32x16
-        0xff, 0xd9, // EOI
-    ];
+    let red = [255, 0, 0, 255].repeat(32 * 16);
+    let jpeg_bytes =
+        agent_browser_layout::image_decoder::encode_canvas_image(32, 16, &red, Some(95)).unwrap();
     let jpeg = decode_jpeg(&jpeg_bytes).expect("decode jpeg");
     assert_eq!(jpeg.format, ImageFormat::Jpeg);
     assert_eq!((jpeg.width, jpeg.height), (32, 16));
+    let [r, g, b, a] = jpeg.framebuffer.get_pixel(31, 15).unwrap();
+    assert!(r >= 250 && g < 4 && b < 4 && a == 255);
 
     // SVG image with viewBox="0 0 24 12"
     let svg = decode_svg_image(

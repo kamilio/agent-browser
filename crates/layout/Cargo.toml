@@ -12,8 +12,6 @@ cssparser = { version = "0.38", default-features = false }
 color = "0.3.3"
 agent-browser-dom = { workspace = true }
 agent-browser-svg = { workspace = true }
-jpeg-encoder = "=0.6.1"
+jpeg-encoder = { version = "=0.6.1", features = ["simd"] }
 png = "0.18"
-
-[dev-dependencies]
 jpeg-decoder = { version = "=0.3.2", default-features = false }

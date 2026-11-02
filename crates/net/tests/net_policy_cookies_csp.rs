@@ -1196,3 +1196,17 @@ fn resolved_request_paths_preserve_empty_segments_and_remove_encoded_dots() {
     assert_eq!(base.resolve("/..").unwrap().path, "/");
     assert_eq!(base.resolve("/a//..").unwrap().path, "/a/");
 }
+
+#[test]
+fn image_and_media_sources_override_default_src_independently() {
+    let doc = ParsedUrl::parse("https://app.test/").unwrap();
+    let cdn = ParsedUrl::parse("https://cdn.test/image").unwrap();
+    let mut policy = ContentSecurityPolicy::new();
+    policy.add_policy_header("default-src 'self'; img-src https://cdn.test");
+    assert!(policy.allows_media_resource(&doc, &cdn, false));
+    assert!(!policy.allows_media_resource(&doc, &doc, false));
+    assert!(policy.allows_media_resource(&doc, &doc, true));
+    assert!(!policy.allows_media_resource(&doc, &cdn, true));
+    policy.add_policy_header("media-src 'none'");
+    assert!(!policy.allows_media_resource(&doc, &doc, true));
+}

@@ -1970,6 +1970,8 @@ fn suite_16_bitmap_renderer_client_rects_dialog_focus_and_css_is_media_layout() 
         Duration::from_secs(5),
     )
     .expect("run suite 16");
+    // Canvas blob callbacks run in a queued task.
+    page.advance_timers(Duration::from_millis(10),Duration::from_secs(5)).unwrap();
 
     let out = page
         .evaluate_to_string("window.__suite16Out", "read-suite-16.js", Duration::from_secs(5))

@@ -5238,7 +5238,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (this.state !== 'inactive') throw new Error('InvalidStateError: MediaRecorder is already active');
             this.state = 'recording';
             const vt = this.stream && typeof this.stream.getVideoTracks === 'function' ? this.stream.getVideoTracks()[0] : null;
-            if (vt && vt._sourceCanvas && vt._sourceCanvas._pixels) {
+            if (vt && vt._sourceCanvas && !host.uncleanCanvasSources.has(vt._sourceCanvas) && vt._sourceCanvas._pixels) {
                 const sc = vt._sourceCanvas;
                 const w = sc.width || 160, h = sc.height || 90;
                 const idx = (Math.floor(h / 2) * w + Math.floor(w / 2)) * 4;
@@ -5265,7 +5265,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         requestData() {
             let wavBytes;
             const vt = this.stream && typeof this.stream.getVideoTracks === 'function' ? this.stream.getVideoTracks()[0] : null;
-            if (vt && vt._sourceCanvas && vt._sourceCanvas._pixels) {
+            if (vt && vt._sourceCanvas && !host.uncleanCanvasSources.has(vt._sourceCanvas) && vt._sourceCanvas._pixels) {
                 const sc = vt._sourceCanvas;
                 const w = sc.width || 160, h = sc.height || 90;
                 const idx = (Math.floor(h / 2) * w + Math.floor(w / 2)) * 4;
@@ -7409,8 +7409,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (!levels) return fail(gl.INVALID_OPERATION);
             let pixels = source, rowWidth = width;
             if (dom) {
-                const decoded = source?.tagName === 'IMG' ? source._ensureDecodedImage(true) : null;
-                const image = source.tagName === 'VIDEO' ? source.srcObject?.getVideoTracks?.()[0]?._sourceCanvas : source;
+                const track = source?.tagName === 'VIDEO' && source.srcObject?.getVideoTracks?.()[0]?._sourceCanvas;
+                const image = track || source;
+                const decoded = !track && (source.tagName === 'IMG' || source.tagName === 'VIDEO') ? source._ensureDecodedImage(true) : null;
+                host.checkCanvasReadback(decoded ?? image);
                 rowWidth = decoded?.width ?? image?.width;
                 const sourceHeight = decoded?.height ?? image?.height;
                 pixels = decoded?.pixels ?? host.imagePixels(image) ?? host.imageDataBytes(image,'srgb');
@@ -8052,6 +8054,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         addEventListener() {},
         removeEventListener() {},
     };
+    const unclean=host.uncleanCanvasSources;
     let isBitmap, copyBitmap;
     const PageImageBitmap = globalThis.ImageBitmap = class ImageBitmap {
         #pixels;
@@ -8061,6 +8064,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         static {
             isBitmap = value => #pixels in value;
             copyBitmap = (value, move) => {
+                if (unclean.has(value)) throw new DOMException('ImageBitmap is not origin-clean','DataCloneError');
                 if (!value.#pixels) throw new DOMException('Detached bitmap', 'DataCloneError');
                 const copy = new ImageBitmap(value.#width, value.#height, value.#pixels, value.#colorSpace);
                 if (move) { value.#width = value.#height = 0; value.#pixels = null; }
@@ -8094,6 +8098,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         transferFromImageBitmap(bitmap) {
             if (!bitmap) {
                 if (this.canvas) {
+                    unclean.delete(this.canvas);unclean.delete(offscreenOwners.get(this.canvas));
                     this.canvas._pixels = (this.canvas.width > 0 && this.canvas.height > 0)
                         ? new Uint8ClampedArray(this.canvas.width * this.canvas.height * 4)
                         : new Uint8ClampedArray(0);
@@ -8109,6 +8114,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 this.canvas._pixelColorSpace = bitmap._pixelColorSpace;
                 this.canvas._pixelsDirty = true;
             }
+            const owner=offscreenOwners.get(this.canvas);
+            if (unclean.has(bitmap)) {unclean.add(this.canvas);if(owner) unclean.add(owner);}
+            else {unclean.delete(this.canvas);if(owner) unclean.delete(owner);}
             bitmap.close();
         }
     };
@@ -8125,6 +8133,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const copy = new OffscreenCanvas(0, 0);
                 copy.#el = v.#el;
                 offscreenOwners.set(copy.#el,copy);
+                if (unclean.has(v)) {unclean.add(copy);unclean.delete(v);}
                 v.#el = null;
                 return copy;
             };
@@ -8153,12 +8162,23 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 throw new DOMException('Canvas has no rendering context', 'InvalidStateError');
             const canvas = this.#el;
             const bitmap = new PageImageBitmap(canvas.width, canvas.height, canvas._pixels, canvas._pixelColorSpace);
+            if (unclean.has(canvas)) {unclean.add(bitmap);unclean.delete(canvas);unclean.delete(this);}
             if (canvas._pixels) canvas._pixels.fill(0);
             canvas._pixelsDirty = true;
             return bitmap;
         }
-        convertToBlob(options = {}) {
-            return new Promise((resolve) => this.#el.toBlob(resolve, options.type || 'image/png'));
+        async convertToBlob(options = {}) {
+            if (options != null && typeof options !== 'object' && typeof options !== 'function')
+                throw new TypeError('Expected ImageEncodeOptions');
+            const value = options?.quality, quality = value === undefined ? undefined : +value;
+            const mime = options?.type, type = mime === undefined ? 'image/png' : `${mime}`;
+            if (!this.#el) throw new DOMException('Detached canvas','InvalidStateError');
+            host.checkCanvasReadback(this);
+            if (!this.width || !this.height) throw new DOMException('Empty canvas','IndexSizeError');
+            const blob = host.canvasBlob(this.#el,type,quality);
+            await new Promise(resolve => setTimeout(resolve,0));
+            if (!blob) throw new DOMException('Canvas encoding failed','EncodingError');
+            return blob;
         }
     };
     host.bitmapSourceKind = source => source !== null && typeof source === 'object' &&
@@ -8169,64 +8189,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return { width: blob._width, height: blob._height, pixels: new Uint8ClampedArray(blob._pixels) };
         }
         const bytes = blob._bytes || new Uint8Array(0);
-        if (bytes.length > 0 && globalThis.__blobPixelsByB64) {
-            try {
-                const b64 = globalThis.btoa(String.fromCharCode(...bytes));
-                if (globalThis.__blobPixelsByB64.has(b64)) {
-                    const cached = globalThis.__blobPixelsByB64.get(b64);
-                    return { width: cached.width, height: cached.height, pixels: new Uint8ClampedArray(cached.pixels) };
-                }
-            } catch (_) {}
-        }
-        if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
-            let w = 0, h = 0;
-            let i = 2;
-            while (i + 8 < bytes.length) {
-                if (bytes[i] !== 0xff) { i++; continue; }
-                while (i < bytes.length && bytes[i] === 0xff) i++;
-                if (i >= bytes.length) break;
-                const marker = bytes[i++];
-                if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) continue;
-                if (i + 1 >= bytes.length) break;
-                const segLen = (bytes[i] << 8) | bytes[i + 1];
-                if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc && i + 6 < bytes.length) {
-                    h = (bytes[i + 3] << 8) | bytes[i + 4];
-                    w = (bytes[i + 5] << 8) | bytes[i + 6];
-                    break;
-                }
-                if (segLen < 2) break;
-                i += segLen;
-            }
-            if (w > 0 && h > 0 && w <= 16384 && h <= 16384) {
-                const pixels = new Uint8ClampedArray(w * h * 4);
-                new Uint32Array(pixels.buffer).fill(((255 << 24) | (170 << 16) | (90 << 8) | 20) >>> 0);
-                try {
-                    let bin = "";
-                    const chunk = 8192;
-                    for (let j = 0; j < bytes.length; j += chunk) {
-                        bin += String.fromCharCode.apply(null, bytes.subarray(j, j + chunk));
-                    }
-                    const raw = host.decodeDataUrlImage("data:image/jpeg;base64," + globalThis.btoa(bin));
-                    if (raw) {
-                        const parsed = JSON.parse(raw);
-                        if (Array.isArray(parsed.rle)) {
-                            const u32 = new Uint32Array(pixels.buffer);
-                            let offset = 0;
-                            const rle = parsed.rle;
-                            for (let k = 0; k < rle.length; k += 5) {
-                                const count = rle[k];
-                                const packed = ((rle[k + 4] & 0xff) << 24) | ((rle[k + 3] & 0xff) << 16) | ((rle[k + 2] & 0xff) << 8) | (rle[k + 1] & 0xff);
-                                u32.fill(packed, offset, Math.min(u32.length, offset + count));
-                                offset += count;
-                            }
-                        }
-                    }
-                } catch (_) {}
-                return { width: w, height: h, pixels };
-            }
-        }
-        const hasEbml = bytes.length >= 16 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
-        const vidOff = hasEbml ? 4 : 0;
+        const vidOff=bytes[0]===0x1a && bytes[1]===0x45 && bytes[2]===0xdf && bytes[3]===0xa3 ? 4 : 0;
         if (bytes.length >= vidOff + 12 && bytes[vidOff] === 0x56 && bytes[vidOff + 1] === 0x49 && bytes[vidOff + 2] === 0x44 && bytes[vidOff + 3] === 0x30) {
             const w = ((bytes[vidOff + 4] << 8) | bytes[vidOff + 5]) >>> 0;
             const h = ((bytes[vidOff + 6] << 8) | bytes[vidOff + 7]) >>> 0;
@@ -8242,7 +8205,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const pixels = new Uint8Array(width*height*4);
             return host.decodePngPixels(bytes,pixels) ? {width,height,pixels} : null;
         }
-        return host.decodeSvgPixels(bytes);
+        return host.decodeImageBytes(bytes,blob.type || 'image/svg+xml');
     };
     function bitmapDimension(value) {
         if (value === undefined) return undefined;
@@ -8271,7 +8234,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             dw=bitmapDimension(options.resizeWidth); dh=bitmapDimension(options.resizeHeight);
             flip=String(orientation)==='flipY'; pixelated=String(quality)==='pixelated';
         }
-        let w,h,bw,bh,pixels,space='srgb';
+        let w,h,bw,bh,pixels,originSource=source,space='srgb';
         if (host.isVideoFrame(source)) {
             w=source.displayWidth; h=source.displayHeight; bw=source.width; bh=source.height;
             space=source.colorSpace.primaries==='smpte432' ? 'display-p3' : 'srgb';
@@ -8281,13 +8244,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         } else if (host.imageDataView(source)) {
             w=source.width; h=source.height; pixels=host.imageDataBytes(source); space=source.colorSpace;
         } else if (source instanceof Blob || (source instanceof Element && (source.tagName==='IMG' || source.tagName==='VIDEO'))) {
-            const decoded=source instanceof Blob ? globalThis.__decodeImageBlobSync(source) : source._ensureDecodedImage(true);
+            const track = source instanceof Element && source.tagName==='VIDEO' && source.srcObject?.getVideoTracks?.()[0]?._sourceCanvas;
+            const decoded=source instanceof Blob ? globalThis.__decodeImageBlobSync(source) : !track && source._ensureDecodedImage(true);
             if (decoded) {
                 w=decoded.width; h=decoded.height; bw=decoded.pixelWidth; bh=decoded.pixelHeight; pixels=decoded.pixels;
-            } else if (source.tagName==='VIDEO') {
-                const track=source.srcObject?.getVideoTracks?.()[0]?._sourceCanvas;
-                if (track) { w=source.videoWidth; h=source.videoHeight; bw=track.width; bh=track.height;
-                    pixels=track._pixels; space=track._pixelColorSpace ?? 'srgb'; }
+                originSource=decoded;
+            } else if (track) {
+                originSource=track; w=source.videoWidth; h=source.videoHeight; bw=track.width; bh=track.height;
+                pixels=track._pixels; space=track._pixelColorSpace ?? 'srgb';
             }
         } else throw new TypeError('Expected an image source');
         if (!(w>0 && h>0)) throw new DOMException('Empty or undecodable image','InvalidStateError');
@@ -8305,6 +8269,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (!host.bitmapPixels(src,dst,[bw,bh,dw,dh],[sx*bw/w,sy*bh/h,sw*bw/w,sh*bh/h],flip,pixelated))
                 throw new DOMException('Invalid image storage','InvalidStateError');
         }
+        if (unclean.has(originSource)) unclean.add(bitmap);
         return bitmap;
     };
 

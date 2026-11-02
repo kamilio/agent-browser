@@ -696,3 +696,103 @@ fn ordinary_video_draws_update_page_paint_and_leave_offscreen_frames_readable() 
     "#,"upload.js",Duration::from_secs(2)).unwrap();
     assert_eq!(pixels(&page)[1], [0,255,0,255]);
 }
+
+#[test]
+fn canvas_readback_follows_image_cors_through_redirects_and_bitmaps() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<canvas width=2 height=2></canvas>",
+        "https://app.test/",
+        None,
+    )
+    .unwrap();
+    let svg=br#"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="red"/></svg>"#;
+    page.register_virtual_response_with_headers(
+        "/redir",
+        302,
+        vec![("Location".into(), "https://cdn.test/image.svg".into())],
+        "",
+    )
+    .unwrap();
+    page.register_virtual_response_with_headers(
+        "https://cdn.test/image.svg",
+        200,
+        vec![("Access-Control-Allow-Origin".into(), "*".into())],
+        svg,
+    )
+    .unwrap();
+    page.evaluate(r#"
+        const c=document.querySelector('canvas'),ctx=c.getContext('2d'),img=new Image();
+        const blocked=f=>{try{f()}catch(e){if(e.name==='SecurityError') return;throw e;}throw Error('exposed opaque pixels')};
+        const video=document.createElement('video');video.srcObject=c.captureStream();
+        img.src='/redir';ctx.drawImage(img,0,0);
+        blocked(()=>c.captureStream());
+        blocked(()=>new VideoFrame(video,{timestamp:0}));
+        const patternCanvas=document.createElement('canvas'),pat=patternCanvas.getContext('2d');
+        pat.fillStyle=pat.createPattern(video,'repeat');blocked(()=>patternCanvas.toDataURL());
+        const gl=document.createElement('canvas').getContext('webgl');
+        gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+        blocked(()=>gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,video));
+        blocked(()=>c.toDataURL());blocked(()=>c.toBlob(()=>{}));blocked(()=>ctx.getImageData(0,0,1,1));
+        const off=new OffscreenCanvas(2,2);off.getContext('2d').drawImage(c,0,0);
+        const bitmap=off.transferToImageBitmap();
+        blocked(()=>new VideoFrame(bitmap,{timestamp:0}));
+        ctx.reset();ctx.drawImage(bitmap,0,0);blocked(()=>c.toDataURL());c.width=2;
+        const dest=document.createElement('canvas');dest.getContext('bitmaprenderer').transferFromImageBitmap(bitmap);
+        blocked(()=>dest.toDataURL());dest.setAttribute('width','2');
+        const clear=new Image();clear.src=dest.toDataURL();ctx.drawImage(clear,0,0);
+        if(ctx.getImageData(0,0,1,1).data[3]) throw Error('resize retained previous pixels');
+        img.crossOrigin='anonymous';ctx.drawImage(img,0,0);
+        if (String(ctx.getImageData(0,0,1,1).data)!=='255,0,0,255' || !c.toDataURL().startsWith('data:image/png;base64,iVBOR'))
+            throw Error('CORS-approved image not readable');
+        img.crossOrigin='use-credentials';ctx.clearRect(0,0,2,2);ctx.drawImage(img,0,0);
+        if (ctx.getImageData(0,0,1,1).data[3]) throw Error('credentialed wildcard accepted');
+    "#,"canvas-origin.js",timeout).unwrap();
+}
+
+#[test]
+fn canvas_exports_snapshot_all_pixels_before_the_callback_task() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<canvas width=180 height=140></canvas>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    page.evaluate(r#"
+        const c=document.querySelector('canvas'), ctx=c.getContext('2d'), im=ctx.createImageData(180,140);
+        for(let i=0;i<im.data.length;i+=4){im.data[i]=(i>>2)%251;im.data[i+3]=255}
+        ctx.putImageData(im,0,0);
+        const url=c.toDataURL(); let blob, offResult, order='';
+        const off=new OffscreenCanvas(5,5);off.getContext('2d').fillRect(0,0,5,5);
+        const opts={get quality(){order+='q';return {valueOf(){order+='n';return 0.8}}},get type(){order+='t';return 'image/jpeg'}};
+        const proto=HTMLCanvasElement.prototype, original=proto.toBlob;
+        proto.toBlob=()=>{throw Error('called public toBlob')};
+        try { off.convertToBlob(opts).then(b=>offResult=b.type,e=>offResult=e.name); }
+        finally { proto.toBlob=original; }
+        const large=document.createElement('canvas');large.setAttribute('width','100000000');
+        if (large.toDataURL()!=='data:,') throw Error('oversized canvas was exported');
+        if(order!=='qnt') throw Error('dictionary conversion order: '+order);
+        c.toBlob(b=>blob=b); ctx.clearRect(0,0,1,1);
+        if (url===c.toDataURL() || blob!==undefined) throw Error('snapshot or callback timing');
+    "#,"snapshot.js",timeout).unwrap();
+    page.advance_timers(Duration::from_millis(20), timeout)
+        .unwrap();
+    page.evaluate(r#"
+        if(offResult!=='image/jpeg') throw Error('offscreen export: '+offResult);
+        const img=new Image();img.src=url;ctx.clearRect(0,0,180,140);ctx.drawImage(img,0,0);
+        const last=ctx.getImageData(179,139,1,1).data;
+        if(last[0]!==25199%251 || last[3]!==255) throw Error('lost end of image');
+        if ('data:image/png;base64,'+blob._bytes.toBase64()!==url) throw Error('wrong blob snapshot');
+    "#,"read-export.js",timeout).unwrap();
+}

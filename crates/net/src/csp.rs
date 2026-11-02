@@ -220,6 +220,22 @@ impl ContentSecurityPolicy {
         })
     }
 
+    pub fn allows_media_resource(
+        &self,
+        document: &ParsedUrl,
+        target: &ParsedUrl,
+        video: bool,
+    ) -> bool {
+        self.policies.iter().all(|p| {
+            p.allows_url(
+                if video { "media-src" } else { "img-src" },
+                document,
+                target,
+                None,
+            )
+        })
+    }
+
     pub fn allows_font(&self, document: &ParsedUrl, target: &ParsedUrl) -> bool {
         self.policies.iter().all(|p| p.allows_url("font-src", document, target, None))
     }

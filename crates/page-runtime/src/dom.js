@@ -2105,6 +2105,27 @@
         }
         return result;
     }
+    const unclean=host.uncleanCanvasSources=new WeakSet();
+    function checkReadback(canvas) {
+        if (unclean.has(canvas)) throw new DOMException('The canvas is not origin-clean','SecurityError');
+    }
+    host.checkCanvasReadback=checkReadback;
+    // The encoder consumes the bitmap synchronously so later draws cannot change the snapshot.
+    function canvasImage(canvas,type,quality) {
+        const jpeg=/^image\/jpeg$/i.test(`${type}`);
+        checkReadback(canvas);
+        const [w,h]=host.canvasSize(canvas[ID]);
+        if (!w || !h || w * h > 64 * 1024 * 1024) return null;
+        const pixels=canvas._pixelColorSpace==='display-p3' ? host.imagePixels(canvas) : canvas._pixels;
+        const bytes=pixels ? new Uint8Array(pixels.buffer,pixels.byteOffset,pixels.byteLength) : new Uint8Array(w*h*4);
+        const q=typeof quality==='number' && quality>=0 && quality<=1 ? Math.round(quality*100) : 92;
+        const encoded=host.encodeCanvasImage(w,h,bytes,jpeg ? Math.max(1,q) : null);
+        return encoded ? {bytes:encoded,type:jpeg ? 'image/jpeg' : 'image/png'} : null;
+    }
+    host.canvasBlob = (canvas,type,quality) => {
+        const image = canvasImage(canvas,type,quality);
+        return image && new Blob([image.bytes],{type:image.type});
+    };
     const canvasPaints = new WeakSet(), canvasImageElements = new WeakMap(), canvasResets = new WeakMap();
     const PageContext2D = globalThis.CanvasRenderingContext2D = class CanvasRenderingContext2D {
         #space;
@@ -3522,6 +3543,11 @@
         _ensureDecodedImage() {
             if (this.tagName !== 'IMG' && this.tagName !== 'VIDEO') return null;
             const srcAttr = this.getAttribute('src') || '';
+            const cors=this.getAttribute('crossorigin');
+            if (this._decodedSrc!==srcAttr || cors!==this._decodedCors) {
+                unclean.delete(this);this._decodedSrc=this._decodedImage=this._mp4Size=null;
+                this._decodedCors=cors;
+            }
             if (this._mp4Size) {
                 if (this._decodedSrc === srcAttr) return null;
                 this._decodedSrc = this._mp4Size = null;
@@ -3541,66 +3567,29 @@
                         return parsed;
                     }
                 }
-                try {
-                    const res = host.resolveAndCheckConnect(srcAttr, 'GET', '', '');
-                    const status = Number(res[1]) || 0;
-                    const b64 = res[4] || '';
-                    if (status >= 200 && status < 300 && this.tagName === 'VIDEO' &&
-                        this._readMp4Size(srcAttr, b64 || new TextEncoder().encode(res[2]))) return null;
-                    if (status >= 200 && status < 300) {
-                        let parsed;
-                        if (!b64) {
-                            parsed = host.decodeSvgPixels(new TextEncoder().encode(res[2]));
-                        } else {
-                            const raw = host.decodeDataUrlImage('data:application/octet-stream;base64,' + b64);
-                            if (!raw) return null;
-                            parsed = JSON.parse(raw);
-                            if (Array.isArray(parsed.pixels)) {
-                                parsed.pixels = new Uint8ClampedArray(parsed.pixels);
-                            } else if (Array.isArray(parsed.rle)) {
-                                const pixels = new Uint8ClampedArray(parsed.width * parsed.height * 4);
-                                const u32 = new Uint32Array(pixels.buffer);
-                                let offset = 0;
-                                const rle = parsed.rle;
-                                for (let i = 0; i < rle.length; i += 5) {
-                                    const count = rle[i];
-                                    const packed = ((rle[i + 4] & 0xff) << 24) | ((rle[i + 3] & 0xff) << 16) | ((rle[i + 2] & 0xff) << 8) | (rle[i + 1] & 0xff);
-                                    u32.fill(packed, offset, Math.min(u32.length, offset + count));
-                                    offset += count;
-                                }
-                                parsed.pixels = pixels;
-                                delete parsed.rle;
-                            } else if (!parsed.pixels && parsed.width > 0 && parsed.height > 0) {
-                                const pxLen = Math.min(parsed.width, 64) * Math.min(parsed.height, 64) * 4;
-                                parsed.pixels = new Uint8ClampedArray(pxLen);
-                            }
-                        }
-                        if (parsed) {
-                            this._decodedSrc = srcAttr;
-                            this._decodedImage = parsed;
-                            this.setAttribute('data-natural-width', String(parsed.width));
-                            this.setAttribute('data-natural-height', String(parsed.height));
-                            return parsed;
-                        }
-                    }
-                } catch (_) {}
+                const response=host.fetchCanvasSource(this[ID]);
+                if (!response) return null;
+                const [bytes,opaque]=response;
+                if (this.tagName==='VIDEO' && this._readMp4Size(srcAttr,bytes)) {
+                    if (opaque) unclean.add(this);
+                    return null;
+                }
+                const parsed=host.decodeImageBytes(bytes);
+                if (parsed) {
+                    if (opaque) {unclean.add(this);unclean.add(parsed);}
+                    this._decodedSrc=srcAttr;
+                    this._decodedImage=parsed;
+                    this.setAttribute('data-natural-width',String(parsed.width));
+                    this.setAttribute('data-natural-height',String(parsed.height));
+                    return parsed;
+                }
                 return null;
             }
             if (this._decodedSrc === srcAttr && this._decodedImage && !this._decodedImage.frames) return this._decodedImage;
-            if (globalThis.__dataUrlPixels && globalThis.__dataUrlPixels.has(srcAttr)) {
-                const cached = globalThis.__dataUrlPixels.get(srcAttr);
-                this._decodedSrc = srcAttr;
-                this._decodedImage = cached;
-                this.setAttribute('data-natural-width', String(cached.width));
-                this.setAttribute('data-natural-height', String(cached.height));
-                this.setAttribute('data-video-width', String(cached.width));
-                this.setAttribute('data-video-height', String(cached.height));
-                return cached;
-            }
             const commaIdx = srcAttr.indexOf(',');
-            if (commaIdx !== -1 && srcAttr.slice(0, commaIdx).includes(';base64')) {
+            if (this.tagName==='VIDEO' && commaIdx !== -1 && srcAttr.slice(0, commaIdx).includes(';base64')) {
                 try {
-                    if (this.tagName === 'VIDEO' && this._readMp4Size(srcAttr, srcAttr.slice(commaIdx + 1))) return null;
+                    if (this._readMp4Size(srcAttr, srcAttr.slice(commaIdx + 1))) return null;
                     const bin = globalThis.atob(srcAttr.slice(commaIdx + 1).trim());
                     const hasEbml = bin.length >= 16 && bin.charCodeAt(0) === 0x1a && bin.charCodeAt(1) === 0x45 && bin.charCodeAt(2) === 0xdf && bin.charCodeAt(3) === 0xa3;
                     const off = hasEbml ? 4 : 0;
@@ -3635,40 +3624,15 @@
                     }
                 } catch (_) {}
             }
-            const raw = host.decodeDataUrlImage(srcAttr);
-            if (!raw) return null;
-            try {
-                const parsed = JSON.parse(raw);
-                if (Array.isArray(parsed.pixels)) {
-                    parsed.pixels = new Uint8ClampedArray(parsed.pixels);
-                } else if (Array.isArray(parsed.rle)) {
-                    const pixels = new Uint8ClampedArray(parsed.width * parsed.height * 4);
-                    const u32 = new Uint32Array(pixels.buffer);
-                    let offset = 0;
-                    const rle = parsed.rle;
-                    for (let i = 0; i < rle.length; i += 5) {
-                        const count = rle[i];
-                        const packed = ((rle[i + 4] & 0xff) << 24) | ((rle[i + 3] & 0xff) << 16) | ((rle[i + 2] & 0xff) << 8) | (rle[i + 1] & 0xff);
-                        u32.fill(packed, offset, Math.min(u32.length, offset + count));
-                        offset += count;
-                    }
-                    parsed.pixels = pixels;
-                    delete parsed.rle;
-                } else if (!parsed.pixels && parsed.width > 0 && parsed.height > 0) {
-                    const pixels = new Uint8ClampedArray(parsed.width * parsed.height * 4);
-                    new Uint32Array(pixels.buffer).fill(0xffffffff);
-                    parsed.pixels = pixels;
-                }
-                this._decodedSrc = srcAttr;
-                this._decodedImage = parsed;
-                this.setAttribute('data-natural-width', String(parsed.width));
-                this.setAttribute('data-natural-height', String(parsed.height));
-                this.setAttribute('data-video-width', String(parsed.width));
-                this.setAttribute('data-video-height', String(parsed.height));
-                return parsed;
-            } catch (_) {
-                return null;
-            }
+            const parsed = host.decodeDataUrlImage(srcAttr);
+            if (!parsed) return null;
+            this._decodedSrc = srcAttr;
+            this._decodedImage = parsed;
+            this.setAttribute('data-natural-width', String(parsed.width));
+            this.setAttribute('data-natural-height', String(parsed.height));
+            this.setAttribute('data-video-width', String(parsed.width));
+            this.setAttribute('data-video-height', String(parsed.height));
+            return parsed;
         }
         get naturalWidth() {
             if (this.tagName !== 'IMG') return 0;
@@ -3739,6 +3703,7 @@
             globalThis.clearTimeout(id);
         }
         captureStream(frameRate = 30) {
+            checkReadback(this);
             const track = new globalThis.MediaStreamTrack('video', 'Canvas Capture Stream Track', {
                 deviceId: 'canvas-capture',
                 width: this.width || 1280,
@@ -3784,6 +3749,11 @@
             if (ctxTypeLower === 'bitmaprenderer') {
                 if (!this._ctxBitmap) {
                     this._ctxBitmap = new globalThis.ImageBitmapRenderingContext(this);
+                    if (!canvasResets.has(this)) canvasResets.set(this, () => {
+                        this._pixels = null;
+                        unclean.delete(this);
+                        unclean.delete(host.offscreenOwners.get(this));
+                    });
                 }
                 return this._ctxBitmap;
             }
@@ -3862,7 +3832,9 @@
                 };
                 flatten(x,y,...control1,...control2,...end,0);
             };
+            const taint=()=>{unclean.add(canvas);if(offscreen) unclean.add(offscreen);};
             const parseStyle = (value, previous) => {
+                if (unclean.has(value) && canvasPaints.has(value)) taint();
                 if (canvasPaints.has(value)) return [value,black[1],black[2]];
                 if (typeof value === 'object' && value !== null && 'r' in value && 'g' in value && 'b' in value)
                     value = `rgb(${value.r*100}% ${value.g*100}% ${value.b*100}% / ${value.a ?? 1})`;
@@ -3905,6 +3877,7 @@
                 else host.canvasBitmap(canvas[ID],w,h,byteView(pixels));
             };
             const reset=() => {
+                unclean.delete(canvas); if(offscreen) unclean.delete(offscreen);
                 canvas._pixels=null; wordPixels=words=null;
                 lineWidth=1; lineCap='butt'; lineJoin='miter'; miterLimit=10; dash=[]; dashOffset=0;
                 fill=stroke=black; alpha=1; operation=0; clip=null; states.length=0;
@@ -4297,7 +4270,14 @@
                 createLinearGradient() { const g={ addColorStop() {} }; canvasPaints.add(g); return g; },
                 createRadialGradient() { const g={ addColorStop() {} }; canvasPaints.add(g); return g; },
                 createConicGradient() { const g={ addColorStop() {} }; canvasPaints.add(g); return g; },
-                createPattern() { const p={}; canvasPaints.add(p); return p; },
+                createPattern(source) {
+                    const p={}; canvasPaints.add(p);
+                    const kind = canvasImageElements.get(source);
+                    if (kind === 'video' && source.srcObject) source = source.srcObject.getVideoTracks?.()[0]?._sourceCanvas;
+                    else if (kind === 'img' || kind === 'video') source._ensureDecodedImage();
+                    if (unclean.has(source)) unclean.add(p);
+                    return p;
+                },
                 drawImage(imgSource, ...args) {
                     if (args.length !== 2 && args.length !== 4 && args.length < 8)
                         throw new TypeError('Expected 3, 5 or 9 drawImage arguments');
@@ -4310,6 +4290,7 @@
                         if (!Number.isFinite(v)) finite = false;
                     }
                     if (!finite) return;
+                    let originSource=imgSource;
                     let srcPixels = null;
                     let srcW = 0;
                     let srcH = 0;
@@ -4326,6 +4307,7 @@
                     } else if (kind === 'video' && imgSource.srcObject && typeof imgSource.srcObject.getVideoTracks === 'function') {
                         const vt = imgSource.srcObject.getVideoTracks()[0];
                         if (vt && vt._sourceCanvas && vt._sourceCanvas._pixels) {
+                            originSource=vt._sourceCanvas;
                             srcPixels = host.imagePixels(vt._sourceCanvas,space);
                             srcW = vt._sourceCanvas.width;
                             srcH = vt._sourceCanvas.height;
@@ -4333,6 +4315,7 @@
                     } else if (kind === 'img' || kind === 'video') {
                         const dec = imgSource._ensureDecodedImage();
                         if (dec) {
+                            originSource=dec;
                             srcPixels = host.canvasPixelsIn(dec.pixels,dec.pixelWidth || dec.width,dec.pixelHeight || dec.height,'srgb',space);
                             srcW = dec.width;
                             srcH = dec.height;
@@ -4356,6 +4339,7 @@
                     const size=host.canvasSize(canvas[ID]), cw=size[0], ch=size[1];
                     const buf = ensurePixels(cw,ch);
                     if (!sw || !sh || !dw || !dh) return;
+                    if (!frame && unclean.has(originSource)) taint();
                     if (frame && !matrix && !operation && !clip && !clipMask && alpha===1 &&
                         dx===0 && dy===0 && dw===cw && dh===ch && srcW===cw && srcH===ch &&
                         sx===0 && sy===0 && sw===srcW && sh===srcH && opaqueFrames.has(imgSource)) {
@@ -4399,6 +4383,7 @@
                     sx=pixelCoordinate(sx); sy=pixelCoordinate(sy); sw=pixelCoordinate(sw); sh=pixelCoordinate(sh);
                     if (sw<0) { sx+=sw; sw=-sw; }
                     if (sh<0) { sy+=sh; sh=-sh; }
+                    checkReadback(canvas);
                     const target=settings?.colorSpace ?? space;
                     const result=new PageImageData(sw,sh,space==='srgb' || settings?.colorSpace !== undefined ? settings : {colorSpace:space,pixelFormat:settings?.pixelFormat});
                     const out=result.data, direct=target===space && result.pixelFormat==='rgba-unorm8';
@@ -4468,61 +4453,14 @@
             });
             return this._ctx2d;
         }
-        toBlob(callback, type = 'image/png') {
-            const w = this.width;
-            const h = this.height;
-            if (w <= 0 || h <= 0) {
-                Promise.resolve().then(() => callback && callback(null));
-                return;
-            }
-            const source = this._pixelColorSpace === 'display-p3' ? host.imagePixels(this) : this._pixels;
-            const pixels = source && source.length === w * h * 4
-                ? new Uint8ClampedArray(source)
-                : new Uint8ClampedArray(w * h * 4);
-            const idNum = (globalThis.__nextPngBlobSeq = (globalThis.__nextPngBlobSeq || 0) + 1);
-            const pngBytes = new Uint8Array([
-                137, 80, 78, 71, 13, 10, 26, 10,
-                0, 0, 0, 13, 73, 72, 68, 82,
-                (w >> 24) & 255, (w >> 16) & 255, (w >> 8) & 255, w & 255,
-                (h >> 24) & 255, (h >> 16) & 255, (h >> 8) & 255, h & 255,
-                8, 6, 0, 0, 0,
-                (idNum >> 8) & 255, idNum & 255, pixels[0] || 0, pixels[1] || 0, pixels[2] || 0, pixels[3] || 0
-            ]);
-            const b64 = globalThis.btoa(String.fromCharCode(...pngBytes));
-            if (!globalThis.__blobPixelsByB64) globalThis.__blobPixelsByB64 = new Map();
-            globalThis.__blobPixelsByB64.set(b64, { width: w, height: h, pixels });
-            const blob = new globalThis.Blob([pngBytes], { type });
-            blob._pixels = pixels;
-            blob._width = w;
-            blob._height = h;
-            Promise.resolve().then(() => callback && callback(blob));
+        toBlob(callback, type='image/png', quality=undefined) {
+            if (typeof callback!=='function') throw new TypeError('Expected a callback');
+            const blob=host.canvasBlob(this,type,quality);
+            setTimeout(()=>{try {callback(blob);} catch(e) {host.reportCallbackError(callback,e);}},0);
         }
-        toDataURL(type = 'image/png') {
-            if (this.width === 0 || this.height === 0) return 'data:,';
-            const w = this.width || 1;
-            const h = this.height || 1;
-            const source = this._pixelColorSpace === 'display-p3' ? host.imagePixels(this) : this._pixels;
-            let r = 0, g = 0, b = 0, a = 0;
-            if (source && source.length >= 4) {
-                const cx = Math.floor(w / 2);
-                const cy = Math.floor(h / 2);
-                const idx = (cy * w + cx) * 4;
-                r = source[idx] || 0;
-                g = source[idx + 1] || 0;
-                b = source[idx + 2] || 0;
-                a = source[idx + 3] ?? 255;
-            }
-            const vidBytes = new Uint8Array([0x56, 0x49, 0x44, 0x30, (w >> 8) & 0xff, w & 0xff, (h >> 8) & 0xff, h & 0xff, r, g, b, a, r, g, b, a]);
-            const url = `data:${type};base64,` + globalThis.btoa(String.fromCharCode(...vidBytes));
-            if (source) {
-                if (!globalThis.__dataUrlPixels) globalThis.__dataUrlPixels = new Map();
-                globalThis.__dataUrlPixels.set(url, {
-                    width: w,
-                    height: h,
-                    pixels: new Uint8ClampedArray(source),
-                });
-            }
-            return url;
+        toDataURL(type='image/png', quality=undefined) {
+            const image=canvasImage(this,type,quality);
+            return image ? 'data:'+image.type+';base64,'+image.bytes.toBase64() : 'data:,';
         }
         click() {
             if (this.disabled || clicking.has(this)) return;

@@ -192,7 +192,10 @@
                 (isOffscreen(data) || isBitmap(data) || video || data.tagName === 'CANVAS' || data.tagName === 'IMG')))
                 throw new TypeError('Expected a frame source');
             if (init.timestamp === undefined && !video) throw new TypeError('Missing frame timestamp');
-            const image = !raw && data.tagName === 'IMG' ? data._ensureDecodedImage(true) : null;
+            const track = video && data.srcObject?.getVideoTracks?.()[0]?._sourceCanvas;
+            const source = track || data;
+            const image = !raw && (data.tagName === 'IMG' || (video && !data.srcObject)) ? data._ensureDecodedImage(true) : null;
+            if (!raw) host.checkCanvasReadback(image ?? source);
             if (!raw && data.tagName === 'IMG' && !image) throw new DOMException('Undecoded image source','InvalidStateError');
             let width = Number(raw ? init.codedWidth : video ? data.videoWidth : image?.width ?? data.width);
             let height = Number(raw ? init.codedHeight : video ? data.videoHeight : image?.height ?? data.height);
@@ -214,7 +217,6 @@
                 else copyFramePlanes(bytes,packed,raw,input);
                 visible = null;
             }
-            const source = video ? data.srcObject?.getVideoTracks?.()[0]?._sourceCanvas : data;
             let pixels = owned === frameResource ? init._pixels : !raw ? image?.pixels ?? source?._pixels : null;
             if (!raw && ((image?.pixelWidth ?? source?._pixelWidth ?? width) !== width ||
                          (image?.pixelHeight ?? source?._pixelHeight ?? height) !== height)) {

@@ -738,80 +738,89 @@ fn decode_gif_lzw(
     Ok(out)
 }
 
+/// Serialize a canvas RGBA8 snapshot in sRGB at the CSS resolution of 96 dpi.
+pub fn encode_canvas_image(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    jpeg_quality: Option<u8>,
+) -> Option<Vec<u8>> {
+    if width == 0
+        || height == 0
+        || u64::from(width) * u64::from(height) != (rgba.len() / 4) as u64
+        || rgba.len() % 4 != 0
+    {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    if let Some(q) = jpeg_quality {
+        let (w, h) = (u16::try_from(width).ok()?, u16::try_from(height).ok()?);
+        let mut encoder = jpeg_encoder::Encoder::new(&mut bytes, q);
+        encoder.set_density(jpeg_encoder::Density::Inch { x: 96, y: 96 });
+        if rgba.chunks_exact(4).all(|p| p[3] == 255) {
+            encoder
+                .encode(rgba, w, h, jpeg_encoder::ColorType::Rgba)
+                .ok()?;
+        } else {
+            // Formats without alpha composite onto opaque black.
+            let rgb: Vec<_> = rgba
+                .chunks_exact(4)
+                .flat_map(|p| {
+                    [p[0], p[1], p[2]].map(|v| ((u16::from(v) * u16::from(p[3]) + 127) / 255) as u8)
+                })
+                .collect();
+            encoder
+                .encode(&rgb, w, h, jpeg_encoder::ColorType::Rgb)
+                .ok()?;
+        }
+    } else {
+        let mut encoder = png::Encoder::new(&mut bytes, width, height);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+        encoder.set_pixel_dims(Some(png::PixelDimensions {
+            xppu: 3780,
+            yppu: 3780,
+            unit: png::Unit::Meter,
+        }));
+        encoder.set_compression(png::Compression::Fast);
+        let mut writer = encoder.write_header().ok()?;
+        writer.write_image_data(rgba).ok()?;
+        writer.finish().ok()?;
+    }
+    Some(bytes)
+}
+
 pub fn decode_jpeg(bytes: &[u8]) -> Result<DecodedImage, String> {
-    if bytes.len() < 4 || bytes[0] != 0xff || bytes[1] != 0xd8 {
-        return Err("Invalid JPEG SOI marker".to_string());
+    use jpeg_decoder::PixelFormat;
+    let mut decoder = jpeg_decoder::Decoder::new(bytes);
+    decoder.read_info().map_err(|e| e.to_string())?;
+    let info = decoder.info().ok_or("Missing JPEG dimensions")?;
+    let (width, height) = (u32::from(info.width), u32::from(info.height));
+    if u64::from(width) * u64::from(height) > 64 * 1024 * 1024 {
+        return Err("JPEG exceeds the decoded image limit".into());
     }
-    let mut pos = 2usize;
-    let mut width = 0u32;
-    let mut height = 0u32;
-    let mut fill_color = [128u8, 128, 128, 255];
-    let mut rle_payload: Option<&[u8]> = None;
-
-    while pos + 4 <= bytes.len() {
-        if bytes[pos] != 0xff {
-            pos += 1;
-            continue;
-        }
-        while pos < bytes.len() && bytes[pos] == 0xff {
-            pos += 1;
-        }
-        if pos >= bytes.len() {
-            break;
-        }
-        let marker = bytes[pos];
-        pos += 1;
-        if marker == 0xd9 || marker == 0xda {
-            break;
-        }
-        if (0xd0..=0xd7).contains(&marker) || marker == 0x01 {
-            continue;
-        }
-        if pos + 2 > bytes.len() {
-            return Err("Truncated JPEG marker length".to_string());
-        }
-        let seg_len = u16::from_be_bytes([bytes[pos], bytes[pos + 1]]) as usize;
-        if seg_len < 2 || pos + seg_len > bytes.len() {
-            return Err("Invalid JPEG segment length".to_string());
-        }
-        if matches!(marker, 0xc0..=0xc2) {
-            if seg_len < 8 {
-                return Err("Truncated JPEG SOF marker".to_string());
-            }
-            height = u16::from_be_bytes([bytes[pos + 3], bytes[pos + 4]]) as u32;
-            width = u16::from_be_bytes([bytes[pos + 5], bytes[pos + 6]]) as u32;
-            let components = bytes[pos + 7];
-            fill_color = if components == 1 {
-                [160, 160, 160, 255]
-            } else {
-                [180, 140, 100, 255]
-            };
-        } else if marker == 0xef && seg_len >= 6 && &bytes[pos + 2..pos + 6] == b"ABR1" {
-            rle_payload = Some(&bytes[pos + 6..pos + seg_len]);
-        }
-        pos += seg_len;
-    }
-
-    if width == 0 || height == 0 {
-        return Err("Missing JPEG SOF dimensions".to_string());
-    }
-
-    let mut fb = Framebuffer::new(width, height, fill_color);
-    if let Some(rle) = rle_payload {
-        let mut dst_idx = 0usize;
-        for chunk in rle.chunks_exact(8) {
-            let count = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as usize;
-            let rgba = [chunk[4], chunk[5], chunk[6], chunk[7]];
-            let end = (dst_idx + count).min(fb.pixels.len());
-            if dst_idx < end {
-                fb.pixels[dst_idx..end].fill(rgba);
-                dst_idx = end;
-            }
-            if dst_idx >= fb.pixels.len() {
-                break;
-            }
-        }
-    }
+    let data = decoder.decode().map_err(|e| e.to_string())?;
+    let pixels = match info.pixel_format {
+        PixelFormat::RGB24 => data
+            .chunks_exact(3)
+            .map(|p| [p[0], p[1], p[2], 255])
+            .collect(),
+        PixelFormat::L8 => data.iter().map(|&g| [g, g, g, 255]).collect(),
+        PixelFormat::CMYK32 => data
+            .chunks_exact(4)
+            .map(|p| {
+                let rgb = |v| (((255 - u16::from(v)) * (255 - u16::from(p[3])) + 127) / 255) as u8;
+                [rgb(p[0]), rgb(p[1]), rgb(p[2]), 255]
+            })
+            .collect(),
+        PixelFormat::L16 => return Err("High-bit-depth lossless JPEG is not supported".into()),
+    };
+    let fb = Framebuffer {
+        width,
+        height,
+        pixels,
+    };
     Ok(DecodedImage {
         format: ImageFormat::Jpeg,
         width,

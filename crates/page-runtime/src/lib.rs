@@ -2126,6 +2126,7 @@ impl PageRuntime {
                         self.drain_jobs(engine)?;
                         continue;
                     }
+                    (Image | Video, _) | (_, Some(ResourceBody::Image(..))) => unreachable!("image requests are synchronous"),
                     (_, Some(ResourceBody::Font(_))) => {
                         unreachable!("font bytes on a text request")
                     }

@@ -21,6 +21,7 @@ pub(crate) struct Loaded {
 pub(crate) enum ResourceBody {
     Text(Loaded),
     Font(Vec<u8>),
+    Image(Vec<u8>, bool),
 }
 
 enum State {
@@ -37,6 +38,8 @@ pub(crate) enum PreparedKind {
     Stylesheet,
     CancelledStylesheet,
     Font(u32),
+    Image,
+    Video,
 }
 
 impl PreparedKind {
@@ -48,10 +51,10 @@ impl PreparedKind {
 pub(crate) struct PendingResource {
     id: NodeId,
     ordered: bool,
-    request: TextRequest,
+    request: ResourceRequest,
 }
 
-struct TextRequest {
+struct ResourceRequest {
     kind: PreparedKind,
     url: String,
     document: ParsedUrl,
@@ -87,7 +90,7 @@ impl DomState {
         self.pending_resources.push(PendingResource {
             id,
             ordered: false,
-            request: TextRequest {
+            request: ResourceRequest {
                 kind: PreparedKind::Font(token),
                 url,
                 document_id: id,
@@ -125,7 +128,7 @@ impl DomState {
             return Ok(code.clone());
         }
         let document = self.document_parsed_url()?;
-        let request = TextRequest {
+        let request = ResourceRequest {
             kind: PreparedKind::ExternalModule,
             url: href.to_owned(),
             document_id: self.tree.root(),
@@ -157,7 +160,7 @@ impl DomState {
             .tree
             .get(id)
             .map_err(|e| NetError::InvalidUrl(e.to_string()))?;
-        let request = TextRequest::for_element(
+        let request = ResourceRequest::for_element(
             node,
             self.tree.node_document(id),
             document,
@@ -169,11 +172,48 @@ impl DomState {
 
     fn fetch_text_sync(
         &mut self,
-        mut request: TextRequest,
+        request: ResourceRequest,
         limit: usize,
         timeout: Duration,
         dependency: bool,
     ) -> Result<Loaded, agent_browser_net::NetError> {
+        match self.fetch_resource_sync(request, limit, timeout, dependency)? {
+            ResourceBody::Text(loaded) => Ok(loaded),
+            _ => unreachable!(),
+        }
+    }
+
+    pub(super) fn fetch_image(&mut self, id: NodeId) -> Option<(Vec<u8>, bool)> {
+        let doc = self.tree.node_document(id);
+        let document = ParsedUrl::parse(self.script_client_url(doc).ok()?).ok()?;
+        let node = self.tree.get(id).ok()?;
+        let kind = match node.tag_name.as_str() {
+            "img" => PreparedKind::Image,
+            "video" => PreparedKind::Video,
+            _ => return None,
+        };
+        let url = ada_url::Url::parse(
+            script_attribute(node, "src")?,
+            Some(&self.base_for_document(doc).ok()?),
+        )
+        .ok()?;
+        let request = ResourceRequest::for_element(node, doc, document, url.href().to_owned(), kind);
+        match self
+            .fetch_resource_sync(request, 64 << 20, Duration::from_secs(2), false)
+            .ok()?
+        {
+            ResourceBody::Image(bytes, opaque) => Some((bytes, opaque)),
+            _ => None,
+        }
+    }
+
+    fn fetch_resource_sync(
+        &mut self,
+        mut request: ResourceRequest,
+        limit: usize,
+        timeout: Duration,
+        dependency: bool,
+    ) -> Result<ResourceBody, agent_browser_net::NetError> {
         use agent_browser_net::NetError;
         let deadline = Instant::now() + timeout;
         loop {
@@ -181,7 +221,8 @@ impl DomState {
                 && let Some((url, headers)) = request.prepare(self, limit, true)
             {
                 if dependency && self.module_http_requests >= 6
-                    || crate::is_non_essential_tracker_script(&request.url)
+                    || (!matches!(request.kind, PreparedKind::Image | PreparedKind::Video)
+                        && crate::is_non_essential_tracker_script(&request.url))
                 {
                     return Err(NetError::InvalidUrl(
                         "Script request limit or tracker policy".into(),
@@ -203,10 +244,10 @@ impl DomState {
             }
             match request.state {
                 State::Waiting => continue, // redirect
-                State::Ready(_, Some(ResourceBody::Text(loaded))) => return Ok(loaded),
+                State::Ready(_, Some(body)) => return Ok(body),
                 _ => {
                     return Err(NetError::InvalidUrl(format!(
-                        "Failed to fetch script: {}",
+                        "Failed to fetch resource: {}",
                         request.url
                     )));
                 }
@@ -261,7 +302,7 @@ impl DomState {
             .base_for_document(doc)
             .ok()
             .and_then(|base| ada_url::Url::parse(href, Some(&base)).ok());
-        let mut request = TextRequest::for_element(
+        let mut request = ResourceRequest::for_element(
             node,
             doc,
             document,
@@ -328,7 +369,7 @@ impl DomState {
             PreparedKind::ExternalModule
         };
         let ordered = !node.force_async && attr("async").is_none();
-        let mut script = TextRequest::for_element(
+        let mut script = ResourceRequest::for_element(
             node,
             self.tree.node_document(id),
             document,
@@ -415,7 +456,7 @@ impl DomState {
     }
 }
 
-impl TextRequest {
+impl ResourceRequest {
     fn for_element(
         node: &agent_browser_dom::DocumentNode,
         document_id: NodeId,
@@ -424,7 +465,10 @@ impl TextRequest {
         kind: PreparedKind,
     ) -> Self {
         let attr = |name| script_attribute(node, name);
-        let integrity = parse_integrity_metadata(attr("integrity").unwrap_or(""));
+        let integrity = match kind {
+            PreparedKind::Image | PreparedKind::Video => Ok(None),
+            _ => parse_integrity_metadata(attr("integrity").unwrap_or("")),
+        };
         let state = if integrity.is_err() {
             State::Ready(Instant::now(), None)
         } else {
@@ -468,7 +512,10 @@ impl TextRequest {
             return None;
         };
         if dom.script_policy(self.document_id).is_some_and(|policy|
-            if matches!(self.kind, PreparedKind::Font(_)) { !policy.allows_font(&self.document, &url) }
+            if matches!(self.kind, PreparedKind::Image | PreparedKind::Video) {
+                !policy.allows_media_resource(&self.document, &url, self.kind == PreparedKind::Video)
+            }
+            else if matches!(self.kind, PreparedKind::Font(_)) { !policy.allows_font(&self.document, &url) }
             else if self.kind == PreparedKind::Stylesheet {
                 !policy.allows_stylesheet(&self.document, &url, self.nonce.as_deref())
             } else { policy.allows_script_url(&self.document, &url, self.nonce.as_deref()).is_err() })
@@ -587,12 +634,12 @@ impl TextRequest {
             ),
             (
                 "Sec-Fetch-Dest".into(),
-                if matches!(self.kind, PreparedKind::Font(_)) {
-                    "font"
-                } else if self.kind == PreparedKind::Stylesheet {
-                    "style"
-                } else {
-                    "script"
+                match self.kind {
+                    PreparedKind::Image => "image",
+                    PreparedKind::Video => "video",
+                    PreparedKind::Font(_) => "font",
+                    PreparedKind::Stylesheet => "style",
+                    _ => "script",
                 }
                 .into(),
             ),
@@ -717,6 +764,12 @@ impl TextRequest {
             return;
         }
         if !(200..300).contains(&r.status) {
+            return;
+        }
+        if matches!(self.kind, PreparedKind::Image | PreparedKind::Video) {
+            if r.body.len() <= limit {
+                self.state = State::Ready(when, Some(ResourceBody::Image(r.body, self.opaque)));
+            }
             return;
         }
         if matches!(self.kind, PreparedKind::Font(_)) {

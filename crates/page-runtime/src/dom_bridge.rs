@@ -1703,25 +1703,22 @@ fn parse_target_id(ctx: &Ctx<'_>, raw: i64) -> JsResult<EventTargetId> {
     }
 }
 
-fn decode_svg_pixels<'js>(
+fn decoded_image_object<'js>(
     ctx: Ctx<'js>,
-    bytes: rquickjs::TypedArray<'js, u8>,
-) -> JsResult<Option<Object<'js>>> {
-    // No JS executes while the decoder borrows the view.
-    let Some(bytes) = (unsafe { bytes.as_bytes() }) else {
-        return Ok(None);
-    };
-    let Ok(image) = agent_browser_layout::decode_svg_image(bytes) else {
-        return Ok(None);
-    };
+    image: agent_browser_layout::image_decoder::DecodedImage,
+) -> JsResult<Object<'js>> {
     let object = Object::new(ctx.clone())?;
     object.set("width", image.width)?;
+    if image.width != image.framebuffer.width || image.height != image.framebuffer.height {
+        object.set("pixelWidth", image.framebuffer.width)?;
+        object.set("pixelHeight", image.framebuffer.height)?;
+    }
     object.set("height", image.height)?;
     object.set(
         "pixels",
         rquickjs::TypedArray::new(ctx, image.framebuffer.pixels.into_flattened())?,
     )?;
-    Ok(Some(object))
+    Ok(object)
 }
 
 fn decode_png_pixels(
@@ -5733,7 +5730,44 @@ pub fn install_dom_bindings<'js>(
     }
 
     // 12b. Image Data-URL decoder & native Base64 helpers
-    host.set("decodeSvgPixels", Function::new(ctx.clone(), decode_svg_pixels)?)?;
+    let image_state = state.clone();
+    host.set(
+        "fetchCanvasSource",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64| -> JsResult<_> {
+            let response = image_state.borrow_mut().fetch_image(NodeId(id));
+            response
+                .map(|(bytes, opaque)| {
+                    Ok(rquickjs::convert::List((
+                        rquickjs::TypedArray::new(ctx, bytes)?,
+                        opaque,
+                    )))
+                })
+                .transpose()
+        })?,
+    )?;
+    host.set(
+        "encodeCanvasImage",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>,
+             w: u32,
+             h: u32,
+             rgba: rquickjs::TypedArray<'js, u8>,
+             q: Option<u8>|
+             -> JsResult<_> {
+                // Only borrow an unshared, attached byte view; encoding invokes no JS.
+                if !unsafe {
+                    rquickjs::qjs::JS_IsArrayBuffer(rgba.arraybuffer()?.as_value().as_raw())
+                } {
+                    return Ok(None);
+                }
+                let bytes = unsafe { rgba.as_bytes() }.and_then(|p| {
+                    agent_browser_layout::image_decoder::encode_canvas_image(w, h, p, q)
+                });
+                bytes.map(|b| rquickjs::TypedArray::new(ctx, b)).transpose()
+            },
+        )?,
+    )?;
     host.set("decodePngPixels", Function::new(ctx.clone(), decode_png_pixels)?)?;
     host.set("bitmapPixels", Function::new(ctx.clone(), crate::canvas_pixels::bitmap)?)?;
     {
@@ -5830,58 +5864,33 @@ pub fn install_dom_bindings<'js>(
     )?;
     host.set(
         "decodeDataUrlImage",
-        Function::new(ctx.clone(), |data_url: String| -> Option<String> {
-            let decoded = agent_browser_layout::decode_data_url_image(&data_url).ok()?;
-            if decoded.width.saturating_mul(decoded.height) <= 4096 {
-                let flat_pixels: Vec<String> = decoded
-                    .framebuffer
-                    .pixels
-                    .iter()
-                    .flat_map(|rgba| rgba.iter().map(u8::to_string))
-                    .collect();
-                Some(format!(
-                    r#"{{"width":{},"height":{},"pixels":[{}]}}"#,
-                    decoded.width,
-                    decoded.height,
-                    flat_pixels.join(",")
-                ))
-            } else {
-                let mut rle_nums = Vec::with_capacity(256);
-                let mut cur_px = [255u8, 255, 255, 255];
-                let mut cur_run = 0u32;
-                for &px in &decoded.framebuffer.pixels {
-                    if cur_run == 0 {
-                        cur_px = px;
-                        cur_run = 1;
-                    } else if px == cur_px && rle_nums.len() < 50_000 {
-                        cur_run += 1;
-                    } else if rle_nums.len() < 50_000 {
-                        rle_nums.push(cur_run.to_string());
-                        rle_nums.push(cur_px[0].to_string());
-                        rle_nums.push(cur_px[1].to_string());
-                        rle_nums.push(cur_px[2].to_string());
-                        rle_nums.push(cur_px[3].to_string());
-                        cur_px = px;
-                        cur_run = 1;
-                    }
-                }
-                if cur_run > 0 && rle_nums.len() < 50_000 {
-                    rle_nums.push(cur_run.to_string());
-                    rle_nums.push(cur_px[0].to_string());
-                    rle_nums.push(cur_px[1].to_string());
-                    rle_nums.push(cur_px[2].to_string());
-                    rle_nums.push(cur_px[3].to_string());
-                }
-                Some(format!(
-                    r#"{{"width":{},"height":{},"rle":[{}]}}"#,
-                    decoded.width,
-                    decoded.height,
-                    rle_nums.join(",")
-                ))
-            }
+        Function::new(ctx.clone(), |ctx: Ctx<'js>, data_url: String| {
+            agent_browser_layout::decode_data_url_image(&data_url)
+                .ok()
+                .map(|image| decoded_image_object(ctx, image))
+                .transpose()
         })?,
     )?;
-
+    host.set(
+        "decodeImageBytes",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, bytes: rquickjs::TypedArray<'js, u8>, mime: rquickjs::function::Opt<String>| {
+                if !unsafe {
+                    rquickjs::qjs::JS_IsArrayBuffer(bytes.arraybuffer()?.as_value().as_raw())
+                } {
+                    return Ok(None);
+                }
+                // Decode before creating JS values, while the rooted input is stable.
+                let image = unsafe { bytes.as_bytes() }.and_then(|src| {
+                    agent_browser_layout::image_decoder::decode_image(src, mime.0.as_deref()).ok()
+                });
+                image
+                    .map(|image| decoded_image_object(ctx, image))
+                    .transpose()
+            },
+        )?,
+    )?;
 
     fetch_upload::install(&ctx, &host, state.clone())?;
     {
