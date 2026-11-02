@@ -5,6 +5,19 @@ use agent_browser_layout::{
 };
 
 #[test]
+fn generated_block_and_cyclic_padding_contribute_to_max_content_size() {
+    let tree = parse_html_document(
+        r#"<style>main{width:max-content}main::before{content:"";display:block;width:75px;height:15px}
+        span{padding-left:calc(0% + 90px)}</style><main id="host"><div id="row"><span>x</span></div></main>"#,
+        "about:blank", None,
+    ).unwrap();
+    let layout = LayoutTree::compute(&tree, 400., 300.);
+    let rect = |id| layout.rect_of(DocumentQueries::get_element_by_id(&tree, tree.root(), id).unwrap().unwrap());
+    assert_eq!(rect("host").width, 98.);
+    assert_eq!(rect("row").y - rect("host").y, 15.);
+}
+
+#[test]
 fn captions_surround_the_painted_grid_and_move_following_siblings() {
     let tree = parse_html_document(
         r#"<style>

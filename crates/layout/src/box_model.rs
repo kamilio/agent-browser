@@ -79,6 +79,7 @@ struct IntrinsicHeight {
 }
 
 struct LayoutPass {
+    generated_heights: HashMap<NodeId, [f32; 2]>,
     text: BTreeMap<NodeId, crate::font_face::TextMetrics>,
     viewport: (f32, f32),
     intrinsic_heights: BTreeMap<NodeId, IntrinsicHeight>,
@@ -226,8 +227,9 @@ impl LayoutTree {
         stylesheet: std::sync::Arc<crate::style::StylesheetIndex>,
     ) -> Self {
         let text = crate::font_face::text_metrics(tree,&styles,fonts);
+        let mut generated_heights = HashMap::new();
         let intrinsic = measure_intrinsic_widths(tree, root, &styles, &text,
-            stylesheet.has_generated_pseudos().then_some((&stylesheet, (viewport_width, viewport_height))));
+            stylesheet.has_generated_pseudos().then_some((&stylesheet, (viewport_width, viewport_height))), &mut generated_heights);
         let mut boxes = BTreeMap::new();
         let mut positioned_nodes = Vec::new();
 
@@ -244,6 +246,7 @@ impl LayoutTree {
             }
         }
         let mut pass = LayoutPass {
+            generated_heights,
             text,
             viewport: (viewport_width, viewport_height), has_percentage_spacing: !percentage_nodes.is_empty(),
             columns: BTreeMap::new(), caption_heights: BTreeMap::new(), intrinsic_heights: BTreeMap::new(), measuring_item: None, indefinite_height: None, measured_lines: BTreeMap::new(), tracks: Default::default(), percentage_height_ancestors,
@@ -1230,6 +1233,12 @@ fn layout_node(
                         w.max(sizes.min)
                     } else { w }
                 }))
+                .or_else(|| match style.properties.get("width")?.as_str() {
+                    "min-content" => Some(sizes.min),
+                    "max-content" => Some(sizes.max),
+                    "fit-content" => Some(sizes.shrink_to_fit((available_width - margin.horizontal()).max(0.))),
+                    _ => None,
+                })
                 .or_else(|| {
                     // With two auto sizes, transfer block-axis constraints through
                     // the ratio before applying constraints on the inline axis.
@@ -1347,15 +1356,16 @@ fn layout_node(
             let mut children_max_right = inner_x;
             let mut children_max_bottom = inner_y;
 
+            let [before, after] = pass.generated_heights.get(&node_id).copied().unwrap_or_default();
             let vertical_main = style.display == Display::Flex && (style.flex_direction == FlexDirection::Column) != style.has_vertical_writing_mode();
             if vertical_main {
-                let (right, height) = flex_column::layout(tree, node_id, style, inner_x, inner_y, inner_avail_w, child_basis, intrinsic, styles, boxes, positioned_nodes, pass);
+                let (right, height) = flex_column::layout(tree, node_id, style, inner_x, inner_y + before, inner_avail_w, child_basis, intrinsic, styles, boxes, positioned_nodes, pass);
                 children_max_right = right;
-                children_max_bottom = inner_y + height;
+                children_max_bottom = inner_y + before + height + after;
             } else if style.display == Display::Flex {
                 let (right, height) = flex_row::layout(tree, node_id, style, inner_x, inner_y, inner_avail_w, child_basis, intrinsic, styles, boxes, positioned_nodes, pass);
                 children_max_right = right;
-                children_max_bottom = inner_y + height;
+                children_max_bottom = inner_y + height.max(before).max(after);
             } else if style.display == Display::TableRow {
                 let mut cur_x = inner_x;
                 for &child in &node.children {
@@ -1506,10 +1516,16 @@ fn layout_node(
                 grid::stretch_row(&mut stretch, row_h, tree, intrinsic, styles, boxes, positioned_nodes, pass);
                 if let Some(columns) = columns { pass.columns.insert(node_id, columns); }
                 else { pass.columns.remove(&node_id); }
-            } else if !node.children.is_empty() {
-                (children_max_right, children_max_bottom) = flow::layout(tree, node, style,
-                    inner_x, inner_y, inner_avail_w, content_height, captioned_table,
-                    is_rtl, intrinsic, styles, boxes, positioned_nodes, pass);
+            } else {
+                // In normal flow a block ::before precedes the first child and
+                // ::after follows the last. Both contribute to the host's auto height.
+                children_max_bottom += before;
+                if !node.children.is_empty() {
+                    (children_max_right, children_max_bottom) = flow::layout(tree, node, style,
+                        inner_x, children_max_bottom, inner_avail_w, content_height, captioned_table,
+                        is_rtl, intrinsic, styles, boxes, positioned_nodes, pass);
+                }
+                children_max_bottom += after;
             }
 
             let (raw_media_w, raw_media_h) = sizes.media;

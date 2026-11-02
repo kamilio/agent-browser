@@ -63,7 +63,7 @@ impl AspectRatio {
 pub(crate) struct IntrinsicWidths {
     // Border-box contributions, using the same eight-pixel text advances as layout.
     pub(crate) min: f32,
-    max: f32,
+    pub(crate) max: f32,
     pub(crate) media: (f32, f32),
     pub(crate) ratio: Option<AspectRatio>,
     pub(crate) control_width: f32,
@@ -95,6 +95,7 @@ pub(crate) fn measure_intrinsic_widths(
     styles: &BTreeMap<NodeId, ComputedStyle>,
     text: &BTreeMap<NodeId, crate::font_face::TextMetrics>,
     generated: Option<(&StylesheetIndex, (f32, f32))>,
+    generated_heights: &mut HashMap<NodeId, [f32; 2]>,
 ) -> HashMap<NodeId, IntrinsicWidths> {
     fn measure(
         tree: &DocumentTree,
@@ -106,6 +107,7 @@ pub(crate) fn measure_intrinsic_widths(
         height: Option<f32>,
         text: &BTreeMap<NodeId, crate::font_face::TextMetrics>,
         generated: Option<(&StylesheetIndex, (f32, f32))>,
+        generated_heights: &mut HashMap<NodeId, [f32; 2]>,
     ) -> IntrinsicWidths {
         let id = node.id;
         if style.is_some_and(|s| s.display == Display::None) {
@@ -168,9 +170,20 @@ pub(crate) fn measure_intrinsic_widths(
                 } else {
                     max
                 };
-                Some((min, max, s.display == Display::Inline))
+                let inline = s.display == Display::Inline;
+                let ew = s.padding.horizontal() + s.border.horizontal();
+                let (min,max) = if !inline && let Some(w) = s.width {
+                    let w = s.outer_size(w, ew) + s.margin.horizontal();
+                    (w,w)
+                } else { (min + ew + s.margin.horizontal(), max + ew + s.margin.horizontal()) };
+                let block_height = if matches!(s.display, Display::Block | Display::Grid | Display::Flex | Display::InlineBlock) {
+                    let eh = s.padding.vertical() + s.border.vertical();
+                    s.clamp_height(s.outer_size(s.height.unwrap_or(0.), eh), eh) + s.margin.vertical()
+                } else { 0. };
+                Some((min, max, inline, block_height))
             };
-            if let Some((min, max, inline)) = pseudo("before") {
+            if let Some((min, max, inline, height)) = pseudo("before") {
+                if height != 0. { generated_heights.entry(id).or_default()[0] = height; }
                 size.min = min;
                 size.max = max;
                 if inline {
@@ -208,6 +221,7 @@ pub(crate) fn measure_intrinsic_widths(
                     child_height,
                     text,
                     generated,
+                    generated_heights,
                 );
                 if !in_flow(cs) {
                     continue;
@@ -266,7 +280,8 @@ pub(crate) fn measure_intrinsic_widths(
                     size.min = size.min.max(contribution.min + margin);
                 }
             }
-            if let Some((min, max, inline)) = pseudo("after") {
+            if let Some((min, max, inline, height)) = pseudo("after") {
+                if height != 0. { generated_heights.entry(id).or_default()[1] = height; }
                 size.min = size.min.max(min);
                 size.max = size.max.max(if inline { inline_max + max } else { max });
             }
@@ -330,6 +345,7 @@ pub(crate) fn measure_intrinsic_widths(
             None,
             text,
             generated,
+            generated_heights,
         );
     }
     result

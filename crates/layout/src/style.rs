@@ -1968,12 +1968,17 @@ fn cascade_declarations(
             value => value,
         };
         if value.contains('%') {
+            // Cyclic percentage margins and padding use a zero basis for intrinsic
+            // contributions. A calc() expression can still have a length component.
+            let intrinsic = if value.contains('(') {
+                crate::evaluate_css_length_math(&ascii_lowercase(value), 0., style.font_size, 16., (viewport_w,viewport_h)).unwrap_or(0.)
+            } else { 0. };
             if authored != value {
                 let value = value.to_owned();
                 style.properties.insert(key.into(), value);
             }
             style.properties.percentage_spacing.get_or_insert_with(Default::default).mask |= 1 << slot;
-            style.set_spacing_px(slot, 0., false);
+            style.set_spacing_px(slot, intrinsic, false);
             continue;
         }
         let auto = margin && value == "auto";
