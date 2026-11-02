@@ -633,6 +633,16 @@
   (`0cea5b13`), 20,000 rectangle hit tests from 34 to 25 ms. Ordinary video draws,
   badges, panels and flat clones had zero median paired difference. All 66 offline
   Zoom checks passed; pixel tests cover opaque and translucent mirrored frames.
+  At `bf0f4090`, dashed strokes and hit tests use pen-space lengths and preserve
+  joins, caps and offset across the visible part of a path. All 203 HTML and 204
+  offscreen path testharness pages pass. Across 992 selected canvas pages, passes
+  rose 909→938 with none lost (four missing fixture reports). Reset passes 13/29
+  on each surface; text, shadows, filtering and smoothing remain incomplete.
+  At `ef7cf3ad`, ordinary video draws, crops and pixel uploads reach page paint;
+  a red/green video frame previously left the page white. Across 20 paired runs,
+  snapshotting and drawing 90 fresh 640×360 frames fell from 453 to 10 ms.
+  Repeated on-page video draws held at 24 ms; mirrored offscreen draws fell 14→12 ms.
+  Badges and panels held; 66 offline Zoom checks passed.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
