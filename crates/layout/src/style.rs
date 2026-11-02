@@ -17,7 +17,7 @@ pub enum TextTransform {
 
 impl TextTransform {
     pub fn parse(raw: &str) -> Self {
-        match raw.trim().to_ascii_lowercase().as_str() {
+        match ascii_lowercase(raw.trim()).as_ref() {
             "uppercase" => Self::Uppercase,
             "lowercase" => Self::Lowercase,
             "capitalize" => Self::Capitalize,
@@ -83,7 +83,7 @@ pub enum Display {
 
 impl Display {
     pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
+        match ascii_lowercase(raw.trim()).as_ref() {
             "block" | "list-item" => Some(Self::Block),
             "inline" => Some(Self::Inline),
             "inline-block" => Some(Self::InlineBlock),
@@ -108,7 +108,7 @@ pub enum Visibility {
 
 impl Visibility {
     pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
+        match ascii_lowercase(raw.trim()).as_ref() {
             "visible" => Some(Self::Visible),
             "hidden" => Some(Self::Hidden),
             "collapse" => Some(Self::Collapse),
@@ -128,7 +128,7 @@ pub enum Position {
 
 impl Position {
     pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
+        match ascii_lowercase(raw.trim()).as_ref() {
             "static" => Some(Self::Static),
             "relative" => Some(Self::Relative),
             "absolute" => Some(Self::Absolute),
@@ -147,7 +147,7 @@ pub enum FlexDirection {
 
 impl FlexDirection {
     pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
+        match ascii_lowercase(raw.trim()).as_ref() {
             "row" | "row-reverse" => Some(Self::Row),
             "column" | "column-reverse" => Some(Self::Column),
             _ => None,
@@ -225,9 +225,15 @@ pub struct ComputedStyle {
 
 impl Default for ComputedStyle {
     fn default() -> Self {
+        Self::with_parent(None)
+    }
+}
+
+impl ComputedStyle {
+    fn with_parent(parent: Option<&Self>) -> Self {
         Self {
             display: Display::Block,
-            visibility: Visibility::Visible,
+            visibility: parent.map_or(Visibility::Visible, |p| p.visibility),
             position: Position::Static,
             flex_direction: FlexDirection::Row,
             flex_grow: 0.0,
@@ -250,11 +256,11 @@ impl Default for ComputedStyle {
             auto_margins: [false; 4],
             padding: EdgeSizes::default(),
             border: EdgeSizes::default(),
-            font_size: 16.0,
-            color: "rgb(0, 0, 0)".to_owned(),
+            font_size: parent.map_or(16.0, |p| p.font_size),
+            color: parent.map_or_else(|| "rgb(0, 0, 0)".to_owned(), |p| p.color.clone()),
             background_color: "rgba(0, 0, 0, 0)".to_owned(),
             opacity: 1.0,
-            properties: StyleProperties::default(),
+            properties: parent.map_or_else(StyleProperties::default, |p| StyleProperties::inherit(&p.properties)),
         }
     }
 }
@@ -297,7 +303,7 @@ impl ComputedStyle {
                 let key = if i < 4 { MARGINS[i] } else { PADDINGS[i - 4] };
                 let value = self.properties.get(key).unwrap();
                 let px = if value.contains('(') {
-                    crate::evaluate_css_length_math(&index_key(value), basis, self.font_size, 16., viewport)
+                    crate::evaluate_css_length_math(&ascii_lowercase(value), basis, self.font_size, 16., viewport)
                 } else {
                     crate::length_dimension(value, Some(basis), self.font_size, 16., viewport)
                 };
@@ -488,7 +494,7 @@ impl ComputedStyle {
         if trimmed.starts_with("--") {
             return self.properties.get(trimmed).cloned().unwrap_or_default();
         }
-        let key = index_key(trimmed);
+        let key = ascii_lowercase(trimmed);
         let key = self.physical_property(canonical_css_property(&key));
         match key {
             "display" => return match self.display {
@@ -670,7 +676,7 @@ pub(crate) struct StylesheetIndex {
 
 // Candidate keys can fold ASCII case: the full selector still enforces
 // case-sensitive comparisons in standards mode and in non-HTML documents.
-fn index_key(key: &str) -> std::borrow::Cow<'_, str> {
+fn ascii_lowercase(key: &str) -> std::borrow::Cow<'_, str> {
     if key.bytes().any(|b| b.is_ascii_uppercase()) {
         key.to_ascii_lowercase().into()
     } else {
@@ -695,13 +701,13 @@ impl StylesheetIndex {
             }
         };
         if !self.by_tag.is_empty()
-            && let Some(tag_rules) = self.by_tag.get(index_key(tag).as_ref())
+            && let Some(tag_rules) = self.by_tag.get(ascii_lowercase(tag).as_ref())
         {
             add(tag_rules.as_slice());
         }
         if !self.by_id.is_empty()
             && let Some(i) = node.attribute_index_ns(None, "id")
-            && let Some(rules) = self.by_id.get(index_key(&node.attributes[i].1).as_ref())
+            && let Some(rules) = self.by_id.get(ascii_lowercase(&node.attributes[i].1).as_ref())
         {
             add(rules.as_slice());
         }
@@ -709,7 +715,7 @@ impl StylesheetIndex {
             && let Some(i) = node.attribute_index_ns(None, "class")
         {
             for cls in node.attributes[i].1.split_ascii_whitespace() {
-                if let Some(rules) = self.by_class.get(index_key(cls).as_ref()) {
+                if let Some(rules) = self.by_class.get(ascii_lowercase(cls).as_ref()) {
                     add(rules.as_slice());
                 }
             }
@@ -1392,7 +1398,7 @@ fn compute_node_style_recursive(
     };
 
     if node.kind == NodeKind::Element {
-        let tag = index_key(&node.tag_name);
+        let tag = ascii_lowercase(&node.tag_name);
         if matches!(
             tag.as_ref(),
             "head" | "meta" | "link" | "script" | "style" | "title" | "noscript" | "template"
@@ -1467,7 +1473,7 @@ pub(crate) fn compute_element_style(
         )
     });
     let is_llm_or_docusaurus_fallback_banner = matches!(tag, "blockquote" | "div" | "p")
-        && node.children.len() <= 6
+        && !node.children.is_empty() && node.children.len() <= 6
         && tree.text_content(node.id).is_ok_and(|txt| {
             let t = txt.trim_start();
             t.starts_with("IMPORTANT: To view this page as Markdown")
@@ -2020,14 +2026,7 @@ impl StylesheetIndex {
 }
 
 fn default_style_for_tag(tag: &str, parent_style: Option<&ComputedStyle>) -> ComputedStyle {
-    let mut style = ComputedStyle::default();
-    if let Some(parent) = parent_style {
-        style.visibility = parent.visibility;
-        style.font_size = parent.font_size;
-        style.color = parent.color.clone();
-        style.properties = StyleProperties::inherit(&parent.properties);
-    }
-
+    let mut style = ComputedStyle::with_parent(parent_style);
     style.display = match tag {
         "head" | "script" | "style" | "template" | "meta" | "link" | "title" | "noscript" => {
             Display::None
@@ -2467,7 +2466,7 @@ pub fn parse_px_with_viewport(
     viewport_w: f32,
     viewport_h: f32,
 ) -> Option<f32> {
-    let s = raw.trim().to_ascii_lowercase();
+    let s = ascii_lowercase(raw.trim());
     if s == "0" {
         return Some(0.);
     }

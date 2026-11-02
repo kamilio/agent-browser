@@ -156,14 +156,11 @@ impl LayoutTree {
         for id in percentage_nodes {
             styles.get_mut(&id).unwrap().finish_spacing();
         }
-        let untranslated_boxes = crate::translation::apply_translations(
-            tree,
-            root,
-            &styles,
-            &mut boxes,
-            viewport_width,
-            viewport_height,
-        );
+        let untranslated_boxes = if styles.values().any(|s| s.properties.contains_key("transform")) {
+            crate::translation::apply_translations(tree, root, &styles, &mut boxes, viewport_width, viewport_height)
+        } else {
+            BTreeMap::new()
+        };
         let mut scroll_parents = BTreeMap::new();
         let mut scroll_clips = BTreeMap::new();
         let mut viewport_fixed = Default::default();
@@ -582,12 +579,10 @@ fn stacking_paint_order(
                 .properties
                 .get("z-index")
                 .and_then(|value| value.trim().parse::<i32>().ok());
-            let flex_or_grid_item = node
+            let positioned_z = z.is_some() && (style.position != Position::Static || node
                 .parent
                 .and_then(|parent| styles.get(&parent))
-                .is_some_and(|parent| matches!(parent.display, Display::Flex | Display::Grid));
-            let positioned_z =
-                z.is_some() && (style.position != Position::Static || flex_or_grid_item);
+                .is_some_and(|parent| matches!(parent.display, Display::Flex | Display::Grid)));
             let creates_context = node.tag_name == "html"
                 || positioned_z
                 || matches!(style.position, Position::Fixed | Position::Sticky)
