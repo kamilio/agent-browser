@@ -515,6 +515,14 @@
   checks passed. Across 15 pinned groups of four release runs, median times
   (ms) were three-tone capture 101→93, PCM through gain 78→63 and gallery
   canvas writes 21→20. These timings cover only those workloads.
+  At `a8510431`, both 1470-buffer stitching checks pass at WPT `b05966edb`.
+  The offline renderer accepts graphs within the existing page memory budget,
+  skips mixing inactive buffers, and preserves exact and fractional starts.
+  Selected Web Audio: 63/82 pages, 1160/1239 assertions; all 81 other reports
+  were unchanged. The smaller-page memory rejection and 66 isolated Zoom
+  checks passed. In 12 pinned groups of four release runs, median ms were:
+  500 scheduled PCM buffers 54.0→37.6, overlapping buffers 24.0→24.2,
+  three-tone capture 76.2→76.7 and gallery canvas writes 29.0→28.8.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
