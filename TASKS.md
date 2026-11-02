@@ -400,6 +400,17 @@
   style reads 66.9→42.2, 5,000 unchanged writes 25.0→22.5 and synthetic PCM 32.6→32.4.
   Offline Zoom and screenshot checks passed. Shorthand enumeration, pseudo-element
   layout and paint, full WPT, broad performance and live Zoom remain open.
+  Prototype `94504b2f` cascades physical and logical margin/padding by side and
+  serializes their shorthands. Against `eebcb988`, CSSOM/box/logical passed
+  1,565→1,763/3,068 assertions (393 reporting pages): 202 gained, four lost in
+  flex/grid margin-trim. A 200px grid control returned 0px for a 10% margin with
+  and without trimming before, and now returns 10% for both. Percentage used
+  values and trimming remain open. The overlapping computed CSS sweep improved
+  10,034→10,064/20,029 (475 pages) with no lost passes. Across 41 paired release
+  runs, medians (ms) were gallery 108.1→108.1, spacing writes/reads 20.8→21.0,
+  unchanged writes 21.5→20.1, mixed shorthand edits 23.6→21.2 and PCM 32.6→32.6.
+  Offline Zoom/media and screenshot checks passed; live Zoom, broad performance
+  and full WPT remain unverified.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
