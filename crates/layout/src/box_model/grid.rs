@@ -1521,7 +1521,16 @@ pub(super) fn layout(
         let cell_x = if is_oof {
             inner_x - padding.left
         } else if !vertical && is_rtl {
-            inner_x + inner_avail_w - offset - area_width
+            if let Some(c) = &subcols {
+                // Mirror both edges in the inherited tracks' coordinate space.
+                // Subtracting from the rounded content width can shift an edge
+                // just below a whole pixel after padding and borders are removed.
+                let edge = c.tracks.last().unwrap();
+                let end = &c.tracks[next_col - 1];
+                inner_x + ((edge.offset + edge.size) - (end.offset + end.size)) as f32
+            } else {
+                inner_x + inner_avail_w - offset - area_width
+            }
         } else {
             inner_x + offset
         };
