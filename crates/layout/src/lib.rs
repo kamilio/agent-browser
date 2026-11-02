@@ -7694,7 +7694,11 @@ pub fn resolve_flex_line_items(
             }
         }
     } else {
-        (0.0, 0.0)
+        match justify {
+            FlexJustification::FlexEnd => (remaining_free_space, 0.0),
+            FlexJustification::Center => (remaining_free_space / 2.0, 0.0),
+            _ => (0.0, 0.0),
+        }
     };
     let mut resolved_items = Vec::with_capacity(n);
     for (idx, item) in inputs.iter().enumerate() {

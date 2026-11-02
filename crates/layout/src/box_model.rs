@@ -719,6 +719,9 @@ fn flex_cross_offset(
     horizontal: bool,
     reverse: bool,
 ) -> f32 {
+    if free == 0. {
+        return 0.;
+    }
     if let Some(s) = child {
         let (start, end) = if horizontal { (3, 1) } else { (0, 2) };
         match (s.auto_margins[start], s.auto_margins[end]) {
@@ -728,15 +731,23 @@ fn flex_cross_offset(
             _ => {}
         }
     }
-    let high = match flex_alignment(child, parent) {
+    let align = flex_alignment(child, parent);
+    let wrap_reverse = || {
+        parent
+            .properties
+            .get("flex-wrap")
+            .is_some_and(|v| v == "wrap-reverse")
+    };
+    let align = if free < 0. && align.starts_with("safe ") {
+        "start"
+    } else {
+        align
+            .trim_start_matches("safe ")
+            .trim_start_matches("unsafe ")
+    };
+    let high = match align {
         "center" => return free / 2.,
-        "end" | "start" => {
-            let wrap_reverse = parent
-                .properties
-                .get("flex-wrap")
-                .is_some_and(|v| v == "wrap-reverse");
-            reverse ^ wrap_reverse ^ (flex_alignment(child, parent) == "end")
-        }
+        "end" | "start" => reverse ^ wrap_reverse() ^ (align == "end"),
         "flex-end" => !reverse,
         _ => reverse,
     };
@@ -748,17 +759,43 @@ fn flex_line_spacing(style: &ComputedStyle, count: usize, free: f32, gap: f32) -
     if count == 0 {
         return (0., gap, 0.);
     }
-    if !wraps(style) {
+    if free == 0. || !wraps(style) {
         return (0., gap, free);
     }
     let n = count as f32;
-    match style
+    let raw = style
         .properties
         .get("align-content")
-        .map_or("stretch", String::as_str)
+        .map_or("stretch", String::as_str);
+    let align = raw
+        .trim_start_matches("safe ")
+        .trim_start_matches("unsafe ");
+    let align = if free < 0.
+        && (raw.starts_with("safe ")
+            || matches!(align, "space-around" | "space-evenly" | "space-between"))
     {
+        "start"
+    } else {
+        align
+    };
+    match align {
         "center" => (free / 2., gap, 0.),
-        "end" | "flex-end" => (free, gap, 0.),
+        value @ ("start" | "end") => {
+            let reversed = style
+                .properties
+                .get("flex-wrap")
+                .is_some_and(|v| v == "wrap-reverse");
+            (
+                if reversed != (value == "end") {
+                    free
+                } else {
+                    0.
+                },
+                gap,
+                0.,
+            )
+        }
+        "flex-end" => (free, gap, 0.),
         "space-between" if count > 1 => (0., gap + free.max(0.) / (n - 1.), 0.),
         "space-around" => {
             let space = free.max(0.) / n;

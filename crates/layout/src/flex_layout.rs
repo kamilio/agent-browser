@@ -289,42 +289,60 @@ pub(crate) fn resolve_lines(
     horizontal: bool,
     reverse: bool,
 ) -> Vec<Vec<(NodeId, FlexLineResolvedItem)>> {
-    let justify = match style.properties.get("justify-content").map(String::as_str) {
-        Some("center") => FlexJustification::Center,
-        Some("flex-end") => FlexJustification::FlexEnd,
-        Some(v @ ("left" | "right")) if horizontal => {
+    let raw = style
+        .properties
+        .get("justify-content")
+        .map_or("normal", String::as_str);
+    let align = raw
+        .trim_start_matches("safe ")
+        .trim_start_matches("unsafe ");
+    let flipped = || {
+        style
+            .properties
+            .get("flex-direction")
+            .is_some_and(|d| d.ends_with("-reverse"))
+    };
+    let safe_start_at_end = (raw.starts_with("safe ")
+        || matches!(align, "space-around" | "space-evenly" | "space-between"))
+    .then(flipped);
+    let justify = match align {
+        "center" => FlexJustification::Center,
+        "flex-end" => FlexJustification::FlexEnd,
+        v @ ("left" | "right") if horizontal => {
             if reverse == (v == "left") {
                 FlexJustification::FlexEnd
             } else {
                 FlexJustification::FlexStart
             }
         }
-        Some(v @ ("start" | "left" | "right" | "end")) => {
-            let flipped = style
-                .properties
-                .get("flex-direction")
-                .is_some_and(|d| d.ends_with("-reverse"));
-            if flipped != (v == "end") {
+        v @ ("start" | "left" | "right" | "end") => {
+            if flipped() != (v == "end") {
                 FlexJustification::FlexEnd
             } else {
                 FlexJustification::FlexStart
             }
         }
-        Some("space-between") => FlexJustification::SpaceBetween,
-        Some("space-around") => FlexJustification::SpaceAround,
-        Some("space-evenly") => FlexJustification::SpaceEvenly,
+        "space-between" => FlexJustification::SpaceBetween,
+        "space-around" => FlexJustification::SpaceAround,
+        "space-evenly" => FlexJustification::SpaceEvenly,
         _ => FlexJustification::FlexStart,
     };
     // Collect lines using hypothetical outer sizes before flexing, as in the
     // TypeScript reference. Shrinking all items first would suppress wrapping.
     let line = |start: usize, end: usize| {
-        resolve_items(&inputs[start..end], main_size, gap, justify)
-            .into_iter()
-            .map(|mut item| {
-                item.index += start;
-                (children[item.index], item)
-            })
-            .collect()
+        resolve_items(
+            &inputs[start..end],
+            main_size,
+            gap,
+            justify,
+            safe_start_at_end,
+        )
+        .into_iter()
+        .map(|mut item| {
+            item.index += start;
+            (children[item.index], item)
+        })
+        .collect()
     };
     if inputs.is_empty() {
         return Vec::new();
@@ -362,10 +380,28 @@ fn resolve_items(
     width: f32,
     gap: f32,
     justify: FlexJustification,
+    safe_start_at_end: Option<bool>,
 ) -> Vec<FlexLineResolvedItem> {
     let resolved = resolve_flex_line_items(inputs, width as f64, gap as f64, justify);
     match resolved {
-        Ok(line) => line.items,
+        Ok(mut line) => {
+            // Safe overflow falls back to logical start, even when the main
+            // axis (and therefore the solver's coordinate system) is reversed.
+            if let Some(end) = safe_start_at_end
+                && line.remaining_free_space < 0.
+            {
+                let desired = if end { line.remaining_free_space } else { 0. };
+                if let Some(first) = line.items.first() {
+                    let delta = desired - (first.main_offset - first.margin_start);
+                    if delta != 0. {
+                        for item in &mut line.items {
+                            item.main_offset += delta;
+                        }
+                    }
+                }
+            }
+            line.items
+        }
         Err(_) => {
             // Retain visible content on resource exhaustion, without retrying
             // an unbounded redistribution or dropping the entire container.

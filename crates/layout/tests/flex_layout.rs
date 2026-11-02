@@ -410,3 +410,25 @@ fn column_shrink_freezes_content_minimum_and_resolves_percent_descendants() {
         (80., 20.)
     );
 }
+
+#[test]
+fn safe_alignment_keeps_the_logical_start_visible_on_reversed_axes() {
+    let tree = parse_html_document(
+        r#"<style>
+        body{margin:0} #row{display:flex;flex-flow:row-reverse wrap-reverse;
+        justify-content:safe center;align-content:safe flex-start;width:40px;height:20px}
+        #wide{width:60px;height:40px;flex:none}
+        </style><div id=row><div id=wide></div></div>"#,
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    let layout = LayoutTree::compute(&tree, 200., 200.);
+    assert_eq!(
+        (
+            rect(&tree, &layout, "wide").x,
+            rect(&tree, &layout, "wide").y
+        ),
+        (0., 0.)
+    );
+}
