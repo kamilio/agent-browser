@@ -576,8 +576,12 @@
   At `de07733`, the offline runner serves literal Content-Type headers. At WPT
   `b05966edb`, 17/18 putImageData pages pass; across pixel manipulation, 67
   pass, three fail from 8-bit clipping on float16 paths, and one requests a
-  missing relative image. For drawImage, 26 pass, eight fail, and three lack
-  offline responses. Audio remains at 128/167 pages and 2385/2634 assertions.
+  missing relative image. Audio remains at 128/167 pages and 2385/2634 assertions.
+  At `e3ad8bd`, drawImage input validation raises the passing count from 26 to
+  31 of 37. Clipping, compositing and transforms still fail; three pages lack
+  offline image responses. The 67 pixel passes and 66 isolated Zoom checks held.
+  In 16 paired release runs, median ms for 12,000 draws were VideoFrame 30→27,
+  canvas 46→41 and bitmap 41→40; creating 3,500 divs held at 5 ms.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
