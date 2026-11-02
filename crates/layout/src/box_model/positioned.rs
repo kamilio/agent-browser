@@ -72,6 +72,7 @@ pub(super) fn layout_positioned(
     viewport: Rect,
     intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
     styles: &BTreeMap<NodeId, ComputedStyle>,
+    spacing_viewport: Option<(f32, f32)>,
     boxes: &mut BTreeMap<NodeId, Rect>,
     positioned_nodes: &mut Vec<NodeId>,
     caption_heights: &mut BTreeMap<NodeId, (f32, f32)>,
@@ -104,6 +105,7 @@ pub(super) fn layout_positioned(
         }
         parent = ancestor.parent;
     }
+    style.resolve_percentage_spacing(if cb_vertical { cb.height } else { cb.width }, (viewport.width, viewport.height));
     let length = |raw: &str, basis: f32| {
         if let Some(percent) = raw.strip_suffix('%') {
             Some(percent.parse::<f32>().ok()? * basis / 100.)
@@ -119,32 +121,11 @@ pub(super) fn layout_positioned(
     let inset = |key, basis| style.properties.get(key).and_then(|v| length(v, basis));
     let (left, right) = (inset("left", cb.width), inset("right", cb.width));
     let (top, bottom) = (inset("top", cb.height), inset("bottom", cb.height));
-    let shorthand = style
-        .properties
-        .get("margin")
-        .and_then(|v| crate::style::box_sides(v));
-    let margins = ["margin-top", "margin-right", "margin-bottom", "margin-left"];
-    let [mt, mr, mb, ml] = std::array::from_fn(|i| {
-        let raw = style
-            .properties
-            .get(margins[i])
-            .map(String::as_str)
-            .or_else(|| shorthand.map(|sides| sides[i]));
-        match raw {
-            Some(v) if v.eq_ignore_ascii_case("auto") => None,
-            Some(v) => Some(length(v, cb.width).unwrap_or(0.)),
-            None => Some(
-                [
-                    style.margin.top,
-                    style.margin.right,
-                    style.margin.bottom,
-                    style.margin.left,
-                ][i],
-            ),
-        }
-    });
-    let ew = style.border.horizontal() + style.padding.horizontal();
-    let eh = style.border.vertical() + style.padding.vertical();
+    let margin = style.layout_margin();
+    let margins = [margin.top, margin.right, margin.bottom, margin.left];
+    let [mt, mr, mb, ml] = std::array::from_fn(|i| (!style.auto_margins[i]).then_some(margins[i]));
+    let ew = style.border.horizontal() + style.layout_padding().horizontal();
+    let eh = style.border.vertical() + style.layout_padding().vertical();
     let replaced = matches!(
         node.tag_name.as_str(),
         "img" | "canvas" | "video" | "audio" | "iframe" | "input" | "object" | "embed" | "svg"
@@ -224,6 +205,7 @@ pub(super) fn layout_positioned(
         Some((width, height)),
         intrinsic,
         styles,
+        spacing_viewport,
         boxes,
         positioned_nodes,
         caption_heights,
@@ -237,9 +219,9 @@ pub(super) fn layout_positioned(
         let cb = boxes[&pid];
         let (edge, free) = if vertical {
             (
-                cb.y + p.border.top + p.padding.top + mt.unwrap_or(0.),
+                cb.y + p.border.top + p.layout_padding().top + mt.unwrap_or(0.),
                 cb.height
-                    - p.padding.vertical()
+                    - p.layout_padding().vertical()
                     - p.border.vertical()
                     - r.height
                     - mt.unwrap_or(0.)
@@ -247,9 +229,9 @@ pub(super) fn layout_positioned(
             )
         } else {
             (
-                cb.x + p.border.left + p.padding.left + ml.unwrap_or(0.),
+                cb.x + p.border.left + p.layout_padding().left + ml.unwrap_or(0.),
                 cb.width
-                    - p.padding.horizontal()
+                    - p.layout_padding().horizontal()
                     - p.border.horizontal()
                     - r.width
                     - ml.unwrap_or(0.)

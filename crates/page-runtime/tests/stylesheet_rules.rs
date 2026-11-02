@@ -203,3 +203,42 @@ fn box_shorthands_keep_side_priorities_order_and_geometry() {
         if (s.color !== 'blue' || s.width !== '') throw Error('reused stale declaration positions');
     "#,"box-shorthands.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn percentage_spacing_uses_the_laid_out_containing_block() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        r#"<style>
+          #container { position: relative; width: 200px; padding: 10px; }
+          #tile { width: 80px; margin-left: 10%; padding-top: calc(10% - 5px); }
+          #child { margin-left: inherit; }
+          #overlay { position: absolute; left: 0; padding-left: 10%; padding-right: 10%; width: 10px; }
+          #hidden { display: none; padding-left: 10%; }
+        </style><div id=container><div id=tile><div id=child></div><div id=overlay></div></div>
+        <div id=hidden></div></div>"#, "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const get = id => document.getElementById(id);
+        const tile = get('tile'), t = getComputedStyle(tile);
+        const check = (actual, expected) => { if (actual !== expected) throw Error(actual + ' != ' + expected); };
+        check(t.marginLeft, '20px');
+        check(t.paddingTop, '15px');
+        check(tile.getBoundingClientRect().height, 15);
+        check(getComputedStyle(get('child')).marginLeft, '8px');
+        check(get('overlay').getBoundingClientRect().width, 54);
+        check(getComputedStyle(get('hidden')).paddingLeft, '10%');
+        get('container').style.width = '300px';
+        check(t.marginLeft, '30px');
+        check(t.paddingTop, '25px');
+        check(get('overlay').getBoundingClientRect().width, 74);
+        get('container').style.display = 'grid';
+        get('container').style.gridTemplateColumns = '1fr 1fr';
+        get('container').style.columnGap = '20px';
+        check(t.marginLeft, '14px');
+        get('container').style.display = 'block';
+        get('container').style.writingMode = 'vertical-rl';
+        get('container').style.height = '100px';
+        check(t.marginLeft, '10px');
+        check(get('overlay').getBoundingClientRect().width, 34);
+    "#, "percentage-spacing.js", Duration::from_secs(2)).unwrap();
+}

@@ -215,7 +215,7 @@ pub(crate) fn resolve_rows(
                     margin_end: Some(0.0),
                 };
             };
-            let edges = cs.padding.horizontal() + cs.border.horizontal();
+            let edges = cs.layout_padding().horizontal() + cs.border.horizontal();
             let specified = cs
                 .width
                 .or_else(|| cs.width_pct.map(|pct| width * pct / 100.0))
@@ -253,8 +253,8 @@ pub(crate) fn resolve_rows(
                     .and_then(|v| v.parse().ok())
                     .unwrap_or(1.0),
                 border_padding: edges as f64,
-                margin_start: (!cs.auto_margins[3]).then_some(cs.margin.left as f64),
-                margin_end: (!cs.auto_margins[1]).then_some(cs.margin.right as f64),
+                margin_start: (!cs.auto_margins[3]).then_some(cs.layout_margin().left as f64),
+                margin_end: (!cs.auto_margins[1]).then_some(cs.layout_margin().right as f64),
             }
         })
         .collect();

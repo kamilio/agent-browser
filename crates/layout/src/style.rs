@@ -164,6 +164,15 @@ pub struct EdgeSizes {
 }
 
 impl EdgeSizes {
+    fn set(&mut self, side: usize, px: f32) {
+        match side {
+            0 => self.top = px,
+            1 => self.right = px,
+            2 => self.bottom = px,
+            _ => self.left = px,
+        }
+    }
+
     pub fn horizontal(&self) -> f32 {
         self.left + self.right
     }
@@ -171,6 +180,14 @@ impl EdgeSizes {
     pub fn vertical(&self) -> f32 {
         self.top + self.bottom
     }
+}
+
+// The cascade keeps percentages for inheritance. Layout fills the used edges once
+// it knows the containing block; intrinsic measurements run before that point.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct PercentageSpacing {
+    mask: u8,
+    used: std::sync::OnceLock<(EdgeSizes, EdgeSizes, u8)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -264,6 +281,51 @@ fn spacing_sides(prop: &str) -> Option<&'static [&'static str]> {
 }
 
 impl ComputedStyle {
+    pub(crate) fn has_percentage_spacing(&self) -> bool {
+        self.properties.percentage_spacing.is_some()
+    }
+
+    pub(crate) fn resolve_percentage_spacing(&self, basis: f32, viewport: (f32, f32)) {
+        let Some(percent) = &self.properties.percentage_spacing else { return };
+        percent.used.get_or_init(|| {
+            let (mut margin, mut padding) = (self.margin, self.padding);
+            let mut mask = percent.mask;
+            let mut resolved = 0;
+            while mask != 0 {
+                let i = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                let key = if i < 4 { MARGINS[i] } else { PADDINGS[i - 4] };
+                let value = self.properties.get(key).unwrap();
+                let px = if value.contains('(') {
+                    crate::evaluate_css_length_math(&index_key(value), basis, self.font_size, 16., viewport)
+                } else {
+                    crate::length_dimension(value, Some(basis), self.font_size, 16., viewport)
+                };
+                if let Some(px) = px {
+                    if i < 4 { margin.set(i, px); } else { padding.set(i - 4, px.max(0.)); }
+                    resolved |= 1 << i;
+                }
+            }
+            (margin, padding, resolved)
+        });
+    }
+
+    pub(crate) fn layout_margin(&self) -> EdgeSizes {
+        self.properties.percentage_spacing.as_ref().and_then(|p| p.used.get()).map_or(self.margin, |v| v.0)
+    }
+
+    pub(crate) fn layout_padding(&self) -> EdgeSizes {
+        self.properties.percentage_spacing.as_ref().and_then(|p| p.used.get()).map_or(self.padding, |v| v.1)
+    }
+
+    pub(crate) fn finish_spacing(&mut self) {
+        if let Some((margin, padding, mask)) = self.properties.percentage_spacing.take().and_then(|p| p.used.into_inner()) {
+            self.margin = margin;
+            self.padding = padding;
+            self.properties.used_spacing = mask;
+        }
+    }
+
     fn set_spacing_px(&mut self, slot: usize, px: f32, auto: bool) {
         let side = slot % 4;
         let (edges, px) = if slot < 4 {
@@ -272,9 +334,7 @@ impl ComputedStyle {
         } else {
             (&mut self.padding, px.max(0.))
         };
-        match side {
-            0 => edges.top = px, 1 => edges.right = px, 2 => edges.bottom = px, _ => edges.left = px,
-        }
+        edges.set(side, px);
     }
 
     pub(crate) fn outer_size(&self, size: f32, edges: f32) -> f32 {
@@ -470,7 +530,11 @@ impl ComputedStyle {
             if key == "text-decoration-color" {
                 return if val.eq_ignore_ascii_case("currentcolor") { self.color.clone() } else { normalize_color(val, Some(&self.color)) };
             }
-            return val.clone();
+            // Layout exposes used edges, but inheritance still needs the computed percentage.
+            if self.properties.used_spacing == 0 || !MARGINS.iter().chain(&PADDINGS).enumerate()
+                .any(|(i, &side)| self.properties.used_spacing & (1 << i) != 0 && side == key) {
+                return val.clone();
+            }
         }
         match key {
             "visibility" => match self.visibility {
@@ -1648,12 +1712,18 @@ fn cascade_declarations(
                     resolved = resolve_css_variables(val, style.properties.custom());
                     resolved.as_str()
                 } else { val };
-                let Some(parts) = crate::spacing_components(prop, val) else { return; };
-                let top = parts[0].as_str();
-                let right = parts.get(1).map_or(top, String::as_str);
-                let bottom = parts.get(2).map_or(top, String::as_str);
-                let left = parts.get(3).map_or(right, String::as_str);
-                for (side, part) in sides.iter().zip([top, right, bottom, left]) {
+                let parsed;
+                let values = if val.strip_suffix('%').and_then(crate::css_number)
+                    .is_some_and(|n| n >= 0. || prop.starts_with("margin")) {
+                    [val; 4]
+                } else {
+                    let Some(parts) = crate::spacing_components(prop, val) else { return; };
+                    parsed = parts;
+                    let top = parsed[0].as_str();
+                    let right = parsed.get(1).map_or(top, String::as_str);
+                    [top, right, parsed.get(2).map_or(top, String::as_str), parsed.get(3).map_or(right, String::as_str)]
+                };
+                for (side, part) in sides.iter().zip(values) {
                     let key = style.physical_property(side);
                     if !important && important_props.contains(key) { continue; }
                     if important { important_props.insert(key); }
@@ -1780,12 +1850,21 @@ fn cascade_declarations(
         let authored = style.properties.get(key).unwrap();
         let value = match authored.as_str() {
             "inherit" => {
-                inherited = parent_style.map_or_else(|| "0px".into(), |p| p.get_property_value(key));
+                inherited = parent_style.map_or_else(|| "0px".into(), |p| p.properties.get(key).cloned().unwrap_or_else(|| p.get_property_value(key)));
                 inherited.as_str()
             }
             "initial" | "unset" | "revert" | "revert-layer" => "0px",
             value => value,
         };
+        if value.contains('%') {
+            if authored != value {
+                let value = value.to_owned();
+                style.properties.insert(key.into(), value);
+            }
+            style.properties.percentage_spacing.get_or_insert_with(Default::default).mask |= 1 << slot;
+            style.set_spacing_px(slot, 0., false);
+            continue;
+        }
         let auto = margin && value == "auto";
         if let Some(px) = if auto { Some(0.) } else { parse_px_with_viewport(value, style.font_size, viewport_w, viewport_h) } {
             let px = if margin { px } else { px.max(0.) };

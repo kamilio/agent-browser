@@ -81,13 +81,16 @@ impl LayoutTree {
     }
 
     pub fn compute_document_on_screen(tree: &DocumentTree, root: NodeId, viewport_width: f32, viewport_height: f32, screen: crate::ScreenMetrics) -> Self {
-        let (styles, attribute_dependencies, stylesheet) =
+        let (mut styles, attribute_dependencies, stylesheet) =
             compute_layout_styles(tree, root, viewport_width, viewport_height, screen);
         let intrinsic = measure_intrinsic_widths(tree, root, &styles);
         let mut boxes = BTreeMap::new();
         let mut positioned_nodes = Vec::new();
         let mut caption_heights = BTreeMap::new();
 
+        let percentage_nodes: Vec<_> = styles.iter().filter(|(_, s)| s.has_percentage_spacing())
+            .map(|(&id, _)| id).collect();
+        let spacing_viewport = (!percentage_nodes.is_empty()).then_some((viewport_width, viewport_height));
         layout_node(
             tree,
             root,
@@ -97,6 +100,7 @@ impl LayoutTree {
             None,
             &intrinsic,
             &styles,
+            spacing_viewport,
             &mut boxes,
             &mut positioned_nodes,
             &mut caption_heights,
@@ -117,12 +121,16 @@ impl LayoutTree {
                 viewport,
                 &intrinsic,
                 &styles,
+                spacing_viewport,
                 &mut boxes,
                 &mut positioned_nodes,
                 &mut caption_heights,
             );
         }
 
+        for id in percentage_nodes {
+            styles.get_mut(&id).unwrap().finish_spacing();
+        }
         let untranslated_boxes = crate::translation::apply_translations(
             tree,
             root,
@@ -180,7 +188,7 @@ impl LayoutTree {
             tree, node, &node.tag_name.to_ascii_lowercase(), Some(parent), &self.stylesheet,
             self.viewport_width, self.viewport_height,
         );
-        if style.display != Display::Block || style.width_pct.is_some() || style.height_pct.is_some() {
+        if style.has_percentage_spacing() || style.display != Display::Block || style.width_pct.is_some() || style.height_pct.is_some() {
             return None;
         }
         let ew = style.padding.horizontal() + style.border.horizontal();
@@ -538,7 +546,7 @@ fn flex_cross_offset(
     line_height: f32,
     reverse: bool,
 ) -> f32 {
-    let free = line_height - height - child.map_or(0.0, |s| s.margin.vertical());
+    let free = line_height - height - child.map_or(0.0, |s| s.layout_margin().vertical());
     if let Some(s) = child {
         match (s.auto_margins[0], s.auto_margins[2]) {
             (true, true) => return free.max(0.0) / 2.0,
@@ -568,6 +576,14 @@ fn flex_cross_offset(
     }
 }
 
+fn resolve_child_spacing(styles: &BTreeMap<NodeId, ComputedStyle>, id: NodeId, basis: f32, viewport: (f32, f32)) {
+    if let Some(s) = styles.get(&id)
+        && s.has_percentage_spacing() && s.has_principal_box()
+        && !matches!(s.position, Position::Absolute | Position::Fixed) {
+        s.resolve_percentage_spacing(basis, viewport);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn layout_node(
     tree: &DocumentTree,
@@ -578,6 +594,7 @@ fn layout_node(
     assigned: Option<(f32, Option<f32>)>,
     intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
     styles: &BTreeMap<NodeId, ComputedStyle>,
+    spacing_viewport: Option<(f32, f32)>,
     boxes: &mut BTreeMap<NodeId, Rect>,
     positioned_nodes: &mut Vec<NodeId>,
     caption_heights: &mut BTreeMap<NodeId, (f32, f32)>,
@@ -589,6 +606,9 @@ fn layout_node(
     let resolved_width = assigned.map(|(w, _)| w);
     match &node.kind {
         NodeKind::Document | NodeKind::Fragment => {
+            if let Some(viewport) = spacing_viewport {
+                for &child in &node.children { resolve_child_spacing(styles, child, available_width, viewport); }
+            }
             let mut cursor_y = origin_y;
             let mut max_w: f32 = 0.0;
             for &child in &node.children {
@@ -601,6 +621,7 @@ fn layout_node(
                     None,
                     intrinsic,
                     styles,
+                    spacing_viewport,
                     boxes,
                     positioned_nodes,
                     caption_heights,
@@ -683,11 +704,13 @@ fn layout_node(
                 return anchor;
             }
 
+            let padding = style.layout_padding();
+            let margin = style.layout_margin();
             let intrinsic_text_len = direct_or_control_text_len(tree, node) as f32;
             let intrinsic_content_w = (intrinsic_text_len * 8.0).max(style.min_width);
 
-            let edges_w = style.padding.horizontal() + style.border.horizontal();
-            let edges_h = style.padding.vertical() + style.border.vertical();
+            let edges_w = padding.horizontal() + style.border.horizontal();
+            let edges_h = padding.vertical() + style.border.vertical();
             let min_w = style.outer_size(style.min_width, edges_w);
             let max_w = style.max_width.map(|w| style.outer_size(w, edges_w));
             let explicit_w = resolved_width
@@ -701,9 +724,9 @@ fn layout_node(
             let mut content_avail_w = explicit_w
                 .unwrap_or_else(|| match style.display {
                     Display::Inline | Display::InlineBlock | Display::TableCell => {
-                        intrinsic_content_w.max(style.padding.horizontal() + 16.0)
+                        intrinsic_content_w.max(padding.horizontal() + 16.0)
                     }
-                    _ => (available_width - style.margin.horizontal()).max(style.min_width),
+                    _ => (available_width - margin.horizontal()).max(style.min_width),
                 })
                 .max(min_w);
             if let Some(mw) = max_w.filter(|_| resolved_width.is_none()) {
@@ -745,16 +768,31 @@ fn layout_node(
             let box_x = match style.position {
                 Position::Absolute | Position::Fixed => origin_x,
                 Position::Relative => {
-                    origin_x + rtl_overflow_shift + style.margin.left + style.left.unwrap_or(0.0)
+                    origin_x + rtl_overflow_shift + margin.left + style.left.unwrap_or(0.0)
                 }
-                _ => origin_x + rtl_overflow_shift + style.margin.left,
+                _ => origin_x + rtl_overflow_shift + margin.left,
             };
             let box_y = match style.position {
                 Position::Absolute | Position::Fixed => origin_y,
-                Position::Relative => origin_y + style.margin.top + style.top.unwrap_or(0.0),
-                _ => origin_y + style.margin.top,
+                Position::Relative => origin_y + margin.top + style.top.unwrap_or(0.0),
+                _ => origin_y + margin.top,
             };
 
+            let inner_avail_w = (content_avail_w - edges_w).max(0.);
+            let cols = style.grid_columns.max(1);
+            let area_width = if style.display == Display::Grid {
+                ((inner_avail_w - style.column_gap * (cols - 1) as f32) / cols as f32).max(32.)
+            } else { inner_avail_w };
+            if let Some(viewport) = spacing_viewport {
+                let basis = if style.has_vertical_writing_mode() {
+                    assigned.and_then(|(_, h)| h)
+                        .or_else(|| style.height.map(|h| style.outer_size(h, edges_h)))
+                        .map(|h| (style.clamp_height(h, edges_h) - edges_h).max(0.))
+                } else { Some(area_width) };
+                if let Some(basis) = basis {
+                    for &child in &node.children { resolve_child_spacing(styles, child, basis, viewport); }
+                }
+            }
             let layout_captions =
                 |bottom: bool,
                  y: f32,
@@ -781,11 +819,12 @@ fn layout_node(
                             None,
                             intrinsic,
                             styles,
+                            spacing_viewport,
                             boxes,
                             positioned_nodes,
                             caption_heights,
                         );
-                        height += r.height + cs.margin.vertical();
+                        height += r.height + cs.layout_margin().vertical();
                     }
                     height
                 };
@@ -794,10 +833,8 @@ fn layout_node(
             } else {
                 0.0
             };
-            let inner_x = box_x + style.padding.left + style.border.left;
-            let inner_y = box_y + top_captions + style.padding.top + style.border.top;
-            let inner_avail_w =
-                (content_avail_w - style.padding.horizontal() - style.border.horizontal()).max(0.0);
+            let inner_x = box_x + padding.left + style.border.left;
+            let inner_y = box_y + top_captions + padding.top + style.border.top;
 
             let mut children_max_right = inner_x;
             let mut children_max_bottom = inner_y;
@@ -818,13 +855,14 @@ fn layout_node(
                             None,
                             intrinsic,
                             styles,
+                            spacing_viewport,
                             boxes,
                             positioned_nodes,
                             caption_heights,
                         );
                     }
                 }
-                let edges = style.padding.vertical() + style.border.vertical();
+                let edges = padding.vertical() + style.border.vertical();
                 let definite_cross = assigned.and_then(|(_, h)| h)
                     .or_else(|| style.height.map(|h| style.outer_size(h, edges)))
                     .map(|h| (style.clamp_height(h, edges) - edges).max(0.0));
@@ -837,14 +875,14 @@ fn layout_node(
                     let mut height: f32 = 0.0;
                     for (child, item) in items {
                         let cs = styles.get(child);
-                        let margin_left = cs.map_or(0.0, |s| s.margin.left);
+                        let margin_left = cs.map_or(0.0, |s| s.layout_margin().left);
                         let stretch = single_line_cross.and_then(|h| {
                             let cs = cs?;
                             (cs.height.is_none() && cs.height_pct.is_none()
                                 && cs.properties.get("height").is_none_or(|v| v == "auto")
                                 && !cs.auto_margins[0] && !cs.auto_margins[2]
                                 && matches!(flex_alignment(Some(cs), style), "stretch" | "normal"))
-                                .then(|| (h - cs.margin.vertical()).max(0.0))
+                                .then(|| (h - cs.layout_margin().vertical()).max(0.0))
                         });
                         let rect = layout_node(
                             tree,
@@ -855,12 +893,13 @@ fn layout_node(
                             Some((item.border_box_size as f32, stretch)),
                             intrinsic,
                             styles,
+                            spacing_viewport,
                             boxes,
                             positioned_nodes,
                             caption_heights,
                         );
                         children_max_right = children_max_right.max(rect.right());
-                        height = height.max(rect.height + cs.map_or(0.0, |s| s.margin.vertical()));
+                        height = height.max(rect.height + cs.map_or(0.0, |s| s.layout_margin().vertical()));
                     }
                     line_geometry.push((line_y, height));
                     line_y += height + style.row_gap;
@@ -944,6 +983,7 @@ fn layout_node(
                         None,
                         intrinsic,
                         styles,
+                        spacing_viewport,
                         boxes,
                         positioned_nodes,
                         caption_heights,
@@ -955,9 +995,7 @@ fn layout_node(
                     }
                 }
             } else if style.display == Display::Grid {
-                let cols = style.grid_columns.max(1);
-                let total_gap = style.column_gap * ((cols.saturating_sub(1)) as f32);
-                let col_w = ((inner_avail_w - total_gap) / (cols as f32)).max(32.0);
+                let col_w = area_width;
                 let cell_avail_w = if cols >= 3 { col_w.max(200.0) } else { col_w };
                 let mut col_idx = 0usize;
                 let mut row_y = inner_y;
@@ -986,6 +1024,7 @@ fn layout_node(
                         None,
                         intrinsic,
                         styles,
+                        spacing_viewport,
                         boxes,
                         positioned_nodes,
                         caption_heights,
@@ -1037,13 +1076,15 @@ fn layout_node(
                             None,
                             intrinsic,
                             styles,
+                            spacing_viewport,
                             boxes,
                             positioned_nodes,
                             caption_heights,
                         );
                         if r.width > 0.0 || r.height > 0.0 {
-                            let child_margin_bottom = styles.get(&child).map_or(0.0, |s| s.margin.bottom);
-                            let child_margin_right = styles.get(&child).map_or(0.0, |s| s.margin.right);
+                            let margin = styles.get(&child).map(|s| s.layout_margin()).unwrap_or_default();
+                            let child_margin_bottom = margin.bottom;
+                            let child_margin_right = margin.right;
                             if line_x > inner_x && (line_x - inner_x) + r.width > inner_avail_w {
                                 // Wrap to next line
                                 line_y += line_height.max(20.0);
@@ -1058,6 +1099,7 @@ fn layout_node(
                                     None,
                                     intrinsic,
                                     styles,
+                                    spacing_viewport,
                                     boxes,
                                     positioned_nodes,
                                     caption_heights,
@@ -1088,6 +1130,7 @@ fn layout_node(
                             None,
                             intrinsic,
                             styles,
+                            spacing_viewport,
                             boxes,
                             positioned_nodes,
                             caption_heights,
@@ -1096,14 +1139,18 @@ fn layout_node(
                             && (r.width > 0.0 || r.height > 0.0)
                         {
                             let child_margin_bottom =
-                                styles.get(&child).map_or(0.0, |s| s.margin.bottom);
+                                styles.get(&child).map_or(0.0, |s| s.layout_margin().bottom);
                             line_y = r.bottom() + child_margin_bottom + style.gap;
                             if !styles.get(&child).and_then(|s| s.properties.get("float"))
                                 .is_some_and(|v| matches!(v.as_str(), "left" | "right" | "inline-start" | "inline-end")) {
                                 static_block_y = line_y;
                             }
                             children_max_right = children_max_right.max(r.right());
-                            children_max_bottom = children_max_bottom.max(r.bottom());
+                            let bottom = if child_margin_bottom != 0. && (style.display == Display::Flex || style.properties.get("overflow")
+                                .is_some_and(|v| !matches!(v.as_str(), "visible" | "clip"))) {
+                                r.bottom() + child_margin_bottom
+                            } else { r.bottom() };
+                            children_max_bottom = children_max_bottom.max(bottom);
                         }
                     }
                 }
@@ -1121,7 +1168,7 @@ fn layout_node(
             );
             let total_h = assigned.and_then(|(_, h)| h)
                 .or_else(|| style.height.map(|h| style.outer_size(h, edges_h)))
-                .unwrap_or(content_h + style.padding.vertical() + style.border.vertical());
+                .unwrap_or(content_h + padding.vertical() + style.border.vertical());
             let total_h = style.clamp_height(total_h, edges_h);
 
             let content_w = (children_max_right - inner_x)
@@ -1130,11 +1177,11 @@ fn layout_node(
             let mut total_w = explicit_w
                 .unwrap_or_else(|| {
                     if intrinsic_media_w > 0.0 {
-                        intrinsic_media_w + style.padding.horizontal() + style.border.horizontal()
+                        intrinsic_media_w + padding.horizontal() + style.border.horizontal()
                     } else {
                         match style.display {
                             Display::Inline | Display::InlineBlock | Display::TableCell => {
-                                content_w + style.padding.horizontal() + style.border.horizontal()
+                                content_w + padding.horizontal() + style.border.horizontal()
                             }
                             _ => content_avail_w,
                         }
@@ -1161,7 +1208,7 @@ fn layout_node(
                             if let Some(hp) = cs.height_pct {
                                 cr.height = cs.outer_size(
                                     (total_h - edges_h).max(0.0) * (hp / 100.0),
-                                    cs.padding.vertical() + cs.border.vertical(),
+                                    cs.layout_padding().vertical() + cs.border.vertical(),
                                 );
                             }
                         }
@@ -1172,7 +1219,7 @@ fn layout_node(
             // If this is a flex column container with explicit height, distribute remaining height to flex-grow children
             if style.display == Display::Flex && style.flex_direction == FlexDirection::Column {
                 let used_h = (children_max_bottom - inner_y).max(0.0);
-                let avail_inner_h = (total_h - style.padding.vertical() - style.border.vertical()).max(0.0);
+                let avail_inner_h = (total_h - padding.vertical() - style.border.vertical()).max(0.0);
                 if avail_inner_h > used_h {
                     let extra_h = avail_inner_h - used_h;
                     let mut grew = false;
@@ -1202,21 +1249,21 @@ fn layout_node(
                                                 if let Some(gcr) = boxes.get_mut(&gc) {
                                                     gcr.height = gcs.outer_size(
                                                         (new_child_h
-                                                            - cs.padding.vertical()
+                                                            - cs.layout_padding().vertical()
                                                             - cs.border.vertical())
                                                         .max(0.0)
                                                             * (hp / 100.0),
-                                                        gcs.padding.vertical()
+                                                        gcs.layout_padding().vertical()
                                                             + gcs.border.vertical(),
                                                     );
                                                     if let Some(wp) = gcs.width_pct {
                                                         gcr.width = gcs.outer_size(
                                                             (new_child_w
-                                                                - cs.padding.horizontal()
+                                                                - cs.layout_padding().horizontal()
                                                                 - cs.border.horizontal())
                                                             .max(0.0)
                                                                 * (wp / 100.0),
-                                                            gcs.padding.horizontal()
+                                                            gcs.layout_padding().horizontal()
                                                                 + gcs.border.horizontal(),
                                                         );
                                                     }

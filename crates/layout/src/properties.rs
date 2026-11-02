@@ -6,6 +6,8 @@ use std::sync::Arc;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StyleProperties {
     ordinary: BTreeMap<String, String>,
+    pub(crate) percentage_spacing: Option<Box<crate::style::PercentageSpacing>>,
+    pub(crate) used_spacing: u8,
     custom: Arc<BTreeMap<String, String>>,
 }
 
@@ -68,6 +70,8 @@ impl StyleProperties {
         Self {
             ordinary,
             custom: parent.custom.clone(),
+            percentage_spacing: None,
+            used_spacing: 0,
         }
     }
 }
