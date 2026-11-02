@@ -3896,6 +3896,26 @@ fn resize_border_box_tracks_inline_edits_and_container_changes() {
 }
 
 #[test]
+fn length_lookup_survives_property_compaction_and_large_shapes() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const proto = {get length() { return this.value; }};
+        for (const count of [12, 253, 254, 310]) {
+            const object = Object.create(proto);
+            for (let i = 0; i < count; i++) object['p' + i] = i;
+            Object.defineProperty(object, 'length', {value: count, configurable: true});
+            for (let i = 0; i < count; i++) delete object['p' + i];
+            if (object.length !== count) throw Error('compacted property');
+            object.value = 3;
+            delete object.length;
+            if (object.length !== 3) throw Error('inherited getter');
+            Object.defineProperty(object, 'length', {get() { return this.value + 1; }});
+            if (object.length !== 4) throw Error('redefined getter');
+        }
+    "#).unwrap();
+}
+
+#[test]
 fn typed_array_length_observes_the_view_and_current_getter() {
     let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
     eval(&mut page, r#"

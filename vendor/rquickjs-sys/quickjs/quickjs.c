@@ -1149,6 +1149,7 @@ struct JSShape {
     /* true if the shape is inserted in the shape hash table. If not,
        JSShape.hash is not valid */
     uint8_t is_hashed;
+    uint8_t length_slot; /* one-based own property index; UINT8_MAX uses the hash table */
     uint32_t hash; /* current hash value */
     uint32_t prop_hash_mask;
     int prop_size; /* allocated properties */
@@ -5898,6 +5899,7 @@ static inline JSShape *js_new_shape_nohash(JSContext *ctx, JSObject *proto,
     sh->prop_size = prop_size;
     sh->prop_count = 0;
     sh->deleted_prop_count = 0;
+    sh->length_slot = 0;
     sh->is_hashed = false;
     return sh;
 }
@@ -6163,6 +6165,8 @@ static int compact_properties(JSContext *ctx, JSObject *p)
     for(i = 0; i < sh->prop_count; i++) {
         if (old_pr->atom != JS_ATOM_NULL) {
             pr->atom = old_pr->atom;
+            if (pr->atom == JS_ATOM_length)
+                sh->length_slot = (j + 1 < UINT8_MAX ? j + 1 : UINT8_MAX);
             pr->flags = old_pr->flags;
             h = hash_atom(old_pr->atom, new_hash_mask);
             pr->hash_next = prop_hash_end(sh)[-h - 1];
@@ -6223,6 +6227,8 @@ static int add_shape_property(JSContext *ctx, JSShape **psh,
     prop = get_shape_prop(sh);
     pr = &prop[sh->prop_count++];
     pr->atom = JS_DupAtom(ctx, atom);
+    if (atom == JS_ATOM_length)
+        sh->length_slot = (sh->prop_count < UINT8_MAX ? sh->prop_count : UINT8_MAX);
     pr->flags = prop_flags;
     /* add in hash table */
     hash_mask = sh->prop_hash_mask;
@@ -10799,6 +10805,8 @@ static int delete_property(JSContext *ctx, JSObject *p, JSAtom atom)
                 prop_hash_end(sh)[-h1 - 1] = pr->hash_next;
             }
             sh->deleted_prop_count++;
+            if (atom == JS_ATOM_length)
+                sh->length_slot = 0;
             /* free the entry */
             pr1 = &p->prop[h - 1];
             free_property(ctx->rt, pr1, pr->flags);
@@ -18783,7 +18791,14 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                 if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {
                     p = JS_VALUE_GET_OBJ(obj);
                     for(;;) {
-                        prs = find_own_property(&pr, p, atom);
+                        unsigned slot = p->shape->length_slot;
+                        prs = NULL;
+                        if (slot == UINT8_MAX) {
+                            prs = find_own_property(&pr, p, atom);
+                        } else if (slot) {
+                            prs = &get_shape_prop(p->shape)[slot - 1];
+                            pr = &p->prop[slot - 1];
+                        }
                         if (prs) {
                             /* found */
                             if (unlikely(prs->flags & JS_PROP_TMASK)) {
