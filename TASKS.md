@@ -643,6 +643,15 @@
   snapshotting and drawing 90 fresh 640×360 frames fell from 453 to 10 ms.
   Repeated on-page video draws held at 24 ms; mirrored offscreen draws fell 14→12 ms.
   Badges and panels held; 66 offline Zoom checks passed.
+  At `774812ec`, canvas export produces real PNG/JPEG snapshots. The 25 HTML
+  export pages rose from 17 to 25 passes; both OffscreenCanvas export pages
+  and all 20 geometry pages pass. All 132 runnable adjacent drawImage/compositing
+  pages still pass (three missing fixtures). The four wide-gamut export pages
+  still fail on linear color spaces. All 66 offline Zoom checks passed.
+  Across 20 paired runs, ordinary/mirrored draws, badges, panels and fresh
+  frame capture/draw held at 24/12/23/6/11 ms. Ten 640×360 export/decode
+  cycles rose from 3 to 4 ms for PNG and from 2 to 28 ms for JPEG versus the
+  old synthetic output. Pillow independently verified the pixels and density.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
