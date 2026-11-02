@@ -2634,6 +2634,10 @@ pub fn install_dom_bindings<'js>(
         )?,
     )?;
     host.set(
+        "spacingComponents",
+        Function::new(ctx.clone(), |name: String, value: String| agent_browser_layout::spacing_components(&name, &value))?,
+    )?;
+    host.set(
         "parseDeclarations",
         Function::new(ctx.clone(), |css: String| {
             agent_browser_layout::style::parse_declarations(&css)

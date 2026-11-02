@@ -249,18 +249,31 @@ const TEXT_DECORATION: [(&str, &str); 4] = [
     ("text-decoration-color", "currentcolor"),
 ];
 
+const MARGINS: [&str; 4] = ["margin-top", "margin-right", "margin-bottom", "margin-left"];
+const PADDINGS: [&str; 4] = ["padding-top", "padding-right", "padding-bottom", "padding-left"];
+fn spacing_sides(prop: &str) -> Option<&'static [&'static str]> {
+    Some(match prop {
+        "margin" => &MARGINS,
+        "padding" => &PADDINGS,
+        "margin-block" => &["margin-block-start", "margin-block-end"],
+        "margin-inline" => &["margin-inline-start", "margin-inline-end"],
+        "padding-block" => &["padding-block-start", "padding-block-end"],
+        "padding-inline" => &["padding-inline-start", "padding-inline-end"],
+        _ => return None,
+    })
+}
+
 impl ComputedStyle {
-    fn set_margin(&mut self, side: usize, value: &str) {
-        let auto = value.eq_ignore_ascii_case("auto");
-        if let Some(px) = if auto { Some(0.0) } else { parse_px(value, self.font_size) } {
+    fn set_spacing_px(&mut self, slot: usize, px: f32, auto: bool) {
+        let side = slot % 4;
+        let (edges, px) = if slot < 4 {
             self.auto_margins[side] = auto;
-            match side {
-                0 => self.margin.top = px,
-                1 => self.margin.right = px,
-                2 => self.margin.bottom = px,
-                3 => self.margin.left = px,
-                _ => unreachable!(),
-            }
+            (&mut self.margin, px)
+        } else {
+            (&mut self.padding, px.max(0.))
+        };
+        match side {
+            0 => edges.top = px, 1 => edges.right = px, 2 => edges.bottom = px, _ => edges.left = px,
         }
     }
 
@@ -377,7 +390,7 @@ impl ComputedStyle {
             matches!(mode.as_str(), "vertical-rl" | "vertical-lr" | "sideways-rl" | "sideways-lr"))
     }
 
-    fn physical_size_property<'a>(&self, name: &'a str) -> &'a str {
+    fn physical_property<'a>(&self, name: &'a str) -> &'a str {
         let (horizontal, vertical) = match name {
             "inline-size" => ("width", "height"),
             "block-size" => ("height", "width"),
@@ -385,6 +398,19 @@ impl ComputedStyle {
             "min-block-size" => ("min-height", "min-width"),
             "max-inline-size" => ("max-width", "max-height"),
             "max-block-size" => ("max-height", "max-width"),
+            "margin-inline-start" | "margin-inline-end" | "margin-block-start" | "margin-block-end"
+            | "padding-inline-start" | "padding-inline-end" | "padding-block-start" | "padding-block-end" => {
+                let mode = self.properties.get("writing-mode").map(String::as_str).unwrap_or("horizontal-tb");
+                let block = name.contains("-block-");
+                let rtl = self.properties.get("direction").is_some_and(|v| v == "rtl");
+                let start = if block {
+                    match mode { "vertical-rl" | "sideways-rl" => 1, "vertical-lr" | "sideways-lr" => 3, _ => 0 }
+                } else if mode == "horizontal-tb" {
+                    if rtl { 1 } else { 3 }
+                } else if rtl != (mode == "sideways-lr") { 2 } else { 0 };
+                let side = if name.ends_with("-end") { (start + 2) % 4 } else { start };
+                return if name.starts_with("margin-") { MARGINS[side] } else { PADDINGS[side] };
+            }
             _ => return name,
         };
         if self.has_vertical_writing_mode() { vertical } else { horizontal }
@@ -395,8 +421,8 @@ impl ComputedStyle {
         if trimmed.starts_with("--") {
             return self.properties.get(trimmed).cloned().unwrap_or_default();
         }
-        let key = trimmed.to_ascii_lowercase();
-        let key = self.physical_size_property(canonical_css_property(&key));
+        let key = index_key(trimmed);
+        let key = self.physical_property(canonical_css_property(&key));
         match key {
             "display" => return match self.display {
                 Display::Block => "block".to_owned(),
@@ -432,6 +458,13 @@ impl ComputedStyle {
             "color" => return self.color.clone(),
             "background-color" => return self.background_color.clone(),
             _ => {}
+        }
+        if let Some(sides) = spacing_sides(key) {
+            let mut values: Vec<_> = sides.iter().map(|name| self.get_property_value(name)).collect();
+            if values.len() == 4 && values[3] == values[1] { values.pop(); }
+            if values.len() == 3 && values[2] == values[0] { values.pop(); }
+            if values.len() == 2 && values[1] == values[0] { values.pop(); }
+            return values.join(" ");
         }
         if let Some(val) = self.properties.get(key) {
             if key == "text-decoration-color" {
@@ -563,6 +596,7 @@ pub(crate) struct StylesheetIndex {
     by_tag: BTreeMap<String, Vec<usize>>,
     universal: Vec<usize>,
     pseudos: BTreeMap<String, Vec<usize>>,
+    has_revert_layer: bool,
 }
 
 // Candidate keys can fold ASCII case: the full selector still enforces
@@ -641,11 +675,22 @@ impl StylesheetIndex {
                 .then_with(|| a.1.cmp(&b.1))
         });
 
+        if self.has_revert_layer {
+            let mut reverted = BTreeSet::new();
+            matched.reverse();
+            matched.retain(|(_, _, (name, value, _), layer)| {
+                let key = (layer.as_slice(), name.as_str());
+                if value.eq_ignore_ascii_case("revert-layer") { reverted.insert(key); }
+                !reverted.contains(&key)
+            });
+            matched.reverse();
+        }
         matched.into_iter().map(|entry| entry.2)
     }
 
     fn build(rules: Vec<CssRule>) -> Self {
         let mut index = Self {
+            has_revert_layer: rules.iter().any(|r| r.declarations.iter().any(|(_, v, _)| v.eq_ignore_ascii_case("revert-layer"))),
             rules,
             ..Self::default()
         };
@@ -1315,6 +1360,9 @@ pub(crate) fn compute_element_style(
     viewport_h: f32,
 ) -> ComputedStyle {
     let mut style = default_style_for_tag(tag, parent_style);
+    if let Some(dir) = node.get_attribute("dir").filter(|v| v.eq_ignore_ascii_case("rtl") || v.eq_ignore_ascii_case("ltr")) {
+        style.properties.insert("direction".into(), dir.to_ascii_lowercase());
+    }
 
     // Preserve the native controls' UA border boxes; author declarations below override them.
     if matches!(
@@ -1541,43 +1589,88 @@ fn cascade_declarations(
     let mut important_props = std::collections::BTreeSet::new();
     let mut modes = Vec::new();
     for (prop, value, important) in declarations() {
-        if prop == "writing-mode" {
-            modes.push((value, *important));
+        if matches!(prop.as_str(), "writing-mode" | "direction") {
+            modes.push((prop.as_str(), value, *important));
         } else if prop.starts_with("--") && (*important || !important_props.contains(prop.as_str())) {
             style.properties.insert(prop.clone(), value.clone());
             if *important { important_props.insert(prop.as_str()); }
         }
     }
-    for (raw, important) in modes {
-        if !important && important_props.contains("writing-mode") { continue; }
+    for (prop, raw, important) in modes {
+        if !important && important_props.contains(prop) { continue; }
         let substituted;
         let value = if raw.contains("var(") {
             substituted = resolve_css_variables(raw, style.properties.custom());
             substituted.as_str()
         } else { raw };
         let lower = value.trim().to_ascii_lowercase();
-        let inherited = || parent_style.and_then(|p| p.properties.get("writing-mode"))
-            .map_or("horizontal-tb", String::as_str);
+        let initial = if prop == "direction" { "ltr" } else { "horizontal-tb" };
+        let inherited = || parent_style.and_then(|p| p.properties.get(prop)).map_or(initial, String::as_str);
         let mode = match lower.as_str() {
-            "vertical-rl" | "vertical-lr" | "sideways-rl" | "sideways-lr" | "horizontal-tb" => lower.as_str(),
-            "initial" => "horizontal-tb",
+            "vertical-rl" | "vertical-lr" | "sideways-rl" | "sideways-lr" | "horizontal-tb" if prop == "writing-mode" => lower.as_str(),
+            "ltr" | "rtl" if prop == "direction" => lower.as_str(),
+            "initial" => initial,
             "inherit" | "unset" | "revert" => inherited(),
             _ if raw.contains("var(") => inherited(),
             _ => continue,
         };
-        style.properties.insert("writing-mode".into(), mode.to_owned());
-        if important { important_props.insert("writing-mode"); }
+        style.properties.insert(prop.into(), mode.to_owned());
+        if important { important_props.insert(prop); }
     }
 
     let mut background = None;
+    let mut spacing_mask = 0u8;
+    let mut spacing = |style: &mut ComputedStyle, key: &'static str, value: &str| {
+        let (base, names) = if key.starts_with("padding-") { (4, PADDINGS) } else { (0, MARGINS) };
+        let i = base + names.iter().position(|&s| s == key).unwrap();
+        if let Some(px) = value.strip_suffix("px").and_then(crate::css_number) {
+            if spacing_mask & (1 << i) != 0 { style.properties.remove_ordinary(key); }
+            spacing_mask &= !(1 << i);
+            style.set_spacing_px(i, px, false);
+            return;
+        }
+        spacing_mask |= 1 << i;
+        style.properties.insert(key.to_owned(), value.to_owned());
+    };
     let mut cascade = |style: &mut ComputedStyle, prop, val, important: bool| {
         let val: &str = val;
-        let prop = style.physical_size_property(canonical_css_property(prop));
-        if prop == "writing-mode" || prop.starts_with("--") {
+        let prop = style.physical_property(canonical_css_property(prop));
+        if matches!(prop, "writing-mode" | "direction") || prop.starts_with("--") {
             return;
         }
         if !important && important_props.contains(prop) {
             return;
+        }
+        if prop.starts_with("margin") || prop.starts_with("padding") {
+            if let Some(sides) = spacing_sides(prop) {
+                let resolved;
+                let val = if val.contains("var(") {
+                    resolved = resolve_css_variables(val, style.properties.custom());
+                    resolved.as_str()
+                } else { val };
+                let Some(parts) = crate::spacing_components(prop, val) else { return; };
+                let top = parts[0].as_str();
+                let right = parts.get(1).map_or(top, String::as_str);
+                let bottom = parts.get(2).map_or(top, String::as_str);
+                let left = parts.get(3).map_or(right, String::as_str);
+                for (side, part) in sides.iter().zip([top, right, bottom, left]) {
+                    let key = style.physical_property(side);
+                    if !important && important_props.contains(key) { continue; }
+                    if important { important_props.insert(key); }
+                    spacing(style, key, part);
+                }
+                return;
+            } else if let Some(&key) = MARGINS.iter().chain(PADDINGS.iter()).find(|&&name| name == prop) {
+                let resolved;
+                let val = if val.contains("var(") {
+                    resolved = resolve_css_variables(val, style.properties.custom());
+                    resolved.as_str()
+                } else { val };
+                let Some(parts) = crate::spacing_components(key, val) else { return; };
+                if important { important_props.insert(key); }
+                spacing(style, key, &parts[0]);
+                return;
+            }
         }
         if prop == "text-decoration" {
             let resolved;
@@ -1673,6 +1766,35 @@ fn cascade_declarations(
             {
                 style.opacity = 1.0;
             }
+        }
+    }
+
+    // Font-relative edges use the winning font size, even if it was declared later.
+    while spacing_mask != 0 {
+        let slot = spacing_mask.trailing_zeros() as usize;
+        spacing_mask &= spacing_mask - 1;
+        let side = slot % 4;
+        let margin = slot < 4;
+        let key = if margin { MARGINS[side] } else { PADDINGS[side] };
+        let inherited;
+        let authored = style.properties.get(key).unwrap();
+        let value = match authored.as_str() {
+            "inherit" => {
+                inherited = parent_style.map_or_else(|| "0px".into(), |p| p.get_property_value(key));
+                inherited.as_str()
+            }
+            "initial" | "unset" | "revert" | "revert-layer" => "0px",
+            value => value,
+        };
+        let auto = margin && value == "auto";
+        if let Some(px) = if auto { Some(0.) } else { parse_px_with_viewport(value, style.font_size, viewport_w, viewport_h) } {
+            let px = if margin { px } else { px.max(0.) };
+            if auto {
+                if authored != "auto" { style.properties.insert(key.into(), "auto".into()); }
+            } else {
+                style.properties.remove_ordinary(key);
+            }
+            style.set_spacing_px(slot, px, auto);
         }
     }
 
@@ -2091,87 +2213,6 @@ fn apply_declaration_with_viewport(
         "opacity" => {
             if let Ok(op) = val.trim().parse::<f32>() {
                 style.opacity = op.clamp(0.0, 1.0);
-            }
-        }
-        "margin" => {
-            if let Some(sides) = box_sides(val) {
-                for (side, (name, value)) in ["margin-top", "margin-right", "margin-bottom", "margin-left"].into_iter().zip(sides).enumerate() {
-                    style.set_margin(side, value);
-                    if style.properties.contains_key(name) {
-                        style.properties.insert(name.to_owned(), value.to_owned());
-                    }
-                }
-            }
-        }
-        "margin-top" | "margin-block-start" => style.set_margin(0, val),
-        "margin-right" | "margin-inline-end" => style.set_margin(1, val),
-        "margin-bottom" | "margin-block-end" => style.set_margin(2, val),
-        "margin-left" | "margin-inline-start" => style.set_margin(3, val),
-        "padding" => {
-            if let Some(edges) = parse_box_shorthand(val, style.font_size) {
-                style.padding = edges;
-            }
-        }
-        "padding-top" => {
-            if let Some(px) = parse_px(val, style.font_size) {
-                style.padding.top = px;
-            }
-        }
-        "padding-right" => {
-            if let Some(px) = parse_px(val, style.font_size) {
-                style.padding.right = px;
-            }
-        }
-        "padding-bottom" => {
-            if let Some(px) = parse_px(val, style.font_size) {
-                style.padding.bottom = px;
-            }
-        }
-        "padding-left" | "padding-inline-start" => {
-            if let Some(px) = parse_px(val, style.font_size) {
-                style.padding.left = px;
-            }
-        }
-        "padding-inline-end" => {
-            if let Some(px) = parse_px(val, style.font_size) {
-                style.padding.right = px;
-            }
-        }
-        "padding-block-start" => {
-            if let Some(px) = parse_px(val, style.font_size) {
-                style.padding.top = px;
-            }
-        }
-        "padding-block-end" => {
-            if let Some(px) = parse_px(val, style.font_size) {
-                style.padding.bottom = px;
-            }
-        }
-        "padding-block" => {
-            let nums: Vec<f32> = val
-                .split_whitespace()
-                .filter_map(|p| parse_px(p, style.font_size))
-                .collect();
-            if let Some(&first) = nums.first() {
-                style.padding.top = first;
-                style.padding.bottom = nums.get(1).copied().unwrap_or(first);
-            }
-        }
-        "padding-inline" => {
-            let nums: Vec<f32> = val
-                .split_whitespace()
-                .filter_map(|p| parse_px(p, style.font_size))
-                .collect();
-            if let Some(&first) = nums.first() {
-                style.padding.left = first;
-                style.padding.right = nums.get(1).copied().unwrap_or(first);
-            }
-        }
-        "margin-block" | "margin-inline" => {
-            if let Some([first, second, _, _]) = box_sides(val) {
-                let (start, end) = if prop == "margin-block" { (0, 2) } else { (3, 1) };
-                style.set_margin(start, first);
-                style.set_margin(end, second);
             }
         }
         "border-width" => {

@@ -1361,6 +1361,79 @@
         sizeGroups[prefix + 'inline-size'] = sizeGroups[prefix + 'block-size'] = -(i + 1);
     }
 
+    const spacingSides = Object.create(null), spacingOwner = Object.create(null);
+    for (const [i, group] of ['margin', 'padding'].entries()) {
+        for (const [suffix, sides] of [['', ['top', 'right', 'bottom', 'left']],
+                ['-inline', ['start', 'end']], ['-block', ['start', 'end']]]) {
+            const shorthand = group + suffix;
+            sizeGroups[shorthand] = (suffix ? -1 : 1) * (4 + i);
+            spacingSides[shorthand] = sides.map(side => shorthand + '-' + side);
+            for (const side of spacingSides[shorthand]) {
+                spacingOwner[side] = shorthand;
+                sizeGroups[side] = (suffix ? -1 : 1) * (4 + i);
+            }
+        }
+    }
+    const wideKeyword = /^(?:initial|inherit|unset|revert|revert-layer)$/i;
+    function compressSpacing(values) {
+        if (values.length === 4 && values[3] === values[1]) values.pop();
+        if (values.length === 3 && values[2] === values[0]) values.pop();
+        if (values.length === 2 && values[1] === values[0]) values.pop();
+        return values.join(' ');
+    }
+    const deferredSpacing = /(?:^|[^\w-])(?:var|env|attr|if|random-item)\(/i;
+    function spacingValue(map, name) {
+        if (map.has(name)) return spacingSides[name].some(side => map.has(side)) ? '' : map.get(name).value;
+        const entries = spacingSides[name].map(side => map.get(side));
+        if (entries.some(e => !e)) return '';
+        if (!entries.every(e => e.priority === entries[0].priority)) return '';
+        const values = entries.map(e => e.value);
+        if (values.some(v => wideKeyword.test(v)) && !values.every(v => v === values[0])) return '';
+        return values.some(v => deferredSpacing.test(v)) ? '' : compressSpacing(values);
+    }
+    function setDeclaration(map, name, value, priority, parsing) {
+        const prev = map.get(name);
+        if (parsing && !priority && prev?.priority) return false;
+        let moved = false;
+        if (prev && sizeGroups[name]) {
+            let after = false;
+            for (const other of map.keys()) {
+                if (other === name) after = true;
+                else if (after && (parsing || sizeGroups[other] === -sizeGroups[name])) {
+                    moved = map.delete(name);
+                    break;
+                }
+            }
+        }
+        if (!moved && prev?.value === value && prev.priority === priority) return false;
+        map.set(name, {value, priority});
+        return true;
+    }
+    function setSpacing(map, name, value, priority, parsing) {
+        const sides = spacingSides[name];
+        // The number of components is unknown until variables have been substituted.
+        const pending = deferredSpacing.test(value);
+        const parts = pending ? [value] : host.spacingComponents(name, value);
+        if (!parts) return false;
+        if (!sides) {
+            if (parsing && !priority && map.get(spacingOwner[name])?.priority) return false;
+            return setDeclaration(map, name, parts[0], priority, parsing);
+        }
+        let changed = false;
+        if (pending) {
+            for (const side of sides)
+                if (!parsing || priority || !map.get(side)?.priority) changed = map.delete(side) || changed;
+            return setDeclaration(map, name, value, priority, parsing) || changed;
+        }
+        if (parsing && !priority && map.get(name)?.priority) return false;
+        changed = map.delete(name);
+        const [top, right = top, bottom = top, left = right] = parts;
+        const values = [top, right, bottom, left];
+        for (let i = 0; i < sides.length; ++i)
+            changed = setDeclaration(map, sides[i], values[i], priority, parsing) || changed;
+        return changed;
+    }
+
     function styleAttributeName(prop) {
         if (prop === 'cssFloat') return 'float';
         return prop.startsWith('webkit') && prop[6] >= 'A' && prop[6] <= 'Z' ? '-' + prop : prop;
@@ -1504,30 +1577,62 @@
     };
 
     function createStyleDeclaration(element, parentRule = null) {
-        let cachedText, cachedMap, cachedNames;
+        let cachedText, cachedMap, cachedNames, packed, packedStart = 0, packedEnd = 0;
         const parseMap = raw => {
-            if (raw === cachedText) return cachedMap;
+            if (raw === cachedText && cachedMap) return cachedMap;
             const map = new Map();
             if (raw) {
                 for (const [name, value, important] of host.parseDeclarations(raw)) {
-                    if (!important && map.get(name)?.priority) continue;
-                    if (value || name.startsWith('--'))
-                        map.set(name, { value, priority: important ? 'important' : '' });
+                    const priority = important ? 'important' : '';
+                    if (spacingSides[name] || spacingOwner[name])
+                        setSpacing(map, name, value, priority, true);
+                    else if (value || name.startsWith('--'))
+                        setDeclaration(map, name, value, priority, true);
                 }
             }
+            if (raw !== cachedText) packed = undefined;
             cachedText = raw;
             cachedNames = undefined;
             return cachedMap = map;
         };
         const readMap = () => parseMap(element.getAttribute('style') || '');
-        const serialize = map => {
-            const parts = [];
-            for (const [k, { value, priority }] of map)
-                parts.push(`${k}: ${value}${priority ? ' !important' : ''};`);
-            return parts.join(' ');
+        const serialize = (map, track) => {
+            let text = '';
+            let emitted;
+            for (const [k, entry] of map) {
+                const name = spacingOwner[k];
+                if (name && emitted?.has(name)) continue;
+                let key = k, value = entry.value;
+                if (name && !map.has(name)) {
+                    const shorthand = spacingValue(map, name);
+                    if (shorthand) {
+                        // Do not move a side across a logical declaration that could override it.
+                        let started = false, conflict = false, left = spacingSides[name].length;
+                        for (const other of map.keys()) {
+                            if (spacingOwner[other] === name) {
+                                started = true;
+                                if (!--left) break;
+                            } else if (started && sizeGroups[other] === -sizeGroups[k]) {
+                                conflict = true;
+                                break;
+                            }
+                        }
+                        if (!conflict) {
+                            key = name; value = shorthand;
+                            (emitted ??= new Set()).add(name);
+                        }
+                    }
+                }
+                if (text) text += ' ';
+                const start = text.length;
+                text += `${key}: ${value}${entry.priority ? ' !important' : ''};`;
+                if (key === track) { packed = key; packedStart = start; packedEnd = text.length; }
+            }
+            return text;
         };
-        const writeMap = map => {
-            cachedText = serialize(map);
+        const writeMap = (map, track) => {
+            packed = undefined;
+            cachedText = serialize(map, track);
             cachedMap = map;
             cachedNames = undefined;
             element.setAttribute('style', cachedText);
@@ -1535,50 +1640,73 @@
         const base = {
             parentRule, names() {
                 const map = readMap();
-                return cachedNames ??= Array.from(map.keys());
+                if (!cachedNames) {
+                    const keys = new Set();
+                    for (const key of map.keys()) {
+                        if (spacingSides[key]) for (const side of spacingSides[key]) keys.add(side);
+                        else keys.add(key);
+                    }
+                    cachedNames = Array.from(keys);
+                }
+                return cachedNames;
             },
             get cssText() { return serialize(readMap()); },
             set cssText(v) { writeMap(parseMap(String(v ?? ''))); },
             getPropertyValue(prop) {
                 const map = readMap();
                 const entry = map.get(prop);
-                return entry ? entry.value : '';
+                return spacingSides[prop] ? spacingValue(map, prop) : entry?.value ?? '';
             },
             getPropertyPriority(prop) {
                 const map = readMap();
                 const entry = map.get(prop);
-                return entry ? entry.priority : '';
+                const sides = spacingSides[prop];
+                if (sides) return sides.every(k => (map.get(k) ?? entry)?.priority === 'important') ? 'important' : '';
+                return (entry ?? map.get(spacingOwner[prop]))?.priority ?? '';
             },
             setProperty(k, value, priority = '') {
                 const raw = String(value ?? '');
                 const v = raw.trim();
                 priority = String(priority ?? '').toLowerCase();
+                // Replacing the last edited shorthand does not change its position or neighboring declarations.
+                if (spacingSides[k] && v && (!priority || priority === 'important') && !deferredSpacing.test(v)) {
+                    const text = element.getAttribute('style') || '';
+                    if (!text || (packed === k && text === cachedText)) {
+                        const parts = host.spacingComponents(k, v);
+                        if (!parts) return;
+                        const decl = `${k}: ${compressSpacing(parts)}${priority ? ' !important' : ''};`;
+                        const start = text ? packedStart : 0;
+                        const next = text ? text.slice(0, start) + decl + text.slice(packedEnd) : decl;
+                        if (text !== next) {
+                            cachedText = next; packed = k; packedStart = start; packedEnd = start + decl.length;
+                            cachedMap = cachedNames = undefined;
+                            element.setAttribute('style', next);
+                        }
+                        return;
+                    }
+                }
                 const map = readMap();
+                if (v && !sizeGroups[k]) {
+                    const prev = map.get(k);
+                    if (prev?.value === v && prev.priority === priority) return;
+                }
                 if (!raw) {
-                    if (!map.delete(k)) return;
+                    let changed = map.delete(k);
+                    if (spacingSides[k]) for (const side of spacingSides[k]) changed = map.delete(side) || changed;
+                    if (!changed) return;
                 } else {
                     if ((!v && !k.startsWith('--')) || (priority && priority !== 'important')) return;
                     if (/[;:]/.test(k) || (/[;!]/.test(v) && !host.cssSupports(k, v))) return;
-                    if (sizeGroups[k] && map.has(k)) {
-                        let after = false;
-                        for (const name of map.keys()) {
-                            if (name === k) after = true;
-                            else if (after && sizeGroups[name] === -sizeGroups[k]) {
-                                map.delete(k);
-                                break;
-                            }
-                        }
-                    }
-                    const previous = map.get(k);
-                    if (previous?.value === v && previous.priority === priority) return;
-                    map.set(k, { value: v, priority });
+                    if (!(spacingSides[k] || spacingOwner[k] ? setSpacing : setDeclaration)(map, k, v, priority, false)) return;
                 }
-                writeMap(map);
+                writeMap(map, spacingSides[k] && k);
             },
             removeProperty(k) {
                 const map = readMap();
-                const prev = map.get(k)?.value || '';
-                if (map.delete(k)) writeMap(map);
+                const prev = this.getPropertyValue(k);
+                let changed = map.delete(k);
+                if (spacingSides[k]) for (const side of spacingSides[k]) changed = map.delete(side) || changed;
+                if (changed) writeMap(map);
                 return prev;
             },
         };

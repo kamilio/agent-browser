@@ -156,3 +156,50 @@ fn declaration_lists_and_pseudo_styles_track_live_cascade_changes() {
         if (plain.length || plain.width || before.length || before.color) throw Error('detached style');
     "#, "declaration-list.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn box_shorthands_keep_side_priorities_order_and_geometry() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<style>#tile {padding-left: 9px !important; padding: 2px 4px}</style><div id=tile></div>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    page.evaluate(r#"
+        const e = document.querySelector('#tile'), s = e.style, c = getComputedStyle(e);
+        if (c.padding !== '2px 4px 2px 9px') throw Error('sheet shorthand discarded side priority: ' + c.padding);
+        const rule = document.styleSheets[0].cssRules[0];
+        rule.style.removeProperty('padding-left');
+        if (c.paddingLeft !== '0px') throw Error('removed side still applied');
+        s.padding = '1px 2px 3px 4px';
+        if (s.length !== 4 || s[1] !== 'padding-right' || s.paddingBottom !== '3px')
+            throw Error('packed assignment did not expose four longhands');
+        s.setProperty('padding-left', '5px', 'important');
+        if (s.padding !== '' || s.cssText.includes('padding:')) throw Error('merged mixed priorities');
+        s.cssText = 'padding: 1em 2px; font-size: 12px; width: 50px; height: 20px;';
+        const rect = e.getBoundingClientRect();
+        if (c.paddingTop !== '12px' || rect.width !== 54 || rect.height !== 44)
+            throw Error('font-relative edges did not reach geometry: ' + [c.paddingTop, rect.width, rect.height]);
+        s.cssText = 'direction: rtl; writing-mode: vertical-rl; --m: 1px 3px; margin-inline: var(--m);';
+        if (s.marginInline !== 'var(--m)' || s.marginInlineStart !== '' ||
+            c.marginBottom !== '1px' || c.marginTop !== '3px') throw Error('variable or logical mapping');
+        s.margin = '7px'; s.marginInlineStart = '9px';
+        if (c.marginBottom !== '9px') throw Error('logical side failed to override physical side');
+        s.marginBottom = '7px';
+        if (c.marginBottom !== '7px' || Array.from(s).at(-1) !== 'margin-bottom') throw Error('side was not reordered');
+        s.padding = '10px 20px'; s.padding = '-1px';
+        if (s.padding !== '10px 20px') throw Error('invalid value replaced previous shorthand');
+        s.cssText = 'color: red; padding: 1px; width: 8px;';
+        s.padding = '2px'; s.padding = '3px';
+        if (s.cssText !== 'color: red; padding: 3px; width: 8px;' || s.paddingLeft !== '3px')
+            throw Error('repeated shorthand edit changed neighbors or left stale sides');
+        e.setAttribute('style', 'padding: 7px; color: blue;');
+        s.padding = '5px';
+        if (s.color !== 'blue' || s.width !== '') throw Error('reused stale declaration positions');
+    "#,"box-shorthands.js", Duration::from_secs(2)).unwrap();
+}

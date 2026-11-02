@@ -2336,6 +2336,8 @@ pub fn supports_css_value(prop: &str, value: &str) -> bool {
         return true;
     }
     match canonical {
+        name if name.starts_with("margin") || name.starts_with("padding") =>
+            spacing_components(name, val).is_some(),
         "display" => Display::parse(val).is_some(),
         "visibility" => Visibility::parse(val).is_some(),
         "flex-direction" => FlexDirection::parse(val).is_some(),
@@ -2395,7 +2397,11 @@ pub const CSS_LONGHANDS: &[&str] = &[
     "left",
     "line-height",
     "list-style-type",
+    "margin-block-end",
+    "margin-block-start",
     "margin-bottom",
+    "margin-inline-end",
+    "margin-inline-start",
     "margin-left",
     "margin-right",
     "margin-top",
@@ -2411,7 +2417,11 @@ pub const CSS_LONGHANDS: &[&str] = &[
     "overflow-wrap",
     "overflow-x",
     "overflow-y",
+    "padding-block-end",
+    "padding-block-start",
     "padding-bottom",
+    "padding-inline-end",
+    "padding-inline-start",
     "padding-left",
     "padding-right",
     "padding-top",
@@ -2445,9 +2455,13 @@ pub const CSS_SHORTHANDS: &[&str] = &[
     "gap",
     "list-style",
     "margin",
+    "margin-block",
+    "margin-inline",
     "outline",
     "overflow",
     "padding",
+    "padding-block",
+    "padding-inline",
     "text-decoration",
 ];
 
@@ -4200,6 +4214,96 @@ pub fn split_length_components(value: &str) -> Option<Vec<String>> {
         }
     }
     (!parts.is_empty()).then_some(parts)
+}
+
+/// Specified margin/padding components, before expanding a shorthand into its sides.
+pub fn spacing_components(name: &str, value: &str) -> Option<Vec<String>> {
+    // Syntax does not depend on the element's font, viewport or containing block.
+    fn dimension(token: &str) -> Option<f32> {
+        let n = token.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%');
+        let unit = &token[n.len()..];
+        let viewport_unit = unit.trim_start_matches(['s', 'l', 'd']);
+        (matches!(
+            unit,
+            "px" | "%"
+                | "em"
+                | "rem"
+                | "ex"
+                | "rex"
+                | "ch"
+                | "rch"
+                | "cap"
+                | "rcap"
+                | "ic"
+                | "ric"
+                | "lh"
+                | "rlh"
+                | "cm"
+                | "mm"
+                | "q"
+                | "in"
+                | "pt"
+                | "pc"
+                | "cqw"
+                | "cqh"
+                | "cqi"
+                | "cqb"
+                | "cqmin"
+                | "cqmax"
+        ) || unit.len() <= viewport_unit.len() + 1
+            && matches!(viewport_unit, "vw" | "vh" | "vi" | "vb" | "vmin" | "vmax"))
+        .then(|| css_number(n))?
+    }
+    let mut parts = split_length_components(value)?;
+    let limit = match name {
+        "margin" | "padding" => 4,
+        "margin-block" | "margin-inline" | "padding-block" | "padding-inline" => 2,
+        _ => 1,
+    };
+    if parts.len() > limit {
+        return None;
+    }
+    let single = parts.len() == 1;
+    let margin = name.starts_with("margin");
+    for part in &mut parts {
+        let lower = part.to_ascii_lowercase();
+        if lower.contains('(')
+            && ["var(", "env(", "attr(", "if(", "random-item("]
+                .iter()
+                .any(|f| {
+                    lower.match_indices(f).any(|(i, _)| {
+                        i == 0
+                            || !lower.as_bytes()[i - 1].is_ascii_alphanumeric()
+                                && !matches!(lower.as_bytes()[i - 1], b'-' | b'_')
+                    })
+                })
+        {
+            // The substituted tokens determine the type at computed-value time.
+            continue;
+        }
+        if matches!(
+            lower.as_str(),
+            "initial" | "inherit" | "unset" | "revert" | "revert-layer"
+        ) {
+            if !single {
+                return None;
+            }
+            *part = lower;
+        } else if margin && lower == "auto" {
+            *part = lower;
+        } else if is_css_length_math(&lower) {
+            evaluate_dimension_math(&lower, dimension)?;
+        } else if css_number(&lower) == Some(0.) {
+            *part = "0px".into();
+        } else {
+            let number = dimension(&lower)?;
+            if number < 0. && !margin {
+                return None;
+            }
+            *part = lower;
+        }
+    }
+    Some(parts)
 }
 
 /// Evaluates a CSS math expression (`calc(...)`, `min(...)`, `max(...)`, `clamp(...)`) to pixels (`src/css-math.ts`).

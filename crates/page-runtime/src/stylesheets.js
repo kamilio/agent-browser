@@ -112,7 +112,7 @@
     function serializeRule(rule, canonical) {
         const s = data.get(rule);
         const body = s.children ? s.children.map(r => serializeRule(r, canonical)).join('\n') :
-            canonical && s.type === 1 ? host.serializeDeclarationBlock(s.body) : s.body;
+            canonical && s.type === 1 ? host.serializeDeclarationBlock(rule.style.cssText) : s.body;
         if (s.type === 4) {
             if (!canonical) return '@media ' + s.condition + ' {' + body + '}';
             const rules = body ? '  ' + body.replaceAll('\n', '\n  ') + '\n' : '';
