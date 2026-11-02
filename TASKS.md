@@ -15,6 +15,16 @@
 
 ## Current status
 
+- Document streams and `Document.parseHTMLUnsafe` (local WPT branch through
+  `36ab4a78`): 11 upstream pages pass 165/168 reported assertions (119/155 before;
+  every previous pass held). The 98 neighboring document-write outcomes and the
+  pass counts on 41 registry/frame pages held. Synchronous main-parser writes,
+  sandboxed frames and invalid inline CSS still fail. In paired release runs,
+  650 empty frames took 26 ms on both builds and 2,000 ordinary writes took
+  13 ms versus 14 ms before. The earlier shallow-clone slowdown remains open.
+  All 67 offline media, two Zoom shell and 11 viewport checks passed. Live Zoom
+  remains unverified on this branch: reference Chrome could not start its sandbox.
+
 - Declarative shadow DOM (`37bddc80`, local WPT branch): 63 offline pages pass
   3,138/3,306 reported assertions (2,376/3,304 before; all prior passes held).
   The unchanged `gethtml.html` passes 6,908/6,908 with a 384 MiB test heap;
