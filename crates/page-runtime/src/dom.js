@@ -1830,7 +1830,7 @@
             };
         }
     };
-    const canvasPaints = new WeakSet();
+    const canvasPaints = new WeakSet(), canvasImageElements = new WeakMap();
     const PageContext2D = globalThis.CanvasRenderingContext2D = class CanvasRenderingContext2D {
         #space;
         constructor(token,space) {
@@ -3637,29 +3637,37 @@
                 createConicGradient() { const g={ addColorStop() {} }; canvasPaints.add(g); return g; },
                 createPattern() { const p={}; canvasPaints.add(p); return p; },
                 drawImage(imgSource, ...args) {
-                    if (!imgSource) return;
+                    if (args.length !== 2 && args.length !== 4 && args.length < 8)
+                        throw new TypeError('Expected 3, 5 or 9 drawImage arguments');
                     const frame = host.isVideoFrame(imgSource);
-                    if (frame ? !imgSource.format : imgSource instanceof ImageBitmap && !imgSource.width)
-                        throw new DOMException('Closed image source','InvalidStateError');
+                    const kind = frame ? 'frame' : canvasImageElements.get(imgSource) ?? host.bitmapSourceKind(imgSource);
+                    if (!kind) throw new TypeError('Expected a canvas image source');
+                    let finite = true;
+                    for (let i=0,n=Math.min(args.length,8);i<n;++i) {
+                        const v = args[i] = +args[i];
+                        if (!Number.isFinite(v)) finite = false;
+                    }
+                    if (!finite) return;
                     let srcPixels = null;
                     let srcW = 0;
                     let srcH = 0;
                     let srcUrl = '';
-                    const pixels = host.imagePixels(imgSource,space);
-                    if (pixels) {
-                        srcW = imgSource.width;
-                        srcH = imgSource.height;
-                    }
-                    if (srcW && srcH) {
-                        srcPixels = pixels;
-                    } else if (imgSource.tagName === 'VIDEO' && imgSource.srcObject && typeof imgSource.srcObject.getVideoTracks === 'function') {
+                    if (frame || kind === 'canvas' || kind === 'bitmap' || kind === 'offscreen') {
+                        if (kind === 'canvas') [srcW,srcH] = host.canvasSize(imgSource[ID]);
+                        else {
+                            srcW = imgSource.width;
+                            srcH = imgSource.height;
+                        }
+                        if (!srcW || !srcH) throw new DOMException('Empty or detached image source','InvalidStateError');
+                        srcPixels = host.imagePixels(imgSource,space);
+                    } else if (kind === 'video' && imgSource.srcObject && typeof imgSource.srcObject.getVideoTracks === 'function') {
                         const vt = imgSource.srcObject.getVideoTracks()[0];
                         if (vt && vt._sourceCanvas && vt._sourceCanvas._pixels) {
                             srcPixels = host.imagePixels(vt._sourceCanvas,space);
                             srcW = vt._sourceCanvas.width;
                             srcH = vt._sourceCanvas.height;
                         }
-                    } else if (typeof imgSource._ensureDecodedImage === 'function') {
+                    } else if (kind === 'img' || kind === 'video') {
                         const dec = imgSource._ensureDecodedImage();
                         if (dec) {
                             srcPixels = host.canvasPixelsIn(dec.pixels,dec.pixelWidth || dec.width,dec.pixelHeight || dec.height,'srgb',space);
@@ -3672,11 +3680,11 @@
                     let sx = 0, sy = 0, sw = srcW, sh = srcH;
                     let dx = 0, dy = 0, dw = frame ? imgSource.displayWidth : srcW, dh = frame ? imgSource.displayHeight : srcH;
                     if (args.length === 2) {
-                        [dx, dy] = args.map(Number);
+                        [dx, dy] = args;
                     } else if (args.length === 4) {
-                        [dx, dy, dw, dh] = args.map(Number);
+                        [dx, dy, dw, dh] = args;
                     } else if (args.length >= 8) {
-                        [sx, sy, sw, sh, dx, dy, dw, dh] = args.map(Number);
+                        [sx, sy, sw, sh, dx, dy, dw, dh] = args;
                         if (frame) {
                             const scaleX = srcW / imgSource.displayWidth, scaleY = srcH / imgSource.displayHeight;
                             sx *= scaleX; sw *= scaleX;
@@ -3684,7 +3692,7 @@
                         }
                     }
                     const bufW = srcW, bufH = srcH;
-                    const cw = canvas.width, ch = canvas.height;
+                    const [cw,ch] = host.canvasSize(canvas[ID]);
                     const buf = ensurePixels(cw,ch);
                     let bytes = new Uint8Array(srcPixels.buffer,srcPixels.byteOffset,srcPixels.byteLength);
                     const dest = new Uint8Array(buf.buffer,buf.byteOffset,buf.byteLength);
@@ -5946,6 +5954,8 @@
         }
         const obj = Object.create(proto);
         if (proto === HTMLBodyElement.prototype || proto === HTMLFrameSetElement.prototype) bodyHandlers.add(obj);
+        if (html && (local === 'canvas' || local === 'img' || local === 'video') ||
+            local === 'image' && ns === 'http://www.w3.org/2000/svg') canvasImageElements.set(obj,local);
         registerNode(obj, id);
         return obj;
     }

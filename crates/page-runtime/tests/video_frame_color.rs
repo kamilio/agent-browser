@@ -341,3 +341,29 @@ fn canvas_tile_writes_clip_rows_and_respect_the_image_data_view_offset() {
         }
     "#,"clipped-tile.js",Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn draw_image_converts_only_the_selected_overload_before_reading_source_pixels() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<canvas width='2' height='1'></canvas>", "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const dst = document.querySelector('canvas').getContext('2d');
+        const src = new OffscreenCanvas(1,1), paint = src.getContext('2d');
+        const unreachable = {valueOf() { throw Error('unexpected coordinate conversion'); }};
+        for (const fake of [Object.create(ImageBitmap.prototype), new Proxy(src, {}),
+                            {tagName:'CANVAS',_pixels:new Uint8Array(4)}]) {
+            try { dst.drawImage(fake, unreachable, 0); throw Error('accepted invalid source'); }
+            catch (e) { if (!(e instanceof TypeError)) throw e; }
+        }
+        dst.drawImage(document.createElementNS('http://www.w3.org/2000/svg','image'), 0, 0);
+        dst.drawImage(src, 0,0,1,1, {valueOf() {
+            paint.fillStyle='lime'; paint.fillRect(0,0,1,1); return 1;
+        }},0,1,1, unreachable);
+        if (String(dst.getImageData(1,0,1,1).data) !== '0,255,0,255') throw Error('stale pixels');
+        const frame = new VideoFrame(src, {timestamp:0});
+        try { dst.drawImage(frame, {valueOf(){ frame.close(); return 0; }}, 0); throw Error('accepted closed frame'); }
+        catch (e) { if (e.name !== 'InvalidStateError') throw e; }
+    "#, "draw-image-arguments.js", Duration::from_secs(2)).unwrap();
+}

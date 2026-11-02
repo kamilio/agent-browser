@@ -8094,6 +8094,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return new Promise((resolve) => this.#el.toBlob(resolve, options.type || 'image/png'));
         }
     };
+    host.bitmapSourceKind = source => source !== null && typeof source === 'object' &&
+        (isBitmap(source) ? 'bitmap' : isOffscreen(source) ? 'offscreen' : null);
     globalThis.__decodeImageBlobSync = function(blob) {
         if (!blob) return null;
         if (blob._pixels && blob._width > 0 && blob._height > 0) {
