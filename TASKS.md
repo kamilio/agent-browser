@@ -15,12 +15,16 @@
 
 ## Current status
 
-- Range fragments use the context document and registry before custom elements upgrade.
-  Fragment registry tests pass 12/12 (10 before); 76 of 78 neighboring pages reported
-  results, up from 3,334 to 3,336/3,484 with no lost pass. The 35 HTML Range
-  assertions and detached-XML crashtest held. In 21 paired release runs, 2,500
-  text/ordinary markup fragments fell from 6/7 to 4/6 ms; assigning scoped
-  registries increased nested fragments from 7 to 10 ms. Clone timings held.
+- Range and sibling markup (`e1b78528`, `8f574e55`): fragments use their context's
+  document and registry. Inserting or replacing a sibling inside a closed shadow
+  root keeps the markup private. Clean release builds gained 5 assertions without
+  losing any: 3,417/3,571 passed on 83 reporting pages. Two crashtests painted;
+  a server-dependent clone test was not run. In 21 paired runs, 800 adjacent
+  appends fell from 91 to 2 ms; 2,000 ordinary replacements held at 7 ms.
+  Scoped sibling edits rose from 3 to 6 ms and scoped Range fragments from
+  8 to 10 ms. One defined-element clone case rose from 15 to 16 ms. Keep off
+  main until performance and live Zoom are verified. All 67 offline media checks,
+  two Zoom fixtures and 11 viewport tests passed; two socket probes were excluded.
 
 - Shadow tree adoption: 36/36 registry adoption assertions pass (20 before).
   Creation and import reject foreign global registries; all five global-registry checks pass.
