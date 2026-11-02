@@ -5766,6 +5766,7 @@ pub fn install_dom_bindings<'js>(
     host.set("canvasCompositeModes", crate::canvas_composite::mode_names())?;
     host.set("canvasCompositeRect", Function::new(ctx.clone(), crate::canvas_composite::composite_rect)?)?;
     host.set("canvasStyle", Function::new(ctx.clone(), crate::canvas_pixels::style)?)?;
+    host.set("canvasFillRounded", Function::new(ctx.clone(), crate::canvas_pixels::fill_rounded)?)?;
     host.set("canvasBlendRect", Function::new(ctx.clone(), crate::canvas_pixels::blend_rect)?)?;
     host.set("canvasCopyRows", Function::new(ctx.clone(), crate::canvas_pixels::copy_rows)?)?;
     host.set("canvasDrawPixels", Function::new(ctx.clone(), crate::canvas_pixels::draw)?)?;

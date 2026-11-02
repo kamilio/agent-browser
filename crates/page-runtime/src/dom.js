@@ -1958,6 +1958,93 @@
             }
         }
     }
+    function roundedContour(x,y,w,h,radii,matrix) {
+        const W=Math.abs(w), H=Math.abs(h), sx=w<0 ? -1 : 1, sy=h<0 ? -1 : 1, p=[];
+        const deviceScale=matrix ? Math.hypot(matrix[0],matrix[1],matrix[2],matrix[3]) : 1;
+        for (let i=0;i<4;i++) {
+            const [rx,ry]=radii[(i+1)%4], cx=i<2 ? W-rx : rx, cy=i===0 || i===3 ? ry : H-ry;
+            const n=Math.min(1024,Math.max(1,Math.ceil(Math.sqrt(Math.max(rx,ry)*deviceScale)*2)));
+            for(let j=0;j<=n;j++) {
+                const t=(i-1+j/n)*Math.PI/2, X=x+sx*(cx+rx*Math.cos(t)), Y=y+sy*(cy+ry*Math.sin(t));
+                if (matrix) p.push(matrix[0]*X+matrix[2]*Y+matrix[4],matrix[1]*X+matrix[3]*Y+matrix[5]);
+                else p.push(X,Y);
+            }
+        }
+        p.closed=true; return p;
+    }
+    function containsPoint(paths,x,y,rule) {
+        let winding=0;
+        for (const p of paths) {
+            if (p.length<4) continue;
+            for (let i=0,j=p.length-2;i<p.length;j=i,i+=2) {
+                const ax=p[j], ay=p[j+1], bx=p[i], by=p[i+1];
+                const side=(bx-ax)*(y-ay)-(by-ay)*(x-ax);
+                if (side===0 && x>=Math.min(ax,bx) && x<=Math.max(ax,bx) &&
+                    y>=Math.min(ay,by) && y<=Math.max(ay,by)) return true;
+                if (ay<=y && by>y && side>0) winding++;
+                if (by<=y && ay>y && side<0) winding--;
+            }
+        }
+        return rule==='evenodd' ? (winding&1)!==0 : winding!==0;
+    }
+    // Expand the pen in its current coordinate system. The centerline is
+    // already in device coordinates, even if it was built under a different CTM.
+    function strokeContours(paths,matrix,width,cap,join,limit) {
+        const [a,b,c,d]=matrix ?? identityMatrix, det=a*d-b*c, half=width/2, result=[];
+        if (!det || !Number.isFinite(det)) return result;
+        const offset=(x,y,u,v)=>[x+a*u+c*v,y+b*u+d*v];
+        // One nonzero fill of consistently oriented polygons composites overlaps once.
+        const polygon=(...points)=>{
+            let area=0;
+            for(let i=1;i+1<points.length;i++) {
+                const [x,y]=points[0], [u,v]=points[i], [m,n]=points[i+1];
+                area+=(u-x)*(n-y)-(v-y)*(m-x);
+            }
+            if (area) result.push((area<0 ? points.reverse() : points).flat());
+        };
+        const arcFan=(x,y,start,sweep)=>{
+            const radius=half*(Math.hypot(a,b)+Math.hypot(c,d));
+            const n=Math.max(2,Math.min(2048,2*Math.ceil(Math.abs(sweep)*Math.sqrt(radius)/2)));
+            const p=[x,y];
+            for(let i=0;i<=n;i++) {
+                const fraction=det*sweep>0 ? i/n : 1-i/n, t=start+sweep*fraction;
+                p.push(...offset(x,y,half*Math.cos(t),half*Math.sin(t)));
+            }
+            result.push(p);
+        };
+        for(const p of paths) {
+            const segments=[];
+            for(let i=2;i<p.length+(p.closed ? 2 : 0);i+=2) {
+                const x=p[i-2], y=p[i-1], X=p[i%p.length], Y=p[(i+1)%p.length];
+                const dx=X-x, dy=Y-y, u=(d*dx-c*dy)/det, v=(a*dy-b*dx)/det, len=Math.hypot(u,v);
+                if (len && Number.isFinite(len)) segments.push([x,y,X,Y,u/len,v/len]);
+            }
+            for(let i=0;i<segments.length;i++) {
+                const [x,y,X,Y,u,v]=segments[i], nx=-half*v, ny=half*u;
+                const first=!p.closed && !i, last=!p.closed && i===segments.length-1;
+                const start=first && cap==='square' ? -half : 0, end=last && cap==='square' ? half : 0;
+                polygon(offset(x,y,start*u+nx,start*v+ny),offset(X,Y,end*u+nx,end*v+ny),
+                    offset(X,Y,end*u-nx,end*v-ny),offset(x,y,start*u-nx,start*v-ny));
+                if (last && cap==='round') arcFan(X,Y,Math.atan2(-u,v),Math.PI);
+                if (first) {if (cap==='round') arcFan(x,y,Math.atan2(u,-v),Math.PI);continue;}
+                const prev=segments[(i+segments.length-1)%segments.length], U=prev[4], V=prev[5];
+                const cross=U*v-V*u, dot=U*u+V*v;
+                if (!cross && dot>=0) continue;
+                if (join==='round') {
+                    const turn=cross<0 ? -1 : 1;
+                    arcFan(x,y,Math.atan2(-turn*U,turn*V),cross ? Math.atan2(cross,dot) : Math.PI);
+                    continue;
+                }
+                if (!cross) continue;
+                const h=cross>0 ? -half : half;
+                const left=offset(x,y,-V*h,U*h), right=offset(x,y,-v*h,u*h);
+                if (join==='miter' && 2 <= limit*limit*(1+dot) && 1+dot>0) {
+                    polygon([x,y],left,offset(x,y,-(V+v)*h/(1+dot),(U+u)*h/(1+dot)),right);
+                } else polygon([x,y],left,right);
+            }
+        }
+        return result;
+    }
     const canvasPaints = new WeakSet(), canvasImageElements = new WeakMap(), canvasResets = new WeakMap();
     const PageContext2D = globalThis.CanvasRenderingContext2D = class CanvasRenderingContext2D {
         #space;
@@ -3653,7 +3740,8 @@
             canvas._pixelColorSpace = space;
             const black = ['#000000',0xff000000,0xff000000];
             let fill = black, stroke = black, alpha = 1, operation = 0, clip = null, bitmapPaint = false;
-            let wordPixels, words, matrix=null, clipMask=null, paths=[], rectOnly=null, ellipseOnly=null;
+            let lineWidth=1, lineCap="butt", lineJoin="miter", miterLimit=10;
+            let wordPixels, words, matrix=null, clipMask=null, paths=[], rectOnly=null, ellipseOnly=null, roundOnly=null;
             const point=(x,y)=>matrix ? [matrix[0]*x+matrix[2]*y+matrix[4], matrix[1]*x+matrix[3]*y+matrix[5]] : [x,y];
             const setMatrix=(m)=>{
                 if (m.every(Number.isFinite)) matrix=m.every((x,i)=>Object.is(x,identityMatrix[i])) ? null : m;
@@ -3665,24 +3753,32 @@
             };
             // Preserve an isolated full ellipse analytically for row-span fills.
             // Materialize its contour only when another segment joins the path.
-            const flattenEllipse=()=>{
-                if (!ellipseOnly) return;
+            const ellipseContour=()=>{
                 const [cx,cy,rx,ry,start,sweep]=ellipseOnly, p=[];
                 const n=Math.max(4,Math.min(4096,Math.ceil(Math.abs(sweep)*Math.sqrt(Math.max(Math.abs(rx),Math.abs(ry))))));
                 for (let i=0;i<n;i++) {
                     const t=start+sweep*i/n;
                     p.push(cx+rx*Math.cos(t),cy+ry*Math.sin(t));
                 }
-                p.push(p[0],p[1]); paths.push(p); ellipseOnly=null;
+                p.push(p[0],p[1]); return p;
+            };
+            const currentContours=()=>roundOnly ? [roundedContour(...roundOnly,null)] :
+                ellipseOnly ? [ellipseContour()] : paths;
+            const materializePath=()=>{
+                if (ellipseOnly) { paths.push(ellipseContour()); ellipseOnly=null; }
+                if (roundOnly) {
+                    paths.push(roundedContour(...roundOnly,null),roundOnly.slice(0,2));
+                    roundOnly=null;
+                }
             };
             const appendPoint=(x,y,start)=>{
                 if (!Number.isFinite(x)||!Number.isFinite(y)) return;
-                flattenEllipse(); rectOnly=null;
+                materializePath(); rectOnly=null;
                 if (start || !paths.length) paths.push([]);
                 paths[paths.length-1].push(...point(x,y));
             };
             const addCurve=(control1,control2,end)=>{
-                flattenEllipse(); rectOnly=null;
+                materializePath(); rectOnly=null;
                 if (!paths.length) paths.push(control1.slice());
                 const p=paths[paths.length-1], x=p[p.length-2], y=p[p.length-1];
                 if (!control2) {
@@ -3744,8 +3840,9 @@
             };
             canvasResets.set(canvas,() => {
                 canvas._pixels=null; wordPixels=words=null;
+                lineWidth=1; lineCap='butt'; lineJoin='miter'; miterLimit=10;
                 fill=stroke=black; alpha=1; operation=0; clip=null; states.length=0;
-                matrix=clipMask=rectOnly=ellipseOnly=null; paths=[];
+                matrix=clipMask=rectOnly=ellipseOnly=roundOnly=null; paths=[];
                 if (bitmapPaint) {host.canvasBitmap(canvas[ID],0,0,new Uint8Array(0)); bitmapPaint=false;}
                 canvas.removeAttribute('data-canvas-ops');
             });
@@ -3812,12 +3909,74 @@
                     }
                 }
             };
+            const paintPath=(paths,ellipseOnly,rule,packed)=>{
+                if (!ellipseOnly && !paths.some(p=>p.length>=6)) return;
+                const [w,h]=host.canvasSize(canvas[ID]), buf=ensurePixels(w,h);
+                let left=w,top=h,right=0,bottom=0;
+                if (ellipseOnly) {
+                    const [cx,cy,rx,ry]=ellipseOnly;
+                    left=cx-Math.abs(rx); right=cx+Math.abs(rx);
+                    top=cy-Math.abs(ry); bottom=cy+Math.abs(ry);
+                } else for (const p of paths) for(let i=0;i<p.length;i+=2) {
+                    left=Math.min(left,p[i]);right=Math.max(right,p[i]);
+                    top=Math.min(top,p[i+1]);bottom=Math.max(bottom,p[i+1]);
+                }
+                left=Math.min(w,Math.max(0,Math.floor(left))); top=Math.min(h,Math.max(0,Math.floor(top)));
+                right=Math.max(0,Math.min(w,Math.ceil(right))); bottom=Math.max(0,Math.min(h,Math.ceil(bottom)));
+                if (!operation && !clipMask && alpha===1 && packed>>>24===255) {
+                    const [cl,ct,cr,cb]=clipBounds(w,h);
+                    if (wordPixels!==buf || words.byteLength!==buf.byteLength) {
+                        words=new Uint32Array(buf.buffer,buf.byteOffset,buf.byteLength/4); wordPixels=buf;
+                    }
+                    canvasPathSpans(paths,ellipseOnly,w,h,rule,(y,l,r)=>{
+                        if (y>=ct && y<cb && r>cl && l<cr)
+                            words.fill(packed,y*w+Math.max(cl,l),y*w+Math.min(cr,r));
+                    });
+                    bitmapPaint=true;publish(buf,w,h,[left,top,right,bottom]);
+                    return;
+                }
+                const sw=Math.max(1,right-left), sh=Math.max(1,bottom-top);
+                const source=new Uint8Array(sw*sh*4), rgba=new Uint32Array(source.buffer);
+                canvasPathSpans(paths,ellipseOnly,w,h,rule,(y,l,r)=>rgba.fill(packed,(y-top)*sw+l-left,(y-top)*sw+r-left));
+                const region=clipBounds(w,h); region.push(operation);
+                if (clipMask) region.push(identityMatrix,clipMask);
+                host.canvasDrawPixels(source,byteView(buf),[sw,sh,w,h],[0,0,sw,sh],[left,top,sw,sh],alpha,region);
+                bitmapPaint=true;publish(buf,w,h,operation ? null : [left,top,right,bottom]);
+            };
+            const addEllipse=(cx,cy,rx,ry,angle,start,end,ccw)=>{
+                cx=+cx; cy=+cy; rx=+rx; ry=+ry; angle=+angle; start=+start; end=+end;
+                if (![cx,cy,rx,ry,angle,start,end].every(Number.isFinite)) return;
+                if (rx<0 || ry<0) throw new DOMException('Negative radius','IndexSizeError');
+                const tau=2*Math.PI, raw=end-start;
+                let sweep=ccw ? -Math.min(-raw,tau) : Math.min(raw,tau);
+                if (ccw && sweep>0) sweep=sweep%tau-tau;
+                if (!ccw && sweep<0) sweep=tau+sweep%tau;
+                if (!ellipseOnly && !roundOnly && !paths.length && Math.abs(sweep)===tau && !angle && (!matrix || (!matrix[1]&&!matrix[2]))) {
+                    ellipseOnly=[...point(cx,cy),rx*(matrix?.[0]??1),ry*(matrix?.[3]??1),start,sweep];
+                    return;
+                }
+                const scale=matrix ? Math.hypot(matrix[0],matrix[1],matrix[2],matrix[3]) : 1;
+                const n=Math.max(1,Math.min(4096,Math.ceil(2*Math.abs(sweep)*Math.sqrt(Math.max(rx,ry)*scale))));
+                const cos=Math.cos(angle), sin=Math.sin(angle);
+                for (let i=0;i<=n;i++){
+                    // Smaller chords near the ends preserve the tangent of butt caps.
+                    const u=i/n, t=start+sweep*u*u*(3-2*u), x=rx*Math.cos(t), y=ry*Math.sin(t);
+                    appendPoint(cx+x*cos-y*sin,cy+x*sin+y*cos,false);
+                }
+            };
+            const outline=paths=>strokeContours(paths,matrix,lineWidth,lineCap,lineJoin,miterLimit);
             this._ctx2d = Object.assign(new PageContext2D(host,space),{
                 canvas,
                 font: '10px sans-serif',
                 fillRect(x,y,w,h) { paintRect(x,y,w,h,false); },
                 clearRect(x,y,w,h) { paintRect(x,y,w,h,true); },
-                strokeRect() {},
+                strokeRect(x,y,w,h) {
+                    if (arguments.length<4) throw new TypeError('Expected four coordinates');
+                    x=+x;y=+y;w=+w;h=+h;
+                    if (![x,y,w,h].every(Number.isFinite) || (!w && !h)) return;
+                    const p=[...point(x,y),...point(x+w,y),...point(x+w,y+h),...point(x,y+h)];
+                    p.closed=true; paintPath(outline([p]),null,'nonzero',stroke[1]);
+                },
                 fillText() {},
                 strokeText() {},
                 measureText(text) {
@@ -3827,39 +3986,80 @@
                         actualBoundingBoxDescent: 2,
                     };
                 },
-                beginPath() { paths=[]; rectOnly=ellipseOnly=null; },
+                beginPath() { paths=[]; rectOnly=ellipseOnly=roundOnly=null; },
                 moveTo(x,y) { appendPoint(+x,+y,true); },
                 lineTo(x,y) { appendPoint(+x,+y,false); },
-                arc(cx,cy,r,start,end,ccw) { this.ellipse(cx,cy,r,r,0,start,end,ccw); },
-                arcTo() {},
+                arc(cx,cy,r,start,end,ccw) {
+                    if (arguments.length<5) throw new TypeError('Expected arc geometry');
+                    cx=+cx;cy=+cy;r=+r;
+                    addEllipse(cx,cy,r,r,0,start,end,ccw);
+                },
+                arcTo(x1,y1,x2,y2,r) {
+                    if (arguments.length<5) throw new TypeError('Expected two points and a radius');
+                    x1=+x1;y1=+y1;x2=+x2;y2=+y2;r=+r;
+                    if (![x1,y1,x2,y2,r].every(Number.isFinite)) return;
+                    if (r<0) throw new DOMException('Negative radius','IndexSizeError');
+                    materializePath();
+                    if (!paths.length) {appendPoint(x1,y1,true);return;}
+                    const p=paths[paths.length-1], [X,Y]=point(x1,y1);
+                    const dx=p[p.length-2]-X, dy=p[p.length-1]-Y;
+                    const [a,b,c,d]=matrix ?? identityMatrix, det=a*d-b*c;
+                    if (!det) {appendPoint(x1,y1,false);return;}
+                    let u=(d*dx-c*dy)/det, v=(a*dy-b*dx)/det, U=x2-x1, V=y2-y1;
+                    const len=Math.hypot(u,v), next=Math.hypot(U,V);
+                    if (!r || !len || !next || u*V===v*U) {appendPoint(x1,y1,false);return;}
+                    u/=len;v/=len;U/=next;V/=next;
+                    const cross=u*V-v*U, dot=u*U+v*V;
+                    // Tangency distances are in the current pen coordinates.
+                    const dist=dot<0 ? r*Math.abs(cross)/(1-dot) : r*(1+dot)/Math.abs(cross);
+                    const sign=Math.sign(cross), cx=x1+u*dist-sign*r*v, cy=y1+v*dist+sign*r*u;
+                    addEllipse(cx,cy,r,r,0,Math.atan2(-sign*u,sign*v),Math.atan2(sign*U,-sign*V),cross>0);
+                },
                 ellipse(cx,cy,rx,ry,angle,start,end,ccw=false) {
-                    cx=+cx; cy=+cy; rx=+rx; ry=+ry; angle=+angle; start=+start; end=+end;
-                    if (![cx,cy,rx,ry,angle,start,end].every(Number.isFinite)) return;
-                    if (rx<0 || ry<0) throw new DOMException('Negative radius','IndexSizeError');
-                    const tau=2*Math.PI, raw=end-start;
-                    let sweep=ccw ? -Math.min(-raw,tau) : Math.min(raw,tau);
-                    if (ccw && sweep>0) sweep=sweep%tau-tau;
-                    if (!ccw && sweep<0) sweep=tau+sweep%tau;
-                    if (!ellipseOnly && !paths.length && Math.abs(sweep)===tau && !angle && (!matrix || (!matrix[1]&&!matrix[2]))) {
-                        ellipseOnly=[...point(cx,cy),rx*(matrix?.[0]??1),ry*(matrix?.[3]??1),start,sweep];
-                        return;
-                    }
-                    const n=Math.max(1,Math.min(4096,Math.ceil(Math.abs(sweep)*Math.sqrt(Math.max(rx,ry)))));
-                    const cos=Math.cos(angle), sin=Math.sin(angle);
-                    for (let i=0;i<=n;i++){
-                        const t=start+sweep*i/n, x=rx*Math.cos(t), y=ry*Math.sin(t);
-                        appendPoint(cx+x*cos-y*sin,cy+x*sin+y*cos,false);
-                    }
+                    if (arguments.length<7) throw new TypeError('Expected ellipse geometry');
+                    addEllipse(cx,cy,rx,ry,angle,start,end,ccw);
                 },
                 rect(x,y,w,h) {
                     x=+x;y=+y;w=+w;h=+h;
                     if (![x,y,w,h].every(Number.isFinite)) return;
-                    flattenEllipse();
+                    materializePath();
                     const p=point(x,y), q=point(x+w,y+h);
                     rectOnly=!paths.length && (!matrix || (!matrix[1]&&!matrix[2])) ? [Math.min(p[0],q[0]),Math.min(p[1],q[1]),Math.max(p[0],q[0]),Math.max(p[1],q[1])] : null;
-                    paths.push([...p,...point(x+w,y),...q,...point(x,y+h)],p);
+                    const contour=[...p,...point(x+w,y),...q,...point(x,y+h)];
+                    contour.closed=true; paths.push(contour,p);
                 },
-                roundRect(x,y,w,h) { this.rect(x,y,w,h); },
+                roundRect(x,y,w,h,radii=0) {
+                    if (arguments.length<4) throw new TypeError('Expected four coordinates');
+                    x=+x;y=+y;w=+w;h=+h;
+                    const radius=v=>{
+                        if (v===null || v===undefined || typeof v==='object' || typeof v==='function') {
+                            const X=v?.x, Y=v?.y;
+                            return [X===undefined ? 0 : +X,Y===undefined ? 0 : +Y];
+                        }
+                        const n=+v; return [n,n];
+                    };
+                    const corners=radii!=null && typeof radii==='object' && typeof radii[Symbol.iterator]==='function' ?
+                        Array.from(radii,radius) : [radius(radii)];
+                    if (![x,y,w,h].every(Number.isFinite)) return;
+                    if (!corners.length || corners.length>4) throw new RangeError('Expected one to four radii');
+                    for (const pair of corners) {
+                        if (!pair.every(Number.isFinite)) return;
+                        if (pair[0]<0 || pair[1]<0) throw new RangeError('Negative corner radius');
+                    }
+                    const [tl,tr=tl,br=tl,bl=tr]=corners, W=Math.abs(w), H=Math.abs(h);
+                    const maxW=Math.max(tl[0]+tr[0],bl[0]+br[0]), maxH=Math.max(tl[1]+bl[1],tr[1]+br[1]);
+                    if (!maxW && !maxH) {this.rect(x,y,w,h);return;}
+                    const scale=Math.min(1,maxW ? W/maxW : 1,maxH ? H/maxH : 1);
+                    materializePath(); rectOnly=null;
+                    const rs=[tl,tr,br,bl].map(([rx,ry])=>[rx*scale,ry*scale]);
+                    if (!paths.length && (!matrix || (!matrix[1]&&!matrix[2]))) {
+                        const [X,Y]=point(x,y), a=matrix?.[0]??1, d=matrix?.[3]??1;
+                        roundOnly=[X,Y,a*w,d*h,rs.map(([u,v])=>[Math.abs(a)*u,Math.abs(d)*v])];
+                    } else {
+                        const p=roundedContour(x,y,w,h,rs,matrix);
+                        paths.push(p,point(x,y));
+                    }
+                },
                 quadraticCurveTo(cx,cy,x,y) {
                     if (arguments.length<4) throw new TypeError('Expected four coordinates');
                     cx=+cx; cy=+cy; x=+x; y=+y;
@@ -3883,28 +4083,33 @@
                         const [cx,cy,rx,ry]=ellipseOnly;
                         return ((x-cx)/rx)**2+((y-cy)/ry)**2<=1;
                     }
-                    let winding=0;
-                    for (const p of paths) {
-                        if (p.length<4) continue;
-                        for (let i=0,j=p.length-2;i<p.length;j=i,i+=2) {
-                            const ax=p[j], ay=p[j+1], bx=p[i], by=p[i+1];
-                            const side=(bx-ax)*(y-ay)-(by-ay)*(x-ax);
-                            if (side===0 && x>=Math.min(ax,bx) && x<=Math.max(ax,bx) &&
-                                y>=Math.min(ay,by) && y<=Math.max(ay,by)) return true;
-                            if (ay<=y && by>y && side>0) winding++;
-                            if (by<=y && ay>y && side<0) winding--;
-                        }
-                    }
-                    return rule==='evenodd' ? (winding&1)!==0 : winding!==0;
+                    return containsPoint(currentContours(),x,y,rule);
                 },
                 closePath() {
-                    flattenEllipse();
+                    if (roundOnly) return; // roundRect starts a new one-point subpath.
+                    materializePath();
                     const p=paths[paths.length-1];
-                    if (p?.length>2) paths.push(p.slice(0,2));
+                    if (p?.length>2) { p.closed=true; paths.push(p.slice(0,2)); }
                 },
-                stroke() {},
+                stroke() {
+                    paintPath(outline(currentContours()),null,'nonzero',stroke[1]);
+                },
+                isPointInStroke(x,y) {
+                    if (arguments.length<2) throw new TypeError('Expected two coordinates');
+                    x=+x;y=+y;
+                    return Number.isFinite(x) && Number.isFinite(y) &&
+                        containsPoint(outline(currentContours()),x,y,'nonzero');
+                },
                 fill(rule='nonzero') {
                     if (rule!=='nonzero' && rule!=='evenodd') throw new TypeError('Invalid fill rule');
+                    if (roundOnly && !operation && !clipMask) {
+                        const [w,h]=host.canvasSize(canvas[ID]), buf=ensurePixels(w,h);
+                        const [x,y,rw,rh,rs]=roundOnly, a=Math.round((fill[1]>>>24)*alpha);
+                        const dirty=host.canvasFillRounded(byteView(buf),w,[x,y,rw,rh],rs.flat(),clipBounds(w,h),
+                            ((fill[1]&0xffffff)|(a<<24))>>>0);
+                        if (dirty) {bitmapPaint=true;publish(buf,w,h,dirty);}
+                        return;
+                    }
                     if (rectOnly) {
                         let [l,t,r,b]=rectOnly;
                         if (!Number.isFinite(r-l) || !Number.isFinite(b-t)) {
@@ -3914,58 +4119,27 @@
                         }
                         paintRect(l,t,r-l,b-t,false,null);return;
                     }
-                    if (!ellipseOnly && !paths.some(p=>p.length>=6)) return;
-                    const [w,h]=host.canvasSize(canvas[ID]), buf=ensurePixels(w,h);
-                    let left=w,top=h,right=0,bottom=0;
-                    if (ellipseOnly) {
-                        const [cx,cy,rx,ry]=ellipseOnly;
-                        left=cx-Math.abs(rx); right=cx+Math.abs(rx);
-                        top=cy-Math.abs(ry); bottom=cy+Math.abs(ry);
-                    } else for (const p of paths) for(let i=0;i<p.length;i+=2) {
-                        left=Math.min(left,p[i]);right=Math.max(right,p[i]);
-                        top=Math.min(top,p[i+1]);bottom=Math.max(bottom,p[i+1]);
-                    }
-                    left=Math.min(w,Math.max(0,Math.floor(left))); top=Math.min(h,Math.max(0,Math.floor(top)));
-                    right=Math.max(0,Math.min(w,Math.ceil(right))); bottom=Math.max(0,Math.min(h,Math.ceil(bottom)));
-                    if (!operation && !clipMask && alpha===1 && fill[1]>>>24===255) {
-                        const [cl,ct,cr,cb]=clipBounds(w,h);
-                        if (wordPixels!==buf || words.byteLength!==buf.byteLength) {
-                            words=new Uint32Array(buf.buffer,buf.byteOffset,buf.byteLength/4); wordPixels=buf;
-                        }
-                        canvasPathSpans(paths,ellipseOnly,w,h,rule,(y,l,r)=>{
-                            if (y>=ct && y<cb && r>cl && l<cr)
-                                words.fill(fill[1],y*w+Math.max(cl,l),y*w+Math.min(cr,r));
-                        });
-                        bitmapPaint=true;publish(buf,w,h,[left,top,right,bottom]);
-                        return;
-                    }
-                    const sw=Math.max(1,right-left), sh=Math.max(1,bottom-top);
-                    const source=new Uint8Array(sw*sh*4), rgba=new Uint32Array(source.buffer);
-                    canvasPathSpans(paths,ellipseOnly,w,h,rule,(y,l,r)=>rgba.fill(fill[1],(y-top)*sw+l-left,(y-top)*sw+r-left));
-                    const region=clipBounds(w,h); region.push(operation);
-                    if (clipMask) region.push(identityMatrix,clipMask);
-                    host.canvasDrawPixels(source,byteView(buf),[sw,sh,w,h],[0,0,sw,sh],[left,top,sw,sh],alpha,region);
-                    bitmapPaint=true;publish(buf,w,h,operation ? null : [left,top,right,bottom]);
+                    paintPath(roundOnly ? currentContours() : paths,ellipseOnly,rule,fill[1]);
                 },
                 clip(rule='nonzero') {
                     if (rule!=='nonzero' && rule!=='evenodd') throw new TypeError('Invalid fill rule');
                     const [w,h]=host.canvasSize(canvas[ID]);
-                    if (rectOnly || (!paths.length && !ellipseOnly)) {
+                    if (rectOnly || (!paths.length && !ellipseOnly && !roundOnly)) {
                         const [left,top,right,bottom]=rectOnly ?? [0,0,0,0];
                         const [l,t,r,b]=clipBounds(w,h);
                         clip=[Math.max(l,Math.floor(left)),Math.max(t,Math.floor(top)),
                               Math.min(r,Math.ceil(right)),Math.min(b,Math.ceil(bottom))];
                     } else {
                         const next=new Uint8Array(w*h);
-                        canvasPathSpans(paths,ellipseOnly,w,h,rule,(y,l,r)=>{
+                        canvasPathSpans(roundOnly ? currentContours() : paths,ellipseOnly,w,h,rule,(y,l,r)=>{
                             if (clipMask) next.set(clipMask.subarray(y*w+l,y*w+r),y*w+l);
                             else next.fill(1,y*w+l,y*w+r);
                         });
                         clipMask=next;
                     }
                 },
-                save() { states.push([fill,stroke,alpha,operation,clip,clipMask,matrix]); },
-                restore() { if (states.length) [fill,stroke,alpha,operation,clip,clipMask,matrix]=states.pop(); },
+                save() { states.push([fill,stroke,alpha,operation,clip,clipMask,matrix,lineWidth,lineCap,lineJoin,miterLimit]); },
+                restore() { if (states.length) [fill,stroke,alpha,operation,clip,clipMask,matrix,lineWidth,lineCap,lineJoin,miterLimit]=states.pop(); },
                 scale(x,y) { if (arguments.length<2) throw new TypeError('Expected two factors'); multiply(+x,0,0,+y,0,0); },
                 rotate(angle) {
                     if (!arguments.length) throw new TypeError('Expected an angle');
@@ -4134,6 +4308,10 @@
             });
             Object.defineProperties(this._ctx2d,{
                 fillStyle: {get:()=>fill[0],set:v=>{fill=parseStyle(v,fill);}},
+                lineWidth: {get:()=>lineWidth,set:v=>{v=+v;if (Number.isFinite(v)&&v>0) lineWidth=v;}},
+                miterLimit: {get:()=>miterLimit,set:v=>{v=+v;if (Number.isFinite(v)&&v>0) miterLimit=v;}},
+                lineCap: {get:()=>lineCap,set:v=>{v=String(v);if (v==='butt'||v==='round'||v==='square') lineCap=v;}},
+                lineJoin: {get:()=>lineJoin,set:v=>{v=String(v);if (v==='bevel'||v==='miter'||v==='round') lineJoin=v;}},
                 strokeStyle: {get:()=>stroke[0],set:v=>{stroke=parseStyle(v,stroke);}},
                 globalCompositeOperation: {get:()=>host.canvasCompositeModes[operation],set:v=>{
                     const i=host.canvasCompositeModes.indexOf(`${v}`); if (i>=0) operation=i;

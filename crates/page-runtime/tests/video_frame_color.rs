@@ -531,3 +531,50 @@ fn transformed_bezier_paths_agree_on_hit_testing_fill_and_clipping() {
     )
     .unwrap();
 }
+
+#[test]
+fn rounded_panel_and_clipped_translucent_strokes_match_page_paint() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<style>*{margin:0;padding:0}canvas{display:block}</style><canvas width=12 height=8></canvas>",
+        "about:blank", None,
+    ).unwrap();
+    page.evaluate(
+        r#"
+        const c=document.querySelector('canvas').getContext('2d');
+        c.fillStyle='white'; c.fillRect(0,0,12,8);
+        c.beginPath(); c.roundRect(12,0,-12,8,[4,0,0,0]);
+        c.fillStyle='blue'; c.fill();
+        c.beginPath(); c.rect(1,1,7,6); c.clip();
+        c.beginPath(); c.moveTo(-2,4); c.lineTo(12,4); c.moveTo(4,-2); c.lineTo(4,10);
+        c.scale(2,1); c.lineWidth=2; c.strokeStyle='rgba(255,0,0,0.5)'; c.stroke();
+        if (!c.isPointInStroke(3,1.5) || !c.isPointInStroke(11.5,4) || c.isPointInStroke(6.5,6.5))
+            throw Error('stroke hit test does not match the transformed pen');
+        if (String(c.getImageData(4,4,1,1).data)!=='128,0,127,255')
+            throw Error('overlapping strokes must composite once');
+    "#,
+        "panel-stroke.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let fb = page
+        .with_layout(12., 8., agent_browser_layout::render_page_to_framebuffer)
+        .unwrap();
+    for y in 0..8 {
+        for x in 0..12 {
+            let dx = x as f32 + 0.5 - 8.;
+            let dy = y as f32 + 0.5 - 4.;
+            let expected = if dx > 0. && dy < 0. && dx * dx + dy * dy > 16. {
+                [255; 4]
+            } else if (1..8).contains(&x)
+                && (1..7).contains(&y)
+                && ((2..6).contains(&x) || (3..5).contains(&y))
+            {
+                [128, 0, 127, 255]
+            } else {
+                [0, 0, 255, 255]
+            };
+            assert_eq!(fb.pixels[y * 12 + x], expected, "pixel {x},{y}");
+        }
+    }
+}

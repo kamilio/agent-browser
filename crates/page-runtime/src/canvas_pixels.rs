@@ -66,6 +66,76 @@ pub(crate) fn blend_rect(
     }
 }
 
+pub(crate) fn fill_rounded(
+    destination: TypedArray<'_, u8>,
+    stride: usize,
+    List((x, y, w, h)): List<(f32, f32, f32, f32)>,
+    radii: Vec<f32>,
+    List((cl, ct, cr, cb)): List<(usize, usize, usize, usize)>,
+    pixel: u32,
+) -> Option<List<(usize, usize, usize, usize)>> {
+    use agent_browser_layout::{CornerRadius, RoundedBox, rounded_box_span};
+    if radii.len() != 8 || stride == 0 || cl >= cr || ct >= cb || cr > stride {
+        return None;
+    }
+    let mut corners = std::array::from_fn(|i| CornerRadius {
+        horizontal: radii[2 * i],
+        vertical: radii[2 * i + 1],
+    });
+    if w < 0. {
+        corners.swap(0, 1);
+        corners.swap(2, 3);
+    }
+    if h < 0. {
+        corners.swap(0, 3);
+        corners.swap(1, 2);
+    }
+    let box_rect = RoundedBox {
+        x: x.min(x + w),
+        y: y.min(y + h),
+        width: w.abs(),
+        height: h.abs(),
+        radii: corners,
+    };
+    let edge = |v: f32| (v - 0.5).ceil() as usize;
+    let l = cl.max(edge(box_rect.x));
+    let r = cr.min(edge(box_rect.x + box_rect.width));
+    let t = ct.max(edge(box_rect.y));
+    let b = cb.min(edge(box_rect.y + box_rect.height));
+    let src = pixel.to_le_bytes();
+    if l >= r || t >= b || src[3] == 0 {
+        return None;
+    }
+    let buffer = destination.arraybuffer().ok()?;
+    if !unsafe { rquickjs::qjs::JS_IsArrayBuffer(buffer.as_value().as_raw()) } {
+        return None;
+    }
+    let raw = destination.as_raw()?;
+    if b > raw.len() / 4 / stride {
+        return None;
+    }
+    // The rooted, unshared view has room for every clipped row; no JS runs here.
+    let (dst, _) = unsafe { &mut *raw.as_ptr() }.as_chunks_mut::<4>();
+    for y in t..b {
+        if let Some((left, right)) = rounded_box_span(&box_rect, y as f32 + 0.5) {
+            let left = l.max(edge(left));
+            let right = r.min(edge(right));
+            if left >= right {
+                continue;
+            }
+            let row = &mut dst[y * stride + left..y * stride + right];
+            if src[3] == 255 {
+                row.fill(src);
+            } else {
+                for p in row {
+                    source_over(p, &src);
+                }
+            }
+        }
+    }
+    Some(List((l, t, r, b)))
+}
+
 fn source_over(dst: &mut [u8], src: &[u8]) {
     let sa = u32::from(src[3]);
     if sa == 0 {
