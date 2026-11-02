@@ -2698,11 +2698,31 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     globalThis.AudioContext = AudioContext;
     globalThis.webkitAudioContext = AudioContext;
+    class OfflineAudioCompletionEvent extends globalThis.Event {
+        #buffer;
+        constructor(type, init) {
+            super(type, init);
+            const buffer = init?.renderedBuffer;
+            if (!isAudioBuffer(buffer)) throw new TypeError('Expected a rendered AudioBuffer');
+            this.#buffer = buffer;
+        }
+        get renderedBuffer() { return this.#buffer; }
+    }
+    globalThis.OfflineAudioCompletionEvent = OfflineAudioCompletionEvent;
     class OfflineAudioContext extends AudioContext {
         #channels;
         #length;
         #time = 0;
         #rendered = false;
+        #oncomplete = null;
+        #callComplete(event) { this.#oncomplete(event); }
+        get oncomplete() { return this.#oncomplete; }
+        set oncomplete(fn) {
+            if (typeof fn !== 'function') fn = null;
+            if (fn && !this.#oncomplete) this.addEventListener('complete', this.#callComplete);
+            if (!fn && this.#oncomplete) this.removeEventListener('complete', this.#callComplete);
+            this.#oncomplete = fn;
+        }
         constructor(channels, length, sampleRate) {
             if (arguments.length === 1 && channels != null && typeof channels === 'object') {
                 ({numberOfChannels: channels = 1, length, sampleRate} = channels);
@@ -2786,10 +2806,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     const source = graphNodes[index];
                     if (scheduled.has(source)) dispatchAudioEnded(source);
                 }
-                return result;
             } finally {
                 this.state = 'closed';
             }
+            host.dispatchTrustedEvent(this, new OfflineAudioCompletionEvent('complete', {renderedBuffer: result}));
+            return result;
         }
     }
     globalThis.OfflineAudioContext = OfflineAudioContext;
@@ -5648,7 +5669,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const size = host.frameViewport(frame.documentId);
             if (size[0] !== last[0] || size[1] !== last[1]) {
                 resizeWatches.set(win, size);
-                host.dispatchViewportEvent(frame.window, new (frame.html ? frameEvents(frame).Event : Event)('resize'));
+                host.dispatchTrustedEvent(frame.window, new (frame.html ? frameEvents(frame).Event : Event)('resize'));
             }
         }
         for (const [list, state] of [...mediaWatches].sort((a,b) => a[1].order - b[1].order)) {
@@ -5659,7 +5680,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (matches !== last) {
                 state.last = matches;
                 const {MediaQueryListEvent} = mediaInterfaces(frame);
-                host.dispatchViewportEvent(list, new MediaQueryListEvent('change', {media, matches}));
+                host.dispatchTrustedEvent(list, new MediaQueryListEvent('change', {media, matches}));
             }
         }
         watchDelivery();

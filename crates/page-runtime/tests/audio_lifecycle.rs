@@ -372,3 +372,40 @@ fn constant_offset_changes_at_the_scheduled_sample_and_stops_once() {
         "ok"
     );
 }
+
+#[test]
+fn offline_completion_delivers_one_trusted_event_with_the_rendered_buffer() {
+    let mut page = page();
+    page.evaluate(r#"
+        const c = new OfflineAudioContext(1, 16, 8000), order = [];
+        let delivered;
+        c.addEventListener('complete', () => order.push(1));
+        c.oncomplete = () => order.push(9);
+        c.addEventListener('complete', () => order.push(3));
+        c.oncomplete = function(event) {
+            if (this !== c || c.state !== 'closed' || event.currentTarget !== c ||
+                !event.isTrusted || !(event instanceof OfflineAudioCompletionEvent)) return;
+            delivered = event.renderedBuffer;
+            order.push(2);
+        };
+        const s = new ConstantSourceNode(c, {offset: 0.75});
+        s.connect(c.destination);
+        s.start();
+        c.startRendering().then(async result => {
+            if (delivered !== result || delivered.getChannelData(0)[15] !== 0.75)
+                throw Error('Completion delivered the wrong samples');
+            try { await c.startRendering(); throw Error('Rendered twice'); }
+            catch(e) { if (e.name !== 'InvalidStateError') throw e; }
+            if (order.join() !== '1,2,3') throw Error('Unexpected dispatch order: '+order);
+            const synthetic = new OfflineAudioCompletionEvent('complete',{renderedBuffer:result});
+            if (synthetic.isTrusted || synthetic.renderedBuffer !== result) throw Error('Synthetic event');
+            try { new OfflineAudioCompletionEvent('complete', {renderedBuffer:{}}); throw Error('Wrong buffer accepted'); }
+            catch(e) { if (!(e instanceof TypeError)) throw e; }
+        }).then(() => globalThis.outcome = 'ok', e => globalThis.outcome = String(e));
+    "#, "completion.js", Duration::from_secs(2)).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("outcome", "completion-result.js", Duration::from_secs(2))
+            .unwrap(),
+        "ok"
+    );
+}

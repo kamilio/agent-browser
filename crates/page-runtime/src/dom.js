@@ -459,7 +459,7 @@
         st.target = signal;
         dispatchJsListeners(signal, event, st, listeners, list);
     };
-    host.dispatchViewportEvent = (target, event) => {
+    host.dispatchTrustedEvent = (target, event) => {
         event[EV_STATE].isTrusted = true;
         dispatchJsTarget(target, event, event[EV_STATE]);
     };
