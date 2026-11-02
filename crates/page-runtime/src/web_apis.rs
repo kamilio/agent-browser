@@ -1894,7 +1894,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     const transferAudioChannel = ArrayBuffer.prototype.transferToFixedLength;
     let acquireAudioBuffer, isAudioBuffer;
     class AudioBuffer {
-        static { isAudioBuffer = value => Object(value) === value && #length in value; }
+        static { isAudioBuffer = value => value !== null && typeof value === 'object' && #length in value; }
         #first;
         #second;
         #others;
@@ -1980,6 +1980,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     const audioChannel = AudioBuffer.prototype.getChannelData;
     globalThis.AudioBuffer = AudioBuffer;
 
+    function dispatchBufferEnded(source) {
+        source._stopped = true;
+        const event = new globalThis.Event('ended');
+        source.dispatchEvent(event);
+        if (typeof source.onended === 'function') source.onended.call(source, event);
+    }
+    let offlineSourceInfo;
     class AudioNode extends globalThis.EventTarget {
         constructor(context) {
             super();
@@ -1988,7 +1995,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this._inputs = [];
             this._hasActiveSource = true;
         }
-        connect(dest) {
+        connect(dest, output = 0, input = 0) {
+            const ports = dest?._mergerPorts;
+            if (ports) {
+                input >>>= 0;
+                if ((output >>> 0) !== 0 || input >= dest.numberOfInputs) invalidAudioChannel();
+                if (!ports.has(this)) ports.set(this, new Set());
+                ports.get(this).add(input);
+            }
             if (dest) {
                 if (!this._outputs.includes(dest)) this._outputs.push(dest);
                 if (Array.isArray(dest._inputs) && !dest._inputs.includes(this)) dest._inputs.push(this);
@@ -1998,12 +2012,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         disconnect(dest) {
             if (dest) {
+                dest?._mergerPorts?.delete(this);
                 dest._hasActiveSource = false;
                 this._outputs = this._outputs.filter(o => o !== dest);
                 if (Array.isArray(dest._inputs)) dest._inputs = dest._inputs.filter(i => i !== this);
             } else {
                 for (const o of this._outputs) {
                     if (o) {
+                        o._mergerPorts?.delete(this);
                         o._hasActiveSource = false;
                         if (Array.isArray(o._inputs)) o._inputs = o._inputs.filter(i => i !== this);
                     }
@@ -2032,6 +2048,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     globalThis.AudioParam = AudioParam;
 
     class AudioBufferSourceNode extends AudioNode {
+        #offline;
+        static { offlineSourceInfo = node => node.#offline; }
         #buffer = null;
         #bufferSet = false;
         #detune = new AudioParam(audioParamKey, 0);
@@ -2087,6 +2105,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (this._started) throw new DOMException('Source already started', 'InvalidStateError');
             if (when < 0 || offset < 0 || duration < 0) throw new RangeError('Negative source time');
             this._started = true;
+            if (this.context instanceof OfflineAudioContext) {
+                this.context._scheduled?.add(this);
+                this.#offline = { when, offset, duration, stop: Infinity, channels: [], rate: this.context.sampleRate };
+                if (this.#buffer) this.#acquire();
+                return;
+            }
             if (this.#buffer) this.#acquire();
             const delaySec = Math.max(0, when - this.context.currentTime);
             const durSec = (this.buffer && Number(this.buffer.duration) > 0) ? Number(this.buffer.duration) : 0.05;
@@ -2096,21 +2120,24 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this._endTimer = globalThis.setTimeout(() => {
                 this._endTimer = null;
                 if (!this._stopped) {
-                    this._stopped = true;
-                    const ev = new globalThis.Event('ended');
-                    this.dispatchEvent(ev);
-                    if (typeof this.onended === "function") this.onended.call(this, ev);
+                    dispatchBufferEnded(this);
                 }
             }, totalMs);
         }
         #acquire() {
             const channels = acquireAudioBuffer(this.#buffer);
+            const offline = this.#offline;
+            if (offline) {
+                offline.channels = channels;
+                offline.rate = this.#buffer.sampleRate;
+                return;
+            }
             const ch0 = channels[0];
             if (ch0 && ch0.length > 16) {
                 let crossings = 0;
                 const scanLen = Math.min(ch0.length, 4096);
                 for (let i = 1; i < scanLen; i++) {
-                    if (ch0[i - 1] <= 0 && ch0[i] > 0) crossings++;
+                    if (ch0[i] > 0 && ch0[i - 1] <= 0) crossings++;
                 }
                 const scanSec = scanLen / this.#buffer.sampleRate;
                 let estFreq = Math.round(crossings / Math.max(0.001, scanSec));
@@ -2131,6 +2158,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             when = audioDouble(when);
             if (!this._started) throw new DOMException('Source has not started', 'InvalidStateError');
             if (when < 0) throw new RangeError('Negative stop time');
+            const offline = this.#offline;
+            if (offline) {
+                offline.stop = when;
+                return;
+            }
             this._stopped = true;
             if (this._endTimer !== null) {
                 globalThis.clearTimeout(this._endTimer);
@@ -2288,7 +2320,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     let isAudioContext;
     class AudioContext extends globalThis.EventTarget {
         #contextBrand;
-        static { isAudioContext = value => Object(value) === value && #contextBrand in value; }
+        static { isAudioContext = value => value !== null && typeof value === 'object' && #contextBrand in value; }
         constructor(options = {}) {
             super();
             this.sampleRate = options.sampleRate || 48000;
@@ -2298,7 +2330,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this._captureWorklet = null;
             this._captureWorklets = new Set();
             this._oscillators = [];
-            activeAudioContexts.add(this);
+            if (!(this instanceof OfflineAudioContext)) activeAudioContexts.add(this);
         }
         get currentTime() {
             if (this._captureWorklet && typeof this._captureWorklet._captureClockSec === "number" && this._captureWorklet._captureClockSec > 0) {
@@ -2396,6 +2428,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         createChannelMerger(numberOfInputs = 6) {
             const node = new AudioNode(this);
             node._isChannelMerger = true;
+            if (this instanceof OfflineAudioContext) node._mergerPorts = new Map();
             node.numberOfInputs = Number(numberOfInputs) || 6;
             node.numberOfOutputs = 1;
             return node;
@@ -2489,7 +2522,95 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     globalThis.AudioContext = AudioContext;
     globalThis.webkitAudioContext = AudioContext;
-    globalThis.OfflineAudioContext = AudioContext;
+    class OfflineAudioContext extends AudioContext {
+        #channels;
+        #length;
+        #time = 0;
+        #rendered = false;
+        constructor(channels, length, sampleRate) {
+            if (arguments.length === 1 && channels != null && typeof channels === 'object') {
+                ({numberOfChannels: channels = 1, length, sampleRate} = channels);
+            } else if (arguments.length < 3) throw new TypeError('Expected channels, length and sample rate');
+            channels >>>= 0;
+            length >>>= 0;
+            sampleRate = audioDouble(Math.fround(sampleRate));
+            if (!channels || channels > 32 || !length || sampleRate < 3000 || sampleRate > 384000)
+                throw new DOMException('Invalid offline audio dimensions', 'NotSupportedError');
+            super({sampleRate});
+            this.#channels = channels;
+            this.#length = length;
+            this._scheduled = new Set();
+            this.state = 'suspended';
+        }
+        get currentTime() { return this.#time; }
+        get length() { return this.#length; }
+        async startRendering() {
+            if (this.#rendered) throw new DOMException('Rendering already started', 'InvalidStateError');
+            this.#rendered = true;
+            const scheduled = this._scheduled;
+            this._scheduled = null;
+            const unsupported = () => { throw new DOMException('Unsupported offline audio graph', 'NotSupportedError'); };
+            if (this.#channels > 2 || !Number.isInteger(this.sampleRate)) unsupported();
+            const nodes = [], graphNodes = [], indices = new Map();
+            const visit = node => {
+                if (indices.has(node)) {
+                    const index = indices.get(node);
+                    if (index < 0) unsupported();
+                    return index;
+                }
+                indices.set(node, -1);
+                const inputs = [];
+                let description;
+                if (node instanceof AudioBufferSourceNode) {
+                    const source = offlineSourceInfo(node);
+                    if (node.loop || node.playbackRate.value !== 1 || node.detune.value !== 0 ||
+                        (source && !Number.isInteger(source.rate))) unsupported();
+                    description = {kind:'buffer', inputs, when:0, offset:0, stop:Infinity, channels:[], ...source};
+                } else if (node === this.destination || node._mergerPorts) {
+                    const merger = node._mergerPorts;
+                    if (merger && node.numberOfInputs !== 2) unsupported();
+                    for (const upstream of node._inputs) {
+                        const index = visit(upstream);
+                        if (merger) {
+                            for (const port of merger.get(upstream)) inputs.push([index, port]);
+                        } else inputs.push([index, 0]);
+                    }
+                    description = {kind:merger ? 'merger' : 'destination', inputs};
+                } else unsupported();
+                const index = nodes.push(description) - 1;
+                graphNodes.push(node);
+                indices.set(node, index);
+                return index;
+            };
+            for (const source of scheduled) visit(source);
+            visit(this.destination);
+            const result = this.createBuffer(this.#channels, this.#length, this.sampleRate);
+            const left = result.getChannelData(0);
+            const right = this.#channels === 2 ? result.getChannelData(1) : null;
+            this.state = 'running';
+            try {
+                await Promise.resolve();
+                const ended = host.renderOfflineAudio(this.sampleRate, this.#length, nodes, (frame, l, r) => {
+                    const n = Math.min(l.length, this.#length - frame);
+                    if (right) {
+                        left.set(l.subarray(0, n), frame);
+                        right.set(r.subarray(0, n), frame);
+                    } else {
+                        for (let i = 0; i < n; ++i) left[frame + i] = 0.5 * (l[i] + r[i]);
+                    }
+                });
+                this.#time = this.#length / this.sampleRate;
+                for (const index of ended) {
+                    const source = graphNodes[index];
+                    if (scheduled.has(source)) dispatchBufferEnded(source);
+                }
+                return result;
+            } finally {
+                this.state = 'closed';
+            }
+        }
+    }
+    globalThis.OfflineAudioContext = OfflineAudioContext;
 
     globalThis.__zoomRegisterParticipant = function(userId, displayName, isHost = false, muted = false) {
         host.registerParticipant(String(userId), String(displayName || userId), Boolean(isHost), Boolean(muted));

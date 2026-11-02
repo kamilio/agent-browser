@@ -196,3 +196,37 @@ fn detected_tone_history_coalesces_refreshes_and_expires() {
         "[0,0,0]"
     );
 }
+
+#[test]
+fn offline_sources_render_distinct_acquisitions_to_their_connected_channels() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new OfflineAudioContext(2, 133, 8000);
+        const b = c.createBuffer(1, 3, 8000);
+        const merger = c.createChannelMerger(2);
+        merger.connect(c.destination);
+        b.getChannelData(0).set([0.75, -0.5, 0.25]);
+        const first = new AudioBufferSourceNode(c, {buffer:b});
+        first.connect(merger, 0, 1);
+        first.start(127/8000);
+        b.getChannelData(0).set([-0.25, 0.5, -1]);
+        const second = c.createBufferSource();
+        second.start(128/8000);
+        second.buffer = b;
+        second.connect(merger, 0, 0);
+        b.getChannelData(0).fill(9);
+        c.startRendering().then(result => {
+            globalThis.tail = [0,1].map(i => result.getChannelData(i).slice(126).join()).join(';');
+        }, error => { globalThis.tail = String(error) + '\n' + error.stack; });
+    "#,
+        "offline-acquisition.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("tail", "rendered.js", Duration::from_secs(2))
+            .unwrap(),
+        "0,0,-0.25,0.5,-1,0,0;0,0.75,-0.5,0.25,0,0,0"
+    );
+}

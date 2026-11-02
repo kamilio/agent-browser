@@ -354,12 +354,13 @@ pub enum AudioNodeKind {
     Gain,
     Buffer,
     Destination,
+    ChannelMerger,
 }
 
 #[derive(Clone, Debug)]
 struct GraphNode {
     kind: AudioNodeKind,
-    inputs: BTreeSet<AudioNodeId>,
+    inputs: BTreeSet<(AudioNodeId, usize)>,
     parameter: Option<AudioValue>,
     started: Option<f64>,
     stopped: f64,
@@ -440,6 +441,10 @@ impl NativeAudioGraph {
         self.alloc_node(AudioNodeKind::Buffer, None)
     }
 
+    pub fn create_channel_merger(&mut self) -> Result<AudioNodeId, String> {
+        self.alloc_node(AudioNodeKind::ChannelMerger, None)
+    }
+
     pub fn create_destination(&mut self) -> Result<AudioNodeId, String> {
         self.alloc_node(AudioNodeKind::Destination, None)
     }
@@ -471,6 +476,9 @@ impl NativeAudioGraph {
             || channels.is_empty()
             || channels.len() > 2
             || channels[0].is_empty()
+            || channels
+                .iter()
+                .any(|channel| channel.len() != channels[0].len())
         {
             return Err("Invalid audio buffer".to_owned());
         }
@@ -487,6 +495,15 @@ impl NativeAudioGraph {
     }
 
     pub fn connect(&mut self, from: AudioNodeId, to: AudioNodeId) -> Result<(), String> {
+        self.connect_input(from, to, 0)
+    }
+
+    pub fn connect_input(
+        &mut self,
+        from: AudioNodeId,
+        to: AudioNodeId,
+        input: usize,
+    ) -> Result<(), String> {
         let from_kind = self
             .nodes
             .get(&from)
@@ -502,7 +519,10 @@ impl NativeAudioGraph {
         {
             return Err("Audio node has no matching input or output".to_owned());
         }
-        if self.nodes[&to].inputs.contains(&from) {
+        if input > usize::from(to_kind == AudioNodeKind::ChannelMerger) {
+            return Err("Invalid audio input".to_owned());
+        }
+        if self.nodes[&to].inputs.contains(&(from, input)) {
             return Ok(());
         }
         if self.edges >= MAX_AUDIO_GRAPH_EDGES {
@@ -511,7 +531,11 @@ impl NativeAudioGraph {
         if self.reaches(from, to, &mut BTreeSet::new()) {
             return Err("Audio feedback cycles are unsupported".to_owned());
         }
-        self.nodes.get_mut(&to).unwrap().inputs.insert(from);
+        self.nodes
+            .get_mut(&to)
+            .unwrap()
+            .inputs
+            .insert((from, input));
         self.edges += 1;
         Ok(())
     }
@@ -529,7 +553,7 @@ impl NativeAudioGraph {
             return false;
         }
         if let Some(node) = self.nodes.get(&curr) {
-            for &inp in &node.inputs {
+            for &(inp, _) in &node.inputs {
                 if self.reaches(inp, target, visited) {
                     return true;
                 }
@@ -539,18 +563,18 @@ impl NativeAudioGraph {
     }
 
     pub fn disconnect(&mut self, from: AudioNodeId, to: Option<AudioNodeId>) -> Result<(), String> {
-        if let Some(dest) = to {
-            if let Some(node) = self.nodes.get_mut(&dest) {
-                if node.inputs.remove(&from) {
-                    self.edges = self.edges.saturating_sub(1);
+        let mut remove = |node: &mut GraphNode| {
+            let before = node.inputs.len();
+            node.inputs.retain(|&(source, _)| source != from);
+            self.edges -= before - node.inputs.len();
+        };
+        match to {
+            Some(id) => {
+                if let Some(node) = self.nodes.get_mut(&id) {
+                    remove(node);
                 }
             }
-        } else {
-            for node in self.nodes.values_mut() {
-                if node.inputs.remove(&from) {
-                    self.edges = self.edges.saturating_sub(1);
-                }
-            }
+            None => self.nodes.values_mut().for_each(remove),
         }
         Ok(())
     }
@@ -597,6 +621,12 @@ impl NativeAudioGraph {
         }
         node.stopped = when.max(0.0);
         Ok(())
+    }
+
+    pub fn source_end_time(&self, id: AudioNodeId) -> Option<f64> {
+        let node = self.nodes.get(&id)?;
+        node.started?;
+        Some(node.stopped.min(node.natural_end.unwrap_or(f64::INFINITY)))
     }
 
     pub fn render_quantum(
@@ -668,9 +698,16 @@ impl NativeAudioGraph {
                     }
                 }
             }
-            AudioNodeKind::Gain | AudioNodeKind::Destination => {
-                for &inp_id in &node.inputs {
+            AudioNodeKind::Gain | AudioNodeKind::Destination | AudioNodeKind::ChannelMerger => {
+                for &(inp_id, input) in &node.inputs {
                     let [in0, in1] = self.render_node(inp_id, start_frame, cache)?;
+                    if node.kind == AudioNodeKind::ChannelMerger {
+                        let channel = if input == 0 { &mut ch0 } else { &mut ch1 };
+                        for i in 0..AUDIO_QUANTUM_FRAMES {
+                            channel[i] += 0.5 * (in0[i] + in1[i]);
+                        }
+                        continue;
+                    }
                     for i in 0..AUDIO_QUANTUM_FRAMES {
                         ch0[i] += in0[i];
                         ch1[i] += in1[i];

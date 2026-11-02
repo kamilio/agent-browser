@@ -2,6 +2,8 @@
 
 #[path = "fetch_upload.rs"]
 mod fetch_upload;
+#[path = "offline_audio.rs"]
+mod offline_audio;
 #[path = "document_stream.rs"]
 mod document_stream;
 #[path = "inserted_scripts.rs"]
@@ -6531,6 +6533,11 @@ pub fn install_dom_bindings<'js>(
             )?,
         )?;
     }
+
+    host.set(
+        "renderOfflineAudio",
+        Function::new(ctx.clone(), offline_audio::render)?,
+    )?;
 
     // 13c. Media, Zoom Audio Hub, WebAssembly, and Worker helpers
     {
