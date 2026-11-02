@@ -4212,6 +4212,28 @@ fn imports_select_each_elements_registry_and_respect_shadow_cloning_rules() {
 }
 
 #[test]
+fn explicit_global_registry_must_belong_to_the_destination_document() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const frame = document.body.appendChild(document.createElement('iframe')).contentDocument;
+        const source = document.createElement('span'), host = frame.createElement('div');
+        const create = [
+            opts => frame.createElement('span', opts),
+            opts => frame.createElementNS('urn:test', 'span', opts),
+            opts => frame.importNode(source, opts),
+            opts => host.attachShadow({mode:'closed', ...opts}),
+        ];
+        for (const operation of create) {
+            try { operation({customElementRegistry:customElements}); throw Error('accepted foreign registry'); }
+            catch (error) { if (error.name !== 'NotSupportedError') throw error; }
+            const local = frame.customElementRegistry;
+            if (operation({customElementRegistry:local}).customElementRegistry !== local)
+                throw Error('lost destination registry');
+        }
+    "#).unwrap();
+}
+
+#[test]
 fn shadow_roots_move_with_their_hosts_between_documents() {
     let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
     eval(&mut page, r#"

@@ -16,10 +16,13 @@
 ## Current status
 
 - Shadow tree adoption: 36/36 registry adoption assertions pass (20 before).
-  Across 91 related offline WPT pages, 88 reported results: 3,353/3,524 pass,
-  up 25 without losing a previous pass. In 21 paired release runs, 24,000
+  Creation and import reject foreign global registries; all five global-registry checks pass.
+  Across 91 related offline WPT pages, 88 reported results: 3,357/3,524 pass,
+  up 29 without losing a previous pass. In 21 paired release runs, 24,000
   plain/shadow-tree adoptions fell from 20/38 ms to 9/32 ms; 4,000 plain
-  shallow clones took 8 ms versus 7 ms. The clone performance gate remains open.
+  shallow clones took 8 ms versus 7 ms. In 21 paired runs, 4,000 imports with an
+  explicit global registry took 11 ms versus 10 ms; scoped imports held at 17 ms.
+  The clone/import performance gate remains open.
   Two Zoom fixtures and 11 viewport checks passed. Of 69 media checks, 67 passed
   and two could not bind loopback. Live Zoom remains unverified: reference Chrome
   still aborts on about:blank without a usable sandbox.

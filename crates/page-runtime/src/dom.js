@@ -5533,8 +5533,8 @@
             if (typeof options === 'object' || typeof options === 'function') {
                 const registry = options?.customElementRegistry;
                 if (registry !== undefined) {
-                    if (!registryData.has(registry)) throw new TypeError('Expected a custom element registry');
-                    fallback = registry;
+                    if (registry === null) throw new TypeError('Expected a custom element registry');
+                    if (registry !== fallback) fallback = creationRegistry(registry, this);
                 }
                 deep = !options?.selfOnly;
             } else deep = Boolean(options);
@@ -6362,7 +6362,12 @@
     }
     function creationRegistry(value, doc, is) {
         if (value === undefined) return documentRegistry(doc);
-        if (value !== null && !registryData.has(value)) throw new TypeError('Expected a custom element registry');
+        if (value !== null) {
+            const data = registryData.get(value);
+            if (!data) throw new TypeError('Expected a custom element registry');
+            if (data.globalDocument && data.globalDocument !== doc)
+                throw new DOMException('Registry belongs to a different document', 'NotSupportedError');
+        }
         if (is !== undefined) throw new DOMException('Cannot specify both is and customElementRegistry', 'NotSupportedError');
         return value;
     }
