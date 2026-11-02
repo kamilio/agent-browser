@@ -10491,62 +10491,51 @@ JSAtom JS_ValueToAtom(JSContext *ctx, JSValueConst val)
     return JS_ValueToAtomInternal(ctx, val, /*flags*/0);
 }
 
-static bool js_get_fast_array_element(JSContext *ctx, JSObject *p,
-                                      uint32_t idx, JSValue *pval)
+static inline __attribute__((always_inline)) bool
+js_get_fast_array_element(JSContext *ctx, JSObject *p, uint32_t idx, JSValue *pval)
 {
+    if (!p->fast_array || idx >= p->u.array.count)
+        return false;
     switch(p->class_id) {
     case JS_CLASS_ARRAY:
     case JS_CLASS_ARGUMENTS:
-        if (unlikely(idx >= p->u.array.count)) return false;
         *pval = js_dup(p->u.array.u.values[idx]);
         return true;
     case JS_CLASS_MAPPED_ARGUMENTS:
-        if (unlikely(idx >= p->u.array.count)) return false;
         *pval = js_dup(*p->u.array.u.var_refs[idx]->pvalue);
         return true;
     case JS_CLASS_INT8_ARRAY:
-        if (unlikely(idx >= p->u.array.count)) return false;
         *pval = js_int32(p->u.array.u.int8_ptr[idx]);
         return true;
     case JS_CLASS_UINT8C_ARRAY:
     case JS_CLASS_UINT8_ARRAY:
-        if (unlikely(idx >= p->u.array.count)) return false;
         *pval = js_int32(p->u.array.u.uint8_ptr[idx]);
         return true;
     case JS_CLASS_INT16_ARRAY:
-        if (unlikely(idx >= p->u.array.count)) return false;
         *pval = js_int32(p->u.array.u.int16_ptr[idx]);
         return true;
     case JS_CLASS_UINT16_ARRAY:
-        if (unlikely(idx >= p->u.array.count)) return false;
         *pval = js_int32(p->u.array.u.uint16_ptr[idx]);
         return true;
     case JS_CLASS_INT32_ARRAY:
-        if (unlikely(idx >= p->u.array.count)) return false;
         *pval = js_int32(p->u.array.u.int32_ptr[idx]);
         return true;
     case JS_CLASS_UINT32_ARRAY:
-        if (unlikely(idx >= p->u.array.count)) return false;
         *pval = js_uint32(p->u.array.u.uint32_ptr[idx]);
         return true;
     case JS_CLASS_BIG_INT64_ARRAY:
-        if (unlikely(idx >= p->u.array.count)) return false;
         *pval = JS_NewBigInt64(ctx, p->u.array.u.int64_ptr[idx]);
         return true;
     case JS_CLASS_BIG_UINT64_ARRAY:
-        if (unlikely(idx >= p->u.array.count)) return false;
         *pval = JS_NewBigUint64(ctx, p->u.array.u.uint64_ptr[idx]);
         return true;
     case JS_CLASS_FLOAT16_ARRAY:
-        if (unlikely(idx >= p->u.array.count)) return false;
         *pval = js_float64(fromfp16(p->u.array.u.fp16_ptr[idx]));
         return true;
     case JS_CLASS_FLOAT32_ARRAY:
-        if (unlikely(idx >= p->u.array.count)) return false;
         *pval = js_float64(p->u.array.u.float_ptr[idx]);
         return true;
     case JS_CLASS_FLOAT64_ARRAY:
-        if (unlikely(idx >= p->u.array.count)) return false;
         *pval = js_float64(p->u.array.u.double_ptr[idx]);
         return true;
     default:
@@ -20483,14 +20472,6 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                            JS_VALUE_GET_TAG(sp[-1]) == JS_TAG_INT)) {
                     JSObject *p = JS_VALUE_GET_OBJ(sp[-2]);
                     uint32_t idx = JS_VALUE_GET_INT(sp[-1]);
-                    if (likely(p->class_id == JS_CLASS_ARRAY &&
-                               idx < p->u.array.count)) {
-                        val = js_dup(p->u.array.u.values[idx]);
-                        JS_FreeValue(ctx, sp[-2]);
-                        sp[-2] = val;
-                        sp--;
-                        BREAK;
-                    }
                     if (js_get_fast_array_element(ctx, p, idx, &val)) {
                         JS_FreeValue(ctx, sp[-2]);
                         sp[-2] = val;
@@ -20517,11 +20498,6 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                            JS_VALUE_GET_TAG(sp[-1]) == JS_TAG_INT)) {
                     JSObject *p = JS_VALUE_GET_OBJ(sp[-2]);
                     uint32_t idx = JS_VALUE_GET_INT(sp[-1]);
-                    if (likely(p->class_id == JS_CLASS_ARRAY &&
-                               idx < p->u.array.count)) {
-                        sp[-1] = js_dup(p->u.array.u.values[idx]);
-                        BREAK;
-                    }
                     if (js_get_fast_array_element(ctx, p, idx, &val)) {
                         sp[-1] = val;
                         BREAK;

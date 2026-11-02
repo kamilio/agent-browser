@@ -3933,11 +3933,37 @@ fn float_sample_writes_preserve_coercion_resize_and_rounding() {
         const ab = new ArrayBuffer(8, {maxByteLength:16}), samples = new Float32Array(ab);
         samples[0] = -0; samples[1] = 1/3;
         if (!Object.is(samples[0],-0) || samples[1] !== Math.fround(1/3)) throw Error('rounding');
+        const tail = new Float32Array(ab, 4, 1);
+        if (tail[0] !== samples[1]) throw Error('view offset');
+        ab.resize(4);
+        if (tail[0] !== undefined || samples[1] !== undefined) throw Error('out of bounds read');
+        ab.resize(8);
+        tail[0] = NaN;
+        if (!Number.isNaN(samples[1])) throw Error('NaN read');
         let calls = 0;
         samples[1] = { valueOf() { calls++; ab.resize(4); return 12; } };
         ab.resize(8);
         if (calls !== 1 || samples[1] !== 0) throw Error('stored after shrink');
         samples[1] = { valueOf() { ab.transfer(); return -1; } };
         if (samples.length || samples[1] !== undefined) throw Error('detached store');
+    "#).unwrap();
+}
+
+#[test]
+fn indexed_reads_follow_accessors_prototypes_and_mapped_arguments() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const a = [1,2], read = (o,i) => o[i];
+        Object.defineProperty(a, 0, {get: () => 13});
+        Object.setPrototypeOf(a, {1:7});
+        delete a[1];
+        if (read(a,0) !== 13 || read(a,1) !== 7) throw Error('slow array');
+        if (read(new Proxy(a,{get: () => 22}),1) !== 22) throw Error('proxy');
+        Function('read', 'x', `
+            x = 17;
+            if (read(arguments,1) !== 17) throw Error('mapped');
+            delete arguments[1];
+            if (read(arguments,1) !== undefined) throw Error('deleted');
+        `)(read,1);
     "#).unwrap();
 }
