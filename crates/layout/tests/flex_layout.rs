@@ -667,3 +667,16 @@ fn nested_subgrids_contribute_to_the_named_ancestor_track_across_directions() {
         Some("150px [start] 70px [end]")
     );
 }
+
+#[test]
+fn a_grid_item_without_last_baseline_peers_aligns_to_the_end_of_its_row() {
+    let tree = parse_html_document(r#"<style>
+        body {margin:0} #grid {display:grid; grid-template-columns:80px; grid-template-rows:100px 20px 100px}
+        #grid > div {height:30px; align-self:last baseline} #c {writing-mode:vertical-lr;direction:rtl}
+        </style><div id="grid"><div id="a"></div><div id="b"></div><div id="c"></div></div>"#, "about:blank", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 320., 200.);
+    assert_eq!(rect(&tree, &layout, "a").y, 70.);
+    // Safe fallback does not move an overflowing item above its row.
+    assert_eq!(rect(&tree, &layout, "b").y, 100.);
+    assert_eq!(rect(&tree, &layout, "c").y, 120.);
+}

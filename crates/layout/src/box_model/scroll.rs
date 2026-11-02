@@ -243,17 +243,22 @@ impl LayoutTree {
 
 }
 
-pub(super) fn scroll_direction(s: &ComputedStyle) -> (bool, bool) {
+pub(super) fn writing_direction(s: &ComputedStyle) -> (bool, bool) {
     let mode = s
         .properties
         .get("writing-mode")
         .map_or("horizontal-tb", String::as_str);
     let rtl = s.properties.get("direction").is_some_and(|d| d == "rtl");
     let vertical = s.has_vertical_writing_mode();
-    let mut x = if vertical { mode.ends_with("-rl") } else { rtl };
-    let mut y = vertical && (rtl != (mode == "sideways-lr"));
+    let x = if vertical { mode.ends_with("-rl") } else { rtl };
+    let y = vertical && (rtl != (mode == "sideways-lr"));
+    (x, y)
+}
+
+pub(super) fn scroll_direction(s: &ComputedStyle) -> (bool, bool) {
+    let (mut x, mut y) = writing_direction(s);
     if s.display == Display::Flex {
-        let main_y = (s.flex_direction == FlexDirection::Row) == vertical;
+        let main_y = (s.flex_direction == FlexDirection::Row) == s.has_vertical_writing_mode();
         let rev = s
             .properties
             .get("flex-direction")

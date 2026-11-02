@@ -44,6 +44,7 @@ pub(super) struct RowItem {
     pub cached: bool,
     pub stretch: bool,
     pub move_only: bool,
+    last_baseline_alone: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -66,6 +67,7 @@ pub(super) fn finish_row(
         cached,
         stretch,
         move_only,
+        last_baseline_alone,
     } in items
     {
         if move_only {
@@ -87,7 +89,18 @@ pub(super) fn finish_row(
             natural.height
         };
         let free = row_height - height - style.layout_margin().vertical();
-        let dy = dy + super::flex_cross_offset(Some(style), parent, free, false, false);
+        let dy = dy
+            + if last_baseline_alone && !style.auto_margins[0] && !style.auto_margins[2] {
+                // Grid block-axis layout here is horizontal-tb. A last baseline
+                // with no other participant falls back to safe self-end.
+                if style.has_vertical_writing_mode() && super::scroll::writing_direction(style).1 {
+                    0.
+                } else {
+                    free.max(0.)
+                }
+            } else {
+                super::flex_cross_offset(Some(style), parent, free, false, false)
+            };
         // An unchanged border box still becomes a definite containing block
         // for percentage heights once the grid has sized its track.
         if cached
@@ -1380,7 +1393,8 @@ pub(super) fn layout(
     let mut col_idx = 0usize;
     let mut row_y = inner_y;
     let mut row_h = 0.0f32;
-    let mut stretch = Vec::new();
+    let mut stretch = Vec::<RowItem>::new();
+    let mut last_baselines = HashMap::<usize, usize>::new();
     let template = style
         .properties
         .get("grid-template-rows")
@@ -1664,7 +1678,24 @@ pub(super) fn layout(
                     pass.intrinsic_heights.insert(child, natural);
                 }
                 if !measuring || plan.is_some() {
+                    let last_baseline_alone =
+                        if align_row && item_alignment(Some(cs), style) == "last baseline" {
+                            let end = plan
+                                .as_ref()
+                                .and_then(|p| p.area(child))
+                                .map_or(row_idx + 1, |a| a.row.1);
+                            if let Some(&prior) = last_baselines.get(&end) {
+                                stretch[prior].last_baseline_alone = false;
+                                false
+                            } else {
+                                last_baselines.insert(end, stretch.len());
+                                true
+                            }
+                        } else {
+                            false
+                        };
                     stretch.push(RowItem {
+                        last_baseline_alone,
                         id: child,
                         origin: (origin_x, row_y),
                         stretch: stretchable,
@@ -1724,6 +1755,7 @@ pub(super) fn layout(
                     stretch.clear();
                 }
                 if prepared.is_none() {
+                    row_idx += 1;
                     row_y += row_h + style.row_gap;
                 }
                 row_h = 0.0;
