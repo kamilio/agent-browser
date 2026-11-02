@@ -688,8 +688,13 @@
   In 21 paired runs the mixed-float workload held at 99 ms, four grid gallery
   workloads improved 2 ms per batch, and 3,500 pointer moves / 90 video draws
   held at 52/11 ms. All 66 offline Zoom checks and two Rust Zoom shell tests passed.
-  Flex cross-size transfer remains open: flex-basis-013 sizes the item around a
-  5×5 canvas at 5 px instead of 50 px (20 failures). 54/69 float reftests still differ.
+  Canvas and CSS aspect-ratio sizing (`9a24834c`, `dacc9af9`) gained 311
+  assertions with no losses: flex 1,070/1,196, sizing 490/1,558, grid 319/1,411,
+  CSSOM View unchanged at 903/1,149. flex-basis-013 and -014 now pass.
+  The same 23/90 static reference pairs matched; 54/69 float reftests still differ.
+  In 21 paired runs, resize/recascade batches improved by 10/7 ms (plain gallery)
+  and 3/2 ms (canvas gallery); pointer dispatch and frame draws held at 39/11 ms.
+  All 66 offline Zoom media checks, two Rust Zoom shell tests and 10 viewport tests passed.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. Rust suite 24
   still fails: its nested-input fixture requires a cross-origin child realm.
