@@ -50,6 +50,30 @@ fn client_rect_snapshots_keep_their_geometry_and_clone_into_the_receiving_realm(
 }
 
 #[test]
+fn geometry_clone_preserves_quad_point_identity_in_the_receiving_frame() {
+    let mut page = page("<iframe srcdoc=''></iframe>");
+    page.evaluate(r#"
+        const w = document.querySelector('iframe').contentWindow;
+        const q = DOMQuad.fromRect({x:2,y:3,width:4,height:-2});
+        const p = q.p1;
+        Object.defineProperty(p, 'x', {get() {throw Error('read point expando');}});
+        Object.defineProperty(q, 'p2', {get() {throw Error('read quad expando');}});
+        const Point = w.DOMPoint, Quad = w.DOMQuad;
+        w.DOMPoint = w.DOMQuad = null;
+        const [corner, copy, readonly] = w.structuredClone([p,q,new DOMPointReadOnly(1,2,3,0)]);
+        if (!(copy instanceof Quad) || !(corner instanceof Point) || corner!==copy.p1 ||
+            copy.toJSON().p1!==corner || corner.x!==2) throw Error('clone lost point identity');
+        corner.x=-4;
+        const bounds=copy.getBounds();
+        if (!(bounds instanceof w.DOMRect) || bounds.left!==-4 || bounds.width!==10 || bounds.height!==2 ||
+            q.getBounds().width!==4) throw Error('wrong bounds after corner mutation');
+        const direction=readonly.matrixTransform({e:20,f:10});
+        if (!(direction instanceof Point) || direction.x!==1 || direction.y!==2 || direction.w!==0 ||
+            !(readonly instanceof w.DOMPointReadOnly) || readonly instanceof Point) throw Error('direction or realm lost');
+    "#, "quad-clone.js", TIMEOUT).unwrap();
+}
+
+#[test]
 fn offsets_follow_changes_to_the_containing_block_in_the_elements_document() {
     let mut page = page(
         r#"<iframe srcdoc="<main style='position:relative;border:3px solid;padding:10px'><section style='padding:4px'><div></div></section></main>"></iframe>"#,

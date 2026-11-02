@@ -6655,7 +6655,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     Object.defineProperty(frameAccessors, 'name', nameDescriptor);
     host.installFrameHandlers(frameAccessors);
-    for (const key of ['DOMRect','DOMRectList','SVGRect','DOMRectReadOnly','ResizeObserver','ResizeObserverEntry','ResizeObserverSize']) {
+    for (const key of ['DOMPoint','SVGPoint','DOMPointReadOnly','DOMQuad','DOMRect','DOMRectList','SVGRect','DOMRectReadOnly','ResizeObserver','ResizeObserverEntry','ResizeObserverSize']) {
         Object.defineProperty(frameAccessors, key, {configurable:true,
             get() {
                 const value = frameResize(frameOf(this))[key];
@@ -7060,6 +7060,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     set onmessage(fn) { workerInstance._workerOnMessage = fn; },
                     get onmessage() { return workerInstance._workerOnMessage; },
                 };
+                for (const name of ['DOMPoint','DOMPointReadOnly','DOMQuad','DOMRect','DOMRectReadOnly'])
+                    Object.defineProperty(workerSelf,name,{value:pageResize[name],writable:true,configurable:true});
                 workerSelf.globalThis = workerSelf.self = workerSelf;
                 workerSelf.setTimeout = secondaryTimerMethod(globalThis.setTimeout, workerSelf);
                 workerSelf.setInterval = secondaryTimerMethod(globalThis.setInterval, workerSelf);
@@ -7122,9 +7124,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         host.setResizeDelivery(resizeObservers.size || pendingIntersections.length ? deliverObservations : null);
     }
     const pageArray = Array;
-    const rectSlots = new WeakMap(), rectGet = rectSlots.get.bind(rectSlots);
+    const geometrySlots = new WeakMap(), geometryGet = geometrySlots.get.bind(geometrySlots);
     const rectLists = new WeakMap(), rectListSet = rectLists.set.bind(rectLists);
-    const resizeOps = {__proto__:null, rectGet, rectSet:rectSlots.set.bind(rectSlots), rectListGet:rectLists.get.bind(rectLists),
+    const resizeOps = {__proto__:null, geometryGet, geometrySet:geometrySlots.set.bind(geometrySlots),
+        pointInit:host.pointInit, pointMatrixTransform:host.pointMatrixTransform, rectListGet:rectLists.get.bind(rectLists),
         nodeId:host.rangeNodeId, isElement: target => target instanceof Element,
         register(observer, callback, win, makeEntry) {
             const callbackFrame = hasFrameWindow && frameOf(host.callbackWindow(callback));

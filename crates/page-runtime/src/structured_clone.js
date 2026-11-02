@@ -61,9 +61,10 @@
                     setPrototypeOf(value, portInterfaces(frame).MessagePort.prototype);
                     return;
                 }
-                const rect = rectGet(value);
-                if (rect) {
-                    setPrototypeOf(value, rectInterfaces(frame)[rect.mutable ? 'DOMRect' : 'DOMRectReadOnly'].prototype);
+                const geo = geometryGet(value);
+                if (geo) {
+                    setPrototypeOf(value, rectInterfaces(frame)[geo.type].prototype);
+                    if (geo.type === 'DOMQuad') for (const p of geo.points) move(p);
                     return;
                 }
                 const old = getPrototypeOf(value);
@@ -97,7 +98,7 @@
             // Look up the original constructors, even if script replaced a child Window property.
             const realm = targetFrame?.html ? messageBuiltins(targetFrame) : localBuiltins;
             if (transfer === undefined && typeof input === 'object' && input !== globalThis &&
-                !rectGet(input) && !host.isGeometryMatrix(input) && !imageDataView(input) && !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
+                !geometryGet(input) && !host.isGeometryMatrix(input) && !imageDataView(input) && !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
                 const flat = flatRecord(input, plainPrototype, realm.Object.prototype);
                 if (flat) return flat;
             }
@@ -126,10 +127,17 @@
                 if (mapHas(memory, v)) return mapGet(memory, v);
                 const r = {value:undefined};
                 mapSet(memory, v, r);
-                const rect = rectGet(v);
-                if (rect) {
-                    const Rect = rectInterfaces(targetFrame)[rect.mutable ? 'DOMRect' : 'DOMRectReadOnly'];
-                    r.value = new Rect(rect.x, rect.y, rect.width, rect.height);
+                const geo = geometryGet(v);
+                if (geo) {
+                    const C = rectInterfaces(targetFrame)[geo.type];
+                    if (geo.type === 'DOMQuad') {
+                        r.value = create(C.prototype);
+                        const points = [];
+                        resizeOps.geometrySet(r.value,{type:'DOMQuad',points});
+                        for (let i=0;i<4;i++) append(points,read(visit(geo.points[i])));
+                    } else if (geo.type === 'DOMRect' || geo.type === 'DOMRectReadOnly') {
+                        r.value = new C(geo.x,geo.y,geo.width,geo.height);
+                    } else r.value = new C(geo.x,geo.y,geo.z,geo.w);
                     return r;
                 }
                 const type = kind(v);

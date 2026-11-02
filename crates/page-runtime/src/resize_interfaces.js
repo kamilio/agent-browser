@@ -1,24 +1,23 @@
 ((ops, win, TypeError, freeze) => {
-    const {rectGet, rectSet} = ops;
+    const {geometryGet, geometrySet, pointInit, pointMatrixTransform} = ops;
     function data(rect, mutable = false) {
-        const r = rectGet(rect);
-        if (!r || mutable && !r.mutable) throw new TypeError('Expected a DOMRect');
+        const r = geometryGet(rect);
+        if (r?.type!=='DOMRect' && (mutable || r?.type!=='DOMRectReadOnly')) throw new TypeError('Expected a DOMRect');
         return r;
     }
     const {min, max} = Math;
-    function fromRect(C, rect) {
-        if (rect == null) return new C();
-        if (typeof rect !== 'object' && typeof rect !== 'function') throw new TypeError('Expected DOMRectInit');
+    function rectInit(rect) {
+        if (rect!=null && typeof rect !== 'object' && typeof rect !== 'function') throw new TypeError('Expected DOMRectInit');
         // Web IDL converts dictionary members as it reads them, in name order.
         const number = v => v === undefined ? 0 : +v;
-        const height = number(rect.height), width = number(rect.width), x = number(rect.x), y = number(rect.y);
-        return new C(x,y,width,height);
+        const height = number(rect?.height), width = number(rect?.width), x = number(rect?.x), y = number(rect?.y);
+        return [x,y,width,height];
     }
     class DOMRectReadOnly {
         constructor(x=0,y=0,width=0,height=0) {
-            rectSet(this, {x:+x, y:+y, width:+width, height:+height, mutable:false});
+            geometrySet(this, {x:+x, y:+y, width:+width, height:+height, type:'DOMRectReadOnly'});
         }
-        static fromRect(rect = undefined) { return fromRect(DOMRectReadOnly, rect); }
+        static fromRect(rect = undefined) { return new DOMRectReadOnly(...rectInit(rect)); }
         get x() { return data(this).x; }
         get y() { return data(this).y; }
         get width() { return data(this).width; }
@@ -35,9 +34,9 @@
     class DOMRect extends DOMRectReadOnly {
         constructor(x=0,y=0,width=0,height=0) {
             super(x,y,width,height);
-            rectGet(this).mutable = true;
+            geometryGet(this).type = 'DOMRect';
         }
-        static fromRect(rect = undefined) { return fromRect(DOMRect, rect); }
+        static fromRect(rect = undefined) { return new DOMRect(...rectInit(rect)); }
         get x() { return data(this,true).x; }
         set x(v) { data(this,true).x = +v; }
         get y() { return data(this,true).y; }
@@ -47,11 +46,71 @@
         get height() { return data(this,true).height; }
         set height(v) { data(this,true).height = +v; }
     }
-    for (const C of [DOMRectReadOnly, DOMRect]) {
+    function pointData(value,mutable=false) {
+        const p=geometryGet(value);
+        if (p?.type!=='DOMPoint' && (mutable || p?.type!=='DOMPointReadOnly')) throw new TypeError('Expected DOMPoint');
+        return p;
+    }
+    function fromPoint(C,v) {
+        const {x,y,z,w}=pointInit(v,TypeError);
+        return new C(x,y,z,w);
+    }
+    class DOMPointReadOnly {
+        constructor(x=0,y=0,z=0,w=1) {
+            geometrySet(this,{type:'DOMPointReadOnly',x:+x,y:+y,z:+z,w:+w});
+        }
+        static fromPoint(v=undefined) {return fromPoint(DOMPointReadOnly,v);}
+        matrixTransform(m=undefined) {return pointMatrixTransform(pointData(this),m,DOMPoint);}
+        toJSON() {const {x,y,z,w}=pointData(this); return {x,y,z,w};}
+    }
+    class DOMPoint extends DOMPointReadOnly {
+        constructor(x=0,y=0,z=0,w=1) {super(x,y,z,w);geometryGet(this).type='DOMPoint';}
+        static fromPoint(v=undefined) {return fromPoint(DOMPoint,v);}
+    }
+    for (const key of ['x','y','z','w']) {
+        Object.defineProperty(DOMPointReadOnly.prototype,key,{configurable:true,enumerable:true,get(){return pointData(this)[key];}});
+        Object.defineProperty(DOMPoint.prototype,key,{configurable:true,enumerable:true,
+            get(){return pointData(this,true)[key];},set(v){pointData(this,true)[key]=+v;}});
+    }
+    function quadPoints(v) {
+        const q=geometryGet(v);
+        if (q?.type!=='DOMQuad') throw new TypeError('Expected DOMQuad');
+        return q.points;
+    }
+    class DOMQuad {
+        constructor(p1=undefined,p2=undefined,p3=undefined,p4=undefined) {
+            geometrySet(this,{type:'DOMQuad',points:[p1,p2,p3,p4].map(p=>fromPoint(DOMPoint,p))});
+        }
+        static fromRect(v=undefined) {
+            const [x,y,width,height]=rectInit(v);
+            return new DOMQuad({x,y},{x:x+width,y},{x:x+width,y:y+height},{x,y:y+height});
+        }
+        static fromQuad(v=undefined) {
+            if (v!=null && typeof v!=='object' && typeof v!=='function') throw new TypeError('Expected DOMQuadInit');
+            const q=Object.create(DOMQuad.prototype);
+            geometrySet(q,{type:'DOMQuad',points:['p1','p2','p3','p4'].map(k=>fromPoint(DOMPoint,v?.[k]))});
+            return q;
+        }
+        get p1(){return quadPoints(this)[0];}
+        get p2(){return quadPoints(this)[1];}
+        get p3(){return quadPoints(this)[2];}
+        get p4(){return quadPoints(this)[3];}
+        getBounds() {
+            const p=quadPoints(this), xs=p.map(v=>geometryGet(v).x), ys=p.map(v=>geometryGet(v).y);
+            const x=min(...xs), y=min(...ys);
+            return new DOMRect(x,y,max(...xs)-x,max(...ys)-y);
+        }
+        toJSON() {
+            const [p1,p2,p3,p4]=quadPoints(this);
+            return {p1,p2,p3,p4};
+        }
+    }
+    for (const C of [DOMRectReadOnly, DOMRect, DOMPointReadOnly, DOMPoint, DOMQuad]) {
         for (const key of Object.getOwnPropertyNames(C.prototype)) {
             if (key !== 'constructor') Object.defineProperty(C.prototype,key,{enumerable:true});
         }
-        Object.defineProperty(C,'fromRect',{enumerable:true});
+        for (const name of ['fromRect','fromPoint','fromQuad'])
+            if (Object.hasOwn(C,name)) Object.defineProperty(C,name,{enumerable:true});
         Object.defineProperty(C.prototype,Symbol.toStringTag,{value:C.name,configurable:true});
     }
     class DOMRectList {
@@ -114,5 +173,5 @@
         }
         disconnect() { ops.disconnect(this); }
     }
-    return {__proto__:null, DOMRectReadOnly, DOMRect, DOMRectList, SVGRect:DOMRect, ResizeObserverSize, ResizeObserverEntry, ResizeObserver};
+    return {__proto__:null, DOMPoint, SVGPoint:DOMPoint, DOMPointReadOnly, DOMQuad, DOMRectReadOnly, DOMRect, DOMRectList, SVGRect:DOMRect, ResizeObserverSize, ResizeObserverEntry, ResizeObserver};
 })

@@ -1842,9 +1842,41 @@
             return y ?? x ?? fallback;
         });
     }
+    // DOMPointInit members are read and converted in Web IDL dictionary order.
+    function pointInit(v, ErrorCtor=TypeError) {
+        if (v!=null && typeof v!=='object' && typeof v!=='function') throw new ErrorCtor('Expected DOMPointInit');
+        const num=(n,fallback)=>n===undefined ? fallback : +n;
+        const w=num(v?.w,1), x=num(v?.x,0), y=num(v?.y,0), z=num(v?.z,0);
+        return {x,y,z,w};
+    }
+    host.pointInit=pointInit;
     const matrixSlots=new WeakMap(), affineIndices=[0,1,4,5,12,13];
     const matrixKeys=Array.from({length:16},(_,i)=>'m'+(1+(i>>2))+(1+(i%4)));
     const matrixIdentity=matrixKeys.map((_,i)=>i%5===0 ? 1 : 0);
+    function matrixInit(v) {
+        const components=canvasMatrixInit(v), flag=v?.is2D, values=matrixIdentity.slice();
+        affineIndices.forEach((j,i)=>values[j]=components[i]);
+        let flat=true;
+        for(let i=0;i<16;i++) if (!affineIndices.includes(i)) {
+            const val=v?.[matrixKeys[i]];
+            if (val!==undefined) values[i]=+val;
+            if (values[i]!==matrixIdentity[i]) flat=false;
+        }
+        if (flag && !flat) throw new TypeError('Matrix is not 2D');
+        return {values,flat:flag===undefined ? flat : Boolean(flag)};
+    }
+    function transformPoint({values:m,flat},{x,y,z,w},Point) {
+        if (flat && z===0 && w===1) return new Point(x*m[0]+y*m[4]+m[12],x*m[1]+y*m[5]+m[13],0,1);
+        const component=i=>x*m[i]+y*m[i+4]+z*m[i+8]+w*m[i+12];
+        return new Point(component(0),component(1),component(2),component(3));
+    }
+    host.pointMatrixTransform=(p,v,Point)=>transformPoint(matrixInit(v),p,Point);
+    function translateMatrix(m,x,y,z) {
+        const data=matrixSlots.get(m), v=data.values;
+        for (let i=0;i<4;i++) v[12+i]+=v[i]*x+v[4+i]*y+v[8+i]*z;
+        if (z!==0) data.flat=false;
+        return m;
+    }
     const PageMatrixReadOnly=class DOMMatrixReadOnly {
         constructor(init) {
             let values=matrixIdentity.slice(), flat=true;
@@ -1875,18 +1907,18 @@
             matrixSlots.set(this,{values,flat,mutable:false});
         }
         static fromMatrix(v) {
-            const components=canvasMatrixInit(v), flag=v?.is2D;
-            const m=new this(components), data=matrixSlots.get(m);
-            for(let i=0;i<16;i++) if (!affineIndices.includes(i)) {
-                const val=v?.[matrixKeys[i]];
-                if (val!==undefined) data.values[i]=+val;
-                if (data.values[i]!==matrixIdentity[i]) data.flat=false;
-            }
-            if (flag!==undefined) {
-                if (flag && !data.flat) throw new TypeError('Matrix is not 2D');
-                data.flat=Boolean(flag);
-            }
+            const {values,flat}=matrixInit(v), m=new this();
+            Object.assign(matrixSlots.get(m),{values,flat});
             return m;
+        }
+        transformPoint(p=undefined) {
+            const m=matrixSlots.get(this);
+            if (!m) throw new TypeError('Expected DOMMatrixReadOnly');
+            return transformPoint(m,pointInit(p),host.rectInterfaces().DOMPoint);
+        }
+        translate(tx=0,ty=0,tz=0) {
+            const m=new PageMatrix(this);
+            return translateMatrix(m,+tx,+ty,+tz);
         }
         get is2D() {return matrixSlots.get(this).flat;}
         get isIdentity() {return matrixSlots.get(this).values.every((x,i)=>x===matrixIdentity[i]);}
@@ -1900,6 +1932,7 @@
     };
     const PageMatrix=class DOMMatrix extends PageMatrixReadOnly {
         constructor(init) {super(init);matrixSlots.get(this).mutable=true;}
+        translateSelf(tx=0,ty=0,tz=0) { return translateMatrix(this,+tx,+ty,+tz); }
     };
     for (const [name,i] of [...matrixKeys.map((n,i)=>[n,i]), ...affineIndices.map((j,i)=>['abcdef'[i],j])]) {
         const attr={enumerable:true,configurable:true,get(){return matrixSlots.get(this).values[i];}};
@@ -1914,7 +1947,10 @@
     globalThis.DOMMatrix=PageMatrix;
     globalThis.DOMMatrixReadOnly=PageMatrixReadOnly;
     host.isGeometryMatrix=matrixSlots.has.bind(matrixSlots);
-    host.cloneGeometryMatrix=v=>matrixSlots.get(v).mutable ? new PageMatrix(v) : new PageMatrixReadOnly(v);
+    host.cloneGeometryMatrix=v=>{
+        const {mutable,flat,values}=matrixSlots.get(v), C=mutable ? PageMatrix : PageMatrixReadOnly;
+        return new C(flat ? affineIndices.map(i=>values[i]) : values);
+    };
     // The current path is already in device coordinates. Close each contour for
     // filling, accumulating crossings across contours for holes and overlap.
     function canvasPathSpans(paths,ellipse,w,h,rule,span) {
@@ -4033,8 +4069,7 @@
                     x=+x;y=+y;w=+w;h=+h;
                     const radius=v=>{
                         if (v===null || v===undefined || typeof v==='object' || typeof v==='function') {
-                            const X=v?.x, Y=v?.y;
-                            return [X===undefined ? 0 : +X,Y===undefined ? 0 : +Y];
+                            const {x,y}=pointInit(v); return [x,y];
                         }
                         const n=+v; return [n,n];
                     };
