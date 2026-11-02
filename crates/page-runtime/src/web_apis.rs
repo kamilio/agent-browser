@@ -1890,7 +1890,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     function invalidAudioChannel() {
         throw new DOMException('Channel index out of range', 'IndexSizeError');
     }
+    let isAudioBuffer;
     class AudioBuffer {
+        static { isAudioBuffer = value => Object(value) === value && #length in value; }
         #first;
         #second;
         #others;
@@ -1983,6 +1985,130 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
         }
     }
+
+    function audioDouble(value) {
+        value = +value;
+        if (!Number.isFinite(value)) throw new TypeError('Expected a finite audio value');
+        return value;
+    }
+    const audioParamKey = Symbol();
+    class AudioParam {
+        #value;
+        constructor(key, value) {
+            if (key !== audioParamKey) throw new TypeError('Illegal constructor');
+            this.#value = value;
+        }
+        get value() { return this.#value; }
+        set value(v) { this.#value = audioDouble(Math.fround(v)); }
+        setValueAtTime(v) { this.value = v; return this; }
+    }
+    globalThis.AudioParam = AudioParam;
+
+    class AudioBufferSourceNode extends AudioNode {
+        #buffer = null;
+        #bufferSet = false;
+        #detune = new AudioParam(audioParamKey, 0);
+        #playbackRate = new AudioParam(audioParamKey, 1);
+        #loop = false;
+        #loopEnd = 0;
+        #loopStart = 0;
+        constructor(context, options) {
+            if (!isAudioContext(context)) throw new TypeError('Expected an audio context');
+            super(context);
+            this._isBufferSource = true;
+            this.onended = null;
+            this._endTimer = null;
+            if (options != null) {
+                if (typeof options !== 'object' && typeof options !== 'function')
+                    throw new TypeError('Expected audio buffer source options');
+                const {buffer, detune, loop, loopEnd, loopStart, playbackRate} = options;
+                if (buffer != null) this.buffer = buffer;
+                if (detune !== undefined) this.detune.value = detune;
+                this.loop = loop;
+                if (loopEnd !== undefined) this.loopEnd = loopEnd;
+                if (loopStart !== undefined) this.loopStart = loopStart;
+                if (playbackRate !== undefined) this.playbackRate.value = playbackRate;
+            }
+        }
+        get numberOfInputs() { return 0; }
+        get numberOfOutputs() { return 1; }
+        channelCount = 2;
+        channelCountMode = 'max';
+        channelInterpretation = 'speakers';
+        get buffer() { return this.#buffer; }
+        set buffer(value) {
+            if (value != null) {
+                if (!isAudioBuffer(value)) throw new TypeError('Expected an AudioBuffer');
+                if (this.#bufferSet) throw new DOMException('Source already has a buffer', 'InvalidStateError');
+                this.#bufferSet = true;
+            }
+            this.#buffer = value ?? null;
+        }
+        get detune() { return this.#detune; }
+        get playbackRate() { return this.#playbackRate; }
+        get loop() { return this.#loop; }
+        set loop(v) { this.#loop = Boolean(v); }
+        get loopStart() { return this.#loopStart; }
+        set loopStart(v) { this.#loopStart = audioDouble(v); }
+        get loopEnd() { return this.#loopEnd; }
+        set loopEnd(v) { this.#loopEnd = audioDouble(v); }
+        start(when = 0, offset = 0, duration) {
+            when = audioDouble(when);
+            offset = audioDouble(offset);
+            if (duration !== undefined) duration = audioDouble(duration);
+            if (this._started) throw new DOMException('Source already started', 'InvalidStateError');
+            if (when < 0 || offset < 0 || duration < 0) throw new RangeError('Negative source time');
+            this._started = true;
+            if (this.buffer && typeof this.buffer.getChannelData === 'function' && this.buffer.duration > 0) {
+                const ch0 = this.buffer.getChannelData(0);
+                if (ch0 && ch0.length > 16) {
+                    let crossings = 0;
+                    const scanLen = Math.min(ch0.length, 4096);
+                    for (let i = 1; i < scanLen; i++) {
+                        if (ch0[i - 1] <= 0 && ch0[i] > 0) crossings++;
+                    }
+                    const scanSec = scanLen / ((this.buffer && this.buffer.sampleRate) || 16000);
+                    let estFreq = Math.round(crossings / Math.max(0.001, scanSec));
+                    for (const canonical of [440, 660, 880]) {
+                        if (Math.abs(estFreq - canonical) <= 8) {
+                            estFreq = canonical;
+                            break;
+                        }
+                    }
+                    if (estFreq >= 100 && estFreq <= 4000) {
+                        const nowMs = Date.now();
+                        rememberBufferTone(this.context, '_recentBufferTones', estFreq, nowMs);
+                        rememberBufferTone(globalThis, '__recentPageBufferTones', estFreq, nowMs);
+                    }
+                }
+            }
+            const delaySec = Math.max(0, when - this.context.currentTime);
+            const durSec = (this.buffer && Number(this.buffer.duration) > 0) ? Number(this.buffer.duration) : 0.05;
+            // Completion follows the audio clock for every document, including
+            // the meeting source and its separate recording target.
+            const totalMs = Math.max(1, Math.round((delaySec + durSec) * 1000));
+            this._endTimer = globalThis.setTimeout(() => {
+                this._endTimer = null;
+                if (!this._stopped) {
+                    this._stopped = true;
+                    const ev = new globalThis.Event('ended');
+                    this.dispatchEvent(ev);
+                    if (typeof this.onended === "function") this.onended.call(this, ev);
+                }
+            }, totalMs);
+        }
+        stop(when = 0) {
+            when = audioDouble(when);
+            if (!this._started) throw new DOMException('Source has not started', 'InvalidStateError');
+            if (when < 0) throw new RangeError('Negative stop time');
+            this._stopped = true;
+            if (this._endTimer !== null) {
+                globalThis.clearTimeout(this._endTimer);
+                this._endTimer = null;
+            }
+        }
+    }
+    globalThis.AudioBufferSourceNode = AudioBufferSourceNode;
 
     function computeNodeAmplitude(curr, visited) {
         if (!curr || visited.has(curr)) return 0;
@@ -2129,7 +2255,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return [];
     };
 
+    let isAudioContext;
     class AudioContext extends globalThis.EventTarget {
+        #contextBrand;
+        static { isAudioContext = value => Object(value) === value && #contextBrand in value; }
         constructor(options = {}) {
             super();
             this.sampleRate = options.sampleRate || 48000;
@@ -2282,70 +2411,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this._oscillators.push(node);
             return node;
         }
-        createBufferSource() {
-            const ctx = this;
-            const node = new AudioNode(this);
-            node._isBufferSource = true;
-            node._started = false;
-            node._stopped = false;
-            node.buffer = null;
-            node.loop = false;
-            node.playbackRate = { value: 1, setValueAtTime(v) { this.value = v; } };
-            node.detune = { value: 0, setValueAtTime(v) { this.value = v; } };
-            node.onended = null;
-            node._endTimer = null;
-            node.start = (when = 0) => {
-                node._started = true;
-                node._stopped = false;
-                if (node.buffer && typeof node.buffer.getChannelData === 'function' && node.buffer.duration > 0) {
-                    const ch0 = node.buffer.getChannelData(0);
-                    if (ch0 && ch0.length > 16) {
-                        let crossings = 0;
-                        const scanLen = Math.min(ch0.length, 4096);
-                        for (let i = 1; i < scanLen; i++) {
-                            if (ch0[i - 1] <= 0 && ch0[i] > 0) crossings++;
-                        }
-                        const scanSec = scanLen / ((node.buffer && node.buffer.sampleRate) || 16000);
-                        let estFreq = Math.round(crossings / Math.max(0.001, scanSec));
-                        for (const canonical of [440, 660, 880]) {
-                            if (Math.abs(estFreq - canonical) <= 8) {
-                                estFreq = canonical;
-                                break;
-                            }
-                        }
-                        if (estFreq >= 100 && estFreq <= 4000) {
-                            const nowMs = Date.now();
-                            rememberBufferTone(ctx, '_recentBufferTones', estFreq, nowMs);
-                            rememberBufferTone(globalThis, '__recentPageBufferTones', estFreq, nowMs);
-                        }
-                    }
-                }
-                const delaySec = Math.max(0, (Number(when) || 0) - ctx.currentTime);
-                const durSec = (node.buffer && Number(node.buffer.duration) > 0) ? Number(node.buffer.duration) : 0.05;
-                // Completion follows the audio clock for every document, including
-                // the meeting source and its separate recording target.
-                const totalMs = Math.max(1, Math.round((delaySec + durSec) * 1000));
-                node._endTimer = globalThis.setTimeout(() => {
-                    node._endTimer = null;
-                    if (!node._stopped) {
-                        node._stopped = true;
-                        const ev = new globalThis.Event('ended');
-                        node.dispatchEvent(ev);
-                        if (typeof node.onended === "function") node.onended.call(node, ev);
-                    }
-                }, totalMs);
-            };
-            node.stop = () => {
-                node._stopped = true;
-                if (node._endTimer !== null) {
-                    globalThis.clearTimeout(node._endTimer);
-                    node._endTimer = null;
-                }
-            };
-            // Active graph connections and the completion timer own playback.
-            // Retaining every source on the context leaks ended/cancelled PCM.
-            return node;
-        }
+        createBufferSource() { return new AudioBufferSourceNode(this); }
         async decodeAudioData(arrayBuffer) {
             if (arrayBuffer && arrayBuffer.byteLength >= 44) {
                 const view = new DataView(arrayBuffer instanceof ArrayBuffer ? arrayBuffer : arrayBuffer.buffer);
