@@ -909,6 +909,17 @@ impl DocumentTree {
         scripting: bool,
     ) -> Result<(NodeId, Option<FrameParser>), DomError> {
         let mut frame = DocumentTree::new(url, Some(self.limits()))?;
+        if source.is_empty() {
+            let doc = frame.root();
+            frame.set_document_mode(doc, DocumentMode::Quirks);
+            let html = frame.create_element("html")?;
+            frame.append(doc, html)?;
+            for name in ["head", "body"] {
+                let child = frame.create_element(name)?;
+                frame.append(html, child)?;
+            }
+            return Ok((self.import_parsed_document(frame, true)?, None));
+        }
         if utf16_code_units(&source) > self.limits().max_text_code_units {
             return Err(DomError::ResourceLimit(
                 "HTML source text limit exceeded".into(),

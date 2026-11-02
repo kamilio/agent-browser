@@ -3277,6 +3277,39 @@ fn template_contents_do_not_bypass_depth_limits() {
 }
 
 #[test]
+fn empty_frame_parser_commits_a_complete_document_or_nothing() {
+    use agent_browser_dom::DocumentMode;
+    let url = "https://example.test/frame";
+    for (max_nodes, max_depth, fits) in [(5, 2, true), (4, 2, false), (5, 1, false)] {
+        let mut tree = DocumentTree::new(
+            "about:blank",
+            Some(DocumentLimits {
+                max_nodes,
+                max_depth,
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+        let result = tree.start_frame_parser(String::new(), url);
+        if fits {
+            let (doc, parser) = result.unwrap();
+            assert!(parser.is_none());
+            assert_ne!(doc, tree.root());
+            assert_eq!(tree.document_url(doc).unwrap(), url);
+            assert_eq!(tree.parsed_document_mode(doc), DocumentMode::Quirks);
+            let html = tree.first_child(doc).unwrap().unwrap();
+            let body = tree.document_body(doc).unwrap().unwrap();
+            assert_eq!(tree.children_of(html).unwrap().len(), 2);
+            assert_eq!(tree.children_of(html).unwrap()[1], body);
+            assert_eq!(tree.node_document(body), doc);
+        } else {
+            assert!(matches!(result, Err(DomError::ResourceLimit(_))));
+            assert_eq!(tree.node_count(), 1);
+        }
+    }
+}
+
+#[test]
 fn paused_frame_parser_charges_the_remaining_input_to_the_live_tree() {
     let limits = DocumentLimits {
         max_nodes: 16,
