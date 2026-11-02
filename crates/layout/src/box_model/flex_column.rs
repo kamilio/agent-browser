@@ -2,7 +2,7 @@
 //! minimum are measured at its available width, before distributing space.
 use super::*;
 use crate::FlexLineItemInput;
-use crate::flex_layout::{ordered_items, resolve_lines};
+use crate::flex_layout::resolve_lines;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn layout(
@@ -28,16 +28,11 @@ pub(super) fn layout(
     } else {
         (parent.row_gap, parent.column_gap)
     };
-    let children = ordered_items(tree, id, styles);
-    for &child in &tree.get(id).unwrap().children {
-        if styles.get(&child).is_some_and(|s| {
-            s.display == Display::None || matches!(s.position, Position::Absolute | Position::Fixed)
-        }) {
-            layout_node(
-                tree, child, x, y, width, None, intrinsic, styles, boxes, positioned, pass,
-            );
-        }
-    }
+    let children = crate::flex_layout::ordered_items(tree, id, styles, |child| {
+        layout_node(
+            tree, child, x, y, width, None, intrinsic, styles, boxes, positioned, pass,
+        );
+    });
     let cross_width = |child: NodeId, available: f32, stretch: bool| {
         let Some(cs) = styles.get(&child) else {
             return intrinsic[&child].shrink_to_fit(available);
@@ -52,7 +47,7 @@ pub(super) fn layout(
                 if stretch
                     && !cs.auto_margins[1]
                     && !cs.auto_margins[3]
-                    && matches!(flex_alignment(Some(cs), parent), "stretch" | "normal")
+                    && matches!(item_alignment(Some(cs), parent), "stretch" | "normal")
                 {
                     room
                 } else {
@@ -129,12 +124,12 @@ pub(super) fn layout(
             } else {
                 0.
             })
-        } else if let Some((_, h)) = pass
-            .column_heights
+        } else if let Some(m) = pass
+            .intrinsic_heights
             .get(&child)
-            .filter(|(w, _)| *w == item_w)
+            .filter(|m| m.available == item_w)
         {
-            *h
+            m.content
         } else {
             let (r, h) = layout_node(
                 tree,
@@ -149,7 +144,15 @@ pub(super) fn layout(
                 positioned,
                 pass,
             );
-            pass.column_heights.insert(child, (item_w, h));
+            pass.intrinsic_heights.insert(
+                child,
+                IntrinsicHeight {
+                    available: item_w,
+                    width: r.width,
+                    height: r.height,
+                    content: h,
+                },
+            );
             laid_out = Some(r);
             h
         };
@@ -235,7 +238,9 @@ pub(super) fn layout(
             let pos = item.main_offset as f32;
             let target_x = line_x + dx;
             let target_y = y + if reverse { height - pos - h } else { pos } - m.top;
-            let r = if let Some(mut r) = prior_box.filter(|r| r.width == w && r.height == h) {
+            let r = if let Some(mut r) = prior_box.filter(|r| {
+                r.width == w && r.height == h && !pass.percentage_height_ancestors.contains(&child)
+            }) {
                 if target_x != x || target_y != y {
                     shift_subtree(tree, child, target_x - x, target_y - y, boxes);
                     r.x += target_x - x;

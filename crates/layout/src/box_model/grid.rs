@@ -1,5 +1,9 @@
 //! Explicit column sizes for horizontal grids. Intrinsic and implicit tracks
 //! need item contributions and placement before their sizes can be resolved.
+use super::{
+    BTreeMap, ComputedStyle, DocumentTree, IntrinsicHeight, IntrinsicWidths, LayoutPass, NodeId,
+    Rect,
+};
 use crate::{GRID_TRACK_MAX_TRACKS, GridResolvedTrack, GridTrackDefinition, resolve_grid_tracks};
 use std::fmt::Write;
 
@@ -78,6 +82,59 @@ impl Columns {
         }
         text.pop();
         text
+    }
+}
+
+pub(super) struct StretchItem {
+    pub id: NodeId,
+    pub origin: (f32, f32),
+    pub natural: IntrinsicHeight,
+    pub cached: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn stretch_row(
+    items: &mut Vec<StretchItem>,
+    row_height: f32,
+    tree: &DocumentTree,
+    intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
+    styles: &BTreeMap<NodeId, ComputedStyle>,
+    boxes: &mut BTreeMap<NodeId, Rect>,
+    positioned: &mut Vec<NodeId>,
+    pass: &mut LayoutPass,
+) {
+    for StretchItem {
+        id,
+        origin,
+        natural,
+        cached,
+    } in items.drain(..)
+    {
+        let style = &styles[&id];
+        let height = style.clamp_height(
+            (row_height - style.layout_margin().vertical()).max(0.),
+            style.layout_padding().vertical() + style.border.vertical(),
+        );
+        // An unchanged border box still becomes a definite containing block
+        // for percentage heights once the grid has sized its track.
+        if cached || height != natural.height || pass.percentage_height_ancestors.contains(&id) {
+            if !cached && !tree.get(id).unwrap().children.is_empty() {
+                pass.intrinsic_heights.insert(id, natural);
+            }
+            super::layout_node(
+                tree,
+                id,
+                origin.0,
+                origin.1,
+                natural.available,
+                Some((natural.width, Some(height))),
+                intrinsic,
+                styles,
+                boxes,
+                positioned,
+                pass,
+            );
+        }
     }
 }
 

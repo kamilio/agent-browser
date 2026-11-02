@@ -179,35 +179,46 @@ pub(crate) fn measure_intrinsic_widths(
     result
 }
 
-pub(crate) fn ordered_items(tree: &DocumentTree, id: NodeId, styles: &BTreeMap<NodeId, ComputedStyle>) -> Vec<NodeId> {
+pub(crate) fn ordered_items(
+    tree: &DocumentTree,
+    id: NodeId,
+    styles: &BTreeMap<NodeId, ComputedStyle>,
+    mut out_of_flow: impl FnMut(NodeId),
+) -> Vec<NodeId> {
     let Ok(node) = tree.get(id) else {
         return Vec::new();
     };
+    let mut has_order = false;
     let mut children: Vec<_> = node
         .children
         .iter()
         .copied()
         .filter(|child| {
-            in_flow(styles.get(child))
-                && tree.get(*child).is_ok_and(|n| {
-                    n.kind == NodeKind::Element
-                        || (n.kind.is_text() && !n.data.trim().is_empty())
-                })
+            let style = styles.get(child);
+            if !in_flow(style) {
+                out_of_flow(*child);
+                return false;
+            }
+            has_order |= style.is_some_and(|s| s.properties.contains_key("order"));
+            tree.get(*child).is_ok_and(|n| {
+                n.kind == NodeKind::Element || (n.kind.is_text() && !n.data.trim().is_empty())
+            })
         })
         .collect();
-    children.sort_by_key(|child| {
-        styles
-            .get(child)
-            .and_then(|s| s.properties.get("order"))
-            .and_then(|v| v.parse::<i32>().ok())
-            .unwrap_or(0)
-    });
+    if has_order {
+        children.sort_by_key(|child| {
+            styles
+                .get(child)
+                .and_then(|s| s.properties.get("order"))
+                .and_then(|v| v.parse::<i32>().ok())
+                .unwrap_or(0)
+        });
+    }
     children
 }
 
 pub(crate) fn resolve_rows(
-    tree: &DocumentTree,
-    id: NodeId,
+    children: &[NodeId],
     style: &ComputedStyle,
     width: f32,
     styles: &BTreeMap<NodeId, ComputedStyle>,
@@ -215,7 +226,6 @@ pub(crate) fn resolve_rows(
     reverse: bool,
     gap: f32,
 ) -> Vec<Vec<(NodeId, FlexLineResolvedItem)>> {
-    let children = ordered_items(tree, id, styles);
     let inputs: Vec<_> = children
         .iter()
         .map(|child| {
@@ -277,7 +287,7 @@ pub(crate) fn resolve_rows(
             }
         })
         .collect();
-    resolve_lines(&children, &inputs, style, width, gap, true, reverse)
+    resolve_lines(children, &inputs, style, width, gap, true, reverse)
 }
 
 pub(crate) fn resolve_lines(

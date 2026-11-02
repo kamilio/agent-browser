@@ -1,4 +1,5 @@
 mod flex_column;
+mod flex_row;
 mod grid;
 mod positioned;
 mod scroll;
@@ -65,10 +66,22 @@ pub struct LayoutTree {
     untranslated_boxes: BTreeMap<NodeId, Rect>,
 }
 
+// Natural sizes are valid only within this layout pass, at the same available
+// width. A grid item's used width can differ from the width of its grid area.
+#[derive(Clone, Copy)]
+struct IntrinsicHeight {
+    available: f32,
+    width: f32,
+    height: f32,
+    content: f32,
+}
+
 struct LayoutPass {
     text: BTreeMap<NodeId, crate::font_face::TextMetrics>,
     viewport: (f32, f32),
-    column_heights: BTreeMap<NodeId, (f32, f32)>,
+    intrinsic_heights: BTreeMap<NodeId, IntrinsicHeight>,
+    measuring_row: Option<NodeId>,
+    percentage_height_ancestors: std::collections::BTreeSet<NodeId>,
     has_percentage_spacing: bool,
     columns: BTreeMap<NodeId, grid::Columns>,
     caption_heights: BTreeMap<NodeId, (f32, f32)>,
@@ -181,12 +194,22 @@ impl LayoutTree {
         let mut boxes = BTreeMap::new();
         let mut positioned_nodes = Vec::new();
 
-        let percentage_nodes: Vec<_> = styles.iter().filter(|(_, s)| s.has_percentage_spacing())
-            .map(|(&id, _)| id).collect();
+        let mut percentage_nodes = Vec::new();
+        let mut percentage_height_ancestors = std::collections::BTreeSet::new();
+        for (&id, s) in &styles {
+            if s.has_percentage_spacing() { percentage_nodes.push(id); }
+            if s.height_pct.is_some() {
+                let mut parent = tree.get(id).ok().and_then(|n| n.parent);
+                while let Some(id) = parent {
+                    if !percentage_height_ancestors.insert(id) { break; }
+                    parent = tree.get(id).ok().and_then(|n| n.parent);
+                }
+            }
+        }
         let mut pass = LayoutPass {
             text,
             viewport: (viewport_width, viewport_height), has_percentage_spacing: !percentage_nodes.is_empty(),
-            columns: BTreeMap::new(), caption_heights: BTreeMap::new(), column_heights: BTreeMap::new(),
+            columns: BTreeMap::new(), caption_heights: BTreeMap::new(), intrinsic_heights: BTreeMap::new(), measuring_row: None, percentage_height_ancestors,
         };
         layout_node(
             tree,
@@ -704,12 +727,12 @@ fn stacking_paint_order(
     entries.into_iter().map(|(_, id)| id).collect()
 }
 
-fn flex_alignment<'a>(child: Option<&'a ComputedStyle>, parent: &'a ComputedStyle) -> &'a str {
+fn item_alignment<'a>(child: Option<&'a ComputedStyle>, parent: &'a ComputedStyle) -> &'a str {
     child
         .and_then(|s| s.properties.get("align-self"))
         .filter(|value| value.as_str() != "auto")
         .or_else(|| parent.properties.get("align-items"))
-        .map_or("stretch", String::as_str)
+        .map_or("normal", String::as_str)
 }
 
 fn flex_cross_offset(
@@ -731,7 +754,7 @@ fn flex_cross_offset(
             _ => {}
         }
     }
-    let align = flex_alignment(child, parent);
+    let align = item_alignment(child, parent);
     let wrap_reverse = || {
         parent
             .properties
@@ -1049,106 +1072,10 @@ fn layout_node(
                 children_max_right = right;
                 children_max_bottom = inner_y + height;
             } else if style.display == Display::Flex {
-                let (reverse_x, reverse_y) = scroll::scroll_direction(style);
-                let (gap, cross_gap) = if style.flex_direction == FlexDirection::Row {
-                    (style.column_gap, style.row_gap)
-                } else { (style.row_gap, style.column_gap) };
-                let lines = resolve_rows(tree, node_id, style, inner_avail_w, styles, intrinsic, reverse_x, gap);
-                for &child in &node.children {
-                    let cs = styles.get(&child);
-                    if cs
-                        .is_some_and(|s| matches!(s.position, Position::Absolute | Position::Fixed))
-                    {
-                        layout_node(
-                            tree,
-                            child,
-                            inner_x,
-                            inner_y,
-                            inner_avail_w,
-                            None,
-                            intrinsic,
-                            styles,
-                            boxes,
-                            positioned_nodes,
-                            pass,
-                        );
-                    }
-                }
-                let edges = padding.vertical() + style.border.vertical();
-                let definite_cross = assigned.and_then(|(_, h)| h)
-                    .or_else(|| style.height.map(|h| style.outer_size(h, edges)))
-                    .map(|h| (style.clamp_height(h, edges) - edges).max(0.0));
-                // With one unwrapped line its cross size is already known. Lay out
-                // stretched children at that size so their descendants see it too.
-                let single_line_cross = definite_cross.filter(|_| !wraps(style));
-                let mut line_geometry = Vec::with_capacity(lines.len());
-                let mut line_y = inner_y;
-                for items in &lines {
-                    let mut height: f32 = 0.0;
-                    for (child, item) in items {
-                        let cs = styles.get(child);
-                        let margin_left = cs.map_or(0.0, |s| s.layout_margin().left);
-                        let stretch = single_line_cross.and_then(|h| {
-                            let cs = cs?;
-                            (cs.height.is_none() && cs.height_pct.is_none()
-                                && cs.properties.get("height").is_none_or(|v| v == "auto")
-                                && !cs.auto_margins[0] && !cs.auto_margins[2]
-                                && matches!(flex_alignment(Some(cs), style), "stretch" | "normal"))
-                                .then(|| (h - cs.layout_margin().vertical()).max(0.0))
-                        });
-                        let (rect, _) = layout_node(
-                            tree,
-                            *child,
-                            inner_x + if reverse_x { inner_avail_w - (item.main_offset + item.border_box_size) as f32 } else { item.main_offset as f32 } - margin_left,
-                            line_y,
-                            inner_avail_w,
-                            Some((item.border_box_size as f32, stretch)),
-                            intrinsic,
-                            styles,
-                            boxes,
-                            positioned_nodes,
-                            pass,
-                        );
-                        children_max_right = children_max_right.max(rect.right());
-                        height = height.max(rect.height + cs.map_or(0.0, |s| s.layout_margin().vertical()));
-                    }
-                    line_geometry.push((line_y, height));
-                    line_y += height + cross_gap;
-                }
-                let natural_height = if lines.is_empty() {
-                    0.0
-                } else {
-                    line_y - inner_y - cross_gap
-                };
-                children_max_bottom = inner_y + natural_height;
-                let cross_size = definite_cross.unwrap_or_else(||
-                    (style.clamp_height(natural_height + edges, edges) - edges).max(0.0));
-                let free = cross_size - natural_height;
-                let (mut cursor, line_gap, extra_height) = flex_line_spacing(style, lines.len(), free, cross_gap);
-                for (items, (original_y, height)) in lines.iter().zip(line_geometry) {
-                    let height = height + extra_height;
-                    let target_y = inner_y
-                        + if reverse_y {
-                            cross_size - cursor - height
-                        } else {
-                            cursor
-                        };
-                    for (child, _) in items {
-                        let rect = boxes.get(child).copied().unwrap_or_default();
-                        let dy = target_y - original_y
-                            + flex_cross_offset(
-                                styles.get(child),
-                                style,
-                                height - rect.height - styles.get(child).map_or(0., |s| s.layout_margin().vertical()),
-                                false,
-                                reverse_y,
-                            );
-                        if dy != 0.0 {
-                            shift_subtree(tree, *child, 0.0, dy, boxes);
-                        }
-                    }
-                    cursor += height + line_gap;
-                }
+                let definite = assigned.and_then(|(_, h)| h).or_else(|| style.height.map(|h| style.outer_size(h, edges_h)));
+                let (right, height) = flex_row::layout(tree, node_id, style, inner_x, inner_y, inner_avail_w, definite, intrinsic, styles, boxes, positioned_nodes, pass);
+                children_max_right = right;
+                children_max_bottom = inner_y + height;
             } else if style.display == Display::TableRow {
                 let mut cur_x = inner_x;
                 for &child in &node.children {
@@ -1184,6 +1111,7 @@ fn layout_node(
                 let mut col_idx = 0usize;
                 let mut row_y = inner_y;
                 let mut row_h = 0.0f32;
+                let mut stretch = Vec::new();
                 for &child in &node.children {
                     let Some(cs) = styles.get(&child) else { continue };
                     if cs.display == Display::None {
@@ -1213,7 +1141,13 @@ fn layout_node(
                     let assigned = (!is_oof && !vertical && cs.width.is_none() && cs.width_pct.is_none()
                         && !matches!(align, "normal" | "stretch" | "legacy"))
                         .then(|| (intrinsic[&child].shrink_to_fit((cell_avail_w - margins.horizontal()).max(0.)), None));
-                    let (mut child_rect, _) = layout_node(
+                    let cached = pass.intrinsic_heights.get(&child).filter(|m| m.available == cell_avail_w).copied();
+                    let (mut child_rect, content) = if let Some(m) = cached {
+                        let relative = cs.position == Position::Relative;
+                        let dx = margins.left + if relative { cs.left.unwrap_or(0.) } else { 0. };
+                        let dy = margins.top + if relative { cs.top.unwrap_or(0.) } else { 0. };
+                        (Rect {x: cell_x + dx, y: row_y + dy, width: m.width, height: m.height}, m.content)
+                    } else { layout_node(
                         tree,
                         child,
                         cell_x,
@@ -1225,13 +1159,29 @@ fn layout_node(
                         boxes,
                         positioned_nodes,
                         pass,
-                    );
+                    ) };
                     if !is_oof {
+                        let mut origin_x = cell_x;
                         if !vertical && (is_rtl || align != "normal" || cs.auto_margins[3]) {
                             let dx = grid::justify_offset(cs, area_width - margins.horizontal() - child_rect.width, align, safe, is_rtl);
                             if dx != 0. {
-                                shift_subtree(tree, child, dx, 0., boxes);
+                                if cached.is_none() { shift_subtree(tree, child, dx, 0., boxes); }
+                                origin_x += dx;
                                 child_rect.x += dx;
+                            }
+                        }
+                        if !vertical && cs.height.is_none() && cs.height_pct.is_none()
+                            && cs.properties.get("height").is_none_or(|v| v == "auto")
+                            && !cs.auto_margins[0] && !cs.auto_margins[2]
+                        {
+                            let align = item_alignment(Some(cs), style);
+                            if align == "stretch" || align == "normal" && !matches!(tree.get(child).unwrap().tag_name.as_str(),
+                                "img" | "canvas" | "video" | "iframe" | "svg" | "object" | "embed")
+                            {
+                                stretch.push(grid::StretchItem {
+                                    id: child, origin: (origin_x, row_y), cached: cached.is_some(),
+                                    natural: IntrinsicHeight { available: cell_avail_w, width: child_rect.width, height: child_rect.height, content },
+                                });
                             }
                         }
                         let outer_height = child_rect.height + margins.vertical();
@@ -1241,11 +1191,13 @@ fn layout_node(
                         col_idx = next_col;
                         if col_idx >= cols {
                             col_idx = 0;
+                            grid::stretch_row(&mut stretch, row_h, tree, intrinsic, styles, boxes, positioned_nodes, pass);
                             row_y += row_h + style.row_gap;
                             row_h = 0.0;
                         }
                     }
                 }
+                grid::stretch_row(&mut stretch, row_h, tree, intrinsic, styles, boxes, positioned_nodes, pass);
                 if let Some(columns) = columns { pass.columns.insert(node_id, columns); }
             } else {
                 // Flow layout: inline/inline-block children share lines until wrap; block children stack vertically
@@ -1441,7 +1393,7 @@ fn layout_node(
 
             // Resolve percentage heights now that the parent height is known.
             // Widths were resolved against the content box during child layout.
-            if !vertical_main {
+            if style.display != Display::Flex && pass.percentage_height_ancestors.contains(&node_id) {
                 for &child in &node.children {
                     if let Some(cs) = styles.get(&child)
                         && let Some(hp) = cs.height_pct

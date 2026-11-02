@@ -412,6 +412,55 @@ fn column_shrink_freezes_content_minimum_and_resolves_percent_descendants() {
 }
 
 #[test]
+fn wrapped_rows_stretch_descendants_and_preserve_hit_geometry_after_line_distribution() {
+    let tree = parse_html_document(r#"<style>
+        body{margin:0} #tiles{display:flex;flex-flow:row wrap-reverse;width:100px;height:120px;gap:10px}
+        .tile{width:100%;display:flex;flex-direction:column} .tile>div{flex:1;background:green}
+        #footer{height:20px;flex:none}
+        </style><div id=tiles><div class=tile><div id=video></div><div id=footer></div></div><div class=tile><div></div></div></div>"#, "about:blank", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 200., 200.);
+    assert_eq!(
+        (
+            rect(&tree, &layout, "video").y,
+            rect(&tree, &layout, "video").height
+        ),
+        (55., 45.)
+    );
+    assert_eq!(rect(&tree, &layout, "footer").y, 100.);
+    let id = DocumentQueries::get_element_by_id(&tree, tree.root(), "video")
+        .unwrap()
+        .unwrap();
+    assert_eq!(layout.element_from_point(25., 75.), Some(id));
+    assert_eq!(
+        render_page_to_framebuffer(&tree, &layout).get_pixel(25, 75),
+        Some([0, 128, 0, 255])
+    );
+}
+
+#[test]
+fn grid_stretch_makes_the_flex_items_percentage_height_definite() {
+    let tree = parse_html_document(
+        r#"<style>
+        body{margin:0} main{display:grid;grid-template-columns:80px 40px}
+        section{display:flex;position:relative;top:2px;margin:4px}
+        #inside{height:50%;width:30px} aside{height:68px}
+        </style><main><section id=tile><div id=inside></div></section><aside></aside></main>"#,
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    let layout = LayoutTree::compute(&tree, 200., 200.);
+    assert_eq!(rect(&tree, &layout, "tile").height, 60.);
+    assert_eq!(
+        (
+            rect(&tree, &layout, "inside").y,
+            rect(&tree, &layout, "inside").height
+        ),
+        (6., 30.)
+    );
+}
+
+#[test]
 fn safe_alignment_keeps_the_logical_start_visible_on_reversed_axes() {
     let tree = parse_html_document(
         r#"<style>
@@ -431,4 +480,17 @@ fn safe_alignment_keeps_the_logical_start_visible_on_reversed_axes() {
         ),
         (0., 0.)
     );
+}
+
+#[test]
+fn equal_intrinsic_and_stretched_heights_still_resolve_nested_percentages() {
+    let tree = parse_html_document(
+        r#"<style>
+        body{margin:0} main{display:grid} section,article{display:flex}
+        #bar{height:20px} #half{height:50%}
+        </style><main><section><article><div id=bar></div><div id=half></div></article></section></main>"#,
+        "about:blank", None,
+    ).unwrap();
+    let layout = LayoutTree::compute(&tree, 200., 200.);
+    assert_eq!(rect(&tree, &layout, "half").height, 10.);
 }
