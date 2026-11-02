@@ -652,9 +652,17 @@
   frame capture/draw held at 24/12/23/6/11 ms. Ten 640×360 export/decode
   cycles rose from 3 to 4 ms for PNG and from 2 to 28 ms for JPEG versus the
   old synthetic output. Pillow independently verified the pixels and density.
+  At `d34cd054` and `5d20344c`, point queries use paint order and respect shadow
+  boundaries; frame input reaches the box under the pointer. Positioned overlays
+  now paint above later in-flow siblings. All-pass pages rose 14→19 of 31 pinned
+  CSSOM point-query testharness pages (52→64 of 98 subtests; none lost); the
+  additional crashtest still paints. In 20 paired release runs, 350 pointer moves
+  among 140 frame controls fell 103→7 ms; 20 gallery layouts held at 38 ms.
+  The five Zoom render workloads had zero median paired change; all 66 offline
+  Zoom checks passed. Suite 25 now checks paint before and after visible text.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
-  Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
-  Rust failures (suites 24/25) remain.
+  Chrome attempt aborted on about:blank with “No usable sandbox”. Rust suite 24
+  still fails: its nested-input fixture requires a cross-origin child realm.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
