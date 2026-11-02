@@ -607,6 +607,15 @@
   66 offline Zoom checks passed. In 20 paired runs, median ms for 12,000 small
   video draws, 3,000 mirrored draws, 2,000 badges and 300 panels were 27→25,
   27→26, 21→21 and 15→6 respectively.
+  At `6993637`, points, quads and numeric matrices raised the 20 selected window
+  geometry pages from 2 to 18 (389→641 of 707 assertions). The remaining failures
+  are CSS transform-list strings and Path2D.addPath. HTML/offscreen paths rose
+  from 183 each to 196/203 and 196/204; all 44 canvas transformation pages held.
+  Cross-frame geometry clones preserve quad/corner identity and receiver prototypes.
+  In 16 paired runs, 30,000 canvas transform snapshots fell from 63 to 17 ms,
+  15,000 rectangle clones from 57 to 37 ms, and 100 frames reading DOMRect from
+  32 to 31 ms. Offline Zoom video, mirror, badge and panel timings held or improved;
+  66 offline Zoom checks passed. Worker geometry conformance remains unverified.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
