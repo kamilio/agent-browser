@@ -15,6 +15,15 @@
 
 ## Current status
 
+- Shadow tree adoption: 36/36 registry adoption assertions pass (20 before).
+  Across 91 related offline WPT pages, 88 reported results: 3,353/3,524 pass,
+  up 25 without losing a previous pass. In 21 paired release runs, 24,000
+  plain/shadow-tree adoptions fell from 20/38 ms to 9/32 ms; 4,000 plain
+  shallow clones took 8 ms versus 7 ms. The clone performance gate remains open.
+  Two Zoom fixtures and 11 viewport checks passed. Of 69 media checks, 67 passed
+  and two could not bind loopback. Live Zoom remains unverified: reference Chrome
+  still aborts on about:blank without a usable sandbox.
+
 - Window `queueMicrotask` reports callback exceptions in queue order and ignores
   callback return values. At WPT `b05966edb580`, 8/9 Window microtask assertions
   pass (7/9 before); timers remain at 24/26. All three failures need child realms.

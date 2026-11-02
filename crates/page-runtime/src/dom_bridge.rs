@@ -3572,10 +3572,16 @@ pub fn install_dom_bindings<'js>(
         host.set(
             "setNodeDocument",
             Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64, doc: u64| {
-                st.borrow_mut()
-                    .tree
-                    .set_node_document(NodeId(id), NodeId(doc))
-                    .map_err(|e| throw_dom_err(&ctx, e))
+                let mut dom = st.borrow_mut();
+                let id = NodeId(id);
+                dom.tree
+                    .set_node_document(id, NodeId(doc))
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                let parent = dom.tree.parent_of(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                // As in logicalParent, a negative ID denotes the host of a shadow child.
+                Ok::<_, rquickjs::Error>(parent.map_or(0, |p| {
+                    if dom.tree.is_shadow_child(id) { -p.0.cast_signed() } else { p.0.cast_signed() }
+                }))
             })?,
         )?;
         let st = state.clone();
@@ -6805,13 +6811,13 @@ pub fn install_dom_bindings<'js>(
             })?,
         )?;
         let st = state.clone();
-        host.set("attachShadowRoot", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, init: Object<'js>| {
+        host.set("attachShadowRoot", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, root: u64, init: Object<'js>| {
             let options = agent_browser_dom::tree::ShadowRootOptions {
                 closed: init.get("closed")?, delegates_focus: init.get("delegatesFocus")?,
                 serializable: init.get("serializable")?, manual_slots: init.get("manualSlots")?,
                 clonable: init.get("clonable")?, scoped_registry: init.get("scopedRegistry")?,
             };
-            st.borrow_mut().tree.attach_shadow_root(NodeId(id), options).map_err(|e| throw_dom_err(&ctx, e))
+            st.borrow_mut().tree.attach_shadow_fragment(NodeId(id), options, NodeId(root)).map_err(|e| throw_dom_err(&ctx, e))
         })?)?;
         let st = state.clone();
         host.set("checkVisibility", Function::new(ctx.clone(),

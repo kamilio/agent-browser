@@ -4212,6 +4212,32 @@ fn imports_select_each_elements_registry_and_respect_shadow_cloning_rules() {
 }
 
 #[test]
+fn shadow_roots_move_with_their_hosts_between_documents() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const host = document.createElement('section'), scoped = new CustomElementRegistry();
+        const outer = host.attachShadow({mode:'closed', customElementRegistry:scoped});
+        const innerHost = document.createElement('div');
+        outer.appendChild(innerHost);
+        const inner = innerHost.attachShadow({mode:'closed', customElementRegistry:null});
+        customElements.initialize(inner);
+        const frame = document.body.appendChild(document.createElement('iframe')).contentDocument;
+        const inert = document.implementation.createHTMLDocument('');
+        scoped.initialize(inert);
+        Object.defineProperty(host, 'nodeType', { get() { throw Error('read author getter'); } });
+        for (const dest of [frame, inert, document]) {
+            if (dest === inert) dest.adoptNode(host);
+            else dest.body.appendChild(host);
+            if (outer.ownerDocument !== dest || inner.ownerDocument !== dest || innerHost.ownerDocument !== dest)
+                throw Error('adopted shadow tree retained its old document');
+            if (outer.customElementRegistry !== scoped ||
+                inner.customElementRegistry !== (dest.defaultView?.customElements ?? null))
+                throw Error('wrong registry after adoption');
+        }
+    "#).unwrap();
+}
+
+#[test]
 fn cloning_nested_declarative_roots_preserves_element_internals_access() {
     let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
     eval(&mut page, r#"

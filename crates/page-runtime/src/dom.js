@@ -1368,10 +1368,11 @@
         if (removed && (removed.length || root.firstChild)) globalThis.__notifyMutation('childList', root, {addedNodes:root.childNodes, removedNodes:removed});
     }
     function associateShadowChildren(el, root, registry) {
+        const storeRegistry = registry ? !registryData.get(registry).globalDocument : documentRegistry(el.ownerDocument) !== null;
         for (const id of host.navList(el[ID], 'shadowChildren')) {
             const child = mutationNode(id);
             setShadowOwner(child, root);
-            if (registry !== documentRegistry(el.ownerDocument) && child instanceof Element) {
+            if (storeRegistry && child instanceof Element) {
                 nodeRegistries.set(id, registry);
                 setParsedRegistry(child, registry);
             }
@@ -2779,7 +2780,7 @@
             const serializable = Boolean(init.serializable), slot = init.slotAssignment;
             const slotAssignment = slot === undefined ? 'named' : `${slot}`;
             if (slotAssignment !== 'named' && slotAssignment !== 'manual') throw new TypeError('Invalid slot assignment');
-            host.attachShadowRoot(this[ID], {closed:mode === 'closed', delegatesFocus, serializable,
+            host.attachShadowRoot(this[ID], frag[ID], {closed:mode === 'closed', delegatesFocus, serializable,
                 manualSlots:slotAssignment === 'manual', clonable, scopedRegistry:registry ? !registryData.get(registry).globalDocument : documentRegistry(doc) !== null});
             (shadowHosts ??= new WeakMap()).set(frag, hostEl);
             frag.host = hostEl;
@@ -5548,15 +5549,15 @@
             return copy;
         }
         adoptNode(node) {
-            if (!(node instanceof Node)) throw new TypeError('Expected a Node');
-            if (node.nodeType === 9) throw new DOMException('Cannot adopt a document', 'NotSupportedError');
-            if (node.nodeType === 11 && node.host) throw new DOMException('Cannot adopt a shadow root', 'HierarchyRequestError');
-            if (attrData.has(node)) {
+            const id = requireNodeId(node);
+            if (node === docObj || secondaryTypes.has(node)) throw new DOMException('Cannot adopt a document', 'NotSupportedError');
+            if (shadowHosts?.has(node)) throw new DOMException('Cannot adopt a shadow root', 'HierarchyRequestError');
+            if (!id) {
                 if (node.ownerElement) removeAttrNode(node.ownerElement, node);
                 currentAttr(node).doc = this;
             } else {
-                host.setNodeDocument(node[ID], this[ID]);
-                if (node.parentNode) node.parentNode.removeChild(node);
+                const parent = host.setNodeDocument(id, this[ID]);
+                if (parent) (parent < 0 ? mutationNode(-parent)._attachedShadow : mutationNode(parent)).removeChild(node);
             }
             return node;
         }
@@ -6261,9 +6262,13 @@
         if (parsedMarkup) host.installParsedShadows();
     };
     function elementRegistry(el) {
-        if (nodeRegistries.has(el[ID])) return nodeRegistries.get(el[ID]);
+        const stored = nodeRegistries.get(el[ID]);
+        if (stored !== undefined) return stored;
+        // An unassociated node follows the new document only if it has a global registry.
         const doc = host.navOne(el[ID], 'ownerDocument');
-        return doc === docObj[ID] ? globalRegistry : documentRegistry(wrapNode(doc));
+        if (doc === docObj[ID]) return globalRegistry;
+        const registry = nodeRegistries.get(doc);
+        return registryData.get(registry)?.globalDocument ? registry : null;
     }
     function associateRegistry(node, registry, doc) {
         if (registry === null || registryData.get(registry).globalDocument !== doc) {
@@ -6619,20 +6624,25 @@
         initialize(root) {
             if (!(root instanceof Node)) throw new TypeError('Expected a node');
             const doc = root instanceof Document ? root : root.ownerDocument;
-            if (root instanceof Document && registryData.get(this).globalDocument && root !== registryData.get(this).globalDocument)
+            const globalDoc = registryData.get(this).globalDocument;
+            if (globalDoc && doc !== globalDoc)
                 throw new DOMException('Document belongs to a different global registry', 'NotSupportedError');
             if (root instanceof Document && !root.customElementRegistry) nodeRegistries.set(root[ID], this);
             const backing = shadowHosts?.get(root);
             if (backing && elementRegistry(root) === null) {
-                nodeRegistries.set(root[ID], this);
-                host.shadowScopedRegistry(backing[ID], !registryData.get(this).globalDocument);
+                if (globalDoc) nodeRegistries.delete(root[ID]);
+                else nodeRegistries.set(root[ID], this);
+                host.shadowScopedRegistry(backing[ID], !globalDoc);
             }
             const roots = backing ? host.navList(backing[ID], 'shadowChildren') : [root[ID]];
             const candidates = [];
             for (const id of roots) {
                 for (const child of host.navList(id, 'lightElements')) {
                     const el = mutationNode(child);
-                    if (elementRegistry(el) === null) nodeRegistries.set(el[ID], this);
+                    if (elementRegistry(el) === null) {
+                        if (globalDoc) nodeRegistries.delete(child);
+                        else nodeRegistries.set(child, this);
+                    }
                     if (elementRegistry(el) === this && registeredTags.size) candidates.push(el);
                 }
             }

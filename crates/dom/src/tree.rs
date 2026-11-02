@@ -570,7 +570,7 @@ pub struct DocumentTree {
     pub(crate) parser_form_owners: HashMap<NodeId, NodeId>,
     // Shadow children have a native parent edge to their host but their own form tree.
     shadow_edges: HashMap<NodeId, NodeId>,
-    shadow_hosts: HashMap<NodeId, ShadowRootOptions>,
+    shadow_hosts: HashMap<NodeId, (ShadowRootOptions, Option<NodeId>)>,
     pub pending_shadow_roots: Vec<NodeId>,
     secondary_owners: BTreeMap<NodeId, NodeId>,
     parsed_documents: BTreeMap<NodeId, (String, DocumentMode)>,
@@ -1884,7 +1884,10 @@ impl DocumentTree {
         if self.node_document(id) == doc {
             return Ok(());
         }
-        if node.children.is_empty() && node.template_content.is_none() {
+        if node.children.is_empty()
+            && node.template_content.is_none()
+            && !self.shadow_hosts.contains_key(&id)
+        {
             self.nodes.get_mut(&id).unwrap().in_html_document = html;
             if doc == self.root {
                 self.secondary_owners.remove(&id);
@@ -1897,6 +1900,9 @@ impl DocumentTree {
         self.check_template_adoption(id, doc)?;
         let mut stack = vec![(id, doc)];
         while let Some((id, doc)) = stack.pop() {
+            if let Some((_, Some(root))) = self.shadow_hosts.get(&id) {
+                stack.push((*root, doc));
+            }
             let node = self.get_mut(id)?;
             node.in_html_document = html;
             stack.extend(node.children.iter().map(|&c| (c, doc)));
@@ -3425,7 +3431,7 @@ impl DocumentTree {
     }
 
     pub fn set_shadow_scoped_registry(&mut self, host: NodeId, scoped: bool) {
-        if let Some(options) = self.shadow_hosts.get_mut(&host) {
+        if let Some((options, _)) = self.shadow_hosts.get_mut(&host) {
             options.scoped_registry = scoped;
         }
     }
@@ -3435,7 +3441,7 @@ impl DocumentTree {
     }
 
     pub fn shadow_options(&self, host: NodeId) -> Option<ShadowRootOptions> {
-        self.shadow_hosts.get(&host).copied()
+        self.shadow_hosts.get(&host).map(|(options, _)| *options)
     }
 
     pub fn accepts_declarative_shadow(&self, id: NodeId) -> Result<bool, DomError> {
@@ -3453,7 +3459,23 @@ impl DocumentTree {
         options: ShadowRootOptions,
     ) -> Result<(), DomError> {
         self.get(host)?;
-        self.shadow_hosts.insert(host, options);
+        self.shadow_hosts.insert(host, (options, None));
+        Ok(())
+    }
+
+    /// Bind the runtime's shadow root fragment so adoption moves its document too.
+    pub fn attach_shadow_fragment(
+        &mut self,
+        host: NodeId,
+        options: ShadowRootOptions,
+        root: NodeId,
+    ) -> Result<(), DomError> {
+        if self.get(root)?.kind != NodeKind::Fragment || !self.get(host)?.is_html_element() {
+            return Err(DomError::InvalidInput(
+                "Expected a shadow host and fragment".into(),
+            ));
+        }
+        self.shadow_hosts.insert(host, (options, Some(root)));
         Ok(())
     }
 
