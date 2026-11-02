@@ -155,6 +155,7 @@
             set(value) { Object.defineProperty(globalThis, name, {value, configurable:true, writable:true}); }
         });
     }
+    host.workerFontInterfaces = url => fontLoading().worker(url);
     host.registerFontUpdate(() => fontLoading().updateDocument(document));
     Object.defineProperty(Document.prototype, 'fonts', {configurable:true, enumerable:true,
         get() { return fontLoading().documentFonts(this); }

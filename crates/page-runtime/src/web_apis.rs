@@ -6136,6 +6136,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return true;
     };
 
+    const WorkerFunction = Function, workerEval = eval;
     globalThis.Worker = class Worker extends globalThis.EventTarget {
         constructor(scriptUrl, _options = {}) {
             super();
@@ -6144,7 +6145,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this._terminated = false;
             this._workerListeners = [];
             this._workerOnMessage = null;
-            if (_src && String(_src).trim()) {
+            if (_src) enqueueMicrotask(() => {
+                if (this._terminated) return;
                 const workerInstance = this;
                 const workerSelf = {
                     __proto__: globalThis.EventTarget.prototype,
@@ -6174,7 +6176,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     set onmessage(fn) { workerInstance._workerOnMessage = fn; },
                     get onmessage() { return workerInstance._workerOnMessage; },
                 };
-                workerSelf.self = workerSelf;
+                workerSelf.globalThis = workerSelf.self = workerSelf;
                 workerSelf.setTimeout = secondaryTimerMethod(globalThis.setTimeout, workerSelf);
                 workerSelf.setInterval = secondaryTimerMethod(globalThis.setInterval, workerSelf);
                 const reportWorkerError = host.installReportError({window: workerSelf, workerReport(message, filename, lineno, colno) {
@@ -6186,12 +6188,25 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     }, 0);
                 }});
                 try {
-                    const fn = new Function('self', 'navigator', 'postMessage', 'addEventListener', 'globalThis', 'setTimeout', 'setInterval', 'reportError', String(_src));
-                    fn.call(workerSelf, workerSelf, globalThis.navigator, workerSelf.postMessage.bind(workerSelf), workerSelf.addEventListener.bind(workerSelf), workerSelf, workerSelf.setTimeout, workerSelf.setInterval, workerSelf.reportError);
+                    const {fonts, FontFace, FontFaceSet, FontFaceSetLoadEvent} = host.workerFontInterfaces(href);
+                    workerSelf.FontFace = FontFace;
+                    workerSelf.FontFaceSet = FontFaceSet;
+                    workerSelf.FontFaceSetLoadEvent = FontFaceSetLoadEvent;
+                    Object.defineProperty(workerSelf, 'fonts', {get: () => fonts, configurable:true, enumerable:true});
+                    const names = 'self,navigator,postMessage,addEventListener,globalThis,setTimeout,setInterval,reportError,fonts,FontFace,FontFaceSet,FontFaceSetLoadEvent';
+                    let fn;
+                    try { fn = new WorkerFunction(names, _src); }
+                    catch (error) {
+                        if (!(error instanceof SyntaxError)) throw error;
+                        // Lexical declarations in a worker script can shadow its global names.
+                        fn = new WorkerFunction(names, 'source', 'eval', 'return eval(source)');
+                    }
+                    fn.call(workerSelf,workerSelf,workerSelf.navigator,workerSelf.postMessage,workerSelf.addEventListener,
+                        workerSelf,workerSelf.setTimeout,workerSelf.setInterval,reportWorkerError,fonts,FontFace,FontFaceSet,FontFaceSetLoadEvent,_src,workerEval);
                 } catch (err) {
                     reportWorkerError(err);
                 }
-            }
+            });
         }
         postMessage(data, options) {
             if (this._terminated) return;

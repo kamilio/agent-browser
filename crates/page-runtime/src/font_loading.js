@@ -1,6 +1,5 @@
-((host) => {
-    const faces = new WeakMap(), pending = new Map();
-    let serial = 0;
+(function fontInterfaces(host, workerURL, requests = {serial:0, pending:new Map()}) {
+    const faces = new WeakMap();
     const descriptors = {
         ascentOverride:['ascent-override','normal'], descentOverride:['descent-override','normal'],
         display:['font-display','auto'], featureSettings:['font-feature-settings','normal'],
@@ -9,9 +8,9 @@
         variationSettings:['font-variation-settings','normal'], weight:['font-weight','normal'],
     };
     const failure = name => new DOMException('Font could not be loaded', name);
-    const finishFont = (id, bytes) => {
-        const finish = pending.get(id);
-        if (finish) { pending.delete(id); finish(bytes); }
+    const finishFont = requests.finish ??= (id, bytes) => {
+        const finish = requests.pending.get(id);
+        if (finish) { requests.pending.delete(id); finish(bytes); }
     };
     function setDescriptor(s, name, value) {
         const v = host.fontDescriptor(descriptors[name][0], `${value}`);
@@ -47,7 +46,7 @@
     class FontFace {
         constructor(family, source, options = {}) {
             if (arguments.length < 2) throw new TypeError('Expected a font family and source');
-            const s = {id:++serial, family:host.fontFamily(`${family}`), props:Object.create(null), status:'unloaded'};
+            const s = {id:++requests.serial, family:host.fontFamily(`${family}`), props:Object.create(null), status:'unloaded'};
             s.promise = new Promise((resolve,reject) => {s.resolve = resolve; s.reject = reject;});
             faces.set(this,s);
             let bytes;
@@ -56,7 +55,7 @@
             else {
                 const urls = host.fontUrls(`${source}`);
                 if (urls) s.urls = urls.flatMap(url => {
-                    try { return [new URL(url, document.baseURI).href]; } catch { return []; }
+                    try { return [new URL(url, workerURL ?? document.baseURI).href]; } catch { return []; }
                 });
             }
             try {
@@ -87,9 +86,9 @@
                 for (const set of s.sets ?? []) begin(set, this);
                 const next = (i) => {
                     for (; i < s.urls.length; ++i) {
-                        const id = ++serial;
+                        const id = ++requests.serial;
                         if (!host.queueFont(id, s.urls[i], finishFont)) continue;
-                        pending.set(id, bytes => {
+                        requests.pending.set(id, bytes => {
                             const decoded = bytes && host.decodeFont(bytes);
                             if (decoded) {
                                 complete(this,decoded);
@@ -160,7 +159,9 @@
         end(set,face,null);
     }
     function sync(set) {
-        const s = sets.get(set), rev = host.treeRevision();
+        const s = sets.get(set);
+        if (!s.doc) return s;
+        const rev = host.treeRevision();
         if (rev === s.rev) return s;
         s.rev = rev;
         const connected = new Set();
@@ -293,5 +294,7 @@
         if (!set) { set = new FontFaceSet(key,doc); documents.set(doc,set); }
         return set;
     }
-    return {FontFace, FontFaceSetLoadEvent, FontFaceSet, documentFonts, updateDocument:doc => used(documentFonts(doc))};
+    if (workerURL !== undefined) return {FontFace, FontFaceSetLoadEvent, FontFaceSet, fonts:new FontFaceSet(key,null)};
+    return {FontFace, FontFaceSetLoadEvent, FontFaceSet, documentFonts, updateDocument:doc => used(documentFonts(doc)),
+        worker: url => fontInterfaces(host,url,requests)};
 })

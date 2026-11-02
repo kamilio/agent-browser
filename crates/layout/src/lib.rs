@@ -2618,7 +2618,9 @@ pub fn parse_css_font_shorthand(source: &str) -> Option<CssFontShorthand> {
     } else {
         (size_token.trim().to_owned(), "normal".to_owned())
     };
-    if font_size.is_empty() || !font_size.chars().next()?.is_ascii_digit() {
+    if !font_size.chars().next()?.is_ascii_digit()
+        && resolve_absolute_font_size_px(&font_size).is_none()
+    {
         return None;
     }
     let font_family = tokens[idx + 1..].join(" ").trim().to_owned();

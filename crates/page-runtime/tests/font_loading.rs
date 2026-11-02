@@ -170,3 +170,61 @@ fn a_small_sfnt_header_cannot_bypass_the_transformed_table_limit() {
     // the Brotli stream needs more space than the caller allows.
     assert!(agent_browser_layout::font_face::decode_woff2(&font, font.len()).is_none());
 }
+
+#[test]
+fn dedicated_workers_load_fonts_relative_to_their_scripts_in_separate_sets() {
+    let mut page = PageRuntime::load_html_with_setup(
+        LIMITS,
+        r#"<span id="label" style="font:medium parent;font:large initial">AAAA</span>"#,
+        "https://doc.test/pages/index.html",
+        None,
+        TIMEOUT,
+        |page| {
+            page.register_virtual_response_with_headers("/workers/a.ttf", 200, vec![], FONT)?;
+            page.register_module(
+                "/workers/reader.js",
+                r#"
+                const FontFaceSetLoadEvent = 'shadowed';
+                if (typeof self.FontFaceSetLoadEvent !== 'function') throw Error('shadowed global');
+                self.onmessage = async ({data: family}) => {
+                    const face = new FontFace(family, 'url(a.ttf)');
+                    if (self.fonts !== fonts || !(fonts instanceof self.FontFaceSet) ||
+                        !(face instanceof globalThis.FontFace) || fonts.size) throw Error('global');
+                    fonts.add(face);
+                    const load = fonts.load('medium ' + family);
+                    const ready = fonts.ready;
+                    const wasLoading = fonts.status === 'loading';
+                    const matched = (await load)[0];
+                    postMessage([family,wasLoading,matched === face,(await ready) === fonts,
+                        fonts.size,fonts.status,fonts.check('20px ' + family)].join(','));
+                };
+            "#,
+            )
+        },
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
+        globalThis.results = [];
+        const parentFace = new FontFace('parent', 'url(/workers/a.ttf)');
+        document.fonts.add(parentFace);
+        parentFace.load().then(() => results.push('document:' + document.fonts.size + ':' + label.offsetWidth));
+        for (const name of ['first','second']) {
+            const w = new Worker('/workers/reader.js');
+            w.onmessage = e => results.push(e.data);
+            w.onerror = e => results.push(e.message);
+            w.postMessage(name);
+        }
+    "#,
+        "worker-fonts.js",
+        TIMEOUT,
+    )
+    .unwrap();
+    page.advance_timers(Duration::from_millis(100), TIMEOUT)
+        .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("results.sort().join(';')", "worker-fonts.js", TIMEOUT)
+            .unwrap(),
+        "document:1:64;first,true,true,true,1,loaded,true;second,true,true,true,1,loaded,true"
+    );
+}

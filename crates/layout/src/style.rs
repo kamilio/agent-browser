@@ -2317,8 +2317,11 @@ fn apply_declaration_with_viewport(
         "top" => style.top = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h),
         "left" => style.left = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h),
         "font" => {
-            if let Some(font) = crate::parse_css_font_shorthand(val) {
-                if let Some(px) = parse_px_with_viewport(&font.font_size, style.font_size, viewport_w, viewport_h) {
+            if let Some(font) = crate::parse_css_font_shorthand(val)
+                && crate::font_face::families(&font.font_family).is_some()
+            {
+                if let Some(px) = parse_px_with_viewport(&font.font_size, style.font_size, viewport_w, viewport_h)
+                    .or_else(|| crate::resolve_absolute_font_size_px(&font.font_size)) {
                     style.font_size = px;
                     style.properties.insert("font-family".into(), font.font_family);
                     style.properties.insert("line-height".into(), font.line_height);
@@ -2328,7 +2331,8 @@ fn apply_declaration_with_viewport(
             }
         }
         "font-size" => {
-            if let Some(px) = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h) {
+            if let Some(px) = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h)
+                .or_else(|| crate::resolve_absolute_font_size_px(val)) {
                 style.font_size = px;
             }
         }
