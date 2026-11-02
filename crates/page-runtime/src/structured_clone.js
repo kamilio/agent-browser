@@ -95,8 +95,9 @@
         };
         // These geometry objects have no outgoing references. Copy their slots
         // directly, without invoking a constructor or iterating a page array.
-        function cloneGeometry(geo,frame) {
-            const copy=create(geometryInterface(frame,geo.type).prototype), type=geo.type;
+        function cloneGeometry(geo,frame,worker) {
+            const type=geo.type, C=worker ? workerGeometry(worker)[type] : geometryInterface(frame,type);
+            const copy=create(C.prototype);
             let slots;
             if (type==='DOMRect' || type==='DOMRectReadOnly') {
                 slots={type,x:geo.x,y:geo.y,width:geo.width,height:geo.height};
@@ -111,13 +112,13 @@
             resizeOps.geometrySet(copy,slots);
             return copy;
         }
-        return function cloneForMessage(input, transfer, ports = null, sender = null, errorFrame = null, targetFrame = null) {
+        return function cloneForMessage(input, transfer, ports = null, sender = null, errorFrame = null, targetFrame = null, worker = null) {
             if (transfer === undefined && (input === null || typeof input !== 'object' && typeof input !== 'function' && typeof input !== 'symbol')) return input;
             // Look up the original constructors, even if script replaced a child Window property.
             const realm = targetFrame?.html ? messageBuiltins(targetFrame) : localBuiltins;
             if (transfer === undefined && typeof input === 'object' && input !== globalThis) {
                 const geo=geometryGet(input);
-                if (geo && geo.type!=='DOMQuad') return cloneGeometry(geo,targetFrame);
+                if (geo && geo.type!=='DOMQuad') return cloneGeometry(geo,targetFrame,worker);
                 if (!geo && !imageDataView(input) && !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
                     const flat = flatRecord(input, plainPrototype, realm.Object.prototype);
                     if (flat) return flat;
@@ -151,11 +152,11 @@
                 const geo = geometryGet(v);
                 if (geo) {
                     if (geo.type === 'DOMQuad') {
-                        r.value = create(geometryInterface(targetFrame,geo.type).prototype);
+                        r.value = create((worker ? workerGeometry(worker).DOMQuad : geometryInterface(targetFrame,geo.type)).prototype);
                         const points = [];
                         resizeOps.geometrySet(r.value,{type:'DOMQuad',points});
                         for (let i=0;i<4;i++) append(points,read(visit(geo.points[i])));
-                    } else r.value=cloneGeometry(geo,targetFrame);
+                    } else r.value=cloneGeometry(geo,targetFrame,worker);
                     return r;
                 }
                 const type = kind(v);

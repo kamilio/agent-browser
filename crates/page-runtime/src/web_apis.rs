@@ -7021,6 +7021,18 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
 
     const WorkerFunction = Function, workerEval = eval;
+    const workerGeometryNames=['DOMMatrix','DOMMatrixReadOnly','DOMPoint','DOMPointReadOnly','DOMQuad','DOMRect','DOMRectReadOnly'];
+    const workerGeometrySets=new WeakMap();
+    let makeWorkerScript;
+    function workerGeometry(worker) {
+        let g=workerGeometrySets.get(worker);
+        if (!g) {
+            g=geometryFactory(resizeOps,()=>pageResize.DOMRect,TypeError,DOMException);
+            g.DOMRect=pageResize.DOMRect;g.DOMRectReadOnly=pageResize.DOMRectReadOnly;
+            workerGeometrySets.set(worker,g);
+        }
+        return g;
+    }
     globalThis.Worker = class Worker extends globalThis.EventTarget {
         constructor(scriptUrl, _options = {}) {
             super();
@@ -7036,6 +7048,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     __proto__: globalThis.EventTarget.prototype,
                     onerror: null,
                     navigator: globalThis.navigator,
+                    structuredClone(value) {
+                        if (!arguments.length) throw new TypeError('Expected a value');
+                        return cloneForMessage(value,arguments[1]?.transfer,null,null,null,null,workerInstance);
+                    },
                     postMessage(msg, options) {
                         if (workerInstance._terminated) return;
                         const ports = [];
@@ -7060,8 +7076,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     set onmessage(fn) { workerInstance._workerOnMessage = fn; },
                     get onmessage() { return workerInstance._workerOnMessage; },
                 };
-                for (const name of ['DOMMatrix','DOMMatrixReadOnly','DOMPoint','DOMPointReadOnly','DOMQuad','DOMRect','DOMRectReadOnly'])
-                    Object.defineProperty(workerSelf,name,{value:geometryInterface(null,name),writable:true,configurable:true});
+                for (const name of workerGeometryNames) {
+                    Object.defineProperty(workerSelf,name,{configurable:true,get(){
+                        const value=workerGeometry(workerInstance)[name];
+                        Object.defineProperty(this,name,{value,writable:true,configurable:true});
+                        return value;
+                    },set(value){Object.defineProperty(this,name,{value,writable:true,configurable:true});}});
+                }
                 workerSelf.globalThis = workerSelf.self = workerSelf;
                 workerSelf.setTimeout = secondaryTimerMethod(globalThis.setTimeout, workerSelf);
                 workerSelf.setInterval = secondaryTimerMethod(globalThis.setInterval, workerSelf);
@@ -7079,16 +7100,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     workerSelf.FontFaceSet = FontFaceSet;
                     workerSelf.FontFaceSetLoadEvent = FontFaceSetLoadEvent;
                     Object.defineProperty(workerSelf, 'fonts', {get: () => fonts, configurable:true, enumerable:true});
-                    const names = 'self,navigator,postMessage,addEventListener,globalThis,setTimeout,setInterval,reportError,fonts,FontFace,FontFaceSet,FontFaceSetLoadEvent';
-                    let fn;
-                    try { fn = new WorkerFunction(names, _src); }
-                    catch (error) {
-                        if (!(error instanceof SyntaxError)) throw error;
-                        // Lexical declarations in a worker script can shadow its global names.
-                        fn = new WorkerFunction(names, 'source', 'eval', 'return eval(source)');
-                    }
-                    fn.call(workerSelf,workerSelf,workerSelf.navigator,workerSelf.postMessage,workerSelf.addEventListener,
-                        workerSelf,workerSelf.setTimeout,workerSelf.setInterval,reportWorkerError,fonts,FontFace,FontFaceSet,FontFaceSetLoadEvent,_src,workerEval);
+                    // Resolve worker globals lazily on the worker's own object. Direct eval
+                    // parses the script as its own source, including its strict-mode directive.
+                    makeWorkerScript ??= new WorkerFunction('scope',
+                        'with(scope) return function(source,eval,SVGPoint,SVGRect,SVGMatrix,WebKitCSSMatrix){return eval(source)}');
+                    makeWorkerScript(workerSelf).call(workerSelf,_src,workerEval);
                 } catch (err) {
                     reportWorkerError(err);
                 }
@@ -7097,7 +7113,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         postMessage(data, options) {
             if (this._terminated) return;
             const ports = [];
-            const cloned = cloneForMessage(data, messageTransfers(options), ports);
+            const cloned = cloneForMessage(data, messageTransfers(options), ports, null, null, null, this);
 
             globalThis.setTimeout(() => {
                 if (this._terminated) return;
@@ -7168,7 +7184,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});
     function rectInterfaces(frame) { return frame?.html ? frameResize(frame) : pageResize; }
     const geometryFactory=("#, include_str!("geometry_interfaces.js"), r#");
-    const pageGeometry=geometryFactory(resizeOps,()=>pageResize.DOMRect,TypeError,DOMException);
+    const pageGeometry=geometryFactory(resizeOps,()=>pageResize.DOMRect,TypeError,DOMException,host.parseTransformList);
     for (const [name,value] of Object.entries(pageGeometry))
         Object.defineProperty(globalThis,name,{value,writable:true,configurable:true});
     const frameGeometryFactory=host.frameGeometryFactory;
@@ -7178,7 +7194,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         if (!frame?.html) return pageGeometry[name];
         const realm=messageBuiltins(frame);
         frame.geometry ??= frameGeometryFactory(frame.window,frame.documentId)(
-            resizeOps,()=>frameResize(frame).DOMRect,realm.TypeError,realm.DOMException);
+            resizeOps,()=>frameResize(frame).DOMRect,realm.TypeError,realm.DOMException,host.parseTransformList);
         return frame.geometry[name];
     }
     host.canvasMatrixSnapshot=doc=>{

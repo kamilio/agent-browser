@@ -3,6 +3,8 @@ pub mod font_face;
 mod relative_color;
 mod flex_layout;
 mod translation;
+mod transform;
+pub use transform::parse_absolute_transform;
 pub mod box_model;
 pub mod image_decoder;
 mod properties;
@@ -4372,23 +4374,36 @@ fn evaluate_dimension_math(expr: &str, dimension: impl Fn(&str) -> Option<f32>) 
 }
 
 fn css_number(token: &str) -> Option<f32> {
+    css_number_syntax(token)?.parse::<f32>().ok().filter(|v| v.is_finite())
+}
+
+fn css_number_syntax(token: &str) -> Option<&str> {
     if let Some((_, fraction)) = token.split_once('.')
         && !fraction.as_bytes().first().is_some_and(u8::is_ascii_digit)
     {
         return None;
     }
-    token.parse::<f32>().ok().filter(|v| v.is_finite())
+    Some(token)
+}
+
+fn css_double(token: &str) -> Option<f64> {
+    css_number_syntax(token)?.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 fn css_angle_radians(s: &str) -> Option<f32> {
+    let radians = css_angle_double(s)? as f32;
+    radians.is_finite().then_some(radians)
+}
+
+fn css_angle_double(s: &str) -> Option<f64> {
     for (suffix, scale) in [
-        ("grad", std::f32::consts::PI / 200.),
+        ("grad", std::f64::consts::PI / 200.),
         ("rad", 1.),
-        ("deg", std::f32::consts::PI / 180.),
-        ("turn", std::f32::consts::TAU),
+        ("deg", std::f64::consts::PI / 180.),
+        ("turn", std::f64::consts::TAU),
     ] {
         if let Some(n) = s.strip_suffix(suffix) {
-            return Some(css_number(n)? * scale);
+            return Some(css_double(n)? * scale);
         }
     }
     None
@@ -4398,6 +4413,18 @@ fn evaluate_css_math(
     expr: &str,
     token_value: impl Fn(&str) -> Option<(f32, i32)>,
 ) -> Option<(f32, i32, i32)> {
+    let (value, power, angles) = evaluate_css_math_double(expr, |s| {
+        token_value(s).map(|(n, power)| (f64::from(n), power))
+    })?;
+    let value = value as f32;
+    value.is_finite().then_some((value, power, angles))
+}
+
+// Geometry matrices retain double precision, including in CSS math arguments.
+fn evaluate_css_math_double(
+    expr: &str,
+    token_value: impl Fn(&str) -> Option<(f64, i32)>,
+) -> Option<(f64, i32, i32)> {
     if expr.len() > 4096
         || !expr
             .trim_start()
@@ -4410,7 +4437,7 @@ fn evaluate_css_math(
     }
     #[derive(Clone, Copy)]
     struct Term {
-        value: f32,
+        value: f64,
         // One for a dimension, zero for a number; products and quotients combine powers.
         power: i32,
         angles: i32,
@@ -4421,7 +4448,7 @@ fn evaluate_css_math(
         pos: usize,
         token_value: F,
     }
-    impl<F: Fn(&str) -> Option<(f32, i32)>> MathParser<'_, F> {
+    impl<F: Fn(&str) -> Option<(f64, i32)>> MathParser<'_, F> {
         fn skip_ws(&mut self) {
             while let Some(b) = self.src.as_bytes().get(self.pos) {
                 if b.is_ascii_whitespace() {
@@ -4602,17 +4629,17 @@ fn evaluate_css_math(
                     angles: 0,
                 });
             }
-            if let Some(value) = css_angle_radians(&token) {
+            if let Some(value) = css_angle_double(&token) {
                 return Some(Term {
                     value,
                     power: 0,
                     angles: 1,
                 });
             }
-            let n: f32 = match token.as_str() {
-                "pi" => std::f32::consts::PI,
-                "e" => std::f32::consts::E,
-                _ => css_number(&token)?,
+            let n: f64 = match token.as_str() {
+                "pi" => std::f64::consts::PI,
+                "e" => std::f64::consts::E,
+                _ => css_double(&token)?,
             };
             n.is_finite().then_some(Term {
                 value: n,

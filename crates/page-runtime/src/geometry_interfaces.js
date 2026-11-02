@@ -1,4 +1,4 @@
-((ops,getRect,TypeError,DOMException) => {
+((ops,getRect,TypeError,DOMException,parseTransformList) => {
     const {geometryGet,geometrySet,pointInit,readMatrix2D,fixMatrix2D,rectInit}=ops;
     const {min,max}=Math;
     function pointData(value,mutable=false) {
@@ -67,7 +67,7 @@
             if (Object.hasOwn(C,name)) Object.defineProperty(C,name,{enumerable:true});
         Object.defineProperty(C.prototype,Symbol.toStringTag,{value:C.name,configurable:true});
     }
-    const identityMatrix=[1,0,0,1,0,0], affineIndices=[0,1,4,5,12,13];
+    const affineIndices=[0,1,4,5,12,13];
     const matrixKeys=Array.from({length:16},(_,i)=>'m'+(1+(i>>2))+(1+(i%4)));
     const matrixIdentity=matrixKeys.map((_,i)=>i%5===0 ? 1 : 0);
     function matrixInit(v) {
@@ -159,6 +159,39 @@
         }
         data.values=inv;
     }
+    function parseTransform(raw) {
+        const list=parseTransformList(raw);
+        if (!list) throw new DOMException('Invalid transform','SyntaxError');
+        const data={values:matrixIdentity.slice(),flat:true};
+        for (const [name,args] of list) {
+            const [x,y,z,angle]=args, m=matrixIdentity.slice();
+            if (name==='matrix') affineIndices.forEach((j,i)=>m[j]=args[i]);
+            else if (name==='matrix3d') {data.values=list.length===1 ? args : product(data.values,args);data.flat=false;continue;}
+            else if (name.startsWith('translate')) {
+                m[12]=name==='translatey'||name==='translatez' ? 0 : x;
+                m[13]=name==='translatey' ? x : y??0;
+                m[14]=name==='translatez' ? x : z??0;
+            } else if (name.startsWith('scale')) {
+                m[0]=name==='scaley'||name==='scalez' ? 1 : x;
+                m[5]=name==='scaley' ? x : y??(name==='scale' ? x : 1);
+                m[10]=name==='scalez' ? x : z??1;
+            } else if (name.startsWith('rotate')) {
+                if (name!=='rotate') data.flat=false;
+                if (name==='rotate3d') rotateAxis(data,x,y,z,angle);
+                else rotateAxis(data,+(name==='rotatex'),+(name==='rotatey'),+(name==='rotate'||name==='rotatez'),x);
+                continue;
+            } else if (name==='perspective') {
+                data.flat=false;
+                if (x!==undefined) m[11]=-1/Math.max(x,1);
+            } else {
+                if (name!=='skewy') m[4]=Math.tan(x*Math.PI/180);
+                if (name!=='skewx') m[1]=Math.tan((name==='skewy' ? x : y??0)*Math.PI/180);
+            }
+            if (name.endsWith('3d') || name.endsWith('z')) data.flat=false;
+            data.values=list.length===1 ? m : product(data.values,m);
+        }
+        return data;
+    }
     const PageMatrixReadOnly=class DOMMatrixReadOnly {
         constructor(init=undefined) {
             let values=matrixIdentity.slice(), flat=true;
@@ -167,16 +200,11 @@
                 if (init!==null && typeof init==='object' && typeof init[Symbol.iterator]==='function')
                     seq=Array.from(init,x=>+x);
                 else {
-                    const raw=`${init}`, text=raw.replace(/\/\*[\s\S]*?\*\//g,' ').trim();
-                    if (raw==='' || /^none$/i.test(text)) seq=identityMatrix;
-                    else {
-                        const m=/^(matrix|matrix3d)\(([^()]*)\)$/i.exec(text);
-                        const fields=m?.[2].split(',').map(s=>s.trim());
-                        if (!fields || fields.length!==(m[1].toLowerCase()==='matrix' ? 6 : 16) ||
-                            !fields.every(s=>/^[+-]?(?:\d+|\d*\.\d+)(?:[eE][+-]?\d+)?$/.test(s)))
-                            throw new DOMException('Invalid transform','SyntaxError');
-                        seq=fields.map(Number);
-                    }
+                    const raw=`${init}`;
+                    if (!parseTransformList) throw new TypeError('CSS transform strings require a Window');
+                    const data=parseTransform(raw);
+                    geometrySet(this,{type:'DOMMatrixReadOnly',values:data.values,flat:data.flat});
+                    return;
                 }
                 if (seq.length===6) affineIndices.forEach((j,i)=>values[j]=seq[i]);
                 else if (seq.length===16) {values=seq;flat=false;}
@@ -210,6 +238,12 @@
     };
     const PageMatrix=class DOMMatrix extends PageMatrixReadOnly {
         constructor(init=undefined) {super(init);geometryGet(this).type='DOMMatrix';}
+        setMatrixValue(value) {
+            const data=matrixData(this,true);
+            if (!arguments.length) throw new TypeError('Expected a transform string');
+            const parsed=parseTransform(`${value}`);
+            data.values=parsed.values;data.flat=parsed.flat;return this;
+        }
         translateSelf(tx=0,ty=0,tz=0) { return translateMatrix(this,+tx,+ty,+tz); }
         multiplySelf(other=undefined) {
             const rhs=matrixInit(other), d=matrixData(this,true);
@@ -279,6 +313,10 @@
     function fromTyped(C,array,tag) {
         if (typedTag.call(array)!==tag) throw new TypeError('Expected '+tag);
         return new C(Array.from(typedValues(array)));
+    }
+    if (!parseTransformList) {
+        delete PageMatrixReadOnly.prototype.toString;
+        delete PageMatrix.prototype.setMatrixValue;
     }
     for (const C of [PageMatrixReadOnly,PageMatrix]) {
         const methods={

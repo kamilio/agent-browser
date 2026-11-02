@@ -5768,6 +5768,10 @@ pub fn install_dom_bindings<'js>(
     }
     host.set("canvasCompositeModes", crate::canvas_composite::mode_names())?;
     host.set("canvasCompositeRect", Function::new(ctx.clone(), crate::canvas_composite::composite_rect)?)?;
+    host.set("parseTransformList", Function::new(ctx.clone(), |text: String| {
+        agent_browser_layout::parse_absolute_transform(&text)
+            .map(|ops| ops.into_iter().map(rquickjs::convert::List).collect::<Vec<_>>())
+    })?)?;
     host.set("canvasStyle", Function::new(ctx.clone(), crate::canvas_pixels::style)?)?;
     host.set("canvasFillRounded", Function::new(ctx.clone(), crate::canvas_pixels::fill_rounded)?)?;
     host.set("canvasBlendRect", Function::new(ctx.clone(), crate::canvas_pixels::blend_rect)?)?;

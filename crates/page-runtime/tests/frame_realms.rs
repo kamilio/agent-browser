@@ -95,6 +95,70 @@ fn matrix_operations_use_the_receiver_realm_and_do_not_mutate_readonly_objects()
 }
 
 #[test]
+fn css_transform_strings_compose_and_invalid_replacements_leave_the_matrix_intact() {
+    let mut page = page("<iframe srcdoc=''></iframe>");
+    page.evaluate(r#"
+        const w=document.querySelector('iframe').contentWindow, m=new w.DOMMatrix();
+        if (m.setMatrixValue('translate3d(1in, 2.54cm, 10px) rotateY(.25turn) scale3d(2,3,4)')!==m)
+            throw Error('setMatrixValue receiver');
+        const p=m.transformPoint({x:1,y:2,z:3});
+        if (m.is2D || Math.abs(p.x-108)>1e-10 || Math.abs(p.y-102)>1e-10 || Math.abs(p.z-8)>1e-10)
+            throw Error('3D composition');
+        const before=m.toString();
+        for(const invalid of ['rotate(1px)','translateX(0%)','scale(1 2)','perspective(-3px)','calc(1 + 2)']) {
+            try {m.setMatrixValue(invalid);throw Error('accepted '+invalid);}
+            catch(e) {if (!(e instanceof w.DOMException) || e.name!=='SyntaxError') throw e;}
+            if (m.toString()!==before) throw Error('partial update');
+        }
+        m.setMatrixValue('translate(calc(1px + 0.000000001px),0) skewY(50grad)');
+        if (!m.is2D || Math.abs(m.e-1.000000001)>1e-12 || Math.abs(m.b-1)>1e-12) throw Error('precision or reset');
+        if (new DOMMatrix('perspective(2px)').m34!==-0.5 || new DOMMatrix('rotateZ(0deg)').is2D)
+            throw Error('3D transform classification');
+    "#,"css-matrix.js",TIMEOUT).unwrap();
+}
+
+#[test]
+fn worker_matrices_keep_numeric_operations_and_do_not_expose_window_css_methods() {
+    let mut page = page("");
+    page.register_module("/matrix-worker.js",r#"
+        'use strict';
+        onmessage=({data:m})=>{
+            if (self.DOMMatrix!==DOMMatrix || !(m instanceof DOMMatrix) || 'setMatrixValue' in m ||
+                String(m)!=='[object DOMMatrix]' || 'WebKitCSSMatrix' in self)
+                throw Error('worker matrix prototype');
+            for (const C of [DOMMatrix,DOMMatrixReadOnly]) {
+                for (const s of ['', 'matrix(1,0,0,1,0,0)']) {
+                    try {new C(s);throw Error('accepted CSS');} catch(e) {if (!(e instanceof TypeError)) throw e;}
+                }
+            }
+            const q=structuredClone(new DOMQuad(m.transformPoint({x:3,y:4})));
+            if (!(q instanceof DOMQuad) || !(q.p1 instanceof DOMPoint) || q.p1.x!==6 || q.p1.y!==8)
+                throw Error('worker clone');
+            postMessage(m.inverse());
+        };
+    "#).unwrap();
+    page.evaluate(
+        r#"
+        globalThis.workerResult='';
+        const worker=new Worker('/matrix-worker.js');
+        worker.onmessage=e=>workerResult=e.data instanceof DOMMatrix && e.data.toString();
+        worker.onerror=e=>workerResult=e.message;
+        worker.postMessage(new DOMMatrix('scale(2)'));
+    "#,
+        "matrix-window.js",
+        TIMEOUT,
+    )
+    .unwrap();
+    page.advance_timers(Duration::from_millis(100), TIMEOUT)
+        .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("workerResult", "result.js", TIMEOUT)
+            .unwrap(),
+        "matrix(0.5, 0, 0, 0.5, 0, 0)"
+    );
+}
+
+#[test]
 fn offsets_follow_changes_to_the_containing_block_in_the_elements_document() {
     let mut page = page(
         r#"<iframe srcdoc="<main style='position:relative;border:3px solid;padding:10px'><section style='padding:4px'><div></div></section></main>"></iframe>"#,
