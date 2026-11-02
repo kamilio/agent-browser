@@ -94,19 +94,17 @@ pub(super) fn render<'js>(
                 graph.stop(id, item.get("stop")?).map_err(error)?;
                 id
             }
-            "constant" | "gain" | "stereoPanner" => {
-                let value = item.get("value")?;
-                let id = if kind == "gain" {
-                    graph.create_gain()
-                } else if kind == "stereoPanner" {
-                    graph.create_stereo_panner()
-                } else {
-                    graph.create_constant_source(value)
+            "oscillator" | "constant" | "gain" | "stereoPanner" => {
+                let id = match kind.as_str() {
+                    "gain" => graph.create_gain(),
+                    "stereoPanner" => graph.create_stereo_panner(),
+                    "oscillator" => graph.create_oscillator(),
+                    _ => graph.create_constant_source(item.get("value")?),
                 }
                 .map_err(error)?;
-                if kind != "constant" {
+                if matches!(kind.as_str(), "gain" | "stereoPanner") {
                     graph
-                        .set_parameter_at_time(id, f64::from(value), 0.)
+                        .set_parameter_at_time(id, item.get("value")?, 0.)
                         .map_err(error)?;
                 }
                 let events: Array = item.get("events")?;
@@ -119,7 +117,7 @@ pub(super) fn render<'js>(
                         .set_parameter_at_time(id, event.get(1)?, event.get(0)?)
                         .map_err(error)?;
                 }
-                if kind == "constant"
+                if matches!(kind.as_str(), "constant" | "oscillator")
                     && let Some(when) = item.get::<_, Option<f64>>("when")?
                 {
                     graph.start(id, when, 0., None).map_err(error)?;

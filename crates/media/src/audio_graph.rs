@@ -1044,6 +1044,20 @@ impl NativeAudioGraph {
         filters: &mut BTreeMap<AudioNodeId, Box<crate::convolution::Convolution>>,
     ) {
         use crate::channel_mix::sum;
+        // Consecutive silent quanta from a scheduled buffer have the same mono block.
+        // Keep it in the cache until playback can affect this or the previous quantum.
+        if node.kind == AudioNodeKind::Buffer
+            && let Some(start) = node.started
+        {
+            let sr = f64::from(self.sample_rate);
+            let end = node.stopped.min(node.natural_end.unwrap_or(f64::INFINITY));
+            if (first_frame(start, sr) >= (start_frame + AUDIO_QUANTUM_FRAMES) as f64
+                || first_frame(end, sr) <= start_frame.saturating_sub(AUDIO_QUANTUM_FRAMES) as f64)
+                && cache.contains_key(&node_id)
+            {
+                return;
+            }
+        }
         let input_block = |source: AudioNodeId, output: usize| {
             let b = &cache[&source];
             if self.nodes[&source].kind == AudioNodeKind::ChannelSplitter {
@@ -1095,8 +1109,11 @@ impl NativeAudioGraph {
                     for (i, value) in pcm[0].iter_mut().enumerate() {
                         let time = ((start_frame + i) as f64) / sr;
                         if time >= started && time < node.stopped {
-                            *value = (2.0 * std::f64::consts::PI * (param.integral(time) - phase0))
-                                .sin() as f32;
+                            let event = param.find_event(time);
+                            if event.value.abs() < sr / 2.0 {
+                                let cycles = event.integral + (time - event.time) * event.value;
+                                *value = ((cycles - phase0) * std::f64::consts::TAU).sin() as f32;
+                            }
                         }
                     }
                 }

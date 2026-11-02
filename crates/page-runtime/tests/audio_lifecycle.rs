@@ -725,3 +725,69 @@ fn offline_source_events_follow_the_render_clock() {
         "ok"
     );
 }
+
+#[test]
+fn oscillator_retains_phase_across_frequency_and_detune_steps() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new OfflineAudioContext(1, 384, 8192);
+        const o = new OscillatorNode(c, {frequency: 512, detune: 1200});
+        o.frequency.setValueAtTime(-512, 129/8192);
+        o.detune.setValueAtTime(0, 193/8192);
+        o.connect(c.destination);
+        o.start(0.5/8192);
+        o.stop(201/8192);
+        o.stop(260/8192);
+        c.startRendering().then(b => {
+            const data = b.getChannelData(0);
+            for (let i=0;i<data.length;i++) {
+                const cycles = (Math.min(i,129)-0.5)/8 - Math.max(0,Math.min(i,193)-129)/8 -
+                    Math.max(0,i-193)/16;
+                const expected = i<1 || i>=260 ? 0 : Math.sin(2*Math.PI*cycles);
+                if (Math.abs(data[i]-expected)>1e-6) throw Error([i,data[i],expected]);
+            }
+        }).then(()=>globalThis.outcome='ok',e=>globalThis.outcome=String(e));
+    "#,
+        "oscillator.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("outcome", "samples.js", Duration::from_secs(2))
+            .unwrap(),
+        "ok"
+    );
+}
+
+#[test]
+fn capture_tones_follow_oscillator_start_stop_and_detune() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new AudioContext();
+        const o = c.createOscillator(), later = c.createOscillator();
+        o.connect(c.destination); later.connect(c.destination);
+        later.start(c.currentTime + 10);
+        o.frequency.value = 330;
+        o.detune.value = 1200;
+        o.start();
+        const tones = __getActiveWebAudioTones();
+        if (tones.length!==1 || tones[0].freq!==660) throw Error(JSON.stringify(tones));
+        o.stop();
+        if (__getActiveWebAudioTones().length) throw Error('Stopped oscillator is still audible');
+        let ends = 0;
+        o.onended = () => ++ends;
+    "#,
+        "capture-tones.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    page.advance_timers(Duration::from_millis(1), Duration::from_secs(2))
+        .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("ends", "ended.js", Duration::from_secs(2))
+            .unwrap(),
+        "1"
+    );
+}

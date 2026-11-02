@@ -1957,6 +1957,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     function dispatchAudioEnded(source) {
         source._stopped = true;
+        if (source._isOscillator) source.context._oscillators?.delete(source);
         const event = new globalThis.Event('ended');
         source.dispatchEvent(event);
         if (typeof source.onended === 'function') source.onended.call(source, event);
@@ -2145,7 +2146,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return value;
     }
     const audioParamKey = Symbol();
-    let bufferRates, parameterTimeline, paramContext;
+    let effectiveRates, parameterTimeline, paramContext;
     class AudioParam {
         #value;
         #context;
@@ -2189,17 +2190,19 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         static {
             paramContext = param => param.#context;
             parameterTimeline = param => ({value:param.#value, events:param.#events ?? []});
-            bufferRates = (rate, detune) => {
+            effectiveRates = (rate, detune) => {
                 const a = rate.#events, b = detune.#events;
                 let r = rate.#value, d = detune.#value, i = 0, j = 0;
-                const result = [[0, r * 2 ** (d / 1200)]];
+                const effective = () => rate.#limit === undefined ? r * 2 ** (d / 1200) :
+                    Math.max(-rate.#limit, Math.min(rate.#limit, r)) *
+                    2 ** (Math.max(-detune.#limit, Math.min(detune.#limit, d)) / 1200);
+                const result = [[0, effective()]];
                 while (i < (a?.length ?? 0) || j < (b?.length ?? 0)) {
                     const time = Math.min(a?.[i]?.[0] ?? Infinity, b?.[j]?.[0] ?? Infinity);
                     if (a?.[i]?.[0] === time) r = a[i++][1];
                     if (b?.[j]?.[0] === time) d = b[j++][1];
-                    const effective = r * 2 ** (d / 1200);
-                    if (time === 0) result[0][1] = effective;
-                    else result.push([time, effective]);
+                    if (time === 0) result[0][1] = effective();
+                    else result.push([time, effective()]);
                 }
                 return result;
             };
@@ -2249,33 +2252,33 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     globalThis.StereoPannerNode = StereoPannerNode;
 
-    let offlineConstantInfo;
-    class ConstantSourceNode extends AudioNode {
-        #offset;
+    let sourceSchedule;
+    class AudioScheduledSourceNode extends AudioNode {
         #when;
-        #stop = Infinity;
+        #stop;
         #endTimer;
-        static {
-            offlineConstantInfo = node => ({kind:'constant', when:node.#when,
-                stop:node.#stop, ...parameterTimeline(node.#offset)});
-        }
+        static { sourceSchedule = node => ({when:node.#when, stop:node.#stop ?? Infinity}); }
+
         constructor(context, options) {
-            if (!isAudioContext(context)) throw new TypeError('Expected an audio context');
+            if (new.target === AudioScheduledSourceNode || !isAudioContext(context))
+                throw new TypeError('Expected a scheduled audio source');
             super(context, options);
-            this.#offset = new AudioParam(audioParamKey, 1, context);
             this.onended = null;
-            const offset = options?.offset;
-            if (offset !== undefined) this.#offset.value = offset;
         }
         get numberOfInputs() { return 0; }
         get numberOfOutputs() { return 1; }
-        get offset() { return this.#offset; }
+        get _playing() {
+            return this.#when !== undefined && !this._stopped &&
+                (!this.#when || this.#when <= this.context.currentTime) &&
+                (this.#stop === undefined || this.#stop > this.context.currentTime);
+        }
         start(when = 0) {
             when = audioDouble(when);
             if (this.#when !== undefined) throw new DOMException('Source already started', 'InvalidStateError');
             if (when < 0) throw new RangeError('Negative start time');
             this.#when = when;
             if (this.context instanceof OfflineAudioContext) this.context._scheduled?.add(this);
+            else if (this._isOscillator) (this.context._oscillators ??= new Set()).add(this);
         }
         stop(when = 0) {
             when = audioDouble(when);
@@ -2284,12 +2287,57 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this.#stop = when;
             if (!(this.context instanceof OfflineAudioContext) && !this._stopped) {
                 if (this.#endTimer !== undefined) globalThis.clearTimeout(this.#endTimer);
-                this.#endTimer = globalThis.setTimeout(() => dispatchAudioEnded(this),
-                    Math.max(0, (when - this.context.currentTime) * 1000));
+                const remaining = Math.max(0, (when - this.context.currentTime) * 1000);
+                const end = () => dispatchAudioEnded(this);
+                // Page timers take a signed 32-bit delay. Recheck the audio clock for distant stops.
+                const arm = ms => { this.#endTimer = ms > 0x7fffffff
+                    ? globalThis.setTimeout(() => arm((when - this.context.currentTime) * 1000), 0x7fffffff)
+                    : globalThis.setTimeout(end, Math.ceil(ms)); };
+                arm(remaining);
             }
         }
     }
+    globalThis.AudioScheduledSourceNode = AudioScheduledSourceNode;
+    class ConstantSourceNode extends AudioScheduledSourceNode {
+        #offset;
+        constructor(context, options) {
+            super(context, options);
+            this.#offset = new AudioParam(audioParamKey, 1, context);
+            const offset = options?.offset;
+            if (offset !== undefined) this.#offset.value = offset;
+        }
+        get offset() { return this.#offset; }
+    }
     globalThis.ConstantSourceNode = ConstantSourceNode;
+    class OscillatorNode extends AudioScheduledSourceNode {
+        #type = 'sine';
+        #frequency;
+        #detune;
+        constructor(context, options) {
+            super(context, options);
+            this._isOscillator = true;
+            const {detune, frequency, periodicWave, type} = options ?? {};
+            if (periodicWave !== undefined) throw new TypeError('Expected a PeriodicWave');
+            if (detune !== undefined) this.detune.value = detune;
+            if (frequency !== undefined) this.frequency.value = frequency;
+            if (type !== undefined) this.type = type;
+        }
+        get frequency() { return this.#frequency ??= new AudioParam(audioParamKey, 440, this.context, this.context.sampleRate / 2); }
+        get detune() { return this.#detune ??= new AudioParam(audioParamKey, 0, this.context, 153600); }
+        get _toneFrequency() {
+            const f = this.#frequency?.value ?? 440;
+            const d = this.#detune?.value;
+            return d ? f * 2 ** (d / 1200) : f;
+        }
+        get type() { return this.#type; }
+        set type(v) {
+            v = String(v);
+            if (v === 'custom') throw new DOMException('A custom oscillator needs a PeriodicWave', 'InvalidStateError');
+            if (['sine', 'triangle', 'square', 'sawtooth'].includes(v)) this.#type = v;
+        }
+
+    }
+    globalThis.OscillatorNode = OscillatorNode;
     let offlineConvolverInfo;
     class ConvolverNode extends AudioNode {
         #buffer = null;
@@ -2355,7 +2403,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
     }
     globalThis.ConvolverNode = ConvolverNode;
-    class AudioBufferSourceNode extends AudioNode {
+    class AudioBufferSourceNode extends AudioScheduledSourceNode {
         #offline;
         static { offlineSourceInfo = node => node.#offline; }
         #buffer = null;
@@ -2366,10 +2414,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         #loopEnd = 0;
         #loopStart = 0;
         constructor(context, options) {
-            if (!isAudioContext(context)) throw new TypeError('Expected an audio context');
             super(context);
             this._isBufferSource = true;
-            this.onended = null;
             this._endTimer = null;
             if (options != null) {
                 if (typeof options !== 'object' && typeof options !== 'function')
@@ -2477,7 +2523,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     function computeNodeAmplitude(curr, visited) {
         if (!curr || visited.has(curr)) return 0;
         if (curr.context && curr.context.state !== 'running') return 0;
-        if (curr._isOscillator) return !curr._stopped ? 0.35 : 0;
+        if (curr._isOscillator) return curr._playing ? 0.35 : 0;
         if (curr._isBufferSource) return (curr._started && !curr._stopped) ? 0.45 : 0;
         if (curr._isExternalStreamSource) {
             if (curr.mediaStream && typeof curr.mediaStream.getAudioTracks === 'function') {
@@ -2515,8 +2561,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 foundStreamDest = true;
             }
             if (curr._isOscillator) {
-                if (curr._started && !curr._stopped) {
-                    const freq = Number(curr.frequency && curr.frequency.value) || 440;
+                if (curr._playing) {
+                    const freq = curr._toneFrequency;
                     tones.push({ freq, amp: nextGain });
                 }
                 return;
@@ -2574,32 +2620,25 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (ctx.destination && ctx.destination._hasNonOscSource) {
                 hasOtherActiveSource = true;
             }
-            for (const osc of (ctx._oscillators || [])) {
-                if (!osc._started || osc._stopped) continue;
-                hasAnyOscillator = true;
-                const freq = Number(osc.frequency && osc.frequency.value) || 440;
-                const walk = (curr, currentGain, visited) => {
-                    if (!curr || visited.has(curr)) return 0;
-                    let nextGain = currentGain;
-                    if (curr.gain && typeof curr.gain.value === 'number') {
-                        nextGain *= curr.gain.value;
-                    }
-                    if (curr._isChannelMerger && curr.numberOfInputs > 1) {
-                        nextGain /= curr.numberOfInputs;
-                    }
-                    let sum = 0;
-                    if (curr === ctx.destination || mediaDestNodes.has(curr)) {
-                        sum += nextGain;
-                    }
+            if (ctx._oscillators?.size) {
+                const visited = new Set();
+                const walk = (curr, currentGain) => {
+                    if (visited.has(curr)) return 0;
+                    if (curr === ctx.destination) return currentGain;
+                    const gain = curr.gain?.value;
+                    let nextGain = typeof gain === 'number' ? currentGain * gain : currentGain;
+                    if (curr._isChannelMerger && curr.numberOfInputs > 1) nextGain /= curr.numberOfInputs;
+                    let sum = mediaDestNodes.has(curr) ? nextGain : 0;
                     visited.add(curr);
-                    for (const out of (curr._outputs || [])) {
-                        sum += walk(out, nextGain, visited);
-                    }
+                    for (const out of curr._outputs ?? []) sum += walk(out, nextGain);
                     visited.delete(curr);
                     return sum;
                 };
-                const amp = walk(osc, 1.0, new Set());
-                tones.push({ freq, amp });
+                for (const osc of ctx._oscillators) {
+                    if (!osc._playing) continue;
+                    hasAnyOscillator = true;
+                    tones.push({freq:osc._toneFrequency, amp:walk(osc, 1.0)});
+                }
             }
             if (Array.isArray(ctx._recentBufferTones)) {
                 const nowMs = Date.now();
@@ -2638,7 +2677,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this.destination = new AudioDestinationNode(destinationKey, this, offline ? options.numberOfChannels : 2, offline);
             this._captureWorklet = null;
             this._captureWorklets = new Set();
-            this._oscillators = [];
             if (!(this instanceof OfflineAudioContext)) activeAudioContexts.add(this);
         }
         get currentTime() {
@@ -2685,6 +2723,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 }
             }
             this._captureWorklets.clear();
+            this._oscillators?.clear();
             activeAudioContexts.delete(this);
             return Promise.resolve();
         }
@@ -2756,18 +2795,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return node;
         }
         createStereoPanner() { return new StereoPannerNode(this); }
-        createOscillator() {
-            const node = new AudioNode(this);
-            node._isOscillator = true;
-            node.type = "sine";
-            node.frequency = { value: 440, setValueAtTime(v) { this.value = v; } };
-            node._started = false;
-            node._stopped = false;
-            node.start = () => { node._started = true; };
-            node.stop = () => { node._stopped = true; };
-            this._oscillators.push(node);
-            return node;
-        }
+        createOscillator() { return new OscillatorNode(this); }
         createBufferSource() { return new AudioBufferSourceNode(this); }
         async decodeAudioData(arrayBuffer) {
             if (audioDetached.call(arrayBuffer)) throw new DOMException('Detached audio data', 'DataCloneError');
@@ -2896,7 +2924,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     const source = offlineSourceInfo(node);
                     if (source && !Number.isInteger(source.rate)) unsupported();
                     description = {kind:'buffer', inputs, when:0, offset:0, stop:Infinity, channels:[], ...source,
-                        rates:bufferRates(node.playbackRate, node.detune), loop:node.loop,
+                        rates:effectiveRates(node.playbackRate, node.detune), loop:node.loop,
                         loopStart:node.loopStart, loopEnd:node.loopEnd};
                 } else {
                     const addInputs = (target, defaultInput) => {
@@ -2909,7 +2937,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     };
                     if (node instanceof ConstantSourceNode) {
                         addInputs(node.offset, 0);
-                        description = {...offlineConstantInfo(node), inputs};
+                        description = {kind:'constant', ...parameterTimeline(node.offset), inputs,
+                            ...sourceSchedule(node)};
+                    } else if (node instanceof OscillatorNode) {
+                        if (node.type !== 'sine' || node.frequency._inputs?.length || node.detune._inputs?.length) unsupported();
+                        const events = effectiveRates(node.frequency, node.detune);
+                        description = {kind:'oscillator', inputs, events, ...sourceSchedule(node)};
                     } else {
                         addInputs(node, 0);
                         if (node instanceof GainNode) {

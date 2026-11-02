@@ -1070,6 +1070,7 @@ fn zoom_speakers_virtual_camera_and_speech_capture_peer_conformance() {
             globalThis.__notetakerCamera.setRecordingStatus('recording');
             const audioCtx = new AudioContext();
             const osc = audioCtx.createOscillator();
+            osc.start();
             globalThis.__notetakerCamera.setSpeechSource(osc);
             await globalThis.__notetakerCamera.setAvatar(true);
             const avatarDuringSpeech = globalThis.__notetakerCamera.avatarState();
