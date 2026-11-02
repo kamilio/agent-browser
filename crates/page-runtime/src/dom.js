@@ -1301,56 +1301,100 @@
         }
     }
 
-    function createClassList(element) {
-        return {
-            get value() { return element.getAttribute('class') ?? ''; },
-            set value(v) { element.setAttribute('class', String(v)); },
-            get length() {
-                const v = this.value.trim();
-                return v ? v.split(/\s+/).length : 0;
+    const tokenLists = new WeakMap();
+    const tokenSpace = /[\t\n\f\r ]/;
+    function validateToken(token) {
+        if (!token) throw new DOMException('Empty token', 'SyntaxError');
+        if (tokenSpace.test(token)) throw new DOMException('Whitespace in token', 'InvalidCharacterError');
+    }
+    function updateTokens(state, tokens) {
+        if (tokens.length || state.raw !== null)
+            writeAttributeNS(state.el, 'set', null, state.attr, state.attr, tokens.join(' '));
+    }
+    class DOMTokenList {
+        constructor() { throw new TypeError('Illegal constructor'); }
+        get value() {
+            const s = tokenLists.get(this);
+            return host.attrNS('get', s.el[ID], null, s.attr, '') ?? '';
+        }
+        set value(v) {
+            const s = tokenLists.get(this);
+            writeAttributeNS(s.el, 'set', null, s.attr, s.attr, `${v}`);
+        }
+        toString() { return this.value; }
+        get length() { return collectionItems.get(this)().length; }
+        item(index) {
+            if (!arguments.length) throw new TypeError('Expected index');
+            index >>>= 0;
+            return collectionItems.get(this)()[index] ?? null;
+        }
+        contains(token) {
+            if (!arguments.length) throw new TypeError('Expected token');
+            token = `${token}`;
+            return collectionItems.get(this)().includes(token);
+        }
+        add(...tokens) {
+            tokens = tokens.map(t => `${t}`);
+            tokens.forEach(validateToken);
+            const next = new Set(collectionItems.get(this)());
+            for (const token of tokens) next.add(token);
+            updateTokens(tokenLists.get(this), [...next]);
+        }
+        remove(...tokens) {
+            tokens = tokens.map(t => `${t}`);
+            tokens.forEach(validateToken);
+            const removed = new Set(tokens);
+            updateTokens(tokenLists.get(this), collectionItems.get(this)().filter(t => !removed.has(t)));
+        }
+        toggle(token, force) {
+            if (!arguments.length) throw new TypeError('Expected token');
+            token = `${token}`;
+            validateToken(token);
+            const items = collectionItems.get(this)(), present = items.includes(token);
+            if (force !== undefined && !!force === present) return present;
+            updateTokens(tokenLists.get(this), present ? items.filter(t => t !== token) : [...items, token]);
+            return !present;
+        }
+        replace(token, replacement) {
+            if (arguments.length < 2) throw new TypeError('Expected two tokens');
+            token = `${token}`; replacement = `${replacement}`;
+            if (!token || !replacement) throw new DOMException('Empty token', 'SyntaxError');
+            validateToken(token); validateToken(replacement);
+            const items = collectionItems.get(this)();
+            if (!items.includes(token)) return false;
+            updateTokens(tokenLists.get(this), [...new Set(items.map(t => t === token ? replacement : t))]);
+            return true;
+        }
+        supports(token) {
+            if (!arguments.length) throw new TypeError('Expected token');
+            token = asciiLowerName(`${token}`);
+            const {supported} = tokenLists.get(this);
+            if (!supported) throw new TypeError('Attribute has no supported tokens');
+            return supported.includes(token);
+        }
+    }
+    function reflectTokenList(proto, prop, attr, supported) {
+        const lists = new WeakMap();
+        Object.defineProperty(proto, prop, {
+            configurable: true, enumerable: true,
+            get() {
+                let list = lists.get(this);
+                if (list) return list;
+                const s = {el:this, attr, supported, raw:undefined, items:[]};
+                list = indexedCollection(DOMTokenList, () => {
+                    const raw = host.attrNS('get', s.el[ID], null, attr, '') ?? null;
+                    if (s.raw !== raw) {
+                        s.items = [...new Set(raw?.match(/[^\t\n\f\r ]+/g))];
+                        s.raw = raw;
+                    }
+                    return s.items;
+                });
+                tokenLists.set(list, s);
+                lists.set(this, list);
+                return list;
             },
-            item(idx) {
-                const v = this.value.trim();
-                const parts = v ? v.split(/\s+/) : [];
-                return parts[idx] ?? null;
-            },
-            contains(token) {
-                const t = String(token);
-                const v = this.value.trim();
-                return v ? v.split(/\s+/).includes(t) : false;
-            },
-            add(...tokens) {
-                const v = this.value.trim();
-                const parts = v ? v.split(/\s+/) : [];
-                for (const raw of tokens) {
-                    const t = String(raw);
-                    if (t && !parts.includes(t)) parts.push(t);
-                }
-                element.setAttribute('class', parts.join(' '));
-            },
-            remove(...tokens) {
-                const removeSet = new Set(tokens.map(String));
-                const v = this.value.trim();
-                const parts = (v ? v.split(/\s+/) : []).filter(p => !removeSet.has(p));
-                element.setAttribute('class', parts.join(' '));
-            },
-            toggle(token, force) {
-                const t = String(token);
-                const has = this.contains(t);
-                const shouldHave = force !== undefined ? Boolean(force) : !has;
-                if (shouldHave) this.add(t);
-                else this.remove(t);
-                return shouldHave;
-            },
-            replace(oldToken, newToken) {
-                const o = String(oldToken);
-                const n = String(newToken);
-                if (!this.contains(o)) return false;
-                const parts = this.value.trim().split(/\s+/).map(p => (p === o ? n : p));
-                element.setAttribute('class', [...new Set(parts)].join(' '));
-                return true;
-            },
-        };
+            set(v) { writeAttributeNS(this, 'set', null, attr, attr, `${v}`); },
+        });
     }
 
     // When setting a size again, a later declaration of the opposite kind
@@ -2572,12 +2616,6 @@
         }
         get className() { return this.getAttribute('class') ?? ''; }
         set className(v) { this.setAttribute('class', String(v)); }
-        get classList() {
-            if (!this.__classList) {
-                Object.defineProperty(this, '__classList', { value: createClassList(this) });
-            }
-            return this.__classList;
-        }
         attachShadow(init) {
             if (!init || (init.mode !== 'open' && init.mode !== 'closed')) {
                 throw new TypeError("Failed to execute 'attachShadow': mode must be 'open' or 'closed'");
@@ -3277,20 +3315,6 @@
         set href(v) { this.setAttribute('href', String(v ?? '')); }
         get rel() { return this.getAttribute('rel') ?? ''; }
         set rel(v) { this.setAttribute('rel', String(v ?? '')); }
-        get relList() {
-            const el = this;
-            return {
-                supports(_token) { return true; },
-                contains(token) {
-                    return (el.getAttribute('rel') || '').split(/\s+/).includes(String(token));
-                },
-                add(token) {
-                    const cur = (el.getAttribute('rel') || '').split(/\s+/).filter(Boolean);
-                    if (!cur.includes(String(token))) cur.push(String(token));
-                    el.setAttribute('rel', cur.join(' '));
-                },
-            };
-        }
         get as() { return this.getAttribute('as') ?? ''; }
         set as(v) { this.setAttribute('as', String(v ?? '')); }
         get crossOrigin() { return this.getAttribute('crossorigin'); }
@@ -4685,6 +4709,10 @@
     }
 
     class SVGElement extends Element {}
+    class SVGAElement extends SVGElement {
+        get rel() { return host.attrNS('get', this[ID], null, 'rel', '') ?? ''; }
+        set rel(v) { writeAttributeNS(this, 'set', null, 'rel', 'rel', `${v}`); }
+    }
     const xlinkNS = 'http://www.w3.org/1999/xlink';
     const svgHrefs = new WeakMap();
     const referrerPolicies = new Set(['no-referrer', 'no-referrer-when-downgrade', 'same-origin', 'origin',
@@ -5853,12 +5881,13 @@
     function radioControl(el) {
         return el instanceof HTMLInputElement && asciiLowerName(host.attrNS('get', el[ID], null, 'type', '') ?? '') === 'radio';
     }
-    for (const iface of [HTMLCollection, HTMLFormControlsCollection, NodeList, RadioNodeList])
+    for (const iface of [HTMLCollection, HTMLFormControlsCollection, NodeList, RadioNodeList, DOMTokenList])
         Object.defineProperty(iface.prototype, Symbol.toStringTag, {value:iface.name, configurable:true});
-    for (const iface of [HTMLCollection, NodeList])
+    for (const iface of [HTMLCollection, NodeList, DOMTokenList])
         Object.defineProperty(iface.prototype, Symbol.iterator, {value:Array.prototype.values, configurable:true, writable:true});
     for (const key of ['entries','keys','values','forEach'])
-        Object.defineProperty(NodeList.prototype, key, {value:Array.prototype[key], configurable:true, writable:true});
+        for (const iface of [NodeList, DOMTokenList])
+            Object.defineProperty(iface.prototype, key, {value:Array.prototype[key], configurable:true, writable:true});
     function namesForControls(items) {
         let names = controlNames.get(items);
         if (names) return names;
@@ -5882,10 +5911,10 @@
         if (!name) return null;
         const found = namesForControls(items()).get(name);
         return multiple && found?.length > 1
-            ? controlCollection(RadioNodeList, () => namesForControls(items()).get(name) ?? [])
+            ? indexedCollection(RadioNodeList, () => namesForControls(items()).get(name) ?? [])
             : found?.[0] ?? null;
     }
-    function controlCollection(iface, items) {
+    function indexedCollection(iface, items) {
         let collection;
         const named = iface === HTMLFormControlsCollection || iface === HTMLCollection;
         function entry(t, k) {
@@ -5918,7 +5947,7 @@
         let collection = controlsFor.get(owner);
         if (collection) return collection;
         let revision, controls;
-        collection = controlCollection(form ? HTMLFormControlsCollection : HTMLCollection, () => {
+        collection = indexedCollection(form ? HTMLFormControlsCollection : HTMLCollection, () => {
             const next = host.treeRevision();
             if (next === revision) return controls;
             controls = host.listedControls(owner[ID]).map(mutationNode);
@@ -5960,7 +5989,7 @@
         if (!list) {
             const id = el[ID];
             let revision, labels;
-            list = controlCollection(NodeList, () => {
+            list = indexedCollection(NodeList, () => {
                 const next = host.treeRevision();
                 if (next !== revision) {
                     labels = host.controlLabels(id).map(mutationNode);
@@ -6680,7 +6709,7 @@
         else if (kindCode === 8) proto = Comment.prototype;
         else if (kindCode === 1) {
             if (ns === 'http://www.w3.org/2000/svg') {
-                proto = local === 'script' ? SVGScriptElement.prototype : SVGElement.prototype;
+                proto = local === 'script' ? SVGScriptElement.prototype : local === 'a' ? SVGAElement.prototype : SVGElement.prototype;
             } else if (ns !== 'http://www.w3.org/1999/xhtml') {
                 proto = Element.prototype;
             } else {
@@ -6815,6 +6844,17 @@
     }
     globalThis.ValidityState = ValidityState;
     Object.assign(globalThis, {HTMLCollection, HTMLFormControlsCollection, NodeList, RadioNodeList});
+    globalThis.DOMTokenList = DOMTokenList;
+    globalThis.SVGAElement = SVGAElement;
+    Object.defineProperty(SVGAElement.prototype, Symbol.toStringTag, {value:'SVGAElement', configurable:true});
+    reflectTokenList(Element.prototype, 'classList', 'class');
+    reflectTokenList(Element.prototype, 'part', 'part');
+    reflectTokenList(HTMLLinkElement.prototype, 'sizes', 'sizes');
+    reflectTokenList(HTMLOutputElement.prototype, 'htmlFor', 'for');
+    reflectTokenList(HTMLIFrameElement.prototype, 'sandbox', 'sandbox', ['allow-scripts', 'allow-same-origin']);
+    reflectTokenList(HTMLLinkElement.prototype, 'relList', 'rel', ['stylesheet']);
+    for (const iface of [HTMLAnchorElement, HTMLAreaElement, HTMLFormElement, SVGAElement])
+        reflectTokenList(iface.prototype, 'relList', 'rel', []);
     globalThis.SVGElement = SVGElement;
     globalThis.SVGScriptElement = SVGScriptElement;
     globalThis.SVGAnimatedString = SVGAnimatedString;
@@ -6872,7 +6912,7 @@
                 } else { first = ids[i]; count++; }
             }
             if (count === 1) return mutationNode(first);
-            if (count) return controlCollection(HTMLCollection, () => {
+            if (count) return indexedCollection(HTMLCollection, () => {
                 const ids = host.windowNamedItems(id, key), items = [];
                 if (ids === null) return items;
                 for (let i = 0; i < ids.length; i++) {

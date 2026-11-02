@@ -4091,3 +4091,26 @@ fn check_visibility_follows_live_slot_assignment_and_css_overrides() {
         if (light.checkVisibility()) throw Error('detached child');
     "#).unwrap();
 }
+
+#[test]
+fn token_lists_observe_reentrant_conversion_and_attribute_replacement() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<div class='a b'></div>", "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const el=document.querySelector('div'), list=el.classList, it=list.values();
+        if (it.next().value!=='a') throw Error('first token');
+        list.add({toString(){ el.setAttribute('class', 'c d'); return 'e'; }});
+        if (it.next().value!=='d' || list.value!=='c d e') throw Error('stale tokens');
+        el.classList='x\u00a0y z z';
+        if (list.length!==2 || list[0]!=='x\u00a0y' || Object.keys(list).join()!=='0,1')
+            throw Error('incorrect indexed properties');
+        el.setAttributeNS('urn:test','class','foreign');
+        const read=list.item({valueOf(){el.removeAttributeNS(null,'class');return 0;}});
+        if (read!==null || list.length!==0) throw Error('stale index after argument conversion');
+        list.add('own');
+        if (el.getAttributeNS(null,'class')!=='own' || el.getAttributeNS('urn:test','class')!=='foreign')
+            throw Error('token write used a namespaced attribute');
+    "#, "dom-token-list.js", Duration::from_secs(2)).unwrap();
+}
