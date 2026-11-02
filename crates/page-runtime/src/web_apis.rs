@@ -2165,21 +2165,24 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         #context;
         #events;
         #default;
-        constructor(key, value, context) {
+        #limit;
+        constructor(key, value, context, limit) {
             if (key !== audioParamKey) throw new TypeError('Illegal constructor');
             this.#value = this.#default = value;
+            this.#limit = limit;
             this.#context = context;
         }
         get defaultValue() { return this.#default; }
-        get minValue() { return -3.4028234663852886e38; }
-        get maxValue() { return 3.4028234663852886e38; }
+        get minValue() { return -(this.#limit ?? 3.4028234663852886e38); }
+        get maxValue() { return this.#limit ?? 3.4028234663852886e38; }
         get value() {
+            let value = this.#value;
             if (this.#events) {
                 const now = this.#context.currentTime;
                 for (let i = this.#events.length - 1; i >= 0; i--)
-                    if (this.#events[i][0] <= now) return this.#events[i][1];
+                    if (this.#events[i][0] <= now) { value = this.#events[i][1]; break; }
             }
-            return this.#value;
+            return this.#limit === undefined ? value : Math.max(-this.#limit, Math.min(this.#limit, value));
         }
         set value(v) {
             if (this.#events) this.setValueAtTime(v, this.#context.currentTime);
@@ -2232,6 +2235,33 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         get numberOfOutputs() { return 1; }
     }
     globalThis.GainNode = GainNode;
+
+    class StereoPannerNode extends AudioNode {
+        #pan;
+        constructor(context, options) {
+            if (!isAudioContext(context)) throw new TypeError('Expected an audio context');
+            super(context, options);
+            this.#pan = new AudioParam(audioParamKey, 0, context, 1);
+            const pan = options?.pan;
+            if (pan !== undefined) this.#pan.value = pan;
+        }
+        get pan() { return this.#pan; }
+        get numberOfInputs() { return 1; }
+        get numberOfOutputs() { return 1; }
+        get channelCount() { return super.channelCount; }
+        set channelCount(n) {
+            n >>>= 0;
+            if (n !== 1 && n !== 2) throw new DOMException('Stereo panner input must be mono or stereo', 'NotSupportedError');
+            super.channelCount = n;
+        }
+        get channelCountMode() { return this._channelCountMode ?? 'clamped-max'; }
+        set channelCountMode(mode) {
+            mode = String(mode);
+            if (mode === 'max') throw new DOMException('Unsupported stereo panner mode', 'NotSupportedError');
+            super.channelCountMode = mode;
+        }
+    }
+    globalThis.StereoPannerNode = StereoPannerNode;
 
     let offlineConstantInfo;
     class ConstantSourceNode extends AudioNode {
@@ -2739,11 +2769,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             node.release = { value: 0.25, setValueAtTime(v) { this.value = v; } };
             return node;
         }
-        createStereoPanner() {
-            const node = new AudioNode(this);
-            node.pan = { value: 0, setValueAtTime(v) { this.value = v; } };
-            return node;
-        }
+        createStereoPanner() { return new StereoPannerNode(this); }
         createOscillator() {
             const node = new AudioNode(this);
             node._isOscillator = true;
@@ -2903,6 +2929,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         if (node instanceof GainNode) {
                             addInputs(node.gain, 1);
                             description = {kind:'gain', inputs, ...parameterTimeline(node.gain)};
+                        } else if (node instanceof StereoPannerNode) {
+                            addInputs(node.pan, 1);
+                            description = {kind:'stereoPanner', inputs, ...parameterTimeline(node.pan)};
                         } else if (node instanceof ChannelMergerNode || node instanceof ChannelSplitterNode) {
                             const merger = node instanceof ChannelMergerNode;
                             description = {kind:merger ? 'merger' : 'splitter', inputs,

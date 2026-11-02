@@ -641,3 +641,35 @@ fn wav_speech_preserves_both_channels_through_the_last_resampled_frame() {
         "ok"
     );
 }
+
+#[test]
+fn stereo_pan_combines_automation_and_connected_control_samples() {
+    let mut page = page();
+    page.evaluate(r#"
+        const c = new OfflineAudioContext(2, 257, 8192);
+        const stereo = c.createBuffer(2, c.length, c.sampleRate);
+        stereo.getChannelData(0).fill(1); stereo.getChannelData(1).fill(2);
+        const src = new AudioBufferSourceNode(c, {buffer: stereo});
+        const control = new ConstantSourceNode(c, {offset: -0.75});
+        const p = c.createStereoPanner();
+        if (p.pan.minValue !== -1 || p.pan.maxValue !== 1) throw Error('pan bounds');
+        p.pan.value = -0.25;
+        control.offset.setValueAtTime(0.25, 63 / c.sampleRate);
+        p.pan.setValueAtTime(0.75, 129 / c.sampleRate);
+        src.connect(p).connect(c.destination); control.connect(p.pan);
+        src.start(); control.start();
+        c.startRendering().then(b => {
+            for (let i=0; i<c.length; i++) {
+                const left = i<63 ? 3 : i<129 ? 1 : 0;
+                const right = i<63 ? 0 : i<129 ? 2 : 3;
+                if (Math.abs(b.getChannelData(0)[i]-left)>1e-7 ||
+                    Math.abs(b.getChannelData(1)[i]-right)>1e-7) throw Error('incorrect pan at '+i);
+            }
+        }).then(()=>globalThis.outcome='ok',e=>globalThis.outcome=String(e));
+    "#,"stereo-pan.js",Duration::from_secs(2)).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("outcome", "samples.js", Duration::from_secs(2))
+            .unwrap(),
+        "ok"
+    );
+}

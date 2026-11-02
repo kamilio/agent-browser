@@ -362,6 +362,7 @@ pub enum AudioNodeKind {
     Constant,
     Oscillator,
     Gain,
+    StereoPanner,
     Buffer,
     Destination,
     ChannelMerger,
@@ -501,6 +502,15 @@ impl NativeAudioGraph {
         )
     }
 
+    pub fn create_stereo_panner(&mut self) -> Result<AudioNodeId, String> {
+        let id = self.alloc_node(
+            AudioNodeKind::StereoPanner,
+            Some(AudioValue::new(0., f32::MIN.into(), f32::MAX.into())),
+        )?;
+        self.nodes.get_mut(&id).unwrap().max_channels = 2;
+        Ok(id)
+    }
+
     pub fn set_input_channels(
         &mut self,
         id: AudioNodeId,
@@ -510,9 +520,16 @@ impl NativeAudioGraph {
         let node = self.nodes.get_mut(&id).ok_or("Audio node not found")?;
         if !matches!(
             node.kind,
-            AudioNodeKind::Gain | AudioNodeKind::Convolver | AudioNodeKind::Destination
+            AudioNodeKind::Gain
+                | AudioNodeKind::StereoPanner
+                | AudioNodeKind::Convolver
+                | AudioNodeKind::Destination
         ) || channels.is_some_and(|n| {
-            !(1..=32).contains(&n) || (node.kind == AudioNodeKind::Convolver && n > 2)
+            !(1..=32).contains(&n)
+                || (matches!(
+                    node.kind,
+                    AudioNodeKind::Convolver | AudioNodeKind::StereoPanner
+                ) && n > 2)
         }) {
             return Err("Unsupported input channel configuration".into());
         }
@@ -569,11 +586,17 @@ impl NativeAudioGraph {
     pub fn limit_input_channels(&mut self, id: AudioNodeId, limit: u8) -> Result<(), String> {
         let node = self.nodes.get_mut(&id).ok_or("Audio node not found")?;
         if !(1..=32).contains(&limit)
-            || !matches!(node.kind, AudioNodeKind::Gain | AudioNodeKind::Convolver)
+            || !matches!(
+                node.kind,
+                AudioNodeKind::Gain | AudioNodeKind::StereoPanner | AudioNodeKind::Convolver
+            )
         {
             return Err("Invalid channel count limit".into());
         }
-        node.max_channels = if node.kind == AudioNodeKind::Convolver {
+        node.max_channels = if matches!(
+            node.kind,
+            AudioNodeKind::Convolver | AudioNodeKind::StereoPanner
+        ) {
             limit.min(2)
         } else {
             limit
@@ -722,9 +745,9 @@ impl NativeAudioGraph {
         to: AudioNodeId,
     ) -> Result<(), String> {
         let port = match self.nodes.get(&to).map(|n| n.kind) {
-            Some(AudioNodeKind::Gain) => 1,
+            Some(AudioNodeKind::Gain | AudioNodeKind::StereoPanner) => 1,
             Some(AudioNodeKind::Constant) => 0,
-            _ => return Err("Expected gain or offset parameter".into()),
+            _ => return Err("Expected an audio parameter destination".into()),
         };
         self.connect_edge(from, to, port, output)
     }
@@ -1148,6 +1171,7 @@ impl NativeAudioGraph {
                 }
             }
             AudioNodeKind::Gain
+            | AudioNodeKind::StereoPanner
             | AudioNodeKind::Destination
             | AudioNodeKind::ChannelMerger
             | AudioNodeKind::ChannelSplitter
@@ -1157,7 +1181,9 @@ impl NativeAudioGraph {
                     let src = input_block(source, output);
                     if node.kind == AudioNodeKind::ChannelMerger {
                         sum(src, &mut pcm[input..input + 1], node.discrete);
-                    } else if node.kind == AudioNodeKind::Gain && input == 1 {
+                    } else if matches!(node.kind, AudioNodeKind::Gain | AudioNodeKind::StereoPanner)
+                        && input == 1
+                    {
                         if modulation.is_empty() {
                             modulation = silence(1);
                         }
@@ -1176,6 +1202,50 @@ impl NativeAudioGraph {
                         );
                         for ch in &mut pcm {
                             ch[i] *= v;
+                        }
+                    }
+                }
+                if node.kind == AudioNodeKind::StereoPanner {
+                    let mono = pcm.len() == 1;
+                    if mono {
+                        pcm.push(vec![0.; AUDIO_QUANTUM_FRAMES]);
+                    }
+                    let [left, right] = pcm.as_mut_slice() else {
+                        unreachable!()
+                    };
+                    let param = node.parameter.as_ref().unwrap();
+                    let mut previous = f32::NAN;
+                    let (mut sin, mut cos) = (0., 0.);
+                    for i in 0..AUDIO_QUANTUM_FRAMES {
+                        let pan = param
+                            .modulated_at(
+                                (start_frame + i) as f64 / sr,
+                                modulation.first().map_or(0., |m| m[i]),
+                                0.,
+                            )
+                            .clamp(-1., 1.);
+                        if pan != previous {
+                            let x = f64::from(pan);
+                            let angle = if mono {
+                                (x + 1.) * 0.5
+                            } else if x <= 0. {
+                                x + 1.
+                            } else {
+                                x
+                            };
+                            (sin, cos) = (angle * std::f64::consts::FRAC_PI_2).sin_cos();
+                            previous = pan;
+                        }
+                        let (l, r) = (f64::from(left[i]), f64::from(right[i]));
+                        if mono {
+                            left[i] = (l * cos) as f32;
+                            right[i] = (l * sin) as f32;
+                        } else if pan <= 0. {
+                            left[i] = (l + r * cos) as f32;
+                            right[i] = (r * sin) as f32;
+                        } else {
+                            left[i] = (l * cos) as f32;
+                            right[i] = (r + l * sin) as f32;
                         }
                     }
                 }

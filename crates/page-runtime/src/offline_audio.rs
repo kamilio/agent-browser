@@ -93,15 +93,17 @@ pub(super) fn render<'js>(
                 graph.stop(id, item.get("stop")?).map_err(error)?;
                 id
             }
-            "constant" | "gain" => {
+            "constant" | "gain" | "stereoPanner" => {
                 let value = item.get("value")?;
                 let id = if kind == "gain" {
                     graph.create_gain()
+                } else if kind == "stereoPanner" {
+                    graph.create_stereo_panner()
                 } else {
                     graph.create_constant_source(value)
                 }
                 .map_err(error)?;
-                if kind == "gain" {
+                if kind != "constant" {
                     graph
                         .set_parameter_at_time(id, f64::from(value), 0.)
                         .map_err(error)?;
@@ -151,7 +153,10 @@ pub(super) fn render<'js>(
             "destination" => graph.create_destination().map_err(error)?,
             _ => return Err(error("Unsupported offline audio node".into())),
         };
-        if matches!(kind.as_str(), "gain" | "convolver" | "destination") {
+        if matches!(
+            kind.as_str(),
+            "gain" | "stereoPanner" | "convolver" | "destination"
+        ) {
             graph
                 .set_input_channels(id, item.get("count")?, item.get("discrete")?)
                 .map_err(error)?;
@@ -168,7 +173,9 @@ pub(super) fn render<'js>(
                 .ok_or_else(|| error("Invalid offline audio connection".into()))?;
             let input = edge.get(1)?;
             let output = edge.get(2)?;
-            if kind == "constant" || (kind == "gain" && input == 1) {
+            if kind == "constant"
+                || (matches!(kind.as_str(), "gain" | "stereoPanner") && input == 1)
+            {
                 graph.connect_param_output(*source, output, id)
             } else {
                 graph.connect_ports(*source, output, id, input)
