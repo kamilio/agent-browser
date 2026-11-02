@@ -470,8 +470,21 @@
   52.5→52.0 ms for stereo PCM; 100 worker echoes held at 46 ms on the harness
   clock. Three offline Zoom page tests and 66 media checks passed. Reference
   Chrome still aborts on about:blank (no usable sandbox). Dedicated workers share
-  the page's QuickJS context. Four of the five remaining AudioBuffer assertions
-  reject because AudioBufferSourceNode has no exposed constructor.
+  the page's QuickJS context.
+  At WPT `b05966edb`, buffer acquisition and native offline rendering through
+  `4b8bb84d` bring six AudioBuffer pages from 133/138 to 141/142; ConvolverNode
+  is missing. Across 28 source-node pages, 10 now pass in full (previously zero);
+  220/277 assertions pass, up from 46/120 as more checks execute. One loop test
+  times out, and the separate HTTPS page needs a secure server. Looping, rate
+  automation, wider channel layouts and dynamic graphs remain open.
+  With `5acf4664`, 382 offline CSS Grid reports matched baseline. In 25 pinned
+  groups of four release runs, stereo PCM writes fell from 63 to 56 ms and 8,000
+  source playbacks from 85 to 71 ms. For 4,000 gallery resizes, medians were
+  75→76 ms initially and 75→75 ms in a 41-group repeat; fresh PCM playback
+  was 51→51 and 51→50 ms. The offline Zoom page and 66 media checks passed.
+  The two failing page-runtime suites (24/25) also failed on baseline. Reference
+  Chrome still aborts on about:blank (“No usable sandbox”); no live Zoom or
+  full-WPT pass, and broader performance remains unverified.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
