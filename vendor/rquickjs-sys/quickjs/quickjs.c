@@ -18845,7 +18845,21 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                         goto exception;
                 }
                 JS_FreeValue(ctx, sp[-1]);
-                sp[-1] = val;
+                /* The usual loop test is index < object.length followed by
+                   a short conditional jump. Keep its interrupt checkpoint. */
+                if (pc[0] == OP_lt && pc[1] == OP_if_false8 &&
+                    JS_VALUE_IS_BOTH_INT(sp[-2], val)) {
+                    bool exit_loop = JS_VALUE_GET_INT(sp[-2]) >= JS_VALUE_GET_INT(val);
+                    DUMP_BYTECODE_OR_DONT(pc);
+                    DUMP_BYTECODE_OR_DONT(pc + 1);
+                    pc += 2;
+                    pc += exit_loop ? (int8_t)*pc : 1;
+                    sp -= 2;
+                    if (unlikely(js_poll_interrupts(ctx)))
+                        goto exception;
+                } else {
+                    sp[-1] = val;
+                }
             }
             BREAK;
         CASE(OP_push_atom_value):

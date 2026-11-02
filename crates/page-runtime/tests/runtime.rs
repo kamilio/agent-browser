@@ -34,6 +34,23 @@ fn splice_preserves_object_identity_and_observes_species_changes_before_moving_e
 }
 
 #[test]
+fn length_loop_reads_the_bound_and_observes_coercion_on_every_iteration() {
+    run(&mut page(), r#"
+        const log = [];
+        const bounds = [0, '1', 2n, {valueOf() { log.push('convert'); return 2.5; }}, -1];
+        const source = {get length() { log.push('read'); return bounds.shift(); }};
+        for (let i = -1; i < source.length; i++) log.push(i);
+        if (log.join() !== 'read,-1,read,0,read,1,read,convert,2,read')
+            throw Error(log);
+        let entered = false;
+        try {
+            for (let i = 0; i < ({length:Symbol()}).length; i++) entered = true;
+            throw Error('comparison did not throw');
+        } catch (e) { if (!(e instanceof TypeError) || entered) throw e; }
+    "#).unwrap();
+}
+
+#[test]
 fn numeric_type_checks_do_not_coerce_or_inspect_objects() {
     run(
         &mut page(),
