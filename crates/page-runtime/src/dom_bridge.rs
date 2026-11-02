@@ -672,8 +672,14 @@ impl DomState {
             None => true,
         };
         if needs_recompute {
-            self.inline_edit = None;
-            let mut computed = LayoutTree::compute_with_fonts(&self.tree, self.tree.root(), width, height, self.screen, &self.web_fonts);
+            let edited = self.inline_edit.take().filter(|(r, _)| *r == rev);
+            let previous = self.cached_layout.take();
+            let reused = match (edited, previous) {
+                (Some((_, id)), Some((_, w, h, layout))) if w == vw_bits && h == vh_bits =>
+                    layout.after_inline_edit(&self.tree, id, &self.web_fonts),
+                _ => None,
+            };
+            let mut computed = reused.unwrap_or_else(|| LayoutTree::compute_with_fonts(&self.tree, self.tree.root(), width, height, self.screen, &self.web_fonts));
             self.restore_element_scroll(self.tree.root(), &mut computed, width == self.viewport_width && height == self.viewport_height);
             self.cached_layout = Some((rev, vw_bits, vh_bits, computed));
         }

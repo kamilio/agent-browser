@@ -131,3 +131,59 @@ fn coordinate_input_reaches_controls_inside_closed_shadow_roots() {
     page.mouse().click(-1., -1.).unwrap();
     assert_eq!(page.evaluate("clicks").unwrap(), "1");
 }
+
+#[test]
+fn inline_edits_keep_descendant_styles_and_intervening_stylesheet_changes() {
+    let page = agent_browser::PlaywrightBrowser::launch().new_page();
+    page.set_content("<style id=sheet>#marker{height:10px}</style><section id=outer><div id=marker></div></section>").unwrap();
+    assert_eq!(
+        page.evaluate(
+            r#"
+            const marker = document.getElementById('marker'), outer = marker.parentNode;
+            const values = [marker.offsetHeight];
+            outer.style.fontSize = '27px';
+            values.push(getComputedStyle(marker).fontSize);
+            outer.style.width = '120px';
+            document.getElementById('sheet').textContent = '#marker{height:42px}';
+            outer.style.width = '150px';
+            values.push(marker.offsetHeight, marker.offsetWidth);
+            values.join(',')
+        "#
+        )
+        .unwrap(),
+        "10,27px,42,150"
+    );
+}
+
+#[test]
+fn inline_edit_updates_relational_selectors_outside_edited_subtree() {
+    let page = agent_browser::PlaywrightBrowser::launch().new_page();
+    page.set_content("<style>aside{height:3px}section:has([style]) + aside{height:24px}</style><section><b></b></section><aside></aside>").unwrap();
+    assert_eq!(
+        page.evaluate(
+            r#"
+            const aside = document.querySelector('aside'), before = aside.offsetHeight;
+            document.querySelector('b').style.color = 'red';
+            [before, aside.offsetHeight].join(',')
+        "#
+        )
+        .unwrap(),
+        "3,24"
+    );
+}
+
+#[test]
+fn inline_edit_recomputes_percentage_spacing_in_resized_sibling() {
+    let page = agent_browser::PlaywrightBrowser::launch().new_page();
+    page.set_content("<style>main{display:flex;width:400px}aside{width:200px}section{flex:1}b{display:block;padding-left:10%;margin-left:5%}</style><main><aside></aside><section><b></b></section></main>").unwrap();
+    assert_eq!(
+        page.evaluate(r#"
+            const b = document.querySelector('b');
+            const spacing = () => [getComputedStyle(b).paddingLeft, getComputedStyle(b).marginLeft].join(',');
+            const before = spacing();
+            document.querySelector('aside').style.width = '100px';
+            [before,spacing()].join(',')
+        "#).unwrap(),
+        "20px,10px,30px,15px"
+    );
+}

@@ -48,6 +48,7 @@ pub struct LayoutTree {
     pub styles: BTreeMap<NodeId, ComputedStyle>,
     pub boxes: BTreeMap<NodeId, Rect>,
     attribute_dependencies: std::collections::BTreeSet<String>,
+    has_percentage_spacing: bool,
     stylesheet: std::sync::Arc<crate::style::StylesheetIndex>,
     paint_order: Vec<NodeId>,
     scroll_sizes: BTreeMap<NodeId, (f32, f32)>,
@@ -105,9 +106,76 @@ impl LayoutTree {
         Self::compute_with_fonts(tree,root,viewport_width,viewport_height,screen,&BTreeMap::new())
     }
 
-    pub fn compute_with_fonts(tree: &DocumentTree, root: NodeId, viewport_width: f32, viewport_height: f32, screen: crate::ScreenMetrics, fonts: &BTreeMap<u32,crate::font_face::LoadedFont>) -> Self {
-        let (mut styles, attribute_dependencies, stylesheet) =
+    pub fn compute_with_fonts(
+        tree: &DocumentTree,
+        root: NodeId,
+        viewport_width: f32,
+        viewport_height: f32,
+        screen: crate::ScreenMetrics,
+        fonts: &BTreeMap<u32, crate::font_face::LoadedFont>,
+    ) -> Self {
+        let (styles, attribute_dependencies, stylesheet) =
             compute_layout_styles(tree, root, viewport_width, viewport_height, screen);
+        Self::from_styles(
+            tree,
+            root,
+            viewport_width,
+            viewport_height,
+            fonts,
+            styles,
+            attribute_dependencies,
+            std::sync::Arc::new(stylesheet),
+        )
+    }
+
+    /// The caller has verified that the only change since layout was this
+    /// element's style attribute in the main document, at unchanged viewport and screen dimensions.
+    pub fn after_inline_edit(
+        mut self,
+        tree: &DocumentTree,
+        id: NodeId,
+        fonts: &BTreeMap<u32, crate::font_face::LoadedFont>,
+    ) -> Option<Self> {
+        if self.attribute_dependencies.contains("style")
+            || self.has_percentage_spacing
+            || !self.styles.contains_key(&id)
+        {
+            return None;
+        }
+        let parent = tree.get(id).ok()?.parent?;
+        let parent_style = self.styles.get(&parent)?.clone();
+        crate::style::compute_node_style_recursive(
+            tree,
+            id,
+            Some(&parent_style),
+            &self.stylesheet,
+            self.viewport_width,
+            self.viewport_height,
+            &mut self.styles,
+        );
+        Some(Self::from_styles(
+            tree,
+            tree.root(),
+            self.viewport_width,
+            self.viewport_height,
+            fonts,
+            self.styles,
+            self.attribute_dependencies,
+            self.stylesheet,
+        ))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn from_styles(
+        tree: &DocumentTree,
+        root: NodeId,
+        viewport_width: f32,
+        viewport_height: f32,
+        fonts: &BTreeMap<u32, crate::font_face::LoadedFont>,
+        mut styles: BTreeMap<NodeId, ComputedStyle>,
+        attribute_dependencies: std::collections::BTreeSet<String>,
+        stylesheet: std::sync::Arc<crate::style::StylesheetIndex>,
+    ) -> Self {
         let text = crate::font_face::text_metrics(tree,&styles,fonts);
         let intrinsic = measure_intrinsic_widths(tree, root, &styles, &text);
         let mut boxes = BTreeMap::new();
@@ -186,7 +254,8 @@ impl LayoutTree {
             caption_heights: pass.caption_heights,
             columns: pass.columns,
             attribute_dependencies,
-            stylesheet: std::sync::Arc::new(stylesheet),
+            stylesheet,
+            has_percentage_spacing: pass.has_percentage_spacing,
         }
     }
 

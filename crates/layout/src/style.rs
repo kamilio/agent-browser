@@ -1384,7 +1384,7 @@ pub fn serialize_declaration_block(css: &str) -> String {
     out
 }
 
-fn compute_node_style_recursive(
+pub(crate) fn compute_node_style_recursive(
     tree: &DocumentTree,
     node_id: NodeId,
     parent_style: Option<&ComputedStyle>,
